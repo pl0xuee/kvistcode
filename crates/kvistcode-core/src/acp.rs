@@ -21,6 +21,8 @@ const RESUME_TIMEOUT: Duration = Duration::from_secs(120);
 /// ACP steering extension: puts a message into the running turn instead of
 /// cancelling it (claude-agent-acp advertises it in `initialize`'s `_meta`).
 const STEER_METHOD: &str = "_session/steering";
+/// Grok's own way to put a message into the running turn (its queue "interject").
+const GROK_INTERJECT_METHOD: &str = "_x.ai/interject";
 const REPLAY_DONE: u64 = 1;
 const FIRST_SYNC_BARRIER: u64 = 2;
 
@@ -74,6 +76,8 @@ pub struct AcpDriver {
     accepts_images: std::sync::atomic::AtomicBool,
     /// The agent takes `_session/steering` (see `steer`).
     steering: std::sync::atomic::AtomicBool,
+    /// The agent is Grok, which takes `_x.ai/interject` (see `steer`).
+    interject: std::sync::atomic::AtomicBool,
     /// The agent queues a `session/prompt` that arrives while a turn runs and reads
     /// it at the turn's next step, without stopping anything (claude-agent-acp's
     /// `promptQueueing`; see `deliver_next`).
@@ -189,6 +193,7 @@ impl AcpDriver {
             questions: Mutex::default(),
             accepts_images: std::sync::atomic::AtomicBool::new(false),
             steering: std::sync::atomic::AtomicBool::new(false),
+            interject: std::sync::atomic::AtomicBool::new(false),
             queueing: std::sync::atomic::AtomicBool::new(false),
             extras: Mutex::new(Extras {
                 closed: true,
@@ -239,6 +244,10 @@ impl AcpDriver {
             init["_meta"]["steering"]["supported"]
                 .as_bool()
                 .unwrap_or(false),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        driver.interject.store(
+            init["_meta"]["grokShell"].as_bool().unwrap_or(false),
             std::sync::atomic::Ordering::Relaxed,
         );
         driver.queueing.store(
@@ -552,7 +561,9 @@ impl AcpDriver {
 
     /// The agent can take a message while it works without stopping what it is doing.
     pub fn steerable(&self) -> bool {
-        self.queueing() || self.steering.load(std::sync::atomic::Ordering::Relaxed)
+        self.queueing()
+            || self.steering.load(std::sync::atomic::Ordering::Relaxed)
+            || self.interject.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn queueing(&self) -> bool {
@@ -744,6 +755,22 @@ impl AcpDriver {
         }
         if !self.steerable() {
             return Ok(Steer::Unsupported);
+        }
+        if self.interject.load(std::sync::atomic::Ordering::Relaxed)
+            && !self.steering.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            // Grok takes plain text only: a message with attachments waits its turn.
+            if !prompt.attachments.is_empty() {
+                return Ok(Steer::Unsupported);
+            }
+            self.peer
+                .request_timeout(
+                    GROK_INTERJECT_METHOD,
+                    json!({ "sessionId": self.session_id(), "text": prompt.text }),
+                    Some(Duration::from_secs(30)),
+                )
+                .await?;
+            return Ok(Steer::Injected);
         }
         let blocks = self.blocks(prompt.text.clone(), &prompt.attachments);
         let resp = self

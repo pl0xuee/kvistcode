@@ -41,6 +41,9 @@ while True:
         if MODE in ("steer", "queue"):
             # claude-agent-acp's steering extension.
             result["_meta"] = {"steering": {"supported": True}}
+        if MODE == "grok":
+            # Grok has its own mid-turn message (`_x.ai/interject`), not the steering extension.
+            result["_meta"] = {"grokShell": True}
         send({"jsonrpc": "2.0", "id": mid, "result": result})
     elif method == "session/new":
         send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1"}})
@@ -150,6 +153,10 @@ while True:
                 r = read()
                 if r.get("method") == "_session/steering" and "STEERFAIL" in r["params"]["prompt"][0]["text"]:
                     send({"jsonrpc": "2.0", "id": r["id"], "error": {"code": -32603, "message": "steering failed"}})
+                    continue
+                if r.get("method") == "_x.ai/interject":
+                    steered.append(r["params"]["text"])
+                    send({"jsonrpc": "2.0", "id": r["id"], "result": {}})
                     continue
                 if r.get("method") == "_session/steering":
                     # Taken into this turn while it waits for the approval.

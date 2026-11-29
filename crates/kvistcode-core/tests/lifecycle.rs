@@ -2002,3 +2002,38 @@ fn which_python() -> String {
         .unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
+
+/// Grok takes a message sent mid-turn through its own `_x.ai/interject`: nothing is
+/// cancelled and the message leaves the queue.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_now_interjects_into_a_running_grok_turn() {
+    let mut env = setup("grok", mode("grok")).await;
+    let agent = env
+        .core
+        .create_agent(request(&env, "PERM first"))
+        .await
+        .unwrap();
+    wait_for(&mut env.rx, 15, |e| {
+        matches!(e, KvistcodeEvent::ItemUpserted { item } if matches!(item.body, ItemBody::Permission { resolution: None, .. }))
+    })
+    .await
+    .expect("permission");
+    assert!(env.core.agent(&agent.id).unwrap().steerable);
+
+    env.core
+        .send_prompt(&agent.id, "also this", vec![])
+        .await
+        .unwrap();
+    let queued = env.core.agent(&agent.id).unwrap().queue[0].id.clone();
+    env.core
+        .send_queued_now(&agent.id, &queued, false)
+        .await
+        .unwrap();
+    let a = env.core.agent(&agent.id).unwrap();
+    assert!(
+        a.queue.is_empty(),
+        "it went into the turn, not back in line"
+    );
+    assert_ne!(a.status, AgentStatus::Idle, "the turn is still running");
+    assert_eq!(user_texts(&env, &agent.id), ["PERM first", "also this"]);
+}

@@ -1315,11 +1315,9 @@ impl Core {
         if updated.auth_kind != AuthKind::ApiKey {
             let logged_in = updated.status.as_ref().is_some_and(|s| s.logged_in);
             let usage = match updated.provider {
-                // System Gemini accounts may already be signed in via `agy` outside Kvistcode
-                // (without our marker file); probing `/usage` also confirms sign-in.
-                Provider::Gemini if logged_in || updated.is_system => {
-                    crate::gemini::fetch_usage(&updated).await
-                }
+                // Never probe `/usage` before sign-in: a signed-out `agy` opens Google's
+                // login page in the browser, which would pop up when Kvistcode first starts.
+                Provider::Gemini if logged_in => crate::gemini::fetch_usage(&updated).await,
                 Provider::Codex if logged_in => {
                     crate::codex::fetch_rate_limits(&updated, &self.inner.data_dir).await
                 }

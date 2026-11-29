@@ -735,7 +735,7 @@ function makeAgent(s: AgentSeed): Agent {
     lastMessage: s.lastMessage,
     pendingPermissions: s.pending ?? 0,
     configOptions: configFor(s.provider),
-    steerable: s.provider === "claude" || s.provider === "codex",
+    steerable: ["claude", "codex", "grok", "opencode"].includes(s.provider),
     availableCommands: commandsFor(s.provider),
     rateLimited: s.rateLimited ?? false,
     scheduleId: s.scheduleId ?? null,

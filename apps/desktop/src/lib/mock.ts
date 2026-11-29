@@ -1648,7 +1648,7 @@ export const mockApi: KvistcodeApi = {
           ? { ...o, currentValue: asked }
           : o;
       }),
-      steerable: req.provider === "claude" || req.provider === "codex",
+      steerable: ["claude", "codex", "grok", "opencode"].includes(req.provider),
       availableCommands: commandsFor(req.provider),
       rateLimited: false,
       scheduleId: null,
