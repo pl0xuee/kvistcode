@@ -253,7 +253,10 @@ impl AcpDriver {
         driver.queueing.store(
             caps["_meta"]["claudeCode"]["promptQueueing"]
                 .as_bool()
-                .unwrap_or(false),
+                .unwrap_or(false)
+                // `agy acp` steers a running turn when it gets another prompt (its
+                // changelog), but doesn't advertise it; it marks itself `_meta.antigravity`.
+                || caps["_meta"]["antigravity"].is_object(),
             std::sync::atomic::Ordering::Relaxed,
         );
         let cwd = opts.cwd.to_string_lossy().into_owned();

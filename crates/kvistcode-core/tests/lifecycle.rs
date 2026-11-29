@@ -2037,3 +2037,42 @@ async fn send_now_interjects_into_a_running_grok_turn() {
     assert_ne!(a.status, AgentStatus::Idle, "the turn is still running");
     assert_eq!(user_texts(&env, &agent.id), ["PERM first", "also this"]);
 }
+
+/// Antigravity takes a message sent mid-turn as another prompt (like Claude) without
+/// advertising `promptQueueing`: it is recognised by `_meta.antigravity`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn send_now_reaches_antigravity_as_a_queued_prompt() {
+    let mut env = setup("send-now-agy", mode("agyqueue")).await;
+    let agent = env
+        .core
+        .create_agent(request(&env, "PERM first"))
+        .await
+        .unwrap();
+    let perm = first_permission(&mut env).await;
+    assert!(env.core.agent(&agent.id).unwrap().steerable);
+
+    env.core
+        .send_prompt(&agent.id, "also this", vec![])
+        .await
+        .unwrap();
+    let queued = env.core.agent(&agent.id).unwrap().queue[0].id.clone();
+    env.core
+        .send_queued_now(&agent.id, &queued, false)
+        .await
+        .unwrap();
+    assert!(env.core.agent(&agent.id).unwrap().queue.is_empty());
+
+    env.core
+        .respond_permission(&agent.id, &perm, "yes")
+        .await
+        .unwrap();
+    wait_for(&mut env.rx, 20, |e| is_attention(e, AttentionReason::Done))
+        .await
+        .expect("the turn finishes");
+    assert_eq!(
+        agent_texts(&env, &agent.id),
+        ["reply to PERM first +queued also this"]
+    );
+    assert_eq!(env.core.agent(&agent.id).unwrap().status, AgentStatus::Idle);
+    env.core.shutdown().await;
+}

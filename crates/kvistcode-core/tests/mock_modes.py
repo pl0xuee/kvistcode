@@ -5,6 +5,8 @@ _session/steering is advertised too but would abort the response, so using it sh
 Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), CRASH, PERM, HANG, CANCELERR, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
 import json, sys, os, time
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
+# Agents that take another `session/prompt` mid-turn (Claude, Antigravity).
+QUEUES = MODE in ("queue", "agyqueue")
 next_id = 1000
 steered = []
 queued = []  # (request id, text) of prompts that arrived while a turn was running (queue mode)
@@ -37,6 +39,9 @@ while True:
             caps["sessionCapabilities"] = {"resume": {}, "systemPrompt": {"mode": {"override": {}}}}
         if MODE == "queue":
             caps["_meta"] = {"claudeCode": {"promptQueueing": True}}
+        if MODE == "agyqueue":
+            # Antigravity takes another prompt mid-turn without advertising promptQueueing.
+            caps["_meta"] = {"antigravity": {"tier": True}}
         result = {"protocolVersion": 1, "agentCapabilities": caps}
         if MODE in ("steer", "queue"):
             # claude-agent-acp's steering extension.
@@ -163,7 +168,7 @@ while True:
                     steered.append(r["params"]["prompt"][0]["text"] + (" !steered" if MODE == "queue" else ""))
                     send({"jsonrpc": "2.0", "id": r["id"], "result": {"outcome": "injected"}})
                     continue
-                if MODE == "queue" and r.get("method") == "session/prompt":
+                if QUEUES and r.get("method") == "session/prompt":
                     # A prompt typed meanwhile: queued, read by this turn at its next step.
                     if "BOUNCE" in r["params"]["prompt"][0]["text"]:
                         # The agent refuses it (e.g. its queue is gone): an error reply.
@@ -171,12 +176,12 @@ while True:
                         continue
                     queued.append((r["id"], r["params"]["prompt"][0]["text"]))
                     continue
-                if MODE == "queue" and r.get("method") == "session/cancel":
+                if QUEUES and r.get("method") == "session/cancel":
                     cancelled = True
                     break
                 if r.get("id") == pid and "method" not in r:
                     # The client cancelling the turn answers the approval with "cancelled".
-                    cancelled = MODE == "queue" and r["result"]["outcome"]["outcome"] == "cancelled"
+                    cancelled = QUEUES and r["result"]["outcome"]["outcome"] == "cancelled"
                     break
             if cancelled:
                 for qid, _ in queued:
