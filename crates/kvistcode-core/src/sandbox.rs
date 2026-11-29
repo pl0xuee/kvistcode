@@ -121,16 +121,45 @@ fn valid_extra_read_path(raw: &str) -> Result<(), &'static str> {
 fn is_root_path(path: &Path) -> bool {
     let s = path.to_string_lossy();
     let trimmed = s.trim();
-    if trimmed == "/" || trimmed == "\\" {
+    if trimmed.is_empty() {
+        return false;
+    }
+    // Lexically normalize `.` and `..` so variants like `/.`, `//`, `/tmp/..`, or `C:\.`
+    // are also recognized as the filesystem root.
+    let mut has_root = false;
+    let mut depth: usize = 0;
+    for comp in Path::new(trimmed).components() {
+        match comp {
+            std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                has_root = true;
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                depth = depth.saturating_sub(1);
+            }
+            std::path::Component::Normal(_) => {
+                depth += 1;
+            }
+        }
+    }
+    if has_root && depth == 0 {
         return true;
     }
-    // Windows drive roots like `C:\` or `C:/`.
+    // Windows drive roots (including `C:`, `C:\`, `C:\.`, `C:/foo/..`) when running on Unix.
     let bytes = trimmed.as_bytes();
-    bytes.len() <= 3
-        && bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let rest = &trimmed[2..];
+        let mut win_depth: usize = 0;
+        for seg in rest.split(['/', '\\']) {
+            match seg {
+                "" | "." => {}
+                ".." => win_depth = win_depth.saturating_sub(1),
+                _ => win_depth += 1,
+            }
+        }
+        return win_depth == 0;
+    }
+    false
 }
 
 impl ProjectSandboxConfig {
@@ -336,9 +365,10 @@ pub fn collect_mounts(
     }
 
     // Kvistcode-managed tools, private Node runtime, and image attachments (read-only).
+    // Only bind existing directories so Docker never auto-creates root-owned host folders.
     for sub in ["tools", "node", "attachments"] {
         let p = data_dir.join(sub);
-        if !is_root_path(&p) {
+        if p.exists() && !is_root_path(&p) {
             readonly.push(p);
         }
     }
@@ -362,7 +392,7 @@ pub fn collect_mounts(
             continue;
         }
         let expanded = crate::providers::expand_home(trimmed);
-        if !is_root_path(&expanded) {
+        if expanded.exists() && !is_root_path(&expanded) {
             readonly.push(expanded);
         }
     }
@@ -508,7 +538,8 @@ pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>)
         }
     }
 
-    // Pass only explicitly supplied, non-keychain-placeholder env vars; never leak host env.
+    // Pass only explicitly supplied, non-keychain-placeholder env var names (`-e KEY`
+    // inherits the value from `docker`'s child environment without exposing secrets in argv).
     let removed: HashSet<&str> = opts.env_remove.iter().map(String::as_str).collect();
     for (k, v) in opts.env {
         if k.is_empty()
@@ -521,7 +552,7 @@ pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>)
             continue;
         }
         out.push("-e".into());
-        out.push(format!("{k}={v}"));
+        out.push(k.clone());
     }
 
     out.push(image.to_string());
@@ -804,10 +835,9 @@ mod tests {
             .any(|w| w == ["-v", "/opt/tools:/opt/tools:ro"]));
         // Never mounts root.
         assert!(!args.iter().any(|a| a.starts_with("/:/:")));
-        // Only sanitized env passed; keychain placeholder and removed vars dropped.
-        assert!(args
-            .windows(2)
-            .any(|w| w == ["-e", "OPENAI_API_KEY=sk-test-123"]));
+        // Only sanitized env var names passed (values come from docker's inherited env, never argv).
+        assert!(args.windows(2).any(|w| w == ["-e", "OPENAI_API_KEY"]));
+        assert!(!args.iter().any(|a| a.contains("sk-test-123")));
         assert!(!args.iter().any(|a| a.contains("BAD_SECRET")));
         assert!(!args.iter().any(|a| a.contains("REMOVED_VAR")));
         // Ends with `<image> <program> <args...>`.
@@ -1041,5 +1071,15 @@ mod tests {
         );
         let back: ActiveSandbox = serde_json::from_value(v).unwrap();
         assert_eq!(back, active);
+    }
+
+    #[test]
+    fn root_path_guard_catches_normalized_variants() {
+        for root in ["/", "/.", "//", "/tmp/..", "C:\\", "C:\\.", "C:/foo/.."] {
+            assert!(is_root_path(Path::new(root)), "expected root: {root}");
+        }
+        for ok in ["/opt/sdk", "/tmp/work", "C:\\Users\\dev"] {
+            assert!(!is_root_path(Path::new(ok)), "unexpected root: {ok}");
+        }
     }
 }

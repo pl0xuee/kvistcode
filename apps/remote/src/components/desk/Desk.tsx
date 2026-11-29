@@ -10,6 +10,7 @@ import { ConversationSearch } from "@/components/ConversationSearch";
 import { backgroundActive, backgroundOf, statusWith } from "@/lib/background";
 import { holdLabel } from "@/lib/budgetHold";
 import { cn } from "@/lib/cn";
+import { retryState } from "@/lib/controller";
 import { relativeTime, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { safeColor } from "@/lib/meta";
@@ -151,6 +152,7 @@ const FOLD_KEY = "kvistcode.web.foldedProjects";
 export function DeskRail() {
   const agents = useStore((s) => s.agents);
   const stateStatus = useStore((s) => s.stateStatus);
+  const stateError = useStore((s) => s.stateError);
   const owner = useStore((s) => s.session?.scope === "owner");
   const offline = useStore((s) => s.connection === "offline");
   const background = useStore((s) => s.background);
@@ -255,7 +257,19 @@ export function DeskRail() {
         </div>
       </div>
       <nav aria-label="Agents" className="scroll-thin mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-        {stateStatus !== "ready" && list.length === 0 ? (
+        {stateStatus === "error" && list.length === 0 ? (
+          <div className="space-y-2 px-2 py-6 text-center">
+            <p className="text-[12.5px] text-err">Couldn't load agents</p>
+            {stateError && <p className="text-[12px] text-steel">{stateError}</p>}
+            <button
+              type="button"
+              onClick={retryState}
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-[12.5px] font-medium text-fg hover:bg-raised"
+            >
+              Try again
+            </button>
+          </div>
+        ) : stateStatus !== "ready" && list.length === 0 ? (
           <p className="px-2 py-6 text-center text-[12.5px] text-steel">Loading agents…</p>
         ) : list.length === 0 ? (
           <p className="px-2 py-6 text-center text-[12.5px] text-steel">No agents yet.</p>

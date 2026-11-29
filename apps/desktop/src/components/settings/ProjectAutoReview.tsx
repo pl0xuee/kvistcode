@@ -2,7 +2,6 @@ import { Check, RotateCcw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { attempt } from "@/lib/actions";
-import { api } from "@/lib/api";
 import { CUSTOM_ACCOUNT_ID, PROVIDERS } from "@/lib/providers";
 import { normProject } from "@/lib/toolkit";
 import type { AutoReviewConfig } from "@/lib/types";
@@ -141,10 +140,13 @@ export function ProjectAutoReview({ project }: { project: string }) {
         !cleaned.model &&
         !cleaned.autoFixCritical;
       if (!isEmpty) nextMap[key] = cleaned;
-      await attempt("Couldn't save auto-review settings", () =>
-        api.updateSettings({ ...settings, projectAutoReview: nextMap }),
-      );
-      toast.success("Auto-review settings saved");
+      const ok = await attempt("Couldn't save auto-review settings", async () => {
+        await useApp.getState().patchSettings({ projectAutoReview: nextMap });
+        return true;
+      });
+      if (ok) {
+        toast.success("Auto-review settings saved");
+      }
     } finally {
       setSaving(false);
     }

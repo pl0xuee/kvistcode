@@ -9,7 +9,23 @@
 import { useEffect, useRef, type RefObject } from "react";
 
 let openCount = 0;
+let scrollLockCount = 0;
+let savedBodyOverflow = "";
 let seq = 0;
+
+/** Reference-counted body scroll lock so sequential or nested sheets never stick `overflow: hidden`. */
+export function useBodyScrollLock(locked: boolean) {
+  useEffect(() => {
+    if (!locked) return;
+    if (scrollLockCount === 0) savedBodyOverflow = document.body.style.overflow;
+    scrollLockCount++;
+    document.body.style.overflow = "hidden";
+    return () => {
+      scrollLockCount = Math.max(0, scrollLockCount - 1);
+      if (scrollLockCount === 0) document.body.style.overflow = savedBodyOverflow;
+    };
+  }, [locked]);
+}
 /** Open overlays, oldest first: only the top one answers Escape and traps Tab (a confirm over a sheet). */
 const stack: number[] = [];
 

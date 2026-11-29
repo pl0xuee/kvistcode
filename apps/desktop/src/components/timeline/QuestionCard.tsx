@@ -84,10 +84,17 @@ export const QuestionCard = memo(function QuestionCard({
   const update = (fn: (d: QuestionDraft) => QuestionDraft) => useQuestionUi.getState().update(item.requestId, fn);
   const ready = canSubmit(item.fields, draft);
 
-  // Keys only act while the card is on screen.
+  const revealed = useUi((s) => s.revealTarget?.itemId === item.id);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (revealed) setExpanded(true);
+  }, [revealed]);
+  const collapsed = inDock && !expanded;
+
+  // Keys only act while the card is on screen (re-attach when expanded out of the dock bar).
   useEffect(() => {
     const el = cardRef.current;
-    if (!el || !keyboard || !pendingNow) return;
+    if (!el || !keyboard || !pendingNow || collapsed) return;
     const id = item.requestId;
     const io = new IntersectionObserver(
       ([entry]) => useQuestionUi.getState().setVisible(id, entry.isIntersecting && entry.intersectionRatio > 0.25),
@@ -98,7 +105,7 @@ export const QuestionCard = memo(function QuestionCard({
       io.disconnect();
       useQuestionUi.getState().setVisible(id, false);
     };
-  }, [keyboard, pendingNow, item.requestId]);
+  }, [keyboard, pendingNow, item.requestId, collapsed]);
   // Forget the draft once answered.
   useEffect(() => {
     if (!pendingNow) useQuestionUi.getState().clear(item.requestId);
@@ -232,14 +239,8 @@ export const QuestionCard = memo(function QuestionCard({
 
   // While the dock above the message box shows this question (and answers it), the card is one line here,
   // so the question doesn't read as two; "Show in conversation" from the dock opens it in full.
-  const revealed = useUi((s) => s.revealTarget?.itemId === item.id);
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    if (revealed) setExpanded(true);
-  }, [revealed]);
-
   if (!pendingNow) return <ResolvedQuestion item={item} />;
-  if (inDock && !expanded) {
+  if (collapsed) {
     return (
       <div className="flex h-8 items-center gap-2 px-1.5 text-small" data-question-request={item.requestId}>
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-warn/30 bg-warn/10 text-warn">

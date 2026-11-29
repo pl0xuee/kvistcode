@@ -281,7 +281,8 @@ function DeskPermissionNeed({
   respond: (o: Option) => Promise<void>;
   onSheet: (s: Sheets) => void;
 }) {
-  const always = item.options.find((o) => o.kind === "allow_always") ?? null;
+  const rawAlways = item.options.find((o) => o.kind === "allow_always") ?? null;
+  const always = rawAlways && rawAlways !== allow ? rawAlways : null;
   useDeskKeys({
     a: allow ? () => void respond(allow) : null,
     "shift+a": always ? () => void respond(always) : null,
@@ -319,7 +320,7 @@ function DeskPermissionNeed({
           onClick={() => allow && void respond(allow)}
           className={cn(btn, "border-warn bg-warn text-warn-fg hover:brightness-110")}
         >
-          Allow once
+          {allow && allow.kind !== "allow_once" ? allow.name : "Allow once"}
           <Kbd>A</Kbd>
         </button>
         {always && (
@@ -339,10 +340,12 @@ function DeskPermissionNeed({
           Deny
           <Kbd>D</Kbd>
         </button>
-        <button type="button" onClick={() => onSheet("reason")} className={cn(btn, "border-transparent text-muted hover:bg-raised hover:text-fg")}>
-          <Icon name="pencil" size={13} className="mr-1.5" />
-          Deny with reason…
-        </button>
+        {reject && (
+          <button type="button" onClick={() => onSheet("reason")} className={cn(btn, "border-transparent text-muted hover:bg-raised hover:text-fg")}>
+            <Icon name="pencil" size={13} className="mr-1.5" />
+            Deny with reason…
+          </button>
+        )}
       </div>
     </section>
   );

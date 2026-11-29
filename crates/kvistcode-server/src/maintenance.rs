@@ -35,14 +35,19 @@ fn log() -> Log {
     })
 }
 
-/// A provider's agent is busy: replacing its files could break a running turn.
+/// A provider's agent is busy: replacing its files could break a running turn (and on
+/// Windows, any live process locks its executable on disk).
 fn busy(core: &Core, provider: Provider) -> bool {
     core.agents().unwrap_or_default().iter().any(|a| {
         a.provider == provider
-            && matches!(
-                a.status,
-                AgentStatus::Working | AgentStatus::NeedsPermission | AgentStatus::Starting
-            )
+            && if cfg!(windows) {
+                a.running
+            } else {
+                matches!(
+                    a.status,
+                    AgentStatus::Working | AgentStatus::NeedsPermission | AgentStatus::Starting
+                )
+            }
     })
 }
 

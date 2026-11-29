@@ -33,9 +33,19 @@ let reconnecting = false;
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+function notify() {
+  listeners.forEach((l) => l());
+}
+
 function set(next: ServerUpdateStatus | null) {
   status = next;
-  listeners.forEach((l) => l());
+  notify();
+}
+
+function setReconnecting(next: boolean) {
+  if (reconnecting === next) return;
+  reconnecting = next;
+  notify();
 }
 
 export function useServerUpdate(): ServerUpdateStatus | null {
@@ -48,6 +58,16 @@ export function useServerUpdate(): ServerUpdateStatus | null {
   );
 }
 
+export function useServerReconnecting(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => reconnecting,
+  );
+}
+
 function applies() {
   return isHeadless() && getState().session?.scope === "owner";
 }
@@ -55,10 +75,10 @@ function applies() {
 const busy = (p: UpdatePhase | undefined) => p === "checking" || p === "downloading" || p === "waiting" || p === "restarting";
 
 /** While something is happening, follow it (only while the page is visible). */
-function follow() {
+function follow(force = false) {
   if (timer) clearTimeout(timer);
   timer = null;
-  if (!busy(status?.phase) && !reconnecting) return;
+  if (!force && !busy(status?.phase) && !reconnecting) return;
   timer = setTimeout(() => {
     timer = null;
     if (document.visibilityState === "visible") void refreshServerUpdate();
@@ -80,7 +100,7 @@ export async function refreshServerUpdate(): Promise<void> {
   } catch (e) {
     if (handleAuthError(e)) return;
     // The server restarting into the new version drops the connection for a moment.
-    if (status?.phase === "restarting" || status?.phase === "waiting" || reconnecting) reconnecting = true;
+    if (status?.phase === "restarting" || status?.phase === "waiting" || reconnecting) setReconnecting(true);
     else if (e instanceof ApiError && e.status === 404) set(null);
   }
   follow();
@@ -91,10 +111,11 @@ export async function checkServerUpdate(): Promise<void> {
   if (!b || !applies()) return;
   try {
     set(await api.checkServerUpdate(b));
+    follow(true);
   } catch (e) {
     if (!handleAuthError(e)) toastError("Couldn't look for updates", e);
+    follow();
   }
-  follow();
 }
 
 /** Installs the newest version; `now` restarts without waiting for working agents. */
@@ -103,7 +124,7 @@ export async function installServerUpdate(now = false): Promise<boolean> {
   if (!b || !applies()) return false;
   try {
     set(await api.installServerUpdate(b, now));
-    follow();
+    follow(true);
     return true;
   } catch (e) {
     if (!handleAuthError(e)) toastError("Couldn't update", e);

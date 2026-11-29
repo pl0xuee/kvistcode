@@ -28,13 +28,22 @@ function readProject(): string {
   }
 }
 
-/** Opens Mission Control's Board on `path`. */
-export function openBoardFor(path: string) {
+let chosenProject = readProject();
+const projectListeners = new Set<() => void>();
+
+function setChosenProject(p: string) {
+  chosenProject = p;
   try {
-    localStorage.setItem(PROJECT_KEY, projectKey(path));
+    localStorage.setItem(PROJECT_KEY, p);
   } catch {
     /* ignore */
   }
+  for (const fn of projectListeners) fn();
+}
+
+/** Opens Mission Control's Board on `path`. */
+export function openBoardFor(path: string) {
+  setChosenProject(projectKey(path));
   useUi.getState().openMission("board");
 }
 
@@ -68,16 +77,17 @@ export function BoardPane() {
   const prs = usePr((s) => s.byAgent);
   const openNewAgent = useUi((s) => s.openNewAgent);
   const openAgent = useUi((s) => s.openAgent);
-  const [chosen, setChosen] = useState(readProject);
+  const [chosen, setChosen] = useState(() => chosenProject);
+  useEffect(() => {
+    const sync = () => setChosen(chosenProject);
+    projectListeners.add(sync);
+    sync();
+    return () => {
+      projectListeners.delete(sync);
+    };
+  }, []);
   const project = projects.includes(chosen) ? chosen : (projects[0] ?? "");
-  const pick = (p: string) => {
-    setChosen(p);
-    try {
-      localStorage.setItem(PROJECT_KEY, p);
-    } catch {
-      /* ignore */
-    }
-  };
+  const pick = (p: string) => setChosenProject(p);
 
   const [cards, setCards] = useState<BoardCard[]>([]);
   const [editing, setEditing] = useState<BoardCard | "new" | null>(null);

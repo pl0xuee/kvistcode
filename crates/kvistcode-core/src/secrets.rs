@@ -90,7 +90,12 @@ fn pick_store() -> Box<dyn SecretStore> {
         {
             Box::new(Memory::default())
         } else if let Some(path) = FILE_SECRETS.get() {
-            Box::new(FileStore::new(path.clone()))
+            // Share one FileStore between `vault()` and `key_store()` so concurrent saves
+            // serialize through the same mutex instead of clobbering `secrets.json`.
+            static FILE: std::sync::OnceLock<std::sync::Arc<FileStore>> =
+                std::sync::OnceLock::new();
+            let store = FILE.get_or_init(|| std::sync::Arc::new(FileStore::new(path.clone())));
+            Box::new(store.clone())
         } else {
             Box::new(Keyring)
         }
@@ -234,6 +239,18 @@ impl SecretStore for FileStore {
                 }
             }
         }
+    }
+}
+
+impl<T: SecretStore> SecretStore for std::sync::Arc<T> {
+    fn set(&self, account: &str, value: &str) -> anyhow::Result<()> {
+        (**self).set(account, value)
+    }
+    fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
+        (**self).get(account)
+    }
+    fn delete(&self, account: &str) {
+        (**self).delete(account)
     }
 }
 

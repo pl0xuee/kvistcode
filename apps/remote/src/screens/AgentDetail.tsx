@@ -16,7 +16,7 @@ import { Button, IconButton } from "@/components/ui";
 import { backgroundActive, backgroundDetail, backgroundPill, backgroundShort, withSubagents } from "@/lib/background";
 import { holdLabel } from "@/lib/budgetHold";
 import { loadOlder, loadTimeline, markRead, resumeAgent, unpair } from "@/lib/controller";
-import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus } from "@/lib/searchFocus";
+import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus, subscribeSearchFocus } from "@/lib/searchFocus";
 import { devParam } from "@/lib/dev";
 import { basename, formatCost, formatTokens, plainPreview, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
@@ -253,11 +253,25 @@ function AgentView({
   const items = timeline?.items;
   // A search result that was tapped: the conversation loads back to it and scrolls there instead of to the end.
   const [focus, setFocus] = useState(() => peekSearchFocus(agent.id));
+  const pagesToFocus = useRef(0);
   const endFocus = useCallback(() => {
     clearSearchFocus();
     setFocus(null);
   }, []);
-  useEffect(() => clearSearchFocus, []);
+  useEffect(() => {
+    const sync = () => {
+      const next = peekSearchFocus(agent.id);
+      if (!next) return;
+      pagesToFocus.current = 0;
+      pinned.current = false;
+      setFocus(next);
+    };
+    const off = subscribeSearchFocus(sync);
+    return () => {
+      off();
+      clearSearchFocus();
+    };
+  }, [agent.id]);
   const focusing = useRef(false);
   focusing.current = !!focus;
 
@@ -334,7 +348,6 @@ function AgentView({
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load back (a page at a time) until the search result is among the loaded messages.
-  const pagesToFocus = useRef(0);
   const first = items?.[0]?.seq;
   const more = !!timeline?.hasMore;
   const loadingOlder = !!timeline?.loadingOlder;

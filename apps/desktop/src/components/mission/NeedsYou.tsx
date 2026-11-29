@@ -143,7 +143,12 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
       }
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if (isEditableTarget(e.target)) return;
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
+      if (
+        document.querySelector(
+          '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]',
+        )
+      )
+        return;
       const k = e.key;
       if (!singleKeyShortcutsOn() && k !== "Enter") return;
       if (k === "j") {

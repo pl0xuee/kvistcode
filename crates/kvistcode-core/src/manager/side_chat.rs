@@ -199,7 +199,7 @@ impl Core {
         });
         if init["agentCapabilities"]["sessionCapabilities"]
             .get("systemPrompt")
-            .is_some()
+            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
         {
             new_params["systemPrompt"] = json!({
                 "mode": "append",
@@ -319,6 +319,7 @@ impl Core {
                     "sandbox": "read-only",
                     "serviceName": "kvistcode-btw",
                     "developerInstructions": READ_ONLY_INSTRUCTIONS,
+                    "config": {},
                 }),
                 Some(Duration::from_secs(30)),
             )
@@ -374,9 +375,27 @@ impl Core {
                     }
                     _ => {}
                 },
-                Incoming::Request { id, .. } => {
-                    // Read-only side chat never approves interactive write/command requests.
-                    let _ = peer.respond(id, json!({ "decision": "decline" })).await;
+                Incoming::Request { id, method, .. } => {
+                    // Read-only side chat never approves interactive write/command/MCP requests.
+                    let reply = match method.as_str() {
+                        "item/commandExecution/requestApproval"
+                        | "item/fileChange/requestApproval" => json!({ "decision": "decline" }),
+                        "item/permissions/requestApproval" => json!({ "permissions": {} }),
+                        "execCommandApproval" | "applyPatchApproval" => {
+                            json!({ "decision": { "denied": { "rejection": "Read-only side chat" } } })
+                        }
+                        "item/tool/requestUserInput" => json!({ "answers": {} }),
+                        "mcpServer/elicitation/request" => {
+                            json!({ "action": "decline", "content": null })
+                        }
+                        _ => {
+                            let _ = peer
+                                .respond_error(id, -32601, "unsupported in read-only side chat")
+                                .await;
+                            continue;
+                        }
+                    };
+                    let _ = peer.respond(id, reply).await;
                 }
                 Incoming::Closed => {
                     if !entry.answer.trim().is_empty() {

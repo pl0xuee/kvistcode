@@ -1275,6 +1275,7 @@ function renderItem(
             agentId={agent.id}
             agentLive={agentLive}
             bgRunning={bgRunning}
+            bgRunningIds={ctx.bgRunningIds}
           />
         );
       }

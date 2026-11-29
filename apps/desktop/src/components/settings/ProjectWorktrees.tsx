@@ -96,9 +96,11 @@ export function ProjectWorktrees({ project }: { project: string }) {
       }
       const isEmpty = draft.copyFiles.length === 0 && !draft.setupCommand && !draft.teardownCommand;
       if (!isEmpty) nextMap[key] = draft;
-      await attempt("Couldn't save worktree hooks", () =>
-        api.updateSettings({ ...settings, projectWorktrees: nextMap }),
-      );
+      const ok = await attempt("Couldn't save worktree hooks", async () => {
+        await useApp.getState().patchSettings({ projectWorktrees: nextMap });
+        return true;
+      });
+      if (!ok) return;
       const refreshed = await api.getWorktreeHooks(project);
       setResolved(refreshed);
       syncForm(refreshed.settings);

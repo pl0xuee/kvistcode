@@ -228,9 +228,9 @@ impl PtyReader {
             let fd = master
                 .as_raw_fd()
                 .ok_or_else(|| anyhow!("the pseudo-terminal has no file descriptor"))?;
-            // SAFETY: `fd` is the open master; dup gives us our own descriptor, which
-            // the File then owns (and closes).
-            let dup = unsafe { libc::dup(fd) };
+            // SAFETY: `fd` is the open master; F_DUPFD_CLOEXEC gives us our own descriptor
+            // that won't leak into child processes, and the File then owns (and closes) it.
+            let dup = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
             if dup < 0 {
                 return Err(std::io::Error::last_os_error()).context("duplicating the PTY");
             }

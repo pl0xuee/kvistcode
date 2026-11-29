@@ -28,6 +28,7 @@ export const SubagentCard = memo(function SubagentCard({
   agentId,
   agentLive,
   bgRunning = false,
+  bgRunningIds,
   depth = 0,
 }: {
   item: ToolItem;
@@ -37,6 +38,8 @@ export const SubagentCard = memo(function SubagentCard({
   agentLive: boolean;
   /** Background sub-agent that already returned its launch result but is still running. */
   bgRunning?: boolean;
+  /** Running background sub-agent toolCallIds, forwarded to nested SubagentCards. */
+  bgRunningIds?: ReadonlySet<string>;
   depth?: number;
 }) {
   const childCalls = childrenOf.get(item.toolCallId) ?? NO_CHILDREN;
@@ -173,6 +176,8 @@ export const SubagentCard = memo(function SubagentCard({
                     childrenOf={childrenOf}
                     agentId={agentId}
                     agentLive={agentLive}
+                    bgRunning={c.status === "completed" && !!bgRunningIds?.has(c.toolCallId)}
+                    bgRunningIds={bgRunningIds}
                     depth={depth + 1}
                   />
                 ) : (

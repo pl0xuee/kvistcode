@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
-import { useOverlay } from "@/lib/overlay";
+import { useBodyScrollLock, useOverlay } from "@/lib/overlay";
 import { Icon } from "./Icon";
 
 const CLOSE_MS = 180;
@@ -48,14 +48,7 @@ export function Sheet({
 
   // Back closes, background inert, focus trapped (while open, not while animating out).
   useOverlay(open, onClose, panel);
-  useEffect(() => {
-    if (!mounted) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [mounted]);
+  useBodyScrollLock(mounted);
 
   if (!mounted) return null;
 

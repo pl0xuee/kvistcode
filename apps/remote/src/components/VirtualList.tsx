@@ -63,7 +63,8 @@ export function VirtualList<T>({
           let changed = false;
           let correction = 0;
           // Rows hidden under the sticky header count as above the viewport.
-          const topEdge = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+          const topEdge =
+            (document.querySelector("[data-pane] header") ?? document.querySelector("header"))?.getBoundingClientRect().bottom ?? 0;
           for (const e of entries) {
             const el = e.target as HTMLElement;
             const key = el.dataset.vkey;
@@ -197,7 +198,8 @@ export function VirtualList<T>({
     const events = ["touchstart", "wheel", "keydown", "mousedown"] as const;
     for (const ev of events) window.addEventListener(ev, touch, { passive: true, once: true });
     const settle = () => {
-      const gap = (document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 12;
+      const gap =
+        ((document.querySelector("[data-pane] header") ?? document.querySelector("header"))?.getBoundingClientRect().bottom ?? 0) + 12;
       const row = el.querySelector<HTMLElement>(`[data-vkey="${CSS.escape(focusKey)}"]`);
       if (row && passes >= 3) {
         const delta = row.getBoundingClientRect().top - gap;

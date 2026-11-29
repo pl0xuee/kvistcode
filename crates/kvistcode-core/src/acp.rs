@@ -252,7 +252,9 @@ impl AcpDriver {
 
         let mut session: Option<(String, Value)> = None;
         if let Some(prev) = opts.resume {
-            let can_resume = caps["sessionCapabilities"].get("resume").is_some();
+            let can_resume = caps["sessionCapabilities"]
+                .get("resume")
+                .is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
             let can_load = caps["loadSession"].as_bool().unwrap_or(false);
             let params = with_meta(
                 json!({ "sessionId": prev, "cwd": cwd, "mcpServers": mcp }),
@@ -674,18 +676,35 @@ impl AcpDriver {
         let prompt = prompt.clone();
         // Written before returning: what the user does next (answering the approval
         // the turn waits on) must reach the agent after this message, not before.
-        let sent = self
+        let reply = match self
             .peer
             .send_request(
                 "session/prompt",
                 json!({ "sessionId": self.session_id(), "prompt": blocks }),
             )
-            .await;
+            .await
+        {
+            Ok(reply) => reply,
+            Err(e) => {
+                // Failed to even send to the agent: roll back the pending count and let the
+                // caller keep the prompt queued instead of recording it as delivered.
+                let notify = {
+                    let mut st = self.extras.lock();
+                    if st.turn_seq == seq {
+                        st.pending = st.pending.saturating_sub(1);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if notify {
+                    self.extras_wake.notify_one();
+                }
+                return Err(e);
+            }
+        };
         tokio::spawn(async move {
-            let res = match sent {
-                Ok(reply) => reply.await,
-                Err(e) => Err(e),
-            };
+            let res = reply.await;
             let outcome = match res {
                 Ok(v) => me.reply_outcome(&v),
                 Err(_) if me.ctx.cancel_was_requested() => TurnOutcome::Cancelled,
@@ -1516,7 +1535,10 @@ pub async fn one_shot_prompt(
 /// Kvistcode's note to the agent (see `guidance`), appended to its own system prompt, for agents that
 /// advertise `sessionCapabilities.systemPrompt`; others never see the field.
 fn system_prompt(caps: &Value, guidance: &str) -> Option<Value> {
-    caps["sessionCapabilities"].get("systemPrompt")?;
+    let cap = caps["sessionCapabilities"].get("systemPrompt")?;
+    if cap.is_null() || cap == &Value::Bool(false) {
+        return None;
+    }
     Some(json!({
         "mode": "append",
         "content": [{ "type": "text", "text": guidance }],
@@ -1824,11 +1846,13 @@ fn apply_subagent_fields(
     }) {
         sa.effort = Some(effort.to_string());
     }
-    // Background launch flag across conventions (Claude `run_in_background`, ACP `background`/`async`).
+    // Background launch flag across conventions (Claude `run_in_background`, ACP `background`/`async`,
+    // and tools that always launch asynchronously like Antigravity `invoke_subagent` and `swarm add`).
     if input["run_in_background"].as_bool() == Some(true)
         || input["background"].as_bool() == Some(true)
         || input["async"].as_bool() == Some(true)
         || meta_sub["background"].as_bool() == Some(true)
+        || matches!(lower.as_str(), "invoke_subagent" | "swarm")
     {
         sa.background = true;
     }
@@ -1894,8 +1918,11 @@ fn apply_tool_fields(b: &mut ItemBody, u: &Value) {
         collect_diffs(&u["content"], diffs);
         let text: Vec<String> = content
             .iter()
-            .filter(|c| c["type"] == "content")
-            .filter_map(|c| content_text(&c["content"]))
+            .filter_map(|c| match c["type"].as_str() {
+                Some("content") => content_text(&c["content"]),
+                Some("text") => content_text(c),
+                _ => None,
+            })
             .collect();
         if !text.is_empty() {
             *output = text.join("\n");
@@ -1912,7 +1939,12 @@ fn apply_tool_fields(b: &mut ItemBody, u: &Value) {
                     .and_then(Value::as_str)
                 {
                     *output = s.to_string();
-                } else if subagent.is_some() && o.contains_key("conversationId") {
+                } else if subagent.is_some()
+                    && (o.contains_key("conversationId")
+                        || o.contains_key("agentId")
+                        || o.contains_key("taskId")
+                        || o.contains_key("task_id"))
+                {
                     *output = Value::Object(o.clone()).to_string();
                 }
             }
@@ -2460,19 +2492,45 @@ mod subagent_tests {
         assert_eq!(sa.prompt.as_deref(), Some("Inspect all providers"));
         // "inherit" leaves model unset so the UI shows "inherits <parent model>".
         assert_eq!(sa.model, None);
-        assert!(!sa.background);
+        // Antigravity's `invoke_subagent` always runs in the background right from launch.
+        assert!(sa.background);
 
-        // Completing with an async conversationId stub marks it running in the background.
+        // Completing with prose wrapping a conversationId stub (or empty output) keeps it background.
         apply_tool_fields(
             &mut parent,
             &json!({
                 "sessionUpdate": "tool_call_update",
                 "toolCallId": "call_sub_1",
                 "status": "completed",
-                "rawOutput": { "conversationId": "conv-abc-123" }
+                "content": [{
+                    "type": "text",
+                    "text": "Created the following subagent:\n{\"conversationId\": \"conv-abc-123\"}\nThe subagent will send you a message when it has completed its task."
+                }]
             }),
         );
         assert!(sub(&parent).unwrap().background);
+        assert!(matches!(
+            &parent,
+            ItemBody::ToolCall { output, .. } if output.contains("conv-abc-123")
+        ));
+
+        // A generic subagent tool that returns prose-wrapped conversationId also adopts background.
+        let mut generic = blank_tool();
+        apply_tool_fields(
+            &mut generic,
+            &json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call_gen_1",
+                "title": "subagent",
+                "status": "completed",
+                "rawInput": { "role": "auditor", "prompt": "Check code" },
+                "content": [{
+                    "type": "text",
+                    "text": "Created the following subagent:\n{\n  \"conversationId\": \"conv-xyz\"\n}\nThe subagent will send you a message when it has completed its task."
+                }]
+            }),
+        );
+        assert!(sub(&generic).unwrap().background);
 
         // Child tool calls nest via top-level or `_meta` parentToolCallId.
         let mut child = blank_tool();

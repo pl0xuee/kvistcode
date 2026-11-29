@@ -190,8 +190,13 @@ pub fn current_exe() -> Option<PathBuf> {
 
 /// Whether this user may replace `exe`; `Err` says what to do instead.
 pub fn can_replace(exe: &Path) -> Result<(), String> {
+    static PROBE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let dir = exe.parent().ok_or("unknown install folder")?;
-    let probe = dir.join(format!(".kvistcode-server.probe-{}", std::process::id()));
+    let seq = PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = dir.join(format!(
+        ".kvistcode-server.probe-{}-{seq}",
+        std::process::id()
+    ));
     match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -389,6 +394,10 @@ impl Updater {
             }
             s.phase = Phase::Checking;
         }
+        self.finish_check_blocking()
+    }
+
+    fn finish_check_blocking(&self) -> bool {
         let found = latest();
         let mut s = self.state.lock();
         s.phase = Phase::Idle;
@@ -430,6 +439,10 @@ impl Updater {
             s.phase = Phase::Downloading;
             s.error = None;
         }
+        self.finish_install_blocking(now)
+    }
+
+    fn finish_install_blocking(self: &Arc<Self>, now: bool) -> Result<Option<String>, String> {
         let exe = self.exe.clone().unwrap_or_default();
         let result = latest().and_then(|rel| match rel {
             None => Ok(None),
@@ -474,6 +487,9 @@ impl Updater {
         }
         self.state.lock().phase = Phase::Restarting;
         info!("restarting into the new version");
+        // Give any in-flight CLI (`admin.sock`) or HTTP response a moment to flush
+        // before the server shuts down and `exec()`s the new binary.
+        std::thread::sleep(Duration::from_millis(250));
         self.restart.notify_one();
     }
 
@@ -523,30 +539,38 @@ impl kvistcode_remote::ServerUpdate for WebHandle {
     }
 
     fn check(&self) {
+        {
+            let mut s = self.0.state.lock();
+            if s.phase != Phase::Idle {
+                return;
+            }
+            s.phase = Phase::Checking;
+        }
         let me = self.0.clone();
         std::thread::spawn(move || {
-            me.check_blocking();
+            me.finish_check_blocking();
         });
     }
 
     fn install(&self, now: bool) -> Result<(), String> {
         {
-            let s = self.0.state.lock();
+            let mut s = self.0.state.lock();
             if matches!(s.phase, Phase::Waiting | Phase::Restarting) {
-                drop(s);
-                self.0.install_blocking(now)?;
+                s.now |= now;
                 return Ok(());
             }
             if matches!(s.phase, Phase::Checking | Phase::Downloading) {
                 return Err("An update is already being checked or downloaded.".into());
             }
-        }
-        if let Some(problem) = self.0.replace_problem() {
-            return Err(problem);
+            if let Some(problem) = self.0.replace_problem() {
+                return Err(problem);
+            }
+            s.phase = Phase::Downloading;
+            s.error = None;
         }
         let me = self.0.clone();
         std::thread::spawn(move || {
-            let _ = me.install_blocking(now);
+            let _ = me.finish_install_blocking(now);
         });
         Ok(())
     }
@@ -676,6 +700,27 @@ mod tests {
         assert!(install(&exe, b"garbage", "9.9.9").is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old");
         assert!(!dir.join(".kvistcode-server.new").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_can_replace_probes_do_not_collide() {
+        let dir = scratch("probe-race");
+        let exe = dir.join("kvistcode-server");
+        std::fs::write(&exe, "bin").unwrap();
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let exe = exe.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..25 {
+                        can_replace(&exe).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

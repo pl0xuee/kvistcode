@@ -122,10 +122,11 @@ export function ProjectSandbox({ project }: { project: string }) {
         if (normProject(k) !== key) nextMap[k] = v;
       }
       if (!isDefault) nextMap[key] = draft;
-      const updated = await attempt("Couldn't save sandbox settings", () =>
-        api.updateSettings({ ...settings, projectSandboxes: nextMap }),
-      );
-      if (updated) {
+      const ok = await attempt("Couldn't save sandbox settings", async () => {
+        await useApp.getState().patchSettings({ projectSandboxes: nextMap });
+        return true;
+      });
+      if (ok) {
         toast.success("Sandbox settings saved");
       }
     } finally {

@@ -1312,9 +1312,10 @@ pub async fn update_settings(
     let saved = core
         .update_settings(move |current| {
             settings.recent_projects = std::mem::take(&mut current.recent_projects);
-            // Likewise remembered composer choices, which the UI only edits through
-            // `clear_config_defaults`.
+            // Likewise remembered composer choices and repo worktree-hook trust, which
+            // the UI only edits through dedicated backend commands.
             settings.config_defaults = std::mem::take(&mut current.config_defaults);
+            settings.trusted_worktree_hooks = std::mem::take(&mut current.trusted_worktree_hooks);
             *current = settings;
         })
         .map_err(err)?;

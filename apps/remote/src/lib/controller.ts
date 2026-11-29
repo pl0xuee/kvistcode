@@ -26,6 +26,7 @@ import {
   type Backend,
   type CommitOptions,
 } from "./api";
+import { resetServerUpdate } from "./serverUpdate";
 import {
   adoptValidatedToken,
   clearPairing,
@@ -349,6 +350,7 @@ async function connect(ref: TokenRef, quiet = false) {
 
 function disconnect() {
   generation++;
+  eventQueue.length = 0;
   connection?.stop();
   connection = null;
   backend = null;
@@ -430,11 +432,19 @@ function onUnauthorized() {
 function resetData() {
   const { toasts } = getState();
   setState({ ...initialState, toasts: toasts.filter((t) => !t.agentId) });
+  eventQueue.length = 0;
+  for (const d of deferredAnswers.values()) clearTimeout(d.timer);
+  deferredAnswers.clear();
+  if (permsTimer) {
+    clearTimeout(permsTimer);
+    permsTimer = null;
+  }
   itemsInFlight.clear();
   itemBuffers.clear();
   for (const t of refetchTimers.values()) clearTimeout(t);
   refetchTimers.clear();
   lru.length = 0;
+  resetServerUpdate();
 }
 
 export function handleAuthError(e: unknown): boolean {

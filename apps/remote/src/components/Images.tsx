@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
-import { useOverlay } from "@/lib/overlay";
+import { useBodyScrollLock, useOverlay } from "@/lib/overlay";
 import type { Attachment } from "@/lib/types";
 import { Icon } from "./Icon";
 
@@ -92,13 +92,7 @@ function Lightbox({
   const go = (d: number) => onIndex((index + d + count) % count);
 
   useOverlay(true, onClose, root);
-  useEffect(() => {
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
-  }, []);
+  useBodyScrollLock(true);
 
   return createPortal(
     <div

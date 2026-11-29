@@ -48,10 +48,15 @@ export function isSubagentLive(status: Agent["status"]): boolean {
  * Whether a launcher runs in the background: flagged by the request, or reported by the result
  * ("Async agent launched"), which is all a custom agent that always runs that way shows.
  */
+const ASYNC_LAUNCH_RE =
+  /^(?:async agent launched|launched |sub-?agent launched|created the following subagent)|running in the background|launched in (?:the )?background|runs in the background|will send you a message when it/i;
+
 export function isBackgroundLaunch(it: ToolCallItem): boolean {
   const sa = it.subagent;
   if (!sa || sa.control || sa.workflow) return !!sa?.background;
-  return !!sa.background || (it.output ?? "").startsWith("Async agent launched");
+  if (sa.background) return true;
+  const out = (it.output ?? "").trim();
+  return ASYNC_LAUNCH_RE.test(out) || (out.length <= 2048 && /"conversationId"\s*:/.test(out));
 }
 
 export function hasBackgroundSubagent(items: TimelineItem[] | undefined): boolean {

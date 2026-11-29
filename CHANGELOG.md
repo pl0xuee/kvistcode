@@ -5,6 +5,18 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v0.9.1 — 2026-11-28
+
+Fixes Codex MCP tool approvals and a sweep of desktop, security, and headless server bugs.
+
+- Codex MCP tool approvals: Kvistcode now shows an approval card with the server name, tool name, arguments, and session/always options instead of silently declining MCP tool calls (and auto-allows them once in Auto mode). Codex `/btw` side-chats also decline interactive requests cleanly.
+- Sub-agent status: Gemini/Antigravity (`invoke_subagent`), swarm, Codex (`spawnAgent`), and other background sub-agents now stay shown as running while they work instead of immediately showing a green Done checkmark at launch.
+- Settings and accounts: switching from API key to OpenCode in Add account no longer crashes the window; saving project sandbox, worktree hook, auto-review, or preferred editor settings now updates the app state immediately and no longer overwrites repository hook trust decisions.
+- Review, questions, board, and shortcuts: auto-review findings now appear inline under diff lines in Review; keyboard shortcuts work on expanded question cards; Fork no longer shows a duplicate Local option; opening a project's board switches immediately even when Board is already open; resetting a shortcut checks for conflicts; and single-key shortcuts no longer act behind confirmation dialogs.
+- Files tab and workspace safety: rapidly switching files in the Files tab no longer shows stale file contents, symlinks and `.GIT` paths cannot bypass the `.git` guard, and large non-UTF-8 files are properly detected as binary.
+- Security and core stability: Docker sandboxes pass environment variables without exposing API keys in process arguments, guard normalized root paths, and skip missing host folders; open terminals no longer leak their master descriptor to child processes; Local MCP checks authentication before parsing requests; Gemini `/usage` parsing no longer panics on non-ASCII progress bars; concurrent usage updates and file-backed secret saves no longer race; and failed ACP queued prompts no longer duplicate in the timeline.
+- Headless server and web app: self-updates no longer race on concurrent writability checks or drop progress polling, `--update` lets its reply flush before restarting, nested or sequential sheets no longer lock page scrolling, clicking a search result for the open conversation scrolls to it cleanly under the header, initial load errors show a Retry button in the wide layout, and unpairing clears queued events and pending undo timers.
+
 ## v0.9.0 — 2026-11-25
 
 Run Kvistcode without a window on a server and drive it from any browser, plus a more accurate sub-agent count and Projects as the default sidebar view.

@@ -616,8 +616,9 @@ fn extract_percent(s: &str) -> Option<f64> {
     let idx = s.find('%')?;
     let before = s[..idx].trim_end();
     let start = before
-        .rfind(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .map_or(0, |i| i + 1);
+        .char_indices()
+        .rfind(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
+        .map_or(0, |(i, c)| i + c.len_utf8());
     let num = before[start..].parse::<f64>().ok()?;
     (0.0..=100.0).contains(&num).then_some(num)
 }
@@ -848,5 +849,13 @@ mod tests {
         let s = usage.secondary.expect("secondary weekly");
         assert!((s.used_percent - 35.0).abs() < 1e-6);
         assert_eq!(s.window_mins, Some(10080));
+    }
+
+    #[test]
+    fn extract_percent_handles_multibyte_utf8_prefix() {
+        assert_eq!(extract_percent("████████░░80%"), Some(80.0));
+        assert_eq!(extract_percent("•42.5%"), Some(42.5));
+        assert_eq!(extract_percent("—100%"), Some(100.0));
+        assert_eq!(extract_percent("│0%"), Some(0.0));
     }
 }

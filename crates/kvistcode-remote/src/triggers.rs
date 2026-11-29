@@ -69,6 +69,8 @@ pub struct Engine {
     /// Set by a rate-limit answer during the current round.
     limited: Mutex<bool>,
     listener: Mutex<Listener>,
+    /// Serializes `apply_listener` across `.await` so rebinding waits for the old socket.
+    listener_apply: tokio::sync::Mutex<()>,
 }
 
 static ENGINE: OnceLock<Arc<Engine>> = OnceLock::new();
@@ -103,6 +105,7 @@ impl Engine {
             poll_failed: Mutex::default(),
             limited: Mutex::new(false),
             listener: Mutex::default(),
+            listener_apply: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -311,17 +314,23 @@ impl Engine {
 
     /// Brings the listener in line with the saved switch and port.
     pub async fn apply_listener(self: &Arc<Self>) -> anyhow::Result<()> {
+        let _one = self.listener_apply.lock().await;
         let (enabled, port) = self.store.webhook_config();
-        {
+        let old = {
             let mut l = self.listener.lock();
-            if let Some(task) = l.task.take() {
+            let old = l.task.take();
+            if let Some(task) = &old {
                 task.abort();
             }
             l.port = None;
             l.error = None;
-            if !enabled {
-                return Ok(());
-            }
+            old
+        };
+        if let Some(task) = old {
+            let _ = task.await;
+        }
+        if !enabled {
+            return Ok(());
         }
         // Loopback only: the sender reaches it through a tunnel the user sets up.
         let bound = tokio::net::TcpListener::bind(("127.0.0.1", port)).await;

@@ -146,7 +146,10 @@ export function AddAccountDialog({
                 aria-label="Provider"
                 className="w-full"
                 value={provider}
-                onChange={setProvider}
+                onChange={(p) => {
+                  setProvider(p);
+                  if (p === "opencode") setAuth("oauth");
+                }}
                 options={PROVIDER_ORDER.map((p) => ({
                   value: p,
                   label: (
@@ -214,7 +217,7 @@ export function AddAccountDialog({
                   </div>
                 </div>
 
-                {auth === "api_key" ? (
+                {auth === "api_key" && provider !== "opencode" ? (
                   <div>
                     <Label htmlFor="add-acc-key">{KEY_HINT[provider as KeyProvider].env}</Label>
                     <div className="relative">

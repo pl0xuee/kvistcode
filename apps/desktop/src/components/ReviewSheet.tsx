@@ -505,7 +505,8 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
         let sig = ed?.key === key ? `e:${ed.commentId ?? "new"};` : "";
         for (const c of cs)
           if (anchorKey(c) === key) sig += `${c.id}:${c.text}:${live.current.outdatedIds.has(c.id) ? 1 : 0};`;
-        const [p, side, lineStr] = key.split("\u0000");
+        const [p, sideLine] = key.split("\u0000");
+        const [side, lineStr] = (sideLine ?? "").split(":");
         if (side === "new") {
           const ln = Number(lineStr);
           for (const f of af) {

@@ -73,7 +73,7 @@ export function ShortcutsEditor({ settings }: { settings: Settings }) {
                     aria-label={`Reset ${s.label} to ${SHORTCUTS.find((d) => d.id === s.id)?.default}`}
                     onClick={() => {
                       setWarning(null);
-                      set(s.id, s.default);
+                      change(s.id, s.default);
                     }}
                   >
                     <RotateCcw /> Reset

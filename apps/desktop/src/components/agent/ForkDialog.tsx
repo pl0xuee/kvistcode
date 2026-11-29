@@ -118,7 +118,7 @@ export function ForkDialog() {
               onChange={chooseAgent}
               className="w-full max-w-full overflow-x-auto"
               options={[
-                ...PROVIDER_ORDER.map((p) => ({
+                ...PROVIDER_ORDER.filter((p) => p !== "local" || hasLocal).map((p) => ({
                   value: p as string,
                   label: (
                     <>
@@ -127,19 +127,6 @@ export function ForkDialog() {
                     </>
                   ),
                 })),
-                ...(hasLocal
-                  ? [
-                      {
-                        value: "local",
-                        label: (
-                          <>
-                            <ProviderGlyph provider="local" size="xs" />
-                            {PROVIDERS.local.short}
-                          </>
-                        ),
-                      },
-                    ]
-                  : []),
                 ...enabledCustom.map((c) => ({
                   value: `custom:${c.id}`,
                   label: (

@@ -179,11 +179,22 @@ impl Core {
         }
 
         let state = running_state(&resolved);
+        let mut already_running = false;
         self.update_agent(agent_id, |a| {
+            if a.worktree_setup
+                .as_ref()
+                .is_some_and(|s| s.status == WorktreeSetupStatus::Running)
+            {
+                already_running = true;
+                return;
+            }
             a.status = AgentStatus::Starting;
             a.worktree_setup = Some(state.clone());
             a.last_activity_at = now_ms();
         })?;
+        if already_running {
+            bail!("Worktree setup is already running");
+        }
         self.spawn_worktree_setup(agent_id.to_string(), resolved);
         self.agent(agent_id)
     }
@@ -212,20 +223,42 @@ impl Core {
                 error: None,
                 output: None,
             };
+            let mut already_running = false;
             self.update_agent(agent_id, |a| {
+                if a.worktree_setup
+                    .as_ref()
+                    .is_some_and(|s| s.status == WorktreeSetupStatus::Running)
+                {
+                    already_running = true;
+                    return;
+                }
                 a.status = AgentStatus::Idle;
                 a.worktree_setup = Some(state.clone());
                 a.last_activity_at = now_ms();
             })?;
+            if already_running {
+                bail!("Worktree setup is already running");
+            }
             return self.agent(agent_id);
         }
 
         let state = running_state(&resolved);
+        let mut already_running = false;
         self.update_agent(agent_id, |a| {
+            if a.worktree_setup
+                .as_ref()
+                .is_some_and(|s| s.status == WorktreeSetupStatus::Running)
+            {
+                already_running = true;
+                return;
+            }
             a.status = AgentStatus::Starting;
             a.worktree_setup = Some(state.clone());
             a.last_activity_at = now_ms();
         })?;
+        if already_running {
+            bail!("Worktree setup is already running");
+        }
         self.spawn_worktree_setup(agent_id.to_string(), resolved);
         self.agent(agent_id)
     }

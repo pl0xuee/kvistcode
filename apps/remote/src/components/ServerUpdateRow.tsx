@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui";
 import { plural, relativeTimeLong } from "@/lib/format";
-import { checkServerUpdate, installServerUpdate, isReconnecting, refreshServerUpdate, useServerUpdate } from "@/lib/serverUpdate";
+import { safeHref } from "@/lib/markdown";
+import { checkServerUpdate, installServerUpdate, refreshServerUpdate, useServerReconnecting, useServerUpdate } from "@/lib/serverUpdate";
 
 /**
  * "Updates" in the headless server's settings: the version, whether a newer one is out, and one button to
@@ -10,13 +11,14 @@ import { checkServerUpdate, installServerUpdate, isReconnecting, refreshServerUp
  */
 export function ServerUpdateRow() {
   const u = useServerUpdate();
+  const reconnecting = useServerReconnecting();
   useEffect(() => {
     void refreshServerUpdate();
   }, []);
   if (!u) return null;
 
-  const reconnecting = isReconnecting();
   const latest = u.latest?.version;
+  const notesHref = u.latest?.url ? safeHref(u.latest.url) : null;
   let line: string;
   if (reconnecting || u.phase === "restarting") line = `Restarting into ${u.installed ?? latest ?? "the new version"}… this page reconnects by itself.`;
   else if (u.phase === "waiting") line = `${u.installed} is installed. Restarts when ${plural(u.waitingOn, "agent")} ${u.waitingOn === 1 ? "finishes" : "finish"}.`;
@@ -53,8 +55,8 @@ export function ServerUpdateRow() {
             Check now
           </Button>
         )}
-        {latest && u.latest?.url && !busy && (
-          <a href={u.latest.url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center px-1 text-[13px] text-muted underline underline-offset-2">
+        {latest && notesHref && !busy && (
+          <a href={notesHref} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center px-1 text-[13px] text-muted underline underline-offset-2">
             What's new
           </a>
         )}

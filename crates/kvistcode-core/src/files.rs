@@ -483,7 +483,9 @@ fn normalize_rel_path(rel_path: &str) -> anyhow::Result<String> {
             | std::path::Component::Prefix(_) => {
                 anyhow::bail!("File path must stay inside the workspace folder");
             }
-            std::path::Component::Normal(seg) if seg == ".git" => {
+            std::path::Component::Normal(seg)
+                if seg.to_string_lossy().eq_ignore_ascii_case(".git") =>
+            {
                 anyhow::bail!("Files inside .git cannot be opened here");
             }
             _ => {}
@@ -499,8 +501,13 @@ fn resolve_contained(root: &Path, rel_path: &str) -> anyhow::Result<(String, Pat
     let full = canon_root.join(&norm);
     let canon_file =
         std::fs::canonicalize(&full).map_err(|_| anyhow::anyhow!("File not found: {norm}"))?;
-    if !canon_file.starts_with(&canon_root) {
+    let Ok(canon_rel) = canon_file.strip_prefix(&canon_root) else {
         anyhow::bail!("File path points outside the workspace folder");
+    };
+    if canon_rel.components().any(|c| {
+        matches!(c, std::path::Component::Normal(seg) if seg.to_string_lossy().eq_ignore_ascii_case(".git"))
+    }) {
+        anyhow::bail!("Files inside .git cannot be opened here");
     }
     Ok((norm, canon_file))
 }
@@ -546,8 +553,9 @@ pub fn read_workspace_file(root: &Path, rel_path: &str) -> anyhow::Result<Worksp
     let content = match String::from_utf8(buf) {
         Ok(s) => s,
         Err(e) => {
-            if truncated {
-                // Truncating mid-UTF8 sequence on a large text file: trim trailing incomplete sequence.
+            // Only trim a trailing incomplete UTF-8 sequence caused by the byte cap;
+            // an invalid byte sequence (`error_len().is_some()`) means the file is binary.
+            if truncated && e.utf8_error().error_len().is_none() {
                 let valid = e.utf8_error().valid_up_to();
                 let bytes = e.into_bytes();
                 if valid == 0 {
@@ -791,17 +799,25 @@ mod tests {
         assert!(bin.binary);
         assert!(save_workspace_file(&dir, "bin.dat", "text", None).is_err());
 
-        // Traversal and .git are refused.
+        // Traversal and .git (any case) are refused.
         assert!(read_workspace_file(&dir, "../outside.txt").is_err());
         assert!(read_workspace_file(&dir, ".git/config").is_err());
+        assert!(read_workspace_file(&dir, ".GIT/config").is_err());
         assert!(read_workspace_file(&dir, "/etc/passwd").is_err());
+
+        // Large (>512 KB) non-UTF-8 files without NUL bytes are still classified as binary.
+        let mut big_latin1 = vec![b'a'; (MAX_WORKSPACE_FILE_BYTES as usize) + 64];
+        big_latin1[100] = 0xFF;
+        std::fs::write(dir.join("big-latin1.dat"), &big_latin1).unwrap();
+        let big = read_workspace_file(&dir, "big-latin1.dat").unwrap();
+        assert!(big.binary);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
     #[test]
-    fn workspace_file_refuses_escaping_symlink() {
+    fn workspace_file_refuses_escaping_and_git_symlinks() {
         use std::os::unix::fs::symlink;
         let outside = crate::testutil::scratch("ws-outside");
         let dir = crate::testutil::scratch("ws-sym");
@@ -809,8 +825,14 @@ mod tests {
         std::fs::write(&secret, "nope").unwrap();
         symlink(&secret, dir.join("link.txt")).unwrap();
 
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();
+        symlink(dir.join(".git/config"), dir.join("git-link.txt")).unwrap();
+
         assert!(read_workspace_file(&dir, "link.txt").is_err());
         assert!(save_workspace_file(&dir, "link.txt", "x", None).is_err());
+        assert!(read_workspace_file(&dir, "git-link.txt").is_err());
+        assert!(save_workspace_file(&dir, "git-link.txt", "x", None).is_err());
 
         let _ = std::fs::remove_dir_all(&outside);
         let _ = std::fs::remove_dir_all(&dir);

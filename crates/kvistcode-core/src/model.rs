@@ -861,17 +861,32 @@ pub fn is_async_launch_output(output: &str) -> bool {
     if lower.starts_with("launched ")
         || lower.starts_with("subagent launched")
         || lower.starts_with("sub-agent launched")
+        || lower.starts_with("created the following subagent")
         || lower.contains("running in the background")
         || lower.contains("launched in background")
+        || lower.contains("launched in the background")
         || lower.contains("runs in the background")
+        || lower.contains("will send you a message when it")
     {
         return true;
     }
-    // Antigravity's `invoke_subagent` returns a short launch payload naming `conversationId`.
-    if trimmed.len() <= 512 && trimmed.contains("conversationId") {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            if v.get("conversationId").and_then(|x| x.as_str()).is_some() {
-                return true;
+    // Antigravity's `invoke_subagent` returns a short launch payload naming `conversationId`
+    // (either bare JSON or prose wrapping a JSON object).
+    if trimmed.len() <= 2048 && trimmed.contains("conversationId") {
+        let candidate = if trimmed.starts_with('{') {
+            Some(trimmed)
+        } else {
+            trimmed
+                .find('{')
+                .zip(trimmed.rfind('}'))
+                .filter(|(s, e)| s < e)
+                .map(|(s, e)| &trimmed[s..=e])
+        };
+        if let Some(json_str) = candidate {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json_str) {
+                if v.get("conversationId").and_then(|x| x.as_str()).is_some() {
+                    return true;
+                }
             }
         }
     }

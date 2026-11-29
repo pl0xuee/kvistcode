@@ -233,7 +233,7 @@ fn http_call(
             .filter(|m| m.get("id") == Some(&id))
     }
     .ok_or_else(|| anyhow!("The server didn't answer"))?;
-    if let Some(err) = reply.get("error") {
+    if let Some(err) = reply.get("error").filter(|e| !e.is_null()) {
         bail!(
             "{}",
             err["message"]

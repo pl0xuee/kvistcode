@@ -1,16 +1,27 @@
 import { AppMark } from "@/components/Icon";
 import { Button } from "@/components/ui";
+import { retryState } from "@/lib/controller";
 import { plural } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { useTriage } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
+import { ErrorState } from "@/screens/States";
 
 /** The wide layout's right side before an agent is picked. */
 export function DesktopHome() {
   const owner = useStore((s) => s.session?.scope === "owner");
   const offline = useStore((s) => s.connection === "offline");
+  const stateStatus = useStore((s) => s.stateStatus);
+  const stateError = useStore((s) => s.stateError);
   const count = useStore((s) => Object.values(s.agents).filter((a) => !a.archived).length);
   const triage = useTriage();
+  if (stateStatus === "error" && count === 0) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center px-8">
+        <ErrorState title="Couldn't load your agents" body={stateError} onRetry={retryState} />
+      </main>
+    );
+  }
   return (
     <main className="flex min-h-dvh items-center justify-center px-8">
       <div className="animate-enter flex max-w-[380px] flex-col items-center text-center">

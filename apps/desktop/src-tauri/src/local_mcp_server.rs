@@ -405,11 +405,26 @@ impl IntoResponse for HttpRejection {
 async fn handle_mcp_post(
     State(state): State<RouteState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    raw: axum::body::Bytes,
 ) -> Response {
+    // Authenticate and check Host/Origin before parsing JSON.
     if let Err(rej) = state.server.verify_request(state.bound_port, &headers) {
         return rej.into_response();
     }
+    let body: Value = match serde_json::from_slice(&raw) {
+        Ok(v) => v,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": null,
+                    "error": { "code": -32700, "message": "Invalid JSON payload" }
+                })),
+            )
+                .into_response();
+        }
+    };
     let settings = state
         .server
         .core

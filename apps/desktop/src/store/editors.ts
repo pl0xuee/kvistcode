@@ -55,7 +55,7 @@ export async function rememberPreferredEditor(editorId: string | null): Promise<
   const settings = useApp.getState().settings;
   if (!settings || (settings.preferredEditor ?? null) === editorId) return;
   await attempt("Couldn't save preferred editor", () =>
-    api.updateSettings({ ...settings, preferredEditor: editorId }),
+    useApp.getState().patchSettings({ preferredEditor: editorId }),
   );
 }
 

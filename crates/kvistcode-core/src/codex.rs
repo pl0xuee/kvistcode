@@ -25,6 +25,8 @@ enum PermKind {
     Permissions(Value),
     /// Legacy `execCommandApproval` / `applyPatchApproval` (`ReviewDecision`).
     Legacy,
+    /// `mcpServer/elicitation/request` with `_meta.codex_approval_kind = "mcp_tool_call"`.
+    McpElicitation,
 }
 
 impl PermKind {
@@ -44,6 +46,21 @@ impl PermKind {
                     json!({ "decision": { "denied": { "rejection": "The user declined this request." } } })
                 }
                 _ => json!({ "decision": "abort" }),
+            },
+            PermKind::McpElicitation => match option_id {
+                "accept" => json!({ "action": "accept", "content": {} }),
+                "acceptForSession" => json!({
+                    "action": "accept",
+                    "content": {},
+                    "_meta": { "persist": "session" },
+                }),
+                "acceptAlways" => json!({
+                    "action": "accept",
+                    "content": {},
+                    "_meta": { "persist": "always" },
+                }),
+                "decline" => json!({ "action": "decline", "content": null }),
+                _ => json!({ "action": "cancel", "content": null }),
             },
         }
     }
@@ -1062,6 +1079,14 @@ impl CodexDriver {
                     .chain(item["agentThreadId"].as_str())
                     .map(str::to_string)
                     .collect();
+                // A `spawnAgent`/`resumeAgent` call completing only means the thread exists;
+                // until `agentsStates` reports a terminal state (or the turn ends), treat it as running.
+                if matches!(tool, "spawnAgent" | "resumeAgent") {
+                    let mut running = self.sub_running.lock();
+                    for t in &owned {
+                        running.entry(t.clone()).or_insert(true);
+                    }
+                }
                 let still_running = !control && self.any_running(&owned);
                 let result_text = collect_sub_agent_messages(&item["agentsStates"], &owned);
                 ctx.tool_call(id, |b| {
@@ -1487,6 +1512,26 @@ impl CodexDriver {
                 RequestReply::Deferred
             }
             "mcpServer/elicitation/request" => {
+                let meta = &p["_meta"];
+                // Codex sends MCP tool call approvals as form elicitations with an empty
+                // schema and `_meta.codex_approval_kind = "mcp_tool_call"`. Handle them as
+                // permission requests before inspecting form fields.
+                if meta["codex_approval_kind"].as_str() == Some("mcp_tool_call")
+                    && p["mode"].as_str().is_none_or(|m| m == "form")
+                {
+                    let title = mcp_approval_title(p, meta);
+                    let args = mcp_approval_args(meta);
+                    let opts = mcp_approval_options(meta);
+                    return self.ask(
+                        rpc_id,
+                        PermKind::McpElicitation,
+                        title,
+                        Some(ToolKind::Other),
+                        args,
+                        Vec::new(),
+                        opts,
+                    );
+                }
                 let server = p["serverName"].as_str().map(str::to_string);
                 let schema = p["requestedSchema"].clone();
                 let fields = crate::questions::fields_from_schema(&schema);
@@ -2074,6 +2119,119 @@ fn auth_hint(e: anyhow::Error) -> anyhow::Error {
     }
 }
 
+/// Card title for a Codex MCP tool call approval (`_meta.codex_approval_kind = "mcp_tool_call"`).
+fn mcp_approval_title(p: &Value, meta: &Value) -> String {
+    fn non_empty(v: &Value) -> Option<&str> {
+        v.as_str().map(str::trim).filter(|s| !s.is_empty())
+    }
+    let server = non_empty(&meta["connector_name"]).or_else(|| non_empty(&p["serverName"]));
+    let tool = non_empty(&meta["tool_name"]).or_else(|| non_empty(&meta["tool_title"]));
+    let message = non_empty(&p["message"]);
+    match (server, tool) {
+        (Some(s), Some(t)) => format!("Run {s} \u{b7} {t}"),
+        (None, Some(t)) => format!("Run {t}"),
+        // Older Codex versions (e.g. 0.166.0) omit `tool_name`; `message` carries the full prompt.
+        _ => message
+            .map(str::to_string)
+            .or_else(|| server.map(|s| format!("Run a tool on {s}")))
+            .unwrap_or_else(|| "Run an MCP tool".into()),
+    }
+}
+
+/// Formatted MCP tool arguments from `_meta.tool_params_display` or `_meta.tool_params`,
+/// omitted when the tool was called with no arguments.
+fn mcp_approval_args(meta: &Value) -> Option<String> {
+    let from_display = meta["tool_params_display"]
+        .as_array()
+        .filter(|a| !a.is_empty())
+        .and_then(|items| {
+            let mut map = serde_json::Map::new();
+            for item in items {
+                let key = item["display_name"]
+                    .as_str()
+                    .or_else(|| item["name"].as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                if let Some(k) = key {
+                    map.insert(k.to_string(), item["value"].clone());
+                }
+            }
+            (!map.is_empty()).then_some(Value::Object(map))
+        });
+    let value = from_display.or_else(|| match &meta["tool_params"] {
+        Value::Null => None,
+        Value::Object(map) if map.is_empty() => None,
+        Value::Array(arr) if arr.is_empty() => None,
+        other => Some(other.clone()),
+    });
+    value
+        .and_then(|v| serde_json::to_string_pretty(&v).ok())
+        .map(|s| {
+            let redacted = crate::redact::redact_secrets(&s).into_owned();
+            const MAX_ARGS_CHARS: usize = 4096;
+            if redacted.chars().count() > MAX_ARGS_CHARS {
+                format!(
+                    "{}\n\u{2026}",
+                    redacted.chars().take(MAX_ARGS_CHARS).collect::<String>()
+                )
+            } else {
+                redacted
+            }
+        })
+}
+
+/// Permission choices for a Codex MCP tool approval, matching the `_meta.persist` scopes
+/// Codex advertised (`"session"`, `"always"`, or an array of them).
+fn mcp_approval_options(meta: &Value) -> Vec<PermissionOption> {
+    let mut allow_session = false;
+    let mut allow_always = false;
+    match &meta["persist"] {
+        Value::String(s) => {
+            allow_session |= s == "session";
+            allow_always |= s == "always";
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    allow_session |= s == "session";
+                    allow_always |= s == "always";
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut opts = vec![PermissionOption {
+        id: "accept".into(),
+        name: "Allow".into(),
+        kind: PermissionOptionKind::AllowOnce,
+    }];
+    if allow_session {
+        opts.push(PermissionOption {
+            id: "acceptForSession".into(),
+            name: "Allow for this session".into(),
+            kind: PermissionOptionKind::AllowAlways,
+        });
+    }
+    if allow_always {
+        opts.push(PermissionOption {
+            id: "acceptAlways".into(),
+            name: "Always allow".into(),
+            kind: PermissionOptionKind::AllowAlways,
+        });
+    }
+    opts.push(PermissionOption {
+        id: "decline".into(),
+        name: "Deny".into(),
+        kind: PermissionOptionKind::RejectOnce,
+    });
+    opts.push(PermissionOption {
+        id: "cancel".into(),
+        name: "Deny and stop".into(),
+        kind: PermissionOptionKind::RejectAlways,
+    });
+    opts
+}
+
 /// Card title for an `item/permissions/requestApproval` (network / file access).
 fn describe_permissions(p: &Value, reason: Option<&str>) -> String {
     let mut wants = Vec::new();
@@ -2222,5 +2380,113 @@ mod subagent_state_tests {
         let u2 = parse_codex_rate_limits(&legacy).expect("legacy");
         assert!((u2.primary.unwrap().used_percent - 25.0).abs() < 1e-6);
         assert!(u2.secondary.is_none());
+    }
+
+    #[test]
+    fn mcp_elicitation_approval_responses_match_codex_protocol() {
+        let kind = PermKind::McpElicitation;
+        assert_eq!(
+            kind.response("accept"),
+            json!({ "action": "accept", "content": {} })
+        );
+        assert_eq!(
+            kind.response("acceptForSession"),
+            json!({ "action": "accept", "content": {}, "_meta": { "persist": "session" } })
+        );
+        assert_eq!(
+            kind.response("acceptAlways"),
+            json!({ "action": "accept", "content": {}, "_meta": { "persist": "always" } })
+        );
+        assert_eq!(
+            kind.response("decline"),
+            json!({ "action": "decline", "content": null })
+        );
+        assert_eq!(
+            kind.response("cancel"),
+            json!({ "action": "cancel", "content": null })
+        );
+    }
+
+    #[test]
+    fn mcp_approval_options_follow_persist_metadata() {
+        let ids = |meta: Value| -> Vec<String> {
+            mcp_approval_options(&meta)
+                .into_iter()
+                .map(|o| o.id)
+                .collect()
+        };
+        assert_eq!(
+            ids(json!({ "persist": ["session", "always"] })),
+            [
+                "accept",
+                "acceptForSession",
+                "acceptAlways",
+                "decline",
+                "cancel"
+            ]
+        );
+        assert_eq!(
+            ids(json!({ "persist": "session" })),
+            ["accept", "acceptForSession", "decline", "cancel"]
+        );
+        assert_eq!(
+            ids(json!({ "persist": "always" })),
+            ["accept", "acceptAlways", "decline", "cancel"]
+        );
+        assert_eq!(ids(json!({})), ["accept", "decline", "cancel"]);
+    }
+
+    #[test]
+    fn mcp_approval_title_and_args_cover_codex_versions() {
+        // Codex 0.172+: serverName + _meta.tool_name
+        let p172 = json!({
+            "serverName": "pinwright",
+            "message": "Allow the pinwright MCP server to run tool \"system.identity\"?",
+            "_meta": {
+                "codex_approval_kind": "mcp_tool_call",
+                "tool_name": "system.identity",
+                "tool_params": {}
+            }
+        });
+        assert_eq!(
+            mcp_approval_title(&p172, &p172["_meta"]),
+            "Run pinwright \u{b7} system.identity"
+        );
+        assert_eq!(mcp_approval_args(&p172["_meta"]), None);
+
+        // Connector source uses connector_name over codex_apps.
+        let conn = json!({
+            "serverName": "codex_apps",
+            "_meta": {
+                "connector_name": "Calendar",
+                "tool_name": "create_event",
+                "tool_params": { "title": "Standup" },
+                "tool_params_display": [
+                    { "name": "title", "display_name": "Event title", "value": "Standup" }
+                ]
+            }
+        });
+        assert_eq!(
+            mcp_approval_title(&conn, &conn["_meta"]),
+            "Run Calendar \u{b7} create_event"
+        );
+        let args = mcp_approval_args(&conn["_meta"]).expect("display args");
+        assert!(args.contains("\"Event title\": \"Standup\""), "{args}");
+
+        // Codex 0.166: no tool_name; falls back to message when tool_title is absent.
+        let p166 = json!({
+            "serverName": "pinwright",
+            "message": "Allow the pinwright MCP server to run tool \"system.identity\"?",
+            "_meta": {
+                "codex_approval_kind": "mcp_tool_call",
+                "tool_params": { "level": "/Game/Main" }
+            }
+        });
+        assert_eq!(
+            mcp_approval_title(&p166, &p166["_meta"]),
+            "Allow the pinwright MCP server to run tool \"system.identity\"?"
+        );
+        let args166 = mcp_approval_args(&p166["_meta"]).expect("raw params");
+        assert!(args166.contains("\"level\": \"/Game/Main\""), "{args166}");
     }
 }

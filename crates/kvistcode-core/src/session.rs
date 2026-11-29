@@ -2212,29 +2212,20 @@ impl AgentCtx {
         context_size: Option<i64>,
         cost_usd: Option<f64>,
     ) {
-        let Some(agent) = self.agent_snapshot() else {
-            return;
-        };
-        let total = cost_usd.map(|c| {
-            let mut st = self.st.lock();
-            if st.cost_gen != st.generation {
-                st.cost_gen = st.generation;
-                st.cost_base = agent.cost_usd;
-                st.cost_last = 0.0;
+        // Fast path: nothing to update when context hasn't changed and no cost arrived.
+        if cost_usd.is_none() {
+            let Some(agent) = self.agent_snapshot() else {
+                return;
+            };
+            if context_used.is_none_or(|v| agent.context_used == Some(v))
+                && context_size.is_none_or(|v| agent.context_size == Some(v))
+            {
+                return;
             }
-            if c < st.cost_last {
-                // The process restarted its count; keep what it had reported.
-                st.cost_base += st.cost_last;
-            }
-            st.cost_last = c;
-            st.cost_base + c
-        });
-        let unchanged = context_used.is_none_or(|v| agent.context_used == Some(v))
-            && context_size.is_none_or(|v| agent.context_size == Some(v))
-            && total.is_none_or(|c| (agent.cost_usd - c).abs() < 1e-12);
-        if unchanged {
-            return;
         }
+        // Lock order matches `update_agent_settled` (`agents` -> `st`) so concurrent
+        // cost updates compute exact deltas without double-counting or regressing totals.
+        let mut cost_delta = 0.0;
         self.update_agent(|a| {
             if context_used.is_some() {
                 a.context_used = context_used;
@@ -2242,12 +2233,29 @@ impl AgentCtx {
             if context_size.is_some() {
                 a.context_size = context_size;
             }
-            if let Some(c) = total {
-                a.cost_usd = c;
+            if let Some(c) = cost_usd {
+                let mut st = self.st.lock();
+                if st.cost_gen != st.generation {
+                    st.cost_gen = st.generation;
+                    st.cost_base = a.cost_usd;
+                    st.cost_last = 0.0;
+                }
+                if c < st.cost_last {
+                    // The process restarted its count; keep what it had reported.
+                    st.cost_base += st.cost_last;
+                }
+                st.cost_last = c;
+                let total = st.cost_base + c;
+                if total > a.cost_usd + 1e-12 {
+                    cost_delta = total - a.cost_usd;
+                    a.cost_usd = total;
+                }
             }
         });
-        if let (Some(c), Some(core)) = (total, self.core.upgrade()) {
-            core.budget_observe(&self.agent_id, c - agent.cost_usd, 0.0);
+        if cost_delta > 0.0 {
+            if let Some(core) = self.core.upgrade() {
+                core.budget_observe(&self.agent_id, cost_delta, 0.0);
+            }
         }
     }
 
@@ -2263,17 +2271,23 @@ impl AgentCtx {
     /// before is kept, so the agent's count never shrinks and nothing is counted twice
     /// toward the spending limits.
     pub fn set_tokens(&self, total: i64) {
-        let Some(old) = self.agent_snapshot().map(|a| a.tokens_used) else {
-            return;
-        };
-        let tokens = {
+        let mut delta = 0i64;
+        self.update_agent(|a| {
             let mut st = self.st.lock();
             let st = &mut *st;
-            running_tokens(&mut st.tokens_base, &mut st.tokens_last, old, total)
-        };
-        if tokens != old {
-            self.update_agent(|a| a.tokens_used = tokens);
-            self.budget_tokens(tokens - old);
+            let tokens = running_tokens(
+                &mut st.tokens_base,
+                &mut st.tokens_last,
+                a.tokens_used,
+                total,
+            );
+            if tokens > a.tokens_used {
+                delta = tokens - a.tokens_used;
+                a.tokens_used = tokens;
+            }
+        });
+        if delta > 0 {
+            self.budget_tokens(delta);
         }
     }
 

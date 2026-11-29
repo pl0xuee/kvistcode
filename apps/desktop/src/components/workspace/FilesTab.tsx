@@ -51,12 +51,20 @@ export function FilesTab({ agent }: { agent: Agent }) {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<WorkspaceFile | null>(null);
 
+  const listReq = useRef(0);
+  const docReq = useRef(0);
+
   const loadList = useCallback(() => {
+    const req = ++listReq.current;
     setListError(null);
     api
       .listWorkspaceFiles(agent.id)
-      .then(setFiles)
-      .catch((e: unknown) => setListError(errorMessage(e)));
+      .then((list) => {
+        if (listReq.current === req) setFiles(list);
+      })
+      .catch((e: unknown) => {
+        if (listReq.current === req) setListError(errorMessage(e));
+      });
   }, [agent.id]);
 
   useEffect(() => {
@@ -66,27 +74,34 @@ export function FilesTab({ agent }: { agent: Agent }) {
 
   const loadDoc = useCallback(
     (relPath: string) => {
+      const req = ++docReq.current;
       setDocLoading(true);
       setDocError(null);
       setConflict(null);
       api
         .readWorkspaceFile(agent.id, relPath)
         .then((f) => {
+          if (docReq.current !== req) return;
           setDoc(f);
           setDraft(f.content);
           setEditing(false);
         })
         .catch((e: unknown) => {
+          if (docReq.current !== req) return;
           setDoc(null);
           setDocError(errorMessage(e));
         })
-        .finally(() => setDocLoading(false));
+        .finally(() => {
+          if (docReq.current === req) setDocLoading(false);
+        });
     },
     [agent.id],
   );
 
   useEffect(() => {
     if (!selectedFile) {
+      docReq.current += 1;
+      setDocLoading(false);
       setDoc(null);
       setDocError(null);
       setEditing(false);

@@ -11,9 +11,17 @@ export interface SearchFocus {
 }
 
 let pending: SearchFocus | null = null;
+const listeners = new Set<() => void>();
 
 export function setSearchFocus(focus: SearchFocus) {
   pending = focus;
+  listeners.forEach((l) => l());
+}
+
+/** Subscribes to new search-hit hand-offs (used when the target agent is already open). */
+export function subscribeSearchFocus(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /** The hit waiting to be shown for this agent (stays until `clearSearchFocus`, so a re-render can't lose it). */
