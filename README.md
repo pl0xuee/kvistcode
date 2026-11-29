@@ -46,9 +46,9 @@ Coding agents are most useful when you can run several at once, but each vendor 
 - **Syntax highlighting** in code blocks, diffs and commands, matching each theme (Gunmetal, Carbon and Titanium).
 - **Images inline.** Screenshots that agents take or view appear as pictures, not file paths.
 
-<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code, a Done summary card with Review diff, Commit, Commit and merge and Open PR buttons, and a header showing the branch, a budget meter and the pull request" />
+<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code, a changed-files card with Commit, Commit and merge, Open PR and Fork buttons, and a header showing the project, the pull request and a Review button" />
 
-<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation where tool calls are collapsed into one-line groups such as 'Read 1 file, 1 search' and 'Edited 1 file, ran 1 command, used 1 other tool'" />
+<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation: the prompt, its tool calls folded into a one-line 'Worked for 6m 42s' summary, and a screenshot of the checkout page the agent captured" />
 
 ### Workspace: terminals, scripts, preview
 
@@ -71,7 +71,7 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 - **Work from GitHub issues.** Browse a project's open issues and start an agent on one, in its own worktree with a branch named after the issue.
 - **Checkpoints.** Every message you send snapshots the agent's files first. "Restore to here" puts them back (with a preview, and restores can be undone) and "Restore and edit prompt" lets you try again. Your branch, commits and staged changes are never touched.
 
-<img width="100%" src="docs/screenshots/review-diff.png" alt="The review sheet showing a syntax-highlighted diff of a new test file, with Commit, Discard, GitHub, Open PR, Merge and Commit and merge buttons" />
+<img width="100%" src="docs/screenshots/review-diff.png" alt="The review sheet showing a syntax-highlighted diff of a new test file, with a commit message box and Commit, Commit and merge and More buttons" />
 
 <img width="100%" src="docs/screenshots/pr-merge.png" alt="The pull request panel opened from an agent's header: PR #91 into main, approved, ready to merge with three passing CI checks, and Address comments and Merge buttons" />
 
@@ -83,7 +83,7 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 - **Usage.** The agent header shows your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters and a Usage page.
 - **Notifications** the moment an agent needs you: sounds and custom sound packs, Approve / Deny in the notification on Linux (plain notifications on macOS and Windows), a phone push via ntfy, and re-pings when an approval goes stale. Alerts can also go to Slack, Discord or any webhook (see below).
 
-<img width="100%" src="docs/screenshots/agent-grid.png" alt="Four agents on the same task tiled in a grid, each with its own conversation, a pinned plan showing 2 of 4 steps done above the message box, and a Stop button" />
+<img width="100%" src="docs/screenshots/agent-grid.png" alt="A project's agents tiled in a grid: the same task run on Grok, Codex and Claude side by side, plus agents waiting for an approval, an answer and a plan review" />
 
 ### Search and spending limits
 
