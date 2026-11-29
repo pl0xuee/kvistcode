@@ -801,6 +801,24 @@ impl Core {
         Ok(agent)
     }
 
+    /// Like `update_agent`, but only saves and emits when `f` reports a change.
+    pub(crate) fn update_agent_if(&self, agent_id: &str, f: impl FnOnce(&mut Agent) -> bool) {
+        let mut agents = self.inner.agents.lock();
+        let Some(row) = agents.get_mut(agent_id) else {
+            return;
+        };
+        if !f(&mut row.agent) {
+            return;
+        }
+        row.agent.updated_at = now_ms();
+        if let Err(e) = self.inner.db.put_agent(&row.agent) {
+            tracing::warn!("couldn't save agent {agent_id}: {e:#}");
+        }
+        self.emit(KvistcodeEvent::AgentUpdated {
+            agent: row.agent.clone(),
+        });
+    }
+
     /// Updates the in-memory preview without persisting or emitting (streaming is
     /// already visible through text deltas; the next status change persists it).
     pub(crate) fn set_preview_quiet(&self, agent_id: &str, preview: String) {

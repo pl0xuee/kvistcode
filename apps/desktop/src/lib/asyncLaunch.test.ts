@@ -34,3 +34,15 @@ describe("a launch the result calls async", () => {
     expect(isBackgroundLaunch(launch("Async agent launched", { control: true }))).toBe(false);
   });
 });
+
+describe("a finished report that mentions the background", () => {
+  it("is not a launch when the report is long", () => {
+    const report = `${"Implemented the change and ran the tests. ".repeat(40)}The dev server is running in the background.`;
+    expect(isBackgroundLaunch(launch(report))).toBe(false);
+  });
+  it("still counts Antigravity's short launch stub", () => {
+    const stub =
+      'Created the following subagent:\n{"conversationId": "conv-1"}\nThe subagent will send you a message when it has completed its task.';
+    expect(isBackgroundLaunch(launch(stub))).toBe(true);
+  });
+});

@@ -310,6 +310,13 @@ impl AgentCtx {
         self.core.upgrade()?.update_agent(&self.agent_id, f).ok()
     }
 
+    /// Updates the agent only when `f` reports a change (no save, no event otherwise).
+    fn update_agent_if(&self, f: impl FnOnce(&mut Agent) -> bool) {
+        if let Some(core) = self.core.upgrade() {
+            core.update_agent_if(&self.agent_id, f);
+        }
+    }
+
     /// Updates the agent; `f` learns whether a turn is running *at that moment*
     /// (checked under the agent lock), so a late "idle" can't overwrite the
     /// "working" of a turn that started meanwhile.
@@ -2226,12 +2233,15 @@ impl AgentCtx {
         // Lock order matches `update_agent_settled` (`agents` -> `st`) so concurrent
         // cost updates compute exact deltas without double-counting or regressing totals.
         let mut cost_delta = 0.0;
-        self.update_agent(|a| {
-            if context_used.is_some() {
+        self.update_agent_if(|a| {
+            let mut changed = false;
+            if context_used.is_some() && a.context_used != context_used {
                 a.context_used = context_used;
+                changed = true;
             }
-            if context_size.is_some() {
+            if context_size.is_some() && a.context_size != context_size {
                 a.context_size = context_size;
+                changed = true;
             }
             if let Some(c) = cost_usd {
                 let mut st = self.st.lock();
@@ -2249,8 +2259,10 @@ impl AgentCtx {
                 if total > a.cost_usd + 1e-12 {
                     cost_delta = total - a.cost_usd;
                     a.cost_usd = total;
+                    changed = true;
                 }
             }
+            changed
         });
         if cost_delta > 0.0 {
             if let Some(core) = self.core.upgrade() {
@@ -2272,7 +2284,7 @@ impl AgentCtx {
     /// toward the spending limits.
     pub fn set_tokens(&self, total: i64) {
         let mut delta = 0i64;
-        self.update_agent(|a| {
+        self.update_agent_if(|a| {
             let mut st = self.st.lock();
             let st = &mut *st;
             let tokens = running_tokens(
@@ -2285,6 +2297,7 @@ impl AgentCtx {
                 delta = tokens - a.tokens_used;
                 a.tokens_used = tokens;
             }
+            delta > 0
         });
         if delta > 0 {
             self.budget_tokens(delta);

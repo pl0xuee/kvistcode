@@ -255,7 +255,7 @@ const SUBAGENT_STALE_CHILD_MS = 30 * 60_000;
 export const SUBAGENT_TICK_MS = 5_000;
 
 const ASYNC_LAUNCH_RE =
-  /^(?:async agent launched|launched |sub-?agent launched|created the following subagent)|running in the background|launched in (?:the )?background|runs in the background|will send you a message when it/i;
+  /^(?:async agent launched|sub-?agent launched|created the following subagent)|running in the background|launched in (?:the )?background|runs in the background|will send you a message when it/i;
 
 /**
  * Whether a tool call launched a sub-agent in the background: flagged by the request, or reported
@@ -266,7 +266,9 @@ export function isBackgroundLaunch(it: ToolItem): boolean {
   if (!sa || sa.control || sa.workflow) return !!sa?.background;
   if (sa.background) return true;
   const out = it.output.trim();
-  return ASYNC_LAUNCH_RE.test(out) || (out.length <= 2048 && /"conversationId"\s*:/.test(out));
+  // Launch stubs are short; a long finished report that mentions "in the background" is not one.
+  if (out.length > 1024) return false;
+  return ASYNC_LAUNCH_RE.test(out) || /"conversationId"\s*:/.test(out);
 }
 
 /** The wall clock and liveness an agent's background sub-agents are judged by. */
