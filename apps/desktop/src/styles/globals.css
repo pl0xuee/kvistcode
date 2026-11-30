@@ -22,13 +22,13 @@
 :root,
 [data-theme="gunmetal"] {
   color-scheme: dark;
-  --bg-0: #0a0a0b;
-  --bg-1: #0f0f11;
-  --bg-2: #141416;
-  --bg-3: #1b1b1e;
-  --gunmetal: #2a2a2f;
-  --border: #212124;
-  --border-strong: #66666f;
+  --bg-0: #0b0d10;
+  --bg-1: #12151a;
+  --bg-2: #191d23;
+  --bg-3: #21262d;
+  --gunmetal: #2c3539;
+  --border: #2a3038;
+  --border-strong: #606a77;
   --text-1: #e6eaef;
   --text-2: #9aa4b2;
   --steel: #8693a1;
@@ -45,12 +45,12 @@
   --grok: #e5e7eb;
   --gemini: #4285f4;
 
-  --edge: rgba(255, 255, 255, 0.035);
-  --edge-strong: rgba(255, 255, 255, 0.06);
-  --scrim: rgba(0, 0, 0, 0.66);
+  --edge: rgba(255, 255, 255, 0.05);
+  --edge-strong: rgba(255, 255, 255, 0.08);
+  --scrim: rgba(4, 6, 8, 0.62);
   --shadow-color: 0 0% 0%;
-  --texture-opacity: 0;
-  --code-bg: #0c0c0e;
+  --texture-opacity: 0.5;
+  --code-bg: #0e1115;
   --diff-add: rgba(61, 220, 151, 0.11);
   --diff-del: rgba(255, 92, 108, 0.11);
 
@@ -171,9 +171,9 @@
   --gunmetal: #262f50;
   --border: #232b48;
   --border-strong: #5f6b94;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
+  --text-1: #e7ebfa;
+  --text-2: #9ea8cc;
+  --steel: #8590b8;
   --accent: #7c9cff;
   --accent-fg: #060a1c;
   --warn: #f5b544;
@@ -202,7 +202,7 @@
   --syntax-token-string: #8fdcb0;
   --syntax-token-string-expression: #8fdcb0;
   --syntax-token-constant: #f5b544;
-  --syntax-token-parameter: #e6eaef;
+  --syntax-token-parameter: #e7ebfa;
   --syntax-token-function: #7fb0ff;
   --syntax-token-punctuation: #8590b8;
   --syntax-token-link: #7c9cff;
@@ -217,9 +217,9 @@
   --gunmetal: #22362b;
   --border: #1f3027;
   --border-strong: #5c7a6a;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
+  --text-1: #e4f0e8;
+  --text-2: #9bb5a5;
+  --steel: #84a08f;
   --accent: #6fe0a8;
   --accent-fg: #04140b;
   --warn: #f5b544;
@@ -248,7 +248,7 @@
   --syntax-token-string: #a8e6a1;
   --syntax-token-string-expression: #a8e6a1;
   --syntax-token-constant: #f5b544;
-  --syntax-token-parameter: #e6eaef;
+  --syntax-token-parameter: #e4f0e8;
   --syntax-token-function: #6fd6e8;
   --syntax-token-punctuation: #84a08f;
   --syntax-token-link: #6fe0a8;
@@ -263,9 +263,9 @@
   --gunmetal: #312848;
   --border: #2d2442;
   --border-strong: #7a6a9e;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
+  --text-1: #f0e9fa;
+  --text-2: #b3a5cf;
+  --steel: #9a8cb8;
   --accent: #d58bff;
   --accent-fg: #16061f;
   --warn: #f5b544;
@@ -294,7 +294,7 @@
   --syntax-token-string: #8fdcb0;
   --syntax-token-string-expression: #8fdcb0;
   --syntax-token-constant: #f5b544;
-  --syntax-token-parameter: #e6eaef;
+  --syntax-token-parameter: #f0e9fa;
   --syntax-token-function: #7fc8ff;
   --syntax-token-punctuation: #9a8cb8;
   --syntax-token-link: #d58bff;
@@ -309,9 +309,9 @@
   --gunmetal: #35291f;
   --border: #31251d;
   --border-strong: #82705f;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
+  --text-1: #f3ebe4;
+  --text-2: #baa898;
+  --steel: #a08f7f;
   --accent: #ff9a55;
   --accent-fg: #1c0b02;
   --warn: #f5d044;
@@ -340,7 +340,7 @@
   --syntax-token-string: #a8e0a0;
   --syntax-token-string-expression: #a8e0a0;
   --syntax-token-constant: #f5d044;
-  --syntax-token-parameter: #e6eaef;
+  --syntax-token-parameter: #f3ebe4;
   --syntax-token-function: #7fc8ff;
   --syntax-token-punctuation: #a08f7f;
   --syntax-token-link: #ff9a55;
