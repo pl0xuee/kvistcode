@@ -357,6 +357,7 @@ pub(super) async fn set_daily_budget(
 mod tests {
     use super::*;
     use crate::pr_status::{ChecksSummary, PrInfo};
+    #[cfg(unix)]
     use kvistcode_core::KvistcodeEvent;
 
     fn info(url: &str) -> PrInfo {
