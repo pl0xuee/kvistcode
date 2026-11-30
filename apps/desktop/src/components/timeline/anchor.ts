@@ -48,11 +48,13 @@ export function releasedPad(top: number, viewport: number, contentEnd: number): 
 
 /**
  * Where the view is meant to be: the browser clamps scrollTop to the end when the content shrinks under a
- * view there, before we get to grow the room; then it is where it last was (`lastTop`). A view moved up on
- * purpose (a find, a jump) is not at the end, so it stays where it was put.
+ * view there, before we get to grow the room; then it is where it last was (`lastTop`), moved by as much as
+ * what is on screen moved (`shift`: a row above the view that shrank moves it up, and the clamp was right).
+ * A view moved up on purpose (a find, a jump) is not at the end, so it stays where it was put.
  */
-export function heldTop(scrollTop: number, lastTop: number, maxTop: number): number {
-  return scrollTop < lastTop && scrollTop >= maxTop - 1 ? lastTop : scrollTop;
+export function heldTop(scrollTop: number, lastTop: number, maxTop: number, shift = 0): number {
+  const meant = lastTop + shift;
+  return scrollTop < meant && scrollTop >= maxTop - 1 ? meant : scrollTop;
 }
 
 /** Sent on `window` when you send a prompt from this window: its conversation returns to the end. */
@@ -78,11 +80,46 @@ export function announcePromptSent(agentId: string, startsTurn: boolean, failed 
 /**
  * When the conversation last saw a send that may be anchored (see `anchorsPrompt`), after `sent`: only a
  * send that starts a turn counts, so a queued message that runs when the turn ends is never anchored; a
- * failed send is forgotten. `onTurn`: the conversation sees its agent on a turn.
+ * failed send is forgotten. `onTurn`: the conversation sees its agent on a turn (working, or asking for an
+ * approval; a starting agent may have none yet, see `sendSurvives`).
  */
 export function sentStamp(prev: number | null, sent: PromptSent, onTurn: boolean, now: number): number | null {
   if (sent.failed) return null;
   return sent.startsTurn && !onTurn ? now : prev;
+}
+
+/**
+ * A send while the agent is starting is either the first message to an agent warming up (no turn yet: it
+ * starts one) or one sent behind a prompt that is starting it (it queues). It stays a candidate for the
+ * anchor only until something else lands: a running turn's reply always lands before a message queued
+ * behind it. `starting`: the send was made while the agent was starting; `landed`: a row added at the end.
+ */
+export function sendSurvives(starting: boolean, landed: TimelineItem | undefined): boolean {
+  return !starting || landed?.kind === "user_message";
+}
+
+/**
+ * Whether a prompt that starts a turn came after the anchored one (`id`): a queued message, one from the
+ * phone or a scheduled one took over, so the earlier prompt's place no longer matters.
+ */
+export function promptAfter(items: readonly TimelineItem[], id: string): boolean {
+  for (let i = items.length - 1; i >= 0; i--) {
+    if (items[i].id === id) return false;
+    if (startsTurn(items[i])) return true;
+  }
+  return false;
+}
+
+/** How long after its turn ends the anchored prompt's layout is taken as settled (steps folded, end line shown). */
+export const ANCHOR_SETTLE_MS = 1000;
+
+/**
+ * Whether the anchor can let go: its turn is over (`offTurnAt`, when the agent last went off a turn, after
+ * the prompt was anchored at `anchoredAt`), the layout had time to settle, and the reply fills the view
+ * (`pad` 0), so letting go moves nothing and the conversation stops measuring it on every change.
+ */
+export function anchorSettled(pad: number, offTurnAt: number | null, anchoredAt: number, now: number): boolean {
+  return pad === 0 && offTurnAt !== null && offTurnAt >= anchoredAt && now - offTurnAt >= ANCHOR_SETTLE_MS;
 }
 
 /** The jump button's spoken label. */

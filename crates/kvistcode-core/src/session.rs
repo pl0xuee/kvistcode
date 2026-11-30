@@ -1191,20 +1191,27 @@ impl AgentCtx {
     /// Records the user's prompt. Returns the prompt to send now, or None if a turn
     /// is already running (the prompt is queued and sent when the turn ends).
     pub fn submit_prompt(&self, text: &str, attachments: Vec<Attachment>) -> Option<Prompt> {
-        self.submit_prompt_as(text, attachments, false, true)
+        self.submit_prompt_as(text, attachments, false, true, true)
     }
 
     /// `submit_prompt` for Kvistcode's own "continue" after a usage limit reset: shown in the
     /// timeline as automatic, and never queued (None when a turn is running, so it is dropped).
     pub fn submit_automatic_prompt(&self, text: &str) -> Option<Prompt> {
-        self.submit_prompt_as(text, Vec::new(), true, true)
+        self.submit_prompt_as(text, Vec::new(), true, true, false)
     }
 
     /// `submit_prompt` for Kvistcode's own "continue" (after a restart, or on another
     /// account): dropped when a turn is running (the user got there first), and a queue
     /// on hold stays on hold (only the user lets it run).
     pub fn submit_internal_prompt(&self, text: &str) -> Option<Prompt> {
-        self.submit_prompt_as(text, Vec::new(), false, false)
+        self.submit_prompt_as(text, Vec::new(), false, false, false)
+    }
+
+    /// `submit_internal_prompt` for a "continue" the user asked for (Continue on an
+    /// interrupted agent) or one that carries their work on to another account: a queue
+    /// on hold runs after it.
+    pub fn submit_continue_prompt(&self, text: &str) -> Option<Prompt> {
+        self.submit_prompt_as(text, Vec::new(), false, true, false)
     }
 
     fn submit_prompt_as(
@@ -1213,6 +1220,7 @@ impl AgentCtx {
         attachments: Vec<Attachment>,
         automatic: bool,
         resume_queue: bool,
+        queue_if_busy: bool,
     ) -> Option<Prompt> {
         let mut prompt = Prompt {
             text: text.to_string(),
@@ -1221,7 +1229,7 @@ impl AgentCtx {
         };
         {
             let mut st = self.st.lock();
-            if st.turn_active && (automatic || !resume_queue) {
+            if st.turn_active && !queue_if_busy {
                 return None;
             }
             if st.turn_active {
@@ -3079,6 +3087,28 @@ mod tests {
         assert_eq!(ctx.st.lock().queue.len(), 1, "dropped, not queued");
         assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
         assert_eq!(ctx.st.lock().queue[0].1.text, "held");
+    }
+
+    /// A "continue" the user asked for (or after an account switch) lets a queue on hold
+    /// run after it, and is dropped (not queued) when a turn is already running.
+    #[test]
+    fn a_continue_prompt_releases_the_held_queue() {
+        let ctx = ctx();
+        ctx.restore_queue(vec![StoredPrompt {
+            id: "q".into(),
+            text: "held".into(),
+            attachments: vec![],
+        }]);
+        assert!(ctx.st.lock().queue_paused);
+        let p = ctx.submit_continue_prompt("continue").expect("runs now");
+        assert!(ctx.begin_turn(p.token));
+        assert!(!ctx.st.lock().queue_paused, "no longer on hold");
+        assert!(ctx.submit_continue_prompt("continue again").is_none());
+        assert_eq!(ctx.st.lock().queue.len(), 1, "dropped, not queued");
+        let next = ctx
+            .turn_finished(TurnOutcome::Completed)
+            .expect("the held message runs next");
+        assert_eq!(next.text, "held");
     }
 
     /// "Send now" with interrupt on a turn whose driver hasn't started it yet: starting it

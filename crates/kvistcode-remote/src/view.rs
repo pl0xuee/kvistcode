@@ -190,10 +190,19 @@ pub fn mentions_path(visible: &[TimelineItem], path: &str, relative: Option<&str
 
 /// Whether `needle` occurs in `text` with no path characters glued to either end.
 /// A trailing `.` that ends a sentence is fine; one that starts an extension isn't.
+/// A leading `./`, or `file://` before an absolute path, names the same file.
 fn mentions_whole(text: &str, needle: &str) -> bool {
     let joins = |c: char| c.is_alphanumeric() || matches!(c, '/' | '\\' | '_' | '-' | '~');
     text.match_indices(needle).any(|(at, _)| {
-        let before = text[..at].chars().next_back();
+        let head = &text[..at];
+        let head = head
+            .strip_suffix("./")
+            .or_else(|| {
+                head.strip_suffix("file://")
+                    .filter(|_| needle.starts_with('/'))
+            })
+            .unwrap_or(head);
+        let before = head.chars().next_back();
         let mut after = text[at + needle.len()..].chars();
         let next = after.next();
         !before.is_some_and(|c| joins(c) || c == '.')
@@ -431,5 +440,34 @@ mod tests {
         assert!(!mentions_whole("Saved a.png.bak", "a.png"));
         assert!(!mentions_whole("Saved a.png_old", "a.png"));
         assert!(!mentions_whole("Saved ../a.png", "a.png"));
+    }
+
+    #[test]
+    fn dot_slash_and_file_urls_are_whole_mentions() {
+        assert!(mentions_whole("Saved ./a.png", "a.png"));
+        assert!(mentions_whole("See `./shots/a.png`.", "shots/a.png"));
+        assert!(mentions_whole(
+            "Saved file:///home/me/a.png.",
+            "/home/me/a.png"
+        ));
+        assert!(mentions_whole(
+            "![shot](file:///home/me/a.png)",
+            "/home/me/a.png"
+        ));
+        // Still another file.
+        assert!(!mentions_whole("Saved b/./a.png", "a.png"));
+        assert!(!mentions_whole("Saved x./a.png", "a.png"));
+        assert!(!mentions_whole("Saved .../a.png", "a.png"));
+        assert!(!mentions_whole("Saved xa.png", "a.png"));
+        assert!(!mentions_whole("Saved b/a.png", "a.png"));
+        assert!(!mentions_whole("Saved file://a.png", "a.png"));
+        assert!(!mentions_whole(
+            "Saved file:///x/home/me/a.png",
+            "/home/me/a.png"
+        ));
+        assert!(!mentions_whole(
+            "Saved xfile:///home/me/a.png",
+            "/home/me/a.png"
+        ));
     }
 }

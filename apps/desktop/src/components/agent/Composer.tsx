@@ -477,12 +477,14 @@ function ComposerImpl({
     attach.clear();
     setPastes([]);
     setHint(null);
-    // Only a message that starts a turn is held near the top as its reply comes in (see anchor.ts).
-    announcePromptSent(agent.id, !busy);
+    // Only a message that starts a turn is held near the top as its reply comes in (see anchor.ts). One sent
+    // while the agent is starting may (a warm-up has no turn yet); the conversation tells which.
+    const startsTurn = !busy || agent.status === "starting";
+    announcePromptSent(agent.id, startsTurn);
     try {
       await api.sendPrompt(agent.id, value, images, deliver);
     } catch (e) {
-      announcePromptSent(agent.id, !busy, true);
+      announcePromptSent(agent.id, startsTurn, true);
       update(restoreDraft(textRef.current, typed));
       setPastes([...held, ...pastesRef.current]);
       attach.setAttachments(images);

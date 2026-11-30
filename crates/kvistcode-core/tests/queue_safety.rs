@@ -383,3 +383,37 @@ async fn a_warm_up_whose_model_switch_hangs_ends() {
     assert!(idle.is_ok(), "ready for a message");
     env.core.shutdown().await;
 }
+
+/// The user's own Continue on an interrupted agent lets the queue that came back on hold
+/// run after the "continue": they asked to carry on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn continue_lets_the_held_queue_run() {
+    let mut env = setup("continue-held", "normal").await;
+    let data = env.core.data_dir().to_path_buf();
+    let agent = env
+        .core
+        .create_agent(request(&env, "PERM first"))
+        .await
+        .unwrap();
+    first_permission(&mut env).await;
+    env.core
+        .send_prompt(&agent.id, "second", vec![])
+        .await
+        .unwrap();
+    env.core.shutdown().await;
+    drop(env.core);
+
+    let (core, mut rx) = open(&data);
+    assert!(core.agent(&agent.id).unwrap().queue_paused);
+    core.startup().await;
+    core.resume_agent(&agent.id, true).await.unwrap();
+    wait_for(&mut rx, 20, |e| {
+        matches!(e, KvistcodeEvent::Attention { reason: AttentionReason::Done, body, .. }
+            if body.contains("second"))
+    })
+    .await
+    .expect("the held message ran after the continue");
+    assert!(queued(&core, &agent.id).is_empty());
+    assert!(!core.agent(&agent.id).unwrap().queue_paused);
+    core.shutdown().await;
+}

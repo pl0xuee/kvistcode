@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TimelineItem } from "@/lib/types";
 import {
+  ANCHOR_SETTLE_MS,
   PROMPT_SENT_EVENT,
   SENT_WINDOW_MS,
   anchorPad,
+  anchorSettled,
   anchorsPrompt,
   announcePromptSent,
   heldTop,
   jumpLabel,
+  promptAfter,
   releasedPad,
+  sendSurvives,
   sentRecently,
   sentStamp,
 } from "./anchor";
@@ -144,5 +148,61 @@ describe("sentStamp", () => {
     // Sent to an idle agent: anchored.
     const now = sentStamp(null, sent(true), false, 1000);
     expect(anchorsPrompt(user(), sentRecently(now, 1200))).toBe(true);
+  });
+});
+
+describe("heldTop with what is on screen moving", () => {
+  it("keeps the clamp when a row above the view shrank (what you see moved up with it)", () => {
+    // Was at 1000; a row above shrank by 150 and the browser clamped the view to 850, keeping what was seen.
+    expect(heldTop(850, 1000, 850, -150)).toBe(850);
+  });
+  it("puts back only what shrank below the view", () => {
+    // 50 shrank above, 100 below: the view belongs at 950.
+    expect(heldTop(850, 1000, 850, -50)).toBe(950);
+  });
+});
+
+describe("a send while the agent is starting", () => {
+  it("still counts when the prompt is the next thing to land (a warm-up had no turn)", () => {
+    expect(sendSurvives(true, user())).toBe(true);
+  });
+  it("is dropped when a running turn's reply lands first (it queued behind that turn)", () => {
+    expect(sendSurvives(true, msg())).toBe(false);
+  });
+  it("is not affected otherwise", () => {
+    expect(sendSurvives(false, msg())).toBe(true);
+  });
+});
+
+describe("promptAfter", () => {
+  const item = (id: string, kind: string, midTurn = false) =>
+    ({ id, ts: 0, kind, text: "t", midTurn }) as unknown as TimelineItem;
+  it("sees a later prompt that starts a turn", () => {
+    const items = [item("p1", "user_message"), item("r1", "agent_message"), item("p2", "user_message")];
+    expect(promptAfter(items, "p1")).toBe(true);
+  });
+  it("ignores the reply, messages sent into the turn, and earlier prompts", () => {
+    const items = [
+      item("p0", "user_message"),
+      item("p1", "user_message"),
+      item("r1", "agent_message"),
+      item("m", "user_message", true),
+    ];
+    expect(promptAfter(items, "p1")).toBe(false);
+  });
+});
+
+describe("anchorSettled", () => {
+  it("lets go once the turn is over, settled, and the reply fills the view", () => {
+    expect(anchorSettled(0, 2000, 1000, 2000 + ANCHOR_SETTLE_MS)).toBe(true);
+  });
+  it("holds while the steps may still fold, while there is room under the prompt, or while on a turn", () => {
+    expect(anchorSettled(0, 2000, 1000, 2000 + ANCHOR_SETTLE_MS - 1)).toBe(false);
+    expect(anchorSettled(150, 2000, 1000, 9000)).toBe(false);
+    expect(anchorSettled(0, null, 1000, 9000)).toBe(false);
+  });
+  it("only counts a turn that ended after the prompt was anchored", () => {
+    // Off a turn since before the prompt landed (its status not in yet): not its end.
+    expect(anchorSettled(0, 500, 1000, 9000)).toBe(false);
   });
 });

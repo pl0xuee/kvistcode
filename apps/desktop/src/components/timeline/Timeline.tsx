@@ -27,13 +27,17 @@ import { finalAnswers, groupActivity, replyThoughts } from "./activityGroups";
 import {
   ANCHOR_GAP,
   PROMPT_SENT_EVENT,
+  ANCHOR_SETTLE_MS,
   anchorPad,
+  anchorSettled,
   anchorsPrompt,
   heldTop,
   jumpLabel,
   type PromptSent,
   releasedPad,
   sentRecently,
+  promptAfter,
+  sendSurvives,
   sentStamp,
 } from "./anchor";
 import { UNFOLLOW_EVENT, messageRole } from "./collapse";
@@ -243,14 +247,29 @@ export function Timeline({
   const listElRef = useRef<HTMLDivElement>(null);
   const anchorInputs = useRef({ rows, list });
   anchorInputs.current = { rows, list };
-  const virtRef = useRef<{ measurementsCache: { start: number }[] } | null>(null);
+  const virtRef = useRef<{
+    measurementsCache: { start: number }[];
+    getVirtualItems: () => { index: number; end: number }[];
+  } | null>(null);
+  // A row on screen once the anchor let go, and where it was in the content: see heldTop.
+  const viewRow = useRef<{ el: Element; at: number } | null>(null);
   // Whether the agent is on a turn, for callbacks that outlive the render.
   const liveRef = useRef(false);
   // On a turn: an approval asked mid-turn (needs_permission) is still the same turn.
   const onTurn = agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission";
   liveRef.current = onTurn;
-  // When you last sent a prompt from this pane (only such a prompt is anchored, see anchorsPrompt).
+  // A turn surely running (a "starting" agent may be warming up, with no turn yet: see sendSurvives).
+  const turnRef = useRef(false);
+  turnRef.current = agent.status === "working" || agent.status === "needs_permission";
+  const statusRef = useRef(agent.status);
+  statusRef.current = agent.status;
+  // When you last sent a prompt from this pane (only such a prompt is anchored, see anchorsPrompt), and
+  // whether the agent was starting then.
   const sentAt = useRef<number | null>(null);
+  const sentStarting = useRef(false);
+  // When the prompt was anchored, and when the agent last went off a turn (null while on one): see anchorSettled.
+  const anchoredAt = useRef(0);
+  const offTurnAt = useRef<number | null>(null);
   // Size the spacer so the bottom of the conversation is the anchored prompt's place. Reads refs only, so
   // it can run from the virtualizer and resize observers. Once the reply fills the view the spacer is gone and
   // the view follows the end, but the anchor holds until you scroll or send again: steps that fold when the
@@ -264,7 +283,8 @@ export function Timeline({
     // Nothing anchored and no room left over: no layout to read (this runs as content streams).
     if (!anchorId.current && !spacer.style.height) return;
     const current = spacer.offsetHeight;
-    const top = el.getBoundingClientRect().top - el.scrollTop;
+    const elTop = el.getBoundingClientRect().top;
+    const top = elTop - el.scrollTop;
     // Where the content ends, in the scroller's coordinates (scrollHeight never drops below the viewport).
     const contentEnd = content.getBoundingClientRect().bottom - top;
     let pad: number | null = null;
@@ -278,20 +298,32 @@ export function Timeline({
       else {
         const listTop = listEl.getBoundingClientRect().top - top;
         pad = anchorPad(listTop + start - ANCHOR_GAP, el.clientHeight, contentEnd);
+        // Its turn is over and settled, and the reply fills the view: let go, nothing moves.
+        if (anchorSettled(pad, offTurnAt.current, anchoredAt.current, performance.now())) anchorId.current = null;
       }
     }
     if (pad !== null) {
       if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
+      viewRow.current = null;
       return;
     }
-    // Content that shrank under a view at the end (a turn's steps folding) has already pulled it up: put it back.
-    const at = heldTop(el.scrollTop, lastTop.current, el.scrollHeight - el.clientHeight);
+    // Content that shrank under a view at the end (a turn's steps folding) has already pulled it up: put it back,
+    // unless it shrank above what is on screen (that moved too).
+    const row = viewRow.current;
+    const shift = row?.el.isConnected ? row.el.getBoundingClientRect().top - top - row.at : 0;
+    const at = heldTop(el.scrollTop, lastTop.current, el.scrollHeight - el.clientHeight, shift);
     pad = releasedPad(at, el.clientHeight, contentEnd);
     if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
     if (at !== el.scrollTop) el.scrollTop = at;
+    // Remember a row on screen for next time, while there is room to keep.
+    const v = pad ? virtRef.current?.getVirtualItems().find((x) => x.end > at) : undefined;
+    const rowEl = v && listEl?.querySelector(`[data-index="${v.index}"]`);
+    viewRow.current = rowEl ? { el: rowEl, at: rowEl.getBoundingClientRect().top - elTop + el.scrollTop } : null;
   }, []);
-  // The anchor lets go (you scrolled): the spacer goes as soon as it is off screen.
+  // The anchor lets go (you scrolled, another prompt took over): the spacer goes as soon as it is off screen.
   const releaseAnchor = useCallback(() => {
+    // Where it held the view is where the view is meant to be (see heldTop).
+    if (anchorId.current && scrollRef.current) lastTop.current = scrollRef.current.scrollTop;
     anchorId.current = null;
     syncAnchor();
   }, [syncAnchor]);
@@ -394,7 +426,8 @@ export function Timeline({
     const onSent = (e: Event) => {
       const sent = (e as CustomEvent<PromptSent>).detail;
       if (sent?.agentId !== agent.id) return;
-      sentAt.current = sentStamp(sentAt.current, sent, liveRef.current, performance.now());
+      sentAt.current = sentStamp(sentAt.current, sent, turnRef.current, performance.now());
+      sentStarting.current = statusRef.current === "starting";
       if (stick.current || sent.failed) return;
       stick.current = true;
       setAtBottom(true);
@@ -414,9 +447,15 @@ export function Timeline({
       // A prompt that starts a turn, added at the end (not a page of older items, not the first load):
       // move it near the top and let the reply grow under it.
       const added = lastCount.current > 0 && n > lastCount.current && newestRow?.id !== lastRowId.current;
+      // Something else landed first after a send while starting: the send queued behind a turn.
+      if (added && !sendSurvives(sentStarting.current, newestRow)) sentAt.current = null;
       if (added && anchorsPrompt(newestRow, stick.current && sentRecently(sentAt.current, performance.now()))) {
         anchorId.current = newestRow?.id ?? null;
+        anchoredAt.current = performance.now();
         syncAnchor();
+      } else if (added && anchorId.current && promptAfter(list, anchorId.current)) {
+        // Another prompt took over (queued, from the phone, scheduled): it is not held, and neither is this one.
+        releaseAnchor();
       }
       // The prompt you sent has landed (anchored or not, say mid-turn): a later queued or phone prompt must
       // not borrow its send.
@@ -426,7 +465,7 @@ export function Timeline({
       lastCount.current = n;
     }
     lastRowId.current = newestRow?.id;
-  }, [rowCount, newestRow?.id, scrollToBottom, syncAnchor]);
+  }, [rowCount, newestRow?.id, scrollToBottom, syncAnchor, releaseAnchor]);
 
   // Scroll to an item another part of the UI asked for (a sub-agent's card), once its row exists.
   const revealTarget = useUi((s) => (s.revealTarget?.agentId === agent.id ? s.revealTarget : null));
@@ -745,8 +784,17 @@ export function Timeline({
 
   const live = agent.status === "working" || agent.status === "starting";
   // (The anchor holds through the end of the turn, a cancel or an error: the end line, the steps folding and
-  // the composer settling all change the layout after the status does. Scrolling, a new prompt or another
-  // agent lets it go.)
+  // the composer settling all change the layout after the status does. Scrolling, a new prompt, another
+  // agent, or the turn's end once settled with the reply filling the view (see anchorSettled) lets it go.)
+  useEffect(() => {
+    if (onTurn) {
+      offTurnAt.current = null;
+      return;
+    }
+    offTurnAt.current = performance.now();
+    const t = setTimeout(syncAnchor, ANCHOR_SETTLE_MS + 50);
+    return () => clearTimeout(t);
+  }, [agent.status, onTurn, syncAnchor]);
   const lastId = list[list.length - 1]?.id;
   const lastPrompt = view.lastPromptIdx !== null ? (list[view.lastPromptIdx] ?? null) : null;
   // Messages sent mid-turn that the agent hasn't answered yet get a quiet note, only while it is still on the turn.

@@ -38,6 +38,17 @@ struct HelperSeed {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Who a prompt sent through `send_prompt_inner` comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PromptFrom {
+    User,
+    /// Kvistcode's "continue" after a restart: a queue on hold stays on hold.
+    Restart,
+    /// Kvistcode's "continue" the user asked for, or after an account switch: a queue on
+    /// hold runs after it.
+    Continue,
+}
+
 const CONTINUE_PROMPT: &str =
     "Kvistcode was closed while you were working on this. Please continue where you left off.";
 
@@ -644,7 +655,11 @@ impl Core {
                 {
                     return;
                 }
-                if let Err(e) = core.resume_agent(&id, true).await {
+                // Not the user's Continue: a queue that came back on hold stays held.
+                if let Err(e) = core
+                    .send_prompt_inner(&id, CONTINUE_PROMPT, Vec::new(), PromptFrom::Restart)
+                    .await
+                {
                     tracing::warn!("auto-resume {id}: {e:#}");
                 }
             });
@@ -2462,7 +2477,7 @@ impl Core {
         text: &str,
         attachments: Vec<Attachment>,
     ) -> Result<()> {
-        self.send_prompt_inner(agent_id, text, attachments, false)
+        self.send_prompt_inner(agent_id, text, attachments, PromptFrom::User)
             .await
     }
 
@@ -2521,18 +2536,19 @@ impl Core {
                 }
             }
         }
-        self.send_prompt_inner(agent_id, text, attachments, false)
+        self.send_prompt_inner(agent_id, text, attachments, PromptFrom::User)
             .await
     }
 
-    /// `internal` prompts (resume/failover nudges) never rename the agent.
+    /// Kvistcode's own prompts (resume/failover nudges) never rename the agent.
     async fn send_prompt_inner(
         &self,
         agent_id: &str,
         text: &str,
         mut attachments: Vec<Attachment>,
-        internal: bool,
+        from: PromptFrom,
     ) -> Result<()> {
+        let internal = from != PromptFrom::User;
         let text = text.trim();
         if text.is_empty() && attachments.is_empty() {
             bail!("Nothing to send");
@@ -2557,10 +2573,10 @@ impl Core {
         if first_message && !text.is_empty() {
             self.suggest_title(agent_id, &title_from_prompt(text));
         }
-        let submitted = if internal {
-            ctx.submit_internal_prompt(text)
-        } else {
-            ctx.submit_prompt(text, attachments)
+        let submitted = match from {
+            PromptFrom::User => ctx.submit_prompt(text, attachments),
+            PromptFrom::Restart => ctx.submit_internal_prompt(text),
+            PromptFrom::Continue => ctx.submit_continue_prompt(text),
         };
         if let Some(text) = submitted {
             self.update_agent(agent_id, |a| {
@@ -2795,12 +2811,13 @@ impl Core {
     }
 
     /// Re-attaches to the provider session; with `auto_continue` it also sends
-    /// "continue where you left off".
+    /// "continue where you left off". That is the user's Continue, so a queue on hold
+    /// runs after it.
     pub async fn resume_agent(&self, agent_id: &str, auto_continue: bool) -> Result<()> {
         self.agent(agent_id)?;
         if auto_continue {
             return self
-                .send_prompt_inner(agent_id, CONTINUE_PROMPT, Vec::new(), true)
+                .send_prompt_inner(agent_id, CONTINUE_PROMPT, Vec::new(), PromptFrom::Continue)
                 .await;
         }
         if self.live_driver(agent_id).is_some() {
@@ -3786,14 +3803,18 @@ impl Core {
                         agent_id,
                         "You hit a usage limit on the previous account. Please continue where you left off.",
                         Vec::new(),
-                        true,
+                        // The rate limit put the queue on hold; on the new account it can run.
+                        PromptFrom::Continue,
                     )
                     .await
                 {
                     tracing::warn!("failover continue: {e:#}");
                 }
             }
-            Err(e) => ctx.notice(NoticeLevel::Error, format!("Automatic account switch failed: {e:#}")),
+            Err(e) => ctx.notice(
+                NoticeLevel::Error,
+                format!("Automatic account switch failed: {e:#}"),
+            ),
         }
     }
 
