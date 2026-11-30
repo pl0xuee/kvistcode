@@ -120,7 +120,7 @@ export function LocalHealthPanel({ account }: { account: Account }) {
                 <span
                   className={cn(
                     "h-1.5 w-1.5 rounded-full",
-                    health.running ? "bg-ok shadow-[0_0_6px_var(--ok)]" : "bg-err",
+                    health.running ? "bg-ok" : "bg-err",
                   )}
                 />
                 <span className="font-medium text-fg">

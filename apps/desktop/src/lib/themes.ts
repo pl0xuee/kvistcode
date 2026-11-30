@@ -19,7 +19,7 @@ export interface ThemeInfo {
 
 /** Every theme, dark ones first. Each one is a set of variables in styles/globals.css. */
 export const THEMES: ThemeInfo[] = [
-  { id: "gunmetal", name: "Gunmetal", description: "Cool steel. The default.", light: false },
+  { id: "gunmetal", name: "Gunmetal", description: "Neutral graphite. The default.", light: false },
   { id: "carbon", name: "Carbon", description: "Neutral, deepest blacks", light: false },
   { id: "midnight", name: "Midnight", description: "Deep navy, soft blue", light: false },
   { id: "forest", name: "Forest", description: "Deep green, easy on the eyes", light: false },

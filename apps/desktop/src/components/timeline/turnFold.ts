@@ -4,10 +4,10 @@ import type { TimelineItem } from "@/lib/types";
 import { replyThoughts } from "./activityGroups";
 
 /**
- * Minimal look: a finished turn folds its steps (tool calls, thoughts, working notes, answered approvals,
- * plan updates) into one "Worked for 4m 02s" line, which opens to show them as they are. What you asked,
- * what the agent answered (a thought that answers you too, see `replyThoughts`), questions and notices always
- * stay in view.
+ * Minimal look: a finished turn folds its steps (tool calls, thoughts, answered approvals, plan updates)
+ * into "Worked for 4m 02s" lines, which open to show them as they are. What you asked, what the agent told
+ * you along the way and answered (a thought that answers you too, see `replyThoughts`), questions and notices
+ * always stay in view: nothing you may be reading folds away when the turn ends.
  */
 export interface TurnFold {
   /** Item index of the run's first row: the row that carries the line, and the fold's id. */
@@ -20,16 +20,16 @@ export interface TurnFold {
   durationMs: number | null;
 }
 
-/** A row that is part of the work, not of the conversation. `final`: it closes its turn (the answer). */
-export function isStep(it: TimelineItem, final: boolean): boolean {
+/** A row that is part of the work, not of the conversation. */
+export function isStep(it: TimelineItem): boolean {
   switch (it.kind) {
     case "tool_call":
     case "thought":
     case "plan":
       return true;
     case "agent_message":
-      // A picture the agent posted is something it showed you, not a working note.
-      return !final && !it.images?.length;
+      // What the agent says, mid-turn or not, is said to you: it stays in view.
+      return false;
     case "permission":
       // A pending approval is a call to action; an answered plan approval is part of the conversation.
       return it.resolution !== null && !it.plan;
@@ -81,7 +81,7 @@ export function turnFolds(
     if (finals.has(i)) {
       endRun();
       answered = true;
-    } else if (!answered && isStep(it, false) && !replies.has(i)) run.push(i);
+    } else if (!answered && isStep(it) && !replies.has(i)) run.push(i);
     else endRun();
   }
   endTurn(true);

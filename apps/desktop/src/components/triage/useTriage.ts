@@ -66,12 +66,13 @@ export function useQuestionAgents(): ReadonlySet<string> {
   }, [questions, permissions]);
 }
 
+// A word in the state's colour, no pill (the classes also clear the badge's border and padding).
 export const REASON_TONE: Record<NeedsReason, string> = {
-  permission: "border-warn/35 bg-warn/10 text-warn",
-  budget: "border-warn/35 bg-warn/10 text-warn",
-  rate_limited: "border-warn/35 bg-warn/10 text-warn",
-  error: "border-err/35 bg-err/10 text-err",
-  done: "border-ok/30 bg-ok/10 text-ok",
+  permission: "border-transparent bg-transparent px-0 text-warn",
+  budget: "border-transparent bg-transparent px-0 text-warn",
+  rate_limited: "border-transparent bg-transparent px-0 text-warn",
+  error: "border-transparent bg-transparent px-0 text-err",
+  done: "border-transparent bg-transparent px-0 text-ok",
 };
 
 /** Just the queue length (cheap subscription for badges and the window title). */

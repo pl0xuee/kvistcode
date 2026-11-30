@@ -147,9 +147,9 @@ function SubagentsIndicator({ compact }: { compact: boolean }) {
           <button
             type="button"
             aria-label={label}
-            className="flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-accent/30 bg-accent/[0.08] px-2 text-meta text-accent transition-colors hover:border-accent/50 hover:bg-accent/15"
+            className="flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-small text-muted transition-colors hover:bg-raised hover:text-fg"
           >
-            <Workflow className="h-3 w-3" />
+            <Workflow className="h-3.5 w-3.5 text-accent" />
             <span className="tabular">{total}</span>
             {!compact && <span>sub-agent{total === 1 ? "" : "s"}</span>}
           </button>

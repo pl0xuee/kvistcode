@@ -13,10 +13,6 @@ export function KpiTile({
 }) {
   return (
     <div className="relative overflow-hidden rounded-xl border border-line bg-card px-4 py-3.5 edge">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-6 -top-10 h-24 w-24 rounded-full bg-accent/[0.06] blur-2xl"
-      />
       <div className="flex min-w-0 items-center gap-1.5 eyebrow text-steel [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
         {icon}
         <span className="truncate">{label}</span>

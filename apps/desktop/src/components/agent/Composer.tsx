@@ -926,7 +926,7 @@ function ComposerImpl({
                     <span
                       className={cn(
                         "h-2 w-2 shrink-0 rounded-full",
-                        blocked ? "bg-warn shadow-[0_0_8px_var(--warn)]" : "bg-accent shadow-[0_0_8px_var(--accent)]",
+                        blocked ? "bg-warn" : "bg-accent",
                       )}
                     />
                     <span className="sr-only whitespace-nowrap @[7.5rem]:not-sr-only">

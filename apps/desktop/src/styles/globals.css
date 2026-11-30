@@ -20,16 +20,16 @@
 :root,
 [data-theme="gunmetal"] {
   color-scheme: dark;
-  --bg-0: #0b0d10;
-  --bg-1: #12151a;
-  --bg-2: #191d23;
-  --bg-3: #21262d;
-  --gunmetal: #2c3539;
-  --border: #2a3038;
-  --border-strong: #606a77;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
+  --bg-0: #0a0a0b;
+  --bg-1: #0f0f11;
+  --bg-2: #141416;
+  --bg-3: #1b1b1e;
+  --gunmetal: #2a2a2f;
+  --border: #212124;
+  --border-strong: #5b5b63;
+  --text-1: #ededef;
+  --text-2: #a1a1aa;
+  --steel: #7a7a83;
   --accent: #4fc3f7;
   --accent-fg: #06141b;
   --warn: #f5b544;
@@ -43,12 +43,12 @@
   --grok: #e5e7eb;
   --gemini: #4285f4;
 
-  --edge: rgba(255, 255, 255, 0.05);
-  --edge-strong: rgba(255, 255, 255, 0.08);
-  --scrim: rgba(4, 6, 8, 0.62);
+  --edge: rgba(255, 255, 255, 0.035);
+  --edge-strong: rgba(255, 255, 255, 0.06);
+  --scrim: rgba(0, 0, 0, 0.66);
   --shadow-color: 0 0% 0%;
-  --texture-opacity: 0.5;
-  --code-bg: #0e1115;
+  --texture-opacity: 0;
+  --code-bg: #0c0c0e;
   --diff-add: rgba(61, 220, 151, 0.11);
   --diff-del: rgba(255, 92, 108, 0.11);
 
@@ -501,6 +501,12 @@
   --text-small: 12.5px;
   --text-body: 13px;
 
+  /* One set of corners: 6px for chips and buttons, 10px for cards and panels, 14px for the message box. */
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
+
   --animate-pulse-ring: pulse-ring 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   --animate-shimmer: shimmer 1.8s linear infinite;
   --animate-spin-slow: spin 1.4s linear infinite;
@@ -865,14 +871,14 @@
   .prose-kvistcode li::marker {
     color: var(--steel);
   }
+  /* Inline code: a faint tint, no border, so a sentence full of names still reads as a sentence. */
   .prose-kvistcode :not(pre) > code {
     font-family: var(--font-mono);
     font-size: 0.86em;
-    padding: 0.12em 0.4em;
-    border-radius: 5px;
-    background: var(--bg-3);
-    border: 1px solid var(--border);
-    color: color-mix(in srgb, var(--text-1) 88%, var(--accent));
+    padding: 0.1em 0.35em;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--text-1) 7%, transparent);
+    color: color-mix(in srgb, var(--text-1) 92%, var(--accent));
   }
   .prose-kvistcode blockquote {
     border-left: 2px solid var(--gunmetal);
@@ -882,25 +888,36 @@
   .prose-kvistcode hr {
     border-color: var(--border);
   }
+  /* Tables: hairlines between rows only, no boxes, numbers in even columns. */
   .prose-kvistcode table {
     width: 100%;
     border-collapse: collapse;
     font-size: 0.92em;
     display: block;
     overflow-x: auto;
+    font-variant-numeric: tabular-nums;
   }
   .prose-kvistcode th,
   .prose-kvistcode td {
-    border: 1px solid var(--border);
-    padding: 0.35em 0.7em;
+    border-bottom: 1px solid var(--border);
+    padding: 0.4em 1.2em 0.4em 0;
     text-align: left;
+    vertical-align: top;
+  }
+  .prose-kvistcode tr > :last-child {
+    padding-right: 0;
+  }
+  .prose-kvistcode tbody tr:last-child > td {
+    border-bottom: 0;
   }
   .prose-kvistcode .md-table {
     margin-top: 0.7em;
   }
   .prose-kvistcode th {
-    background: var(--bg-3);
-    font-weight: 600;
+    font-weight: 500;
+    font-size: 0.93em;
+    color: var(--text-2);
+    border-bottom-color: color-mix(in srgb, var(--text-1) 13%, transparent);
   }
   .prose-kvistcode input[type="checkbox"] {
     margin-right: 0.4em;
@@ -932,15 +949,15 @@
   }
   .prose-chat h1 {
     font-size: 1.27em;
-    font-weight: 650;
+    font-weight: 600;
   }
   .prose-chat h2 {
     font-size: 1.13em;
-    font-weight: 650;
+    font-weight: 600;
   }
   .prose-chat h3 {
     font-size: 1em;
-    font-weight: 650;
+    font-weight: 600;
   }
   .prose-chat h4 {
     font-size: 0.93em;
@@ -1025,14 +1042,14 @@
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
   }
-  /* Inline code: a quiet pill that never changes the line's height. */
+  /* Inline code: a faint tint without a border, never changing the line's height. */
   .prose-chat :not(pre) > code {
     font-size: 0.86em;
     line-height: 1;
-    padding: 0.16em 0.4em;
-    border-radius: 6px;
-    border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-    background: color-mix(in srgb, var(--bg-3) 70%, transparent);
+    padding: 0.16em 0.38em;
+    border-radius: 4px;
+    border: 0;
+    background: color-mix(in srgb, var(--text-1) 7%, transparent);
     box-decoration-break: clone;
     -webkit-box-decoration-break: clone;
   }
@@ -1062,15 +1079,11 @@
     background: var(--border);
     margin: 1.7em 0;
   }
-  /* Tables: hairlines, a quiet header row, light zebra; scrolls sideways with its first column pinned. */
+  /* Tables: hairlines between rows, a quiet header, no box or zebra; scrolls sideways with its first
+     column pinned (on the sheet's colour, so scrolled cells never show through it). */
   .prose-chat .md-table {
-    --tbl-bg: color-mix(in srgb, var(--bg-1) 60%, var(--bg-0));
-    --tbl-head: color-mix(in srgb, var(--bg-3) 75%, var(--tbl-bg));
-    --tbl-zebra: color-mix(in srgb, var(--bg-2) 70%, var(--tbl-bg));
+    --tbl-bg: var(--sheet-bg, var(--bg-0));
     overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--tbl-bg);
   }
   .prose-chat .md-table table {
     display: table;
@@ -1087,25 +1100,20 @@
   .prose-chat th,
   .prose-chat td {
     border: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-    padding: 0.5em 0.95em;
+    border-bottom: 1px solid var(--border);
+    padding: 0.5em 1.4em 0.5em 0;
     vertical-align: top;
     max-width: 44ch;
   }
+  .prose-chat :is(th, td):last-child {
+    padding-right: 0;
+  }
   .prose-chat th {
-    background: var(--tbl-head);
     color: var(--text-2);
-    font-size: 0.86em;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-size: 0.93em;
+    font-weight: 500;
     white-space: nowrap;
-    border-bottom-color: var(--border);
-  }
-  .prose-chat tbody tr {
-    background: var(--tbl-bg);
-  }
-  .prose-chat tbody tr:nth-child(even) {
-    background: var(--tbl-zebra);
+    border-bottom-color: color-mix(in srgb, var(--text-1) 13%, transparent);
   }
   .prose-chat tbody tr:last-child td {
     border-bottom: 0;
@@ -1114,13 +1122,10 @@
     position: sticky;
     left: 0;
     z-index: 1;
-    background: inherit;
+    background: var(--tbl-bg);
   }
   .prose-chat :is(th, td)[data-num] {
     text-align: right;
-  }
-  .prose-chat th:first-child {
-    background: var(--tbl-head);
   }
   .prose-chat td :not(pre) > code,
   .prose-chat td > code {
@@ -1356,56 +1361,39 @@ html[data-window="blurred"] ::after {
 /* The one sheet the main area sits on: the theme's page colour (as Classic's main area), framed by the
  * panel colour around it (as Classic's sidebar and title bar), so both looks use the same colours. */
 @utility m-sheet {
-  border-radius: 14px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--bg-0);
-  box-shadow: inset 0 1px 0 var(--edge);
 }
-/* A piece that lifts off its surface: the open agent's row, your message, a secondary button. */
+/* A piece that sits a step above its surface: the open agent's row, your message, a secondary button.
+   Flat: one shade up and a hairline, no gradient or drop shadow. */
 @utility m-raised {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-3) 92%, white), var(--bg-3));
-  border: 1px solid color-mix(in srgb, var(--border-strong) 38%, var(--border));
-  box-shadow:
-    inset 0 1px 0 var(--edge-strong),
-    0 8px 18px -10px hsl(var(--shadow-color) / 0.7);
+  background: var(--bg-2);
+  border: 1px solid color-mix(in srgb, var(--text-1) 8%, transparent);
 }
-/* The same lift without a border (rows inside a list). */
+/* The same step without a border (rows inside a list). */
 @utility m-raised-flat {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-3) 92%, white), var(--bg-3));
-  box-shadow:
-    inset 0 1px 0 var(--edge-strong),
-    0 6px 16px -8px hsl(var(--shadow-color) / 0.7);
+  background: var(--bg-2);
 }
-/* A card floating over the conversation (details, menus that stay open). */
+/* A card floating over the conversation (details, menus that stay open): the one surface with a shadow. */
 @utility m-float {
-  border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 38%, var(--border));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, color-mix(in srgb, var(--bg-3) 92%, white) 94%, transparent),
-    color-mix(in srgb, var(--bg-2) 94%, transparent)
-  );
-  box-shadow:
-    inset 0 1px 0 var(--edge-strong),
-    0 18px 40px -16px hsl(var(--shadow-color) / 0.8);
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--text-1) 11%, transparent);
+  background: var(--bg-2);
+  box-shadow: 0 16px 40px -16px hsl(var(--shadow-color) / 0.75);
 }
 /* The message box. */
 @utility m-composer {
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 45%, var(--border));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-3) 94%, white), var(--bg-2));
-  box-shadow:
-    inset 0 1px 0 var(--edge-strong),
-    0 22px 40px -20px hsl(var(--shadow-color) / 0.85);
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--text-1) 11%, transparent);
+  background: var(--bg-1);
 }
-/* The accent's glow: what is working, what is open, the one primary action. */
+/* Marks what is working or open. Kept as hooks; colour alone carries it now, no glow. */
 @utility m-glow {
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
 }
 @utility m-glow-soft {
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent),
-    0 0 8px color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: none;
 }
 
 /* Bars that are flat in Minimal (title bar, rail, sidebar): the page shows through. No effect in Classic. */

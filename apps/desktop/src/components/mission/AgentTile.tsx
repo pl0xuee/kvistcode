@@ -130,14 +130,12 @@ export const AgentTile = memo(function AgentTile({
           {!(agent.rateLimited && agent.status === "error") && (
             <span
               title={view.detail ?? undefined}
-              className="flex h-5 min-w-0 items-center gap-1.5 rounded-full border px-1.5 text-micro font-medium"
+              className="flex h-5 min-w-0 items-center gap-1.5 text-micro font-medium"
               style={{
                 color:
                   !done && !background && (agent.status === "idle" || agent.status === "stopped")
                     ? "var(--text-2)"
                     : color,
-                borderColor: `color-mix(in srgb, ${color} 30%, var(--border))`,
-                background: `color-mix(in srgb, ${color} 8%, transparent)`,
               }}
             >
               <StatusDot status={view.dot} size={6} done={done} limited={view.limited} />

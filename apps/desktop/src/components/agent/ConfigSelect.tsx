@@ -57,7 +57,10 @@ export function ConfigSelect({
             on ? "bg-accent/10 text-accent hover:bg-accent/15" : "text-steel hover:bg-raised hover:text-fg",
           )}
         >
-          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", on ? "bg-accent" : "bg-line-strong")} aria-hidden />
+          <span
+            className={cn("h-1.5 w-1.5 shrink-0 rounded-full", on ? "bg-accent" : "bg-line-strong minimal:hidden")}
+            aria-hidden
+          />
           <span className={cn("truncate", compact ? "max-w-[96px]" : "max-w-[130px]")}>{option.name}</span>
         </button>
       </Tooltip>

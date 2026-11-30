@@ -106,13 +106,13 @@ export function ProjectSectionHeader(p: Props) {
                 )}
               />
               <span className="truncate">{p.section.name}</span>
-              <span className="shrink-0 rounded-full bg-raised px-1.5 text-micro font-semibold leading-4 tracking-normal text-muted tabular">
+              <span className="shrink-0 text-meta font-medium tracking-normal text-steel tabular">
                 {p.count}
               </span>
               {/* Folded, it still says when something inside needs you. */}
               {p.collapsed && p.needs > 0 && (
                 <span
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-warn/20 px-1.5 py-px text-micro font-semibold normal-case tracking-normal text-warn ring-1 ring-warn/40 tabular"
+                  className="flex shrink-0 items-center gap-1 text-meta font-medium normal-case tracking-normal text-warn tabular"
                   title={`${p.needs} need${p.needs === 1 ? "s" : ""} you`}
                 >
                   <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warn" />

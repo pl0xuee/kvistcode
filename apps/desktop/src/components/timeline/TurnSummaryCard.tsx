@@ -284,7 +284,8 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
         </span>
       </Tooltip>
     );
-    const quiet = "text-steel hover:text-fg";
+    const quiet = "text-steel hover:text-fg text-caption";
+    const footMetrics = `${formatElapsed(item.durationMs)} · ${pluralize(item.toolCalls, "call")} · ${formatCost(item.costUsd)}`;
     return (
       <section aria-label="Turn finished">
         {hasFiles ? (
@@ -417,11 +418,13 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
         )}
         {outsideNote}
         {hasFiles && (
-          <footer className="-ml-2 mt-1.5 flex flex-wrap items-center gap-0.5">
+          <footer className="mt-2 flex flex-wrap items-center gap-0.5 text-caption">
+            {/* One quiet line: what the turn cost, then everything you can do with it. */}
+            <span className="mr-auto pr-3 tabular text-steel">{footMetrics}</span>
             <MessagePopover
               trigger={
                 <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                  {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : <GitCommitHorizontal />}
+                  {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : null}
                   Commit
                 </Button>
               }
@@ -435,7 +438,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
               <MessagePopover
                 trigger={
                   <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                    {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : <GitMerge />}
+                    {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : null}
                     Commit & merge
                   </Button>
                 }
@@ -448,7 +451,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
             ) : null}
             {agent.branch && (
               <Button size="xs" variant="ghost" className={quiet} onClick={() => setReviewAgent(agent.id, null, "pr")}>
-                <GitPullRequest /> Open PR
+                Open PR
               </Button>
             )}
             {ckAvailable && (
@@ -464,11 +467,11 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
                   })
                 }
               >
-                <GitFork /> Fork
+                Fork
               </Button>
             )}
-            <Button size="xs" variant="ghost" className={cn("-mr-2 ml-auto", quiet)} onClick={focusComposer}>
-              <MessageSquarePlus /> Continue
+            <Button size="xs" variant="ghost" className={cn("-mr-2", quiet)} onClick={focusComposer}>
+              Continue
             </Button>
           </footer>
         )}

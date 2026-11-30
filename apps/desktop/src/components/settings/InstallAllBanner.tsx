@@ -18,10 +18,6 @@ export function InstallAllBanner({ providers, className }: { providers: Provider
         className,
       )}
     >
-      <div
-        className="pointer-events-none absolute -left-10 -top-12 h-32 w-32 rounded-full bg-accent/15 blur-2xl"
-        aria-hidden
-      />
       <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent">
         <Download className="h-[18px] w-[18px]" />
       </span>

@@ -480,8 +480,7 @@ function Welcome() {
       <div className="relative mx-auto w-full max-w-[720px] px-5 pb-10 pt-[clamp(24px,12vh,120px)] @2xl:px-8">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="relative mb-4">
-            <div className="absolute inset-0 -m-4 rounded-full bg-accent/20 blur-2xl" aria-hidden />
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-[14px] border border-line-strong bg-gradient-to-b from-raised to-card shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] edge-strong">
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-[14px] border border-line bg-panel">
               <AppMark size={26} />
             </div>
           </div>

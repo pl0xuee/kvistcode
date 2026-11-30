@@ -391,7 +391,21 @@ export function seedSettings(onboarded: boolean): Settings {
     autoCompactWindow: 250_000,
     autoCompactPercent: null,
     tokenSaver: { outputFilter: false, bashOutputMaxChars: null, subagentModel: null, subagentEffort: null },
-    projectLayout: { customOrder: false, order: [], sections: [] },
+    // ?sections: the sidebar's own folders, for reviewing them in the browser mock.
+    projectLayout: mockSections()
+      ? {
+          customOrder: true,
+          order: ["/home/sam/Projects/infra"],
+          sections: [
+            {
+              id: "s-apps",
+              name: "Apps",
+              projects: ["/home/sam/Projects/storefront", "/home/sam/Projects/console-web"],
+            },
+            { id: "s-api", name: "Services", projects: ["/home/sam/Projects/atlas-api"] },
+          ],
+        }
+      : { customOrder: false, order: [], sections: [] },
     preferredEditor: null,
     remote: { enabled: false, lan: false, port: 47821, tailscale: false, lanAddress: null },
     localMcp: {
@@ -2864,4 +2878,12 @@ export function mockRegistry(): RegistryAgent[] {
       unsupported: "Its download has no checksum, so Kvistcode can't verify it.",
     }),
   ];
+}
+
+function mockSections(): boolean {
+  try {
+    return new URLSearchParams(location.search).has("sections");
+  } catch {
+    return false;
+  }
 }

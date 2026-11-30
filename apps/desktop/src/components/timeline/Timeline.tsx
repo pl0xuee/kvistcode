@@ -12,7 +12,6 @@ import { useUi } from "@/store/ui";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { Spinner } from "../ui/misc";
 import { Skeleton } from "../ui/skeleton";
-import { Tooltip } from "../ui/tooltip";
 import {
   AgentMessage,
   NoticeBanner,
@@ -25,9 +24,9 @@ import {
 } from "./items";
 import { ActivityGroup } from "./ActivityGroup";
 import { finalAnswers, groupActivity, replyThoughts } from "./activityGroups";
-import { messageRole } from "./collapse";
+import { ANCHOR_GAP, anchorPad, anchorsPrompt, jumpLabel } from "./anchor";
+import { UNFOLLOW_EVENT, messageRole } from "./collapse";
 import { stitchMessages } from "./messageFlow";
-import { UNFOLLOW_EVENT } from "./MessageFold";
 import { clearHighlights, FindBar, findTargetEl, firstMatchIn, highlightMatches } from "./FindBar";
 import { conversationKey, FindTargetContext, findMatches, stepUserRow } from "./findInConversation";
 import { dialogOpen, inTerminal } from "@/hooks/useGlobalShortcuts";
@@ -205,6 +204,40 @@ export function Timeline({
     [openFolds],
   );
 
+  // The prompt held near the top while its reply is short (see anchor.ts), and the spacer that makes room.
+  const anchorId = useRef<string | null>(null);
+  const lastRowId = useRef<string | undefined>(undefined);
+  const spacerRef = useRef<HTMLDivElement>(null);
+  const listElRef = useRef<HTMLDivElement>(null);
+  const anchorInputs = useRef({ rows, list });
+  anchorInputs.current = { rows, list };
+  const virtRef = useRef<{ measurementsCache: { start: number }[] } | null>(null);
+  // Size the spacer so the bottom of the conversation is the anchored prompt's place. Reads refs only, so
+  // it can run from the virtualizer and resize observers. Once the reply fills the view the anchor lets go.
+  const syncAnchor = useCallback(() => {
+    const el = scrollRef.current;
+    const spacer = spacerRef.current;
+    if (!el || !spacer) return;
+    // Nothing anchored and no room left over: no layout to read (this runs as content streams).
+    if (!anchorId.current && !spacer.style.height) return;
+    const current = spacer.offsetHeight;
+    let pad = 0;
+    const id = anchorId.current;
+    const listEl = listElRef.current;
+    if (id && listEl) {
+      const { rows, list } = anchorInputs.current;
+      const row = rows.findIndex((r) => list[r]?.id === id);
+      const start = row < 0 ? undefined : virtRef.current?.measurementsCache[row]?.start;
+      if (start === undefined) anchorId.current = null;
+      else {
+        const listTop = listEl.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+        pad = anchorPad(listTop + start - ANCHOR_GAP, el.clientHeight, el.scrollHeight - current);
+        if (pad === 0) anchorId.current = null;
+      }
+    }
+    if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
+  }, []);
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -231,25 +264,32 @@ export function Timeline({
       lastTotal.current = total;
       const el = scrollRef.current;
       if (!el) return;
+      syncAnchor();
       if (stick.current) el.scrollTop = el.scrollHeight;
       // (Steps the reader just unfolded are not new activity.)
       else if (grew && performance.now() - foldOpenedAt.current > 500) setHasNew(true);
     },
   });
 
+  virtRef.current = virtualizer;
+
   // Rows re-measure (and the thinking line / footer resize) after the virtualizer's onChange has
   // already pinned: its scrollHeight was still the old one then. Re-pin whenever the content grows.
   const contentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
+    const scroller = scrollRef.current;
+    if (!content || !scroller || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       const el = scrollRef.current;
+      syncAnchor();
       if (el && stick.current && el.scrollHeight - el.scrollTop - el.clientHeight > 1) el.scrollTop = el.scrollHeight;
     });
     ro.observe(content);
+    // The window or a panel resizing changes how much room the anchored prompt needs below it.
+    ro.observe(scroller);
     return () => ro.disconnect();
-  }, []);
+  }, [syncAnchor]);
 
   // A row asks to stop following the stream (the reader expanded a long message under them).
   useEffect(() => {
@@ -275,24 +315,36 @@ export function Timeline({
 
   // Reset when switching agents.
   useLayoutEffect(() => {
+    anchorId.current = null;
+    lastRowId.current = undefined;
+    syncAnchor();
     stick.current = true;
     setAtBottom(true);
     setHasNew(false);
     lastCount.current = 0;
     lastTotal.current = 0;
     scrollToBottom();
-  }, [agent.id, scrollToBottom]);
+  }, [agent.id, scrollToBottom, syncAnchor]);
 
   // Counted before folding (the same rows in Classic): opening a fold is not new activity.
   const rowCount = view.top.length;
+  const newestRow = view.top.length ? list[view.top[view.top.length - 1]] : undefined;
   useLayoutEffect(() => {
     const n = rowCount;
     if (n !== lastCount.current) {
+      // A prompt that starts a turn, added at the end (not a page of older items, not the first load):
+      // move it near the top and let the reply grow under it.
+      const added = lastCount.current > 0 && n > lastCount.current && newestRow?.id !== lastRowId.current;
+      if (added && anchorsPrompt(newestRow, stick.current)) {
+        anchorId.current = newestRow?.id ?? null;
+        syncAnchor();
+      }
       if (stick.current) scrollToBottom();
       else if (n > lastCount.current) setHasNew(true);
       lastCount.current = n;
     }
-  }, [rowCount, scrollToBottom]);
+    lastRowId.current = newestRow?.id;
+  }, [rowCount, newestRow?.id, scrollToBottom, syncAnchor]);
 
   // Scroll to an item another part of the UI asked for (a sub-agent's card), once its row exists.
   const revealTarget = useUi((s) => (s.revealTarget?.agentId === agent.id ? s.revealTarget : null));
@@ -750,6 +802,7 @@ export function Timeline({
               </div>
             ) : (
               <div
+                ref={listElRef}
                 role="list"
                 aria-label="Conversation"
                 className="relative w-full"
@@ -864,37 +917,50 @@ export function Timeline({
           {everything && !showThinking && <EverythingFinishedLine />}
           {footer}
         </div>
+        {/* Room for an anchored prompt to sit near the top while its reply is short (see anchor.ts). */}
+        <div ref={spacerRef} aria-hidden className="shrink-0" />
       </div>
       {/* Floats over the conversation instead of taking layout space: a strip that shrinks the
           scroller when it appears leaves the bottom 44px out of reach of the "at bottom" check, so
           it would never go away. Only shown while scrolled up, so it never hides the last lines.
-          A compact corner button (the label only when something new arrived) so it stays clear of
-          the cards' own controls, like a question's options. */}
+          A corner pill, so it stays clear of the cards' own controls, like a question's options.
+          It says when something new arrived and how many messages wait their turn. */}
       {!atBottom && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-end px-3.5 @lg:px-6">
-          <Tooltip content="Jump to latest" side="left" disabled={hasNew}>
-            <button
-              type="button"
-              onClick={() => {
-                stick.current = true;
-                setHasNew(false);
-                setAtBottom(true);
-                scrollToBottom();
-              }}
-              aria-label={hasNew ? "New activity, jump to latest" : "Jump to latest"}
-              className={cn(
-                "pointer-events-auto flex h-8 bg-card items-center justify-center gap-1.5 rounded-full border text-caption font-medium text-fg shadow-md shadow-black/30 edge transition-colors hover:border-accent/50",
-                hasNew ? "border-accent/40 px-3" : "w-8 border-line-strong",
-              )}
-            >
-              {hasNew && <span className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_6px_var(--accent)]" />}
-              {hasNew && "New activity"}
-              <ArrowDown className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
+          <JumpToLatest
+            hasNew={hasNew}
+            queued={agent.queue?.length ?? 0}
+            onJump={() => {
+              stick.current = true;
+              setHasNew(false);
+              setAtBottom(true);
+              scrollToBottom();
+            }}
+          />
         </div>
       )}
     </div>
+  );
+}
+
+/** Back to the end of the conversation (and following it again). */
+function JumpToLatest({ hasNew, queued, onJump }: { hasNew: boolean; queued: number; onJump: () => void }) {
+  const label = jumpLabel(hasNew, queued);
+  return (
+    <button
+      type="button"
+      onClick={onJump}
+      aria-label={label}
+      className={cn(
+        "tl-jump pointer-events-auto flex h-8 items-center gap-2 rounded-full border bg-card pl-3 pr-2.5 text-caption font-medium text-fg shadow-md shadow-black/30 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+        hasNew ? "border-accent/40" : "border-line",
+      )}
+    >
+      {hasNew && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />}
+      <span>Jump to latest</span>
+      {queued > 0 && <span className="font-normal tabular-nums text-steel">· {queued} queued</span>}
+      <ArrowDown aria-hidden className="h-3.5 w-3.5 text-muted" />
+    </button>
   );
 }
 

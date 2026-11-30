@@ -126,11 +126,6 @@ export function AccountsView() {
                     }}
                     aria-hidden
                   />
-                  <div
-                    className="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full opacity-[0.06] blur-3xl"
-                    style={{ background: meta.colorVar }}
-                    aria-hidden
-                  />
                   <div className="relative flex items-center gap-3 border-b border-line px-4 py-3.5">
                     <ProviderGlyph provider={p} size="md" />
                     <div className="min-w-0 flex-1">

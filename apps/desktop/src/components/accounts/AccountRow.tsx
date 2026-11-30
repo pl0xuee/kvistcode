@@ -148,7 +148,7 @@ export function AccountRow({ account, compact }: { account: Account; compact?: b
               <span className="text-steel">Status unknown. Run a check.</span>
             ) : loggedIn ? (
               <>
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok shadow-[0_0_6px_var(--ok)]" />
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ok" />
                 <span className="truncate text-muted">
                   {[st.label, st.plan && st.plan !== st.label ? st.plan : null, st.email].filter(Boolean).join(" · ") ||
                     "Signed in"}

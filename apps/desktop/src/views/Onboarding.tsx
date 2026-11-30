@@ -650,7 +650,7 @@ function DoneStep({
     <div className="flex flex-col items-center py-6 text-center">
       <div className="ob-pop relative mb-7">
         <div className="absolute inset-0 -m-10 rounded-full bg-ok/20 blur-[50px]" />
-        <div className="relative flex h-20 w-20 items-center justify-center rounded-full border border-ok/40 bg-ok/10 text-ok shadow-[0_0_40px_-6px_var(--ok)]">
+        <div className="relative flex h-20 w-20 items-center justify-center rounded-full border border-ok/40 bg-ok/10 text-ok">
           <Check className="h-9 w-9" strokeWidth={2.6} />
         </div>
       </div>

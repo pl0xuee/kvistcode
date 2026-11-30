@@ -4,6 +4,7 @@ import {
   createContext,
   isValidElement,
   memo,
+  useCallback,
   useContext,
   useLayoutEffect,
   useMemo,
@@ -38,7 +39,7 @@ import { commandText, findHiddenChars, isShellLang, looksLikeCommand, revealHidd
 import { useApp } from "@/store/app";
 import { openFileLineTarget } from "@/store/editors";
 import { RunButton } from "./RunButton";
-import { CODE_PREVIEW_LINES, codeCollapses } from "./timeline/collapse";
+import { CODE_PREVIEW_LINES, UNFOLLOW_EVENT, codeCollapses, codeWasShown, markCodeShown } from "./timeline/collapse";
 import { FindTargetContext } from "./timeline/findInConversation";
 import { ArtifactFrame, ArtifactModal, ArtifactTools } from "./ArtifactFrame";
 import { artifactKind, previewByDefault, withinCap } from "@/lib/artifact";
@@ -57,12 +58,26 @@ function CodeBlock({ lang, code }: { lang: string | null; code: string }) {
   const isDiff = lang === "diff" || lang === "patch";
   const lines = code.replace(/\n$/, "").split("\n");
   const streaming = useContext(StreamingContext);
-  // A block that grew while the reader watched stays open.
+  // A block that grew while the reader watched stays open, and so does one the reader opened: remembered
+  // by its text, so it doesn't fold when its row is virtualized out and back in.
   const watched = useRef(false);
   if (streaming) watched.current = true;
   const foldable = !streaming && codeCollapses(lines.length, watched.current);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(() => codeWasShown(code));
   const folded = foldable && !open;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOpenState(next);
+      markCodeShown(code, next);
+      // Growing downward from the reader's position: don't let "follow the stream" yank it to the end.
+      if (next) rootRef.current?.dispatchEvent(new CustomEvent(UNFOLLOW_EVENT, { bubbles: true }));
+    },
+    [code],
+  );
+  useLayoutEffect(() => {
+    if (!streaming && watched.current) markCodeShown(code, true);
+  }, [streaming, code]);
   // Find in conversation went to the message holding this block, and the words are in here: open it.
   const find = useContext(FindTargetContext);
   const preRef = useRef<HTMLPreElement>(null);
@@ -89,7 +104,7 @@ function CodeBlock({ lang, code }: { lang: string | null; code: string }) {
   const [reload, setReload] = useState(0);
   const [big, setBig] = useState(false);
   return (
-    <div dir="ltr" className="group/code my-3 overflow-hidden rounded-xl border border-line bg-code">
+    <div ref={rootRef} dir="ltr" className="group/code my-3 overflow-hidden rounded-xl border border-line bg-code">
       <div className="flex h-8 items-center justify-between border-b border-line/70 bg-panel/50 pl-3.5 pr-1.5">
         <span className="flex items-baseline gap-2">
           <span className="font-mono text-micro lowercase tracking-wide text-steel">{lang ?? "text"}</span>
@@ -184,7 +199,7 @@ function CodeBlock({ lang, code }: { lang: string | null; code: string }) {
       {foldable && !previewing && (
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpen(!open)}
           aria-expanded={!folded}
           className="flex h-8 w-full items-center justify-center gap-1.5 border-t border-line/70 text-caption text-steel transition-colors hover:bg-raised/40 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
         >

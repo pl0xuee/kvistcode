@@ -102,9 +102,6 @@ export function RateLimitBanner({ agent, embedded = false }: { agent: Agent; emb
           "mb-2.5 overflow-hidden rounded-xl border border-warn/35 bg-gradient-to-b from-warn/[0.09] to-card/80 edge",
       )}
     >
-      {!embedded && (
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-warn/60 to-transparent" />
-      )}
       <div
         className={cn(
           "flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 [@media(max-height:700px)]:py-2",

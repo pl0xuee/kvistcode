@@ -1,49 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CODE_COLLAPSE_LINES,
-  LINE_LIMIT,
-  LINE_PX,
-  codeCollapses,
-  collapseLimitPx,
-  hiddenLines,
-  messageRole,
-  shouldCollapse,
-} from "./collapse";
-
-const idle = { streaming: false, watched: false };
-const lines = (n: number, role: "latest" | "answer" | "narration") => n * LINE_PX[role];
-
-describe("shouldCollapse", () => {
-  it("folds narration after about six lines, answers after about eighteen", () => {
-    expect(shouldCollapse(lines(5, "narration"), "narration", idle)).toBe(false);
-    expect(shouldCollapse(lines(12, "narration"), "narration", idle)).toBe(true);
-    expect(shouldCollapse(lines(17, "answer"), "answer", idle)).toBe(false);
-    expect(shouldCollapse(lines(30, "answer"), "answer", idle)).toBe(true);
-  });
-
-  it("doesn't fold for a line or two (not worth a control)", () => {
-    expect(shouldCollapse(lines(LINE_LIMIT.narration + 1, "narration"), "narration", idle)).toBe(false);
-    expect(shouldCollapse(lines(LINE_LIMIT.answer + 1, "answer"), "answer", idle)).toBe(false);
-  });
-
-  it("only folds the latest answer when it is enormous", () => {
-    expect(shouldCollapse(lines(45, "latest"), "latest", idle)).toBe(false);
-    expect(shouldCollapse(lines(61, "latest"), "latest", idle)).toBe(false);
-    expect(shouldCollapse(lines(90, "latest"), "latest", idle)).toBe(true);
-  });
-
-  it("never folds what is streaming or what the reader watched grow", () => {
-    expect(shouldCollapse(5000, "narration", { streaming: true, watched: false })).toBe(false);
-    expect(shouldCollapse(5000, "answer", { streaming: false, watched: true })).toBe(false);
-  });
-});
-
-describe("hiddenLines / limits", () => {
-  it("counts what a fold hides", () => {
-    expect(hiddenLines(collapseLimitPx("answer") + 10 * LINE_PX.answer, "answer")).toBe(10);
-    expect(hiddenLines(0, "answer")).toBe(1);
-  });
-});
+import { CODE_COLLAPSE_LINES, codeCollapses, codeWasShown, markCodeShown, messageRole } from "./collapse";
 
 describe("codeCollapses", () => {
   it("folds long code unless it was watched streaming", () => {
@@ -68,5 +24,25 @@ describe("messageRole", () => {
   });
   it("promotes it again when the turn ends on a tool call (there is no better answer)", () => {
     expect(messageRole({ ...m, turnOpen: false, trailingActivity: true })).toBe("latest");
+  });
+});
+
+describe("code blocks shown in full", () => {
+  it("are remembered past the component (a virtualized row remounts)", () => {
+    const code = "x\n".repeat(CODE_COLLAPSE_LINES + 5);
+    expect(codeWasShown(code)).toBe(false);
+    markCodeShown(code, true);
+    expect(codeWasShown(code)).toBe(true);
+    expect(codeCollapses(CODE_COLLAPSE_LINES + 5, codeWasShown(code))).toBe(false);
+    markCodeShown(code, false);
+    expect(codeWasShown(code)).toBe(false);
+  });
+
+  it("forget the oldest once there are many", () => {
+    const first = "first block";
+    markCodeShown(first, true);
+    for (let i = 0; i < 600; i++) markCodeShown(`block ${i}`, true);
+    expect(codeWasShown(first)).toBe(false);
+    expect(codeWasShown("block 599")).toBe(true);
   });
 });

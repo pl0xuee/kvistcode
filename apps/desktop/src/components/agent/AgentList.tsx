@@ -436,7 +436,7 @@ export function AgentList({
                 }}
                 aria-expanded={!isCollapsed}
                 title={p.path}
-                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1 pr-1 text-small font-semibold tracking-tight text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md pl-1 pr-1 text-small font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               >
                 <ChevronRight
                   className={cn(
@@ -449,7 +449,7 @@ export function AgentList({
                 <span className="shrink-0 text-meta font-medium tabular text-steel">{p.agents.length}</span>
                 {p.needs > 0 && (
                   <span
-                    className="flex shrink-0 items-center gap-1 rounded-full bg-warn/20 px-1.5 py-px text-micro font-semibold text-warn ring-1 ring-warn/40 tabular"
+                    className="flex shrink-0 items-center gap-1 text-meta font-medium text-warn tabular"
                     title={`${p.needs} need${p.needs === 1 ? "s" : ""} you`}
                   >
                     <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warn" />
@@ -603,7 +603,7 @@ export function AgentList({
           <h2 className={cn("font-semibold tracking-tight", variant === "full" ? "text-[18px]" : "text-body")}>
             {flat ? "Agents" : "Projects"}
           </h2>
-          <span className="rounded-md bg-raised px-1.5 text-micro font-medium text-steel tabular">
+          <span className="text-meta font-medium text-steel tabular">
             {flat ? agents.filter((a) => !a.archived && !a.parentId).length : total}
           </span>
           <Tooltip content="Refresh: find projects whose folder was renamed or moved">
@@ -790,7 +790,7 @@ export function AgentList({
                   key={section.id}
                   data-section-block={section.id}
                   className={cn(
-                    "mb-3 rounded-xl border border-line bg-card/70 transition-colors",
+                    "mb-2 rounded-xl border border-line bg-panel transition-colors",
                     drag?.target?.highlight === `header:${section.id}` && "border-accent/60 bg-accent/[0.06]",
                     draggingSection === section.id && "opacity-40",
                   )}
@@ -812,7 +812,7 @@ export function AgentList({
                     onDelete={() => deleteSection(section.id)}
                   />
                   {!folded && (
-                    <div data-drop-group={section.id} className="border-t border-line p-1">
+                    <div data-drop-group={section.id} className="px-1 pb-1">
                       {list.map((p) => renderProject(p, section.id))}
                       {list.length === 0 && (
                         <DropZone highlight={drag?.target?.highlight === `group:${section.id}`} className="mb-0">
@@ -1194,7 +1194,7 @@ const AgentRow = memo(function AgentRow({
       )}
       {agent.unread && !selected && (
         <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent shadow-[0_0_6px_var(--accent)]"
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
           aria-label="Unread"
         />
       )}
@@ -1270,7 +1270,9 @@ const AgentRow = memo(function AgentRow({
             className={cn(
               "group relative rounded-lg transition-colors duration-100 minimal:rounded-xl",
               // Minimal: the open agent's row lifts off the sidebar.
-              selected ? "bg-accent/[0.11] minimal:m-raised-flat" : "hover:bg-raised/60",
+              selected
+                ? "bg-accent/[0.11] minimal:bg-raised minimal:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_7%,transparent)]"
+                : "hover:bg-raised/60",
               "has-[[role=button]:focus-visible]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--accent)_70%,transparent)]",
             )}
           >

@@ -51,7 +51,6 @@ import { usePinnedUi } from "@/store/pinnedUi";
 
 const NO_PARSED: ParsedFileDiff[] = [];
 import { isImagePath } from "@/lib/images";
-import { hasPicture } from "@/lib/inlineImage";
 import { stripOutputFence } from "@/lib/terminalOutput";
 import { ImageLightbox } from "../ImageLightbox";
 import { LocationThumb } from "../LocalImage";
@@ -67,7 +66,6 @@ import { DiffStat, FileDiffView } from "../DiffView";
 import { Markdown } from "../Markdown";
 import { PlanChecklist } from "./PlanChecklist";
 import { userMessageFolds, userMessageLines, type MessageRole } from "./collapse";
-import { MessageFold } from "./MessageFold";
 import { runText } from "./messageFlow";
 import { useFindTarget } from "./findInConversation";
 import { CodeText } from "../CodeText";
@@ -275,15 +273,13 @@ export const AgentMessage = memo(function AgentMessage({
     >
       {images.length > 0 && <MessageImages images={images} />}
       {text ? (
-        <MessageFold id={item.id} role={role} streaming={streaming} canFold={!hasPicture(text)} reveal={found}>
-          <Markdown
-            text={text}
-            streaming={streaming}
-            agentId={agent.id}
-            runAgentId={agent.cwd ? agent.id : undefined}
-            className={cn("prose-chat", role === "narration" && "prose-narration", demoted.current && "prose-demote")}
-          />
-        </MessageFold>
+        <Markdown
+          text={text}
+          streaming={streaming}
+          agentId={agent.id}
+          runAgentId={agent.cwd ? agent.id : undefined}
+          className={cn("prose-chat", role === "narration" && "prose-narration", demoted.current && "prose-demote")}
+        />
       ) : images.length > 0 ? null : !streaming ? (
         <p className="text-small italic text-steel">No reply (the turn ended before any text).</p>
       ) : (
@@ -921,12 +917,9 @@ export const PermissionCard = memo(function PermissionCard({
         "tl-card relative overflow-hidden rounded-2xl border edge",
         docked
           ? "border-line bg-card"
-          : "border-warn/40 bg-gradient-to-b from-warn/[0.09] to-card shadow-[0_0_0_1px_color-mix(in_srgb,var(--warn)_10%,transparent),0_12px_40px_-16px_color-mix(in_srgb,var(--warn)_45%,transparent)] minimal:border-warn/30",
+          : "border-warn/40 bg-gradient-to-b from-warn/[0.09] to-card minimal:border-warn/30",
       )}
     >
-      {!docked && (
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-warn/70 to-transparent" />
-      )}
       <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
         <span
           className={cn(

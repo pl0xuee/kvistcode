@@ -37,11 +37,6 @@ export function ProviderCard({
         className,
       )}
     >
-      <div
-        className="pointer-events-none absolute -left-16 -top-16 h-40 w-40 rounded-full opacity-[0.07] blur-2xl"
-        style={{ background: meta.colorVar }}
-        aria-hidden
-      />
       <div className={cn("relative flex items-start gap-3.5", compact ? "p-3.5" : "p-4")}>
         <ProviderGlyph provider={info.provider} size="lg" />
         <div className="min-w-0 flex-1">

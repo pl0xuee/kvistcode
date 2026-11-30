@@ -1493,13 +1493,8 @@ function About() {
   return (
     <>
       <div className="relative mb-8 overflow-hidden rounded-2xl border border-line bg-card p-6 edge texture">
-        <div
-          className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-accent/10 blur-3xl"
-          aria-hidden
-        />
         <div className="relative flex items-center gap-4">
           <div className="relative">
-            <div className="absolute inset-0 -m-3 rounded-full bg-accent/20 blur-xl" aria-hidden />
             <AppMark size={52} className="relative" />
           </div>
           <div className="min-w-0">

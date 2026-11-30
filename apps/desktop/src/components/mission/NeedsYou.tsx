@@ -354,7 +354,7 @@ function AllClear({ hasAgents }: { hasAgents: boolean }) {
         <span className="absolute inset-0 rounded-full border border-ok/15" />
         <span className="absolute inset-3 rounded-full border border-ok/25" />
         <span className="absolute inset-6 rounded-full border border-ok/35 bg-ok/[0.06]" />
-        <span className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center rounded-full bg-ok/15 text-ok shadow-[0_0_24px_-4px_var(--ok)]">
+        <span className="absolute inset-0 m-auto flex h-10 w-10 items-center justify-center rounded-full bg-ok/15 text-ok">
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.5}>
             <path d="M5 12.5 10 17l9-10" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

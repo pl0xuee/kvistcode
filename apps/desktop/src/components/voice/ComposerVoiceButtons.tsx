@@ -38,7 +38,7 @@ export function ComposerVoiceButtons({
       role="group"
       aria-label="Voice input"
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-px rounded-lg border border-line-strong bg-raised/40 p-px",
+        "inline-flex h-7 shrink-0 items-center gap-px rounded-lg p-px",
         className,
       )}
     >
@@ -57,7 +57,7 @@ function VoiceAssistantComposerButton() {
   const cls = cn(
     "relative inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
     live
-      ? "bg-accent/15 text-accent shadow-[0_0_12px_-2px_color-mix(in_srgb,var(--accent)_70%,transparent)]"
+      ? "bg-accent/15 text-accent"
       : "text-accent hover:bg-accent/15",
   );
   const icon = (

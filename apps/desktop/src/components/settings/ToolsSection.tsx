@@ -108,11 +108,6 @@ function ToolCard({ info }: { info: ProviderInfo }) {
         status.kind === "uptodate" ? "border-line" : status.kind === "setup" ? "border-line" : "border-warn/25",
       )}
     >
-      <div
-        className="pointer-events-none absolute -left-16 -top-16 h-40 w-40 rounded-full opacity-[0.07] blur-2xl"
-        style={{ background: meta.colorVar }}
-        aria-hidden
-      />
       <div className="relative flex flex-wrap items-start gap-x-3.5 gap-y-3 p-4">
         <ProviderGlyph provider={info.provider} size="lg" />
         <div className="min-w-0 flex-1 basis-[240px]">

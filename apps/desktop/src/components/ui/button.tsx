@@ -3,15 +3,14 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const VARIANTS = {
-  primary:
-    "bg-accent text-accent-fg font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_0_0_1px_color-mix(in_srgb,var(--accent)_60%,black),0_4px_14px_-4px_color-mix(in_srgb,var(--accent)_55%,transparent)] hover:brightness-110",
+  primary: "bg-fg text-[var(--bg-0)] font-medium hover:opacity-90",
   secondary:
-    "bg-raised text-fg border border-line-strong edge hover:bg-gunmetal hover:border-[color-mix(in_srgb,var(--steel)_40%,var(--border))]",
+    "bg-raised text-fg border border-[color-mix(in_srgb,var(--text-1)_10%,transparent)] hover:bg-gunmetal hover:border-[color-mix(in_srgb,var(--text-1)_16%,transparent)]",
   ghost: "text-muted hover:text-fg hover:bg-raised",
   outline: "border border-line text-fg hover:bg-raised hover:border-line-strong",
   danger: "bg-err/12 text-err border border-err/30 hover:bg-err/20 hover:border-err/50",
-  "danger-solid": "bg-err text-err-fg font-medium hover:brightness-110 shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]",
-  warn: "bg-warn text-warn-fg font-medium hover:brightness-110 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_4px_14px_-4px_color-mix(in_srgb,var(--warn)_60%,transparent)]",
+  "danger-solid": "bg-err text-err-fg font-medium hover:brightness-110",
+  warn: "bg-warn/12 text-warn font-medium border border-warn/35 hover:bg-warn/20 hover:border-warn/55",
   ok: "bg-ok/12 text-ok border border-ok/30 hover:bg-ok/20",
 } as const;
 

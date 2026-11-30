@@ -85,7 +85,7 @@ export const AgentRowCompact = memo(function AgentRowCompact({
       )}
     >
       {working && (
-        <span aria-hidden className="absolute inset-y-0 left-0 w-[2px] bg-accent shadow-[0_0_8px_var(--accent)]" />
+        <span aria-hidden className="absolute inset-y-0 left-0 w-[2px] bg-accent" />
       )}
       <div
         role="button"

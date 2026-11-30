@@ -36,7 +36,8 @@ export function StatusDot({
   // Every animated dot is its own compositor layer, and rows, pills and tile headers add up to dozens.
   // Only the prominent dot moves; small ones keep the glow plus a still ring, which still reads as active.
   const animated = pulse && size >= 8;
-  const still = animated ? "" : `0 0 0 2px color-mix(in srgb, ${meta.colorVar} 28%, transparent), `;
+  // No glow: a small active dot gets a faint still ring instead, so it still reads as live.
+  const still = `0 0 0 2px color-mix(in srgb, ${meta.colorVar} 28%, transparent)`;
   return (
     <span
       role="img"
@@ -58,7 +59,7 @@ export function StatusDot({
           height: size,
           background: status === "stopped" ? "transparent" : meta.colorVar,
           border: status === "stopped" ? `1.5px solid ${meta.colorVar}` : undefined,
-          boxShadow: pulse ? `${still}0 0 8px 1px color-mix(in srgb, ${meta.colorVar} 70%, transparent)` : undefined,
+          boxShadow: pulse && !animated ? still : undefined,
         }}
       />
     </span>
@@ -82,14 +83,11 @@ export function StatusPill({
   return (
     <span
       className={cn(
-        "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full border px-2 text-meta font-medium",
+        "inline-flex h-6 min-w-0 items-center gap-1.5 text-meta font-medium",
         className,
       )}
-      style={{
-        color: status === "idle" || status === "stopped" ? "var(--text-2)" : meta.colorVar,
-        borderColor: `color-mix(in srgb, ${meta.colorVar} 30%, var(--border))`,
-        background: `color-mix(in srgb, ${meta.colorVar} 9%, transparent)`,
-      }}
+      // A dot and a word, no pill: colour only says the state.
+      style={{ color: status === "idle" || status === "stopped" ? "var(--text-2)" : meta.colorVar }}
     >
       <StatusDot status={status} size={6} done={done} />
       <span className={label ? "truncate" : undefined} title={label}>

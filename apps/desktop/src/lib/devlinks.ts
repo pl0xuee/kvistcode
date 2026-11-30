@@ -1,5 +1,6 @@
 // Dev-only deep links for reviewing screens in the browser mock, e.g.
 //   ?view=mission&tab=needs   ?agent=a-token   ?dialog=new-agent|compare|palette|review|handoff|delete
+//   ?tiles=8 (the first eight agents side by side)   ?sections (sidebar folders in the mock)
 //   ?onboarding&step=2   ?section=providers   ?theme=titanium|paper|midnight…   ?look=minimal|classic
 // Never active inside Tauri or in production builds.
 import { applyLook, isLook } from "@/lib/look";
@@ -31,6 +32,14 @@ export function applyDevLinks() {
   if (isLook(look)) {
     applyLook(look);
     useUi.setState({ look });
+  }
+  const tiles = Number(p.get("tiles"));
+  if (tiles > 1) {
+    const ids = Object.values(app.agents)
+      .filter((a) => !a.archived && !a.parentId)
+      .slice(0, tiles)
+      .map((a) => a.id);
+    ui.openAgents(ids, ids[0]);
   }
   const dialog = p.get("dialog");
   if (!dialog) return;

@@ -1,11 +1,15 @@
 /**
- * Progressive disclosure for long agent output: how tall a message may be before it folds behind
- * "Show more". Heights are in CSS px and follow the line heights of `.prose-chat` / `.prose-narration`
- * in globals.css (15px on 24px lines and 13.5px on 21px lines: whole pixels keep measured row heights exact).
+ * Progressive disclosure for agent output. Messages never fold: what the agent says stays in full, so
+ * nothing moves under the reader. Only long code blocks open folded, and once a block has shown in full
+ * (it streamed in view, or the reader opened it) it stays open, even when its row is virtualized out
+ * and back in.
  */
 
+/** Bubbles up to the conversation: stop following the stream (something grew below the reader). */
+export const UNFOLLOW_EVENT = "kvistcode:timeline-unfollow";
+
 export type MessageRole =
-  /** The closing message of the latest turn: what the reader came for. Folds only when enormous. */
+  /** The closing message of the latest turn: what the reader came for. */
   | "latest"
   /** The closing message of an earlier turn. */
   | "answer"
@@ -32,33 +36,6 @@ export function messageRole(m: {
   return m.turnOpen && m.trailingActivity ? "narration" : "latest";
 }
 
-export const LINE_PX: Record<MessageRole, number> = { latest: 24, answer: 24, narration: 21 };
-export const LINE_LIMIT: Record<MessageRole, number> = { latest: 60, answer: 18, narration: 6 };
-/** Hiding less than this many lines isn't worth a control: the message just shows in full. */
-export const SLACK_LINES = 2;
-
-export function collapseLimitPx(role: MessageRole): number {
-  return Math.round(LINE_LIMIT[role] * LINE_PX[role]);
-}
-
-/**
- * Whether a message of natural height `heightPx` folds. Never while it streams, and never when the
- * reader has already watched it grow in this view (it would jump under them).
- */
-export function shouldCollapse(
-  heightPx: number,
-  role: MessageRole,
-  state: { streaming: boolean; watched: boolean },
-): boolean {
-  if (state.streaming || state.watched) return false;
-  return heightPx > collapseLimitPx(role) + SLACK_LINES * LINE_PX[role];
-}
-
-/** Approximate number of lines a fold hides, for the control's label. */
-export function hiddenLines(heightPx: number, role: MessageRole): number {
-  return Math.max(1, Math.round((heightPx - collapseLimitPx(role)) / LINE_PX[role]));
-}
-
 /** Code blocks: longer than this many lines they open folded to `CODE_PREVIEW_LINES`. */
 export const CODE_COLLAPSE_LINES = 30;
 export const CODE_PREVIEW_LINES = 14;
@@ -66,6 +43,28 @@ export const CODE_PREVIEW_LINES = 14;
 export function codeCollapses(lineCount: number, watched: boolean): boolean {
   return !watched && lineCount > CODE_COLLAPSE_LINES;
 }
+
+/** Code blocks shown in full so far, by their text: module-level, so it outlives a virtualized row. */
+const codeShown = new Set<string>();
+const CODE_SHOWN_MAX = 500;
+
+export function codeWasShown(code: string): boolean {
+  return codeShown.has(code);
+}
+
+export function markCodeShown(code: string, shown: boolean) {
+  if (!shown) {
+    codeShown.delete(code);
+    return;
+  }
+  if (codeShown.has(code)) return;
+  // Oldest first: a long session must not keep every block it ever streamed.
+  if (codeShown.size >= CODE_SHOWN_MAX) codeShown.delete(codeShown.values().next().value as string);
+  codeShown.add(code);
+}
+
+/** Hiding less than this many lines isn't worth a control: the message just shows in full. */
+const SLACK_LINES = 2;
 
 /** A message you wrote folds behind "Show all" past this many (wrapped) lines: a pasted log would fill the conversation. */
 export const USER_FOLD_LINES = 24;

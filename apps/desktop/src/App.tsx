@@ -178,7 +178,7 @@ export function App() {
     <LazyMotion features={loadMotionFeatures} strict>
       <MotionConfig reducedMotion="user">
         <TooltipProvider delayDuration={350} skipDelayDuration={200}>
-          <div className="flex h-full flex-col bg-base text-fg minimal:bg-panel">
+          <div className="flex h-full flex-col bg-base text-fg">
             {!booted ? (
               <>
                 <TitleBar minimal />
@@ -334,7 +334,6 @@ function BootScreen({ error }: { error: string | null }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5">
       <div className="relative">
-        <div className="absolute inset-0 -m-10 rounded-full bg-accent/15 blur-3xl animate-breathe" aria-hidden />
         <AppMark size={56} className="relative" />
       </div>
       {error ? (

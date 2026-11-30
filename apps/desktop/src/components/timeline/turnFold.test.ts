@@ -65,28 +65,28 @@ const folds = (items: TimelineItem[], finals: number[]) =>
 
 describe("isStep", () => {
   it("counts the work and leaves the conversation alone", () => {
-    expect(isStep(tool(), false)).toBe(true);
-    expect(isStep(thought(), false)).toBe(true);
-    expect(isStep(msg(), false)).toBe(true);
-    expect(isStep(msg(), true)).toBe(false);
-    expect(isStep(pic(), false)).toBe(false);
-    expect(isStep(user(), false)).toBe(false);
-    expect(isStep(notice(), false)).toBe(false);
+    expect(isStep(tool())).toBe(true);
+    expect(isStep(thought())).toBe(true);
+    // What the agent tells you mid-turn stays in view after the turn.
+    expect(isStep(msg())).toBe(false);
+    expect(isStep(pic())).toBe(false);
+    expect(isStep(user())).toBe(false);
+    expect(isStep(notice())).toBe(false);
   });
 
   it("folds an answered approval, never a pending one or an answered plan", () => {
-    expect(isStep(perm("allow"), false)).toBe(true);
-    expect(isStep(perm(null), false)).toBe(false);
-    expect(isStep(perm("allow", true), false)).toBe(false);
+    expect(isStep(perm("allow"))).toBe(true);
+    expect(isStep(perm(null))).toBe(false);
+    expect(isStep(perm("allow", true))).toBe(false);
   });
 });
 
 describe("turnFolds", () => {
   it("folds a turn's steps up to its answer, with the turn's duration", () => {
-    const items = [user(), thought(), tool(), msg(), tool(), msg(), summary(242_000)];
-    const f = folds(items, [5]);
+    const items = [user(), thought(), tool(), tool(), msg(), summary(242_000)];
+    const f = folds(items, [4]);
     expect(f).toHaveLength(1);
-    expect(f[0]).toMatchObject({ first: 1, rows: [1, 2, 3, 4], latest: true, durationMs: 242_000 });
+    expect(f[0]).toMatchObject({ first: 1, rows: [1, 2, 3], latest: true, durationMs: 242_000 });
   });
 
   it("marks only the latest turn as latest", () => {
@@ -189,5 +189,16 @@ describe("turnFileStats", () => {
     // No edit named it: its counts are not known.
     expect(s.has("src/b.ts")).toBe(false);
     expect(s.size).toBe(1);
+  });
+});
+
+describe("turnFolds keeps what the agent says in view", () => {
+  it("folds the steps around a mid-turn note, never the note", () => {
+    const items = [user(), tool(), tool(), msg(), tool(), msg(), summary(60_000)];
+    const f = folds(items, [5]);
+    expect(f.map((x) => x.rows)).toEqual([[1, 2], [4]]);
+    expect(f.flatMap((x) => x.rows)).not.toContain(3);
+    // The turn's time sits on its first line only.
+    expect(f.map((x) => x.durationMs)).toEqual([60_000, null]);
   });
 });

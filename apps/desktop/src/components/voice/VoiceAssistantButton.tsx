@@ -67,12 +67,12 @@ export function VoiceAssistantButton({ compact = false }: { compact?: boolean })
         aria-pressed={live}
         aria-keyshortcuts={isMac ? "Meta+Shift+A" : "Control+Shift+A"}
         className={cn(
-          "relative flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-caption font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+          "relative flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-small transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
           live
-            ? "border-accent/60 bg-accent/15 text-accent shadow-[0_0_14px_-3px_color-mix(in_srgb,var(--accent)_70%,transparent)]"
+            ? "border-accent/40 bg-accent/10 text-accent"
             : ready
-              ? "border-accent/50 bg-accent text-accent-fg shadow-[0_0_14px_-4px_color-mix(in_srgb,var(--accent)_80%,transparent)] hover:brightness-110"
-              : "border-line bg-transparent text-muted hover:border-accent/50 hover:text-fg",
+              ? "border-accent/40 bg-accent/10 text-accent hover:bg-accent/15"
+              : "border-transparent bg-transparent text-muted hover:bg-raised hover:text-fg",
         )}
       >
         <AudioLines
@@ -107,7 +107,7 @@ export function TalkHero() {
         className={cn(
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
           live
-            ? "bg-accent text-accent-fg shadow-[0_0_18px_-4px_color-mix(in_srgb,var(--accent)_80%,transparent)]"
+            ? "bg-accent text-accent-fg"
             : "bg-accent/15 text-accent group-hover:bg-accent group-hover:text-accent-fg",
           live && !paused && "animate-pulse motion-reduce:animate-none",
         )}
