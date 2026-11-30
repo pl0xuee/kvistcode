@@ -19,6 +19,7 @@ A calmer, cleaner Kvistcode: conversations stay where you're reading, the whole 
 - Settings changed on your phone at the same time as in the window are no longer lost.
 - Fixes: the message box and tile headers no longer flicker at some pane widths; Stop, refusals and automatic resume keep your queued messages safe; approvals asked after Stop are declined; queued messages survive an unreadable agent; local-model turns no longer count toward the daily budget; credentials are hidden from error messages; share links never show pictures or settings they shouldn't.
 - Phone app: a revoked device clears its drafts, a failed send has Retry, the approval button stands out again, and it fits better when held sideways.
+- Headless server (`kvistcode-server`): ships the same 1.0 phone app and core, including background work and background checks that never open a browser.
 
 ## v0.9.1 — 2026-11-28
 

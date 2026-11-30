@@ -4,22 +4,22 @@
 @custom-variant short (@media (orientation: landscape) and (max-height: 500px));
 
 /* --------------------------------------------------------------------------
- * The desktop's 1.0 look: neutral near-black, faint lines, one accent. Surfaces that lift
+ * The desktop's 1.0 look on its gunmetal colours: faint lines, one accent. Surfaces that lift
  * (an open row, your message, the message box, main cards) are one flat step up; no
  * gradients or glows. Colour is for state, as a dot or a word.
  * ------------------------------------------------------------------------ */
 :root {
   color-scheme: dark;
-  --bg-0: #0a0a0b;
-  --bg-1: #0f0f11;
-  --bg-2: #151517;
-  --bg-3: #1b1b1e;
-  --gunmetal: #26262a;
-  --border: #222225;
-  --border-strong: #2e2e33;
-  --text-1: #ededef;
-  --text-2: #a1a1aa;
-  --steel: #8b8b94; /* 4.7:1 on --bg-3 (raised) */
+  --bg-0: #0b0d10;
+  --bg-1: #12151a;
+  --bg-2: #191d23;
+  --bg-3: #21262d;
+  --gunmetal: #2c3539;
+  --border: #2a3038;
+  --border-strong: #353c46;
+  --text-1: #e6eaef;
+  --text-2: #9aa4b2;
+  --steel: #8190a0; /* 4.66:1 on --bg-3 (raised) */
   --accent: #4fc3f7;
   --accent-fg: #06141b;
   --warn: #f5b544;
@@ -31,9 +31,9 @@
   --openai: #10a37f;
   --grok: #e5e7eb;
   --gemini: #4285f4;
-  --edge: rgba(255, 255, 255, 0.03);
-  --edge-strong: rgba(255, 255, 255, 0.05);
-  --code-bg: #0c0c0e;
+  --edge: rgba(255, 255, 255, 0.05);
+  --edge-strong: rgba(255, 255, 255, 0.08);
+  --code-bg: #0e1115;
   /* A surface that sits above the page: one flat step up, no gradient, no glow. */
   --lift-bg: var(--bg-2);
   --lift-shadow: none;
