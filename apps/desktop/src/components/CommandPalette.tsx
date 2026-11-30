@@ -579,8 +579,8 @@ function Palette({ onClose }: { onClose: () => void }) {
                   <PaletteAction
                     icon={<CircleDot />}
                     label="Issues…"
-                    keywords={["issues", "github", "bugs", "tickets", "start agent on issue"]}
-                    onSelect={() => run(() => ui.openIssues(current.projectPath))}
+                    keywords={["issues", "github", "bugs", "tickets", "start agent on issue", "fix issue"]}
+                    onSelect={() => run(() => ui.openIssues(current.projectPath, current.id))}
                   />
                 )}
                 {github && currentPr && currentPr.state !== "closed" ? (

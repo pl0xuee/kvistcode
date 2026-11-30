@@ -99,8 +99,9 @@ interface UiStore {
   /** Text the palette starts with the next time it opens (e.g. "? " for conversation search). */
   paletteSeed: string | null;
   newAgent: { open: boolean; preset: NewAgentPreset | null };
-  /** GitHub issues of a project, from which an agent can be started. */
-  issues: { open: boolean; projectPath: string | null };
+  /** GitHub issues of a project, from which an agent can be started. With `agentId` (opened from an
+   * agent), an issue can also be handed to that agent. */
+  issues: { open: boolean; projectPath: string | null; agentId: string | null };
   handoffAgent: Agent | null;
   /** Per-turn diff modal (`checkpoint[n-1]..checkpoint[n]` or current working tree). */
   turnDiff: { agentId: string; checkpointId: string; label?: string } | null;
@@ -158,7 +159,7 @@ interface UiStore {
   openSearch: () => void;
   openNewAgent: (preset?: NewAgentPreset) => void;
   closeNewAgent: () => void;
-  openIssues: (projectPath: string) => void;
+  openIssues: (projectPath: string, agentId?: string) => void;
   closeIssues: () => void;
   setHandoffAgent: (a: Agent | null) => void;
   setTurnDiff: (t: { agentId: string; checkpointId: string; label?: string } | null) => void;
@@ -380,7 +381,7 @@ export const useUi = create<UiStore>((set) => ({
   paletteOpen: false,
   paletteSeed: null,
   newAgent: { open: false, preset: null },
-  issues: { open: false, projectPath: null },
+  issues: { open: false, projectPath: null, agentId: null },
   handoffAgent: null,
   turnDiff: null,
   forkTarget: null,
@@ -473,7 +474,7 @@ export const useUi = create<UiStore>((set) => ({
   openSearch: () => set({ paletteOpen: true, paletteSeed: "? " }),
   openNewAgent: (preset) => set({ newAgent: { open: true, preset: preset ?? null } }),
   closeNewAgent: () => set((s) => ({ newAgent: { ...s.newAgent, open: false } })),
-  openIssues: (projectPath) => set({ issues: { open: true, projectPath } }),
+  openIssues: (projectPath, agentId) => set({ issues: { open: true, projectPath, agentId: agentId ?? null } }),
   closeIssues: () => set((s) => ({ issues: { ...s.issues, open: false } })),
   setHandoffAgent: (handoffAgent) => set({ handoffAgent }),
   setTurnDiff: (turnDiff) => set({ turnDiff }),

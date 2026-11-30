@@ -5,6 +5,24 @@ import { hasGithubRemote } from "@/lib/githubRemote";
 /** Remotes rarely change, so a project is asked about at most this often. */
 const TTL_MS = 60_000;
 const known = new Map<string, { at: number; github: boolean }>();
+/** Lookups in flight, so a grid of agents on one project asks once. */
+const asking = new Map<string, Promise<boolean>>();
+
+function ask(projectPath: string): Promise<boolean> {
+  let p = asking.get(projectPath);
+  if (!p) {
+    p = api
+      .githubRepoInfo(projectPath)
+      .then((info) => {
+        const github = info.isRepo && hasGithubRemote(info.remotes);
+        known.set(projectPath, { at: Date.now(), github });
+        return github;
+      })
+      .finally(() => asking.delete(projectPath));
+    asking.set(projectPath, p);
+  }
+  return p;
+}
 
 /**
  * Whether the project folder has a GitHub remote. `null` until known (and for no project), so
@@ -20,13 +38,8 @@ export function useGithubRemote(projectPath: string | null | undefined): boolean
       return;
     }
     let cancelled = false;
-    api
-      .githubRepoInfo(projectPath)
-      .then((info) => {
-        const github = info.isRepo && hasGithubRemote(info.remotes);
-        known.set(projectPath, { at: Date.now(), github });
-        if (!cancelled) setAnswer({ path: projectPath, github });
-      })
+    ask(projectPath)
+      .then((github) => !cancelled && setAnswer({ path: projectPath, github }))
       // Couldn't ask (folder gone, git missing): treat as no GitHub, quietly.
       .catch(() => !cancelled && setAnswer({ path: projectPath, github: false }));
     return () => {

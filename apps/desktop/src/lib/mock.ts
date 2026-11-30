@@ -1534,7 +1534,10 @@ const MOCK_ISSUES: IssueSummary[] = [
 const mockNewRepos = new Set<string>();
 
 /** Browser preview: GitHub starts signed out so the whole flow can be tried. */
-let mockGithub: GithubStatus = { ghInstalled: true, loggedIn: false, user: null, gitReady: false };
+// `?github` starts signed in to GitHub (screenshots and checks of issues and pull requests).
+let mockGithub: GithubStatus = params?.has("github")
+  ? { ghInstalled: true, loggedIn: true, user: "sam", gitReady: true }
+  : { ghInstalled: true, loggedIn: false, user: null, gitReady: false };
 /** Project folder -> remote URL once "published" in the preview. The projects with demo pull requests start out on GitHub. */
 const mockPublished = new Map<string, string>([
   ["/home/sam/Projects/atlas-api", "https://github.com/acme/atlas-api.git"],

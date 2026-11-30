@@ -78,6 +78,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
+import { IssuesButton, IssuesMenuItems } from "../git/IssuesButton";
 import { PrChip } from "./PrChip";
 import { ResumesAt } from "./ResumesAt";
 import { ForkedFromLine, HelperOfLine, HelpersChip, SyncChip, TileToggle } from "./HelperBits";
@@ -394,6 +395,9 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             ))}
           {ownsPanels && !tight && <PreviewChip agentId={agent.id} showLabel={tier === "full" && !minimal} />}
           {agent.parentId && !tight && !minimal && <TileToggle />}
+          {!tile && !tight && !isHelper && (
+            <IssuesButton agentId={agent.id} projectPath={agent.projectPath} size={iconSize} />
+          )}
           {minimal && !tile && !tight && (
             <Tooltip
               content={`${workspaceOpen ? "Hide" : "Show"} the terminal panel${workspaceRoom === 0 ? " (window is small)" : ""}`}
@@ -506,6 +510,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                   {agent.autoReviewState?.status === "running" ? "Review running…" : "Run cross-provider review"}
                 </DropdownMenuItem>
               )}
+              {!isHelper && <IssuesMenuItems agentId={agent.id} projectPath={agent.projectPath} />}
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {

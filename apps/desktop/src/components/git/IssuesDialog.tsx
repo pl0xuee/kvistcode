@@ -1,4 +1,4 @@
-import { CircleDot, ExternalLink, RefreshCw, Rocket, Search } from "lucide-react";
+import { CircleDot, ExternalLink, MessageSquarePlus, RefreshCw, Rocket, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toastFailure } from "@/lib/actions";
 import { api } from "@/lib/api";
@@ -6,7 +6,10 @@ import { openExternal } from "@/lib/external";
 import { filterIssues, issueLabels, needsServerSearch } from "@/lib/prFlow";
 import type { IssueLabel, IssueList, IssueSummary } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
+import { useApp } from "@/store/app";
+import { useIssues } from "@/store/issues";
 import { useUi } from "@/store/ui";
+import { insertIntoDraft } from "../agent/drafts";
 import { RelTime } from "../RelTime";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent } from "../ui/dialog";
@@ -20,11 +23,15 @@ const MAX_FILTER_CHIPS = 8;
 /**
  * Open issues of a project's GitHub repository. "Start agent" opens the new-agent form with the
  * issue as the prompt, in its own worktree on a branch named after the issue, so the whole loop
- * (issue, agent, pull request, merge) starts from here.
+ * (issue, agent, pull request, merge) starts from here. Opened from an agent, "Give to agent" puts
+ * the issue into that agent's message box instead, to read over and send.
  */
 export function IssuesDialog() {
-  const { open, projectPath } = useUi((s) => s.issues);
+  const { open, projectPath, agentId } = useUi((s) => s.issues);
   const close = useUi((s) => s.closeIssues);
+  // Only an agent of this project that still exists can be given an issue.
+  const agent = useApp((s) => (agentId ? s.agents[agentId] : undefined));
+  const target = agent && agent.projectPath === projectPath ? agent : null;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent
@@ -34,17 +41,29 @@ export function IssuesDialog() {
             {projectPath && <span className="font-normal text-muted">· {basename(projectPath)}</span>}
           </span>
         }
-        description="Pick an issue to start an agent on it."
+        description={
+          target
+            ? `Give an issue to ${target.title || "this agent"}, or start a new agent on it.`
+            : "Pick an issue to start an agent on it."
+        }
         className="w-[min(600px,calc(100vw-16px))]"
         sheet
       >
-        {open && projectPath && <IssuesBody projectPath={projectPath} onClose={close} />}
+        {open && projectPath && <IssuesBody projectPath={projectPath} agentId={target?.id ?? null} onClose={close} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function IssuesBody({ projectPath, onClose }: { projectPath: string; onClose: () => void }) {
+function IssuesBody({
+  projectPath,
+  agentId,
+  onClose,
+}: {
+  projectPath: string;
+  agentId: string | null;
+  onClose: () => void;
+}) {
   const openNewAgent = useUi((s) => s.openNewAgent);
   const [list, setList] = useState<IssueList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +81,7 @@ function IssuesBody({ projectPath, onClose }: { projectPath: string; onClose: ()
     setSearched(null);
     try {
       const l = await api.githubIssues(projectPath);
+      useIssues.getState().noteList(projectPath, l);
       if (request.current === mine) setList(l);
     } catch (e) {
       if (request.current === mine) setError(errorMessage(e));
@@ -100,12 +120,18 @@ function IssuesBody({ projectPath, onClose }: { projectPath: string; onClose: ()
     return filterIssues(list.issues, query, label);
   }, [list, searched, askGithub, q, query, label]);
 
-  const start = async (issue: IssueSummary) => {
+  /** `give`: into the opening agent's message box; otherwise the new-agent form, on its own worktree. */
+  const start = async (issue: IssueSummary, give: boolean) => {
     setStarting(issue.number);
     try {
       const s = await api.githubIssueStart(projectPath, issue.number);
       onClose();
-      openNewAgent({ projectPath, prompt: s.prompt, title: s.title, worktree: true });
+      if (give && agentId) {
+        useUi.getState().openAgent(agentId);
+        insertIntoDraft(agentId, s.prompt);
+      } else {
+        openNewAgent({ projectPath, prompt: s.prompt, title: s.title, worktree: true });
+      }
     } catch (e) {
       toastFailure(`Couldn't read issue #${issue.number}`, errorMessage(e));
     } finally {
@@ -171,7 +197,8 @@ function IssuesBody({ projectPath, onClose }: { projectPath: string; onClose: ()
               issue={issue}
               busy={starting === issue.number}
               disabled={starting !== null}
-              onStart={() => void start(issue)}
+              onStart={() => void start(issue, false)}
+              onGive={agentId ? () => void start(issue, true) : undefined}
             />
           ))}
         </ul>
@@ -212,11 +239,14 @@ function IssueRow({
   busy,
   disabled,
   onStart,
+  onGive,
 }: {
   issue: IssueSummary;
   busy: boolean;
   disabled: boolean;
   onStart: () => void;
+  /** Set when opened from an agent: puts the issue into its message box. */
+  onGive?: () => void;
 }) {
   const ts = Date.parse(issue.updatedAt);
   return (
@@ -251,16 +281,41 @@ function IssueRow({
         >
           <ExternalLink className="!h-3 !w-3" />
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={disabled}
-          onClick={onStart}
-          aria-label={`Start an agent on #${issue.number}`}
-        >
-          {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Rocket />}
-          Start
-        </Button>
+        {onGive ? (
+          <>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              disabled={disabled}
+              onClick={onStart}
+              aria-label={`Start a new agent on #${issue.number}`}
+              title="Start a new agent on it"
+            >
+              <Rocket className="!h-3 !w-3" />
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={disabled}
+              onClick={onGive}
+              aria-label={`Give #${issue.number} to this agent`}
+            >
+              {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <MessageSquarePlus />}
+              Give to agent
+            </Button>
+          </>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled}
+            onClick={onStart}
+            aria-label={`Start an agent on #${issue.number}`}
+          >
+            {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Rocket />}
+            Start
+          </Button>
+        )}
       </div>
     </li>
   );

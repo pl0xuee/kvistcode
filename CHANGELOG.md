@@ -14,6 +14,7 @@ A calmer, cleaner Kvistcode: conversations stay where you're reading, the whole 
 - Pictures keep their size while they load, so the conversation no longer jumps under you.
 - New look: flatter cards, tiles, sidebar and message box without glows or gradients, hairline tables, quieter inline code, and one quiet line at the end of each turn. Every button, menu, folder and turn action is still there. The phone app gets the same look.
 - The model chip in the message box now shows the effort too ("gpt-5.1-codex · Medium"), and one menu picks both.
+- GitHub issues in the agent header: for a project on GitHub, the header shows how many issues are open. Click it to pick one and give it to this agent; the issue lands in the message box to read over and send. The ⋯ menu lists them too and can refresh the count.
 - Background work: when a Claude agent's turn ends but a command, helper or Monitor it started is still running, the sidebar, tile, header and message box say so ("1 command running in the background"), and the turn-end alert mentions it. The phone shows it too.
 - Background checks (usage, sign-in status, versions) can no longer open a browser. A signed-out Antigravity account now shows that it needs signing in instead of opening Google's sign-in page.
 - Settings changed on your phone at the same time as in the window are no longer lost.
