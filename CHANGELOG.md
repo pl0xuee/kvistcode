@@ -5,6 +5,21 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.0.0 — 2026-11-30
+
+A calmer, cleaner Kvistcode: conversations stay where you're reading, the whole app is restyled, and idle agents say when work they started is still running.
+
+- Reading a conversation: notes an agent writes while it works stay visible after the turn; only its tool calls fold into "Worked for…". Answers never fold by themselves (a long finished answer has "Fold this answer" next to Copy and Quote), and Find opens whatever holds a match.
+- Sending: your new message moves near the top of the view so the reply grows under it. Scrolling up stops following, and a "Jump to latest" button (with the number of queued messages) brings you back. Messages from the queue or your phone never move the view.
+- Pictures keep their size while they load, so the conversation no longer jumps under you.
+- New look: flatter cards, tiles, sidebar and message box without glows or gradients, hairline tables, quieter inline code, and one quiet line at the end of each turn. Every button, menu, folder and turn action is still there. The phone app gets the same look.
+- The model chip in the message box now shows the effort too ("gpt-5.1-codex · Medium"), and one menu picks both.
+- Background work: when a Claude agent's turn ends but a command, helper or Monitor it started is still running, the sidebar, tile, header and message box say so ("1 command running in the background"), and the turn-end alert mentions it. The phone shows it too.
+- Background checks (usage, sign-in status, versions) can no longer open a browser. A signed-out Antigravity account now shows that it needs signing in instead of opening Google's sign-in page.
+- Settings changed on your phone at the same time as in the window are no longer lost.
+- Fixes: the message box and tile headers no longer flicker at some pane widths; Stop, refusals and automatic resume keep your queued messages safe; approvals asked after Stop are declined; queued messages survive an unreadable agent; local-model turns no longer count toward the daily budget; credentials are hidden from error messages; share links never show pictures or settings they shouldn't.
+- Phone app: a revoked device clears its drafts, a failed send has Retry, the approval button stands out again, and it fits better when held sideways.
+
 ## v0.9.1 — 2026-11-28
 
 Fixes Codex MCP tool approvals and a sweep of desktop, security, and headless server bugs.
