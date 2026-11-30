@@ -384,8 +384,8 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
             <Check className="h-3.5 w-3.5 shrink-0 text-ok/70" aria-hidden />
             {title(state ?? `Done in ${formatElapsed(item.durationMs)}`)}
             {chips}
-            <Button size="xs" variant="ghost" className={cn("ml-auto", quiet)} onClick={focusComposer}>
-              <MessageSquarePlus /> Continue
+            <Button size="xs" variant="ghost" className={cn("-mr-2 ml-auto", quiet)} onClick={focusComposer}>
+              Continue
             </Button>
           </div>
         )}

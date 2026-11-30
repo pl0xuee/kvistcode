@@ -1,7 +1,7 @@
 /* Terminal look: the conversation drawn like Claude Code in a terminal (see lib/look.ts).
  * Every rule here must be scoped to [data-chat="terminal"], so the Clean look is untouched.
  * It sits on the Minimal layout and its surfaces; this only changes the type and the markers.
- * Line heights stay whole pixels, and the prose line stays 24px (the fold heights in collapse.ts count on it). */
+ * Line heights stay whole pixels (row heights stay exact for the virtualizer). */
 
 /* ---- Type ---- */
 [data-chat="terminal"] .tl-col {

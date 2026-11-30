@@ -57,6 +57,7 @@ import { plainConfigOptions } from "./composerModes";
 import { PinnedDock } from "./PinnedDock";
 import { SideChatDock } from "./SideChatDock";
 import { useToolbarFit } from "./toolbarFit";
+import { announcePromptSent } from "../timeline/anchor";
 
 const BUILTIN_COMMANDS: readonly SlashCommand[] = [
   {
@@ -472,6 +473,7 @@ function ComposerImpl({
     attach.clear();
     setPastes([]);
     setHint(null);
+    announcePromptSent(agent.id);
     try {
       await api.sendPrompt(agent.id, value, images, deliver);
     } catch (e) {

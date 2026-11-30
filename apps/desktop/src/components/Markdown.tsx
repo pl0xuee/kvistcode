@@ -39,7 +39,14 @@ import { commandText, findHiddenChars, isShellLang, looksLikeCommand, revealHidd
 import { useApp } from "@/store/app";
 import { openFileLineTarget } from "@/store/editors";
 import { RunButton } from "./RunButton";
-import { CODE_PREVIEW_LINES, UNFOLLOW_EVENT, codeCollapses, codeWasShown, markCodeShown } from "./timeline/collapse";
+import {
+  CODE_COLLAPSE_LINES,
+  CODE_PREVIEW_LINES,
+  UNFOLLOW_EVENT,
+  codeCollapses,
+  codeWasShown,
+  markCodeShown,
+} from "./timeline/collapse";
 import { FindTargetContext } from "./timeline/findInConversation";
 import { ArtifactFrame, ArtifactModal, ArtifactTools } from "./ArtifactFrame";
 import { artifactKind, previewByDefault, withinCap } from "@/lib/artifact";
@@ -76,8 +83,9 @@ function CodeBlock({ lang, code }: { lang: string | null; code: string }) {
     [code],
   );
   useLayoutEffect(() => {
-    if (!streaming && watched.current) markCodeShown(code, true);
-  }, [streaming, code]);
+    // Only blocks long enough to fold are worth remembering (short ones never fold).
+    if (!streaming && watched.current && lines.length > CODE_COLLAPSE_LINES) markCodeShown(code, true);
+  }, [streaming, code, lines.length]);
   // Find in conversation went to the message holding this block, and the words are in here: open it.
   const find = useContext(FindTargetContext);
   const preRef = useRef<HTMLPreElement>(null);

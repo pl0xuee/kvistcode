@@ -494,12 +494,18 @@
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
-  /* Type steps in px (no line-height: each site keeps its own). Keep in step with FONT_SIZE_TOKENS in lib/utils.ts. */
+  /* Type steps in px, each on a whole-pixel line (a site can still set its own leading). Keep in step with
+     FONT_SIZE_TOKENS in lib/utils.ts. */
   --text-micro: 11px;
+  --text-micro--line-height: 16px;
   --text-meta: 11.5px;
+  --text-meta--line-height: 17px;
   --text-caption: 12px;
+  --text-caption--line-height: 18px;
   --text-small: 12.5px;
+  --text-small--line-height: 19px;
   --text-body: 13px;
+  --text-body--line-height: 20px;
 
   /* One set of corners: 6px for chips and buttons, 10px for cards and panels, 14px for the message box. */
   --radius-md: 6px;
@@ -925,8 +931,7 @@
   }
 
   /* Conversation typography: a readable measure for prose, full column width for code/tables.
-     15px on a 24px line (whole pixels keep row heights exact for the virtualizer); headings stay close to body size (this is a chat, not a document). The line
-     heights are mirrored in components/timeline/collapse.ts (fold heights). */
+     15px on a 24px line (whole pixels keep row heights exact for the virtualizer); headings stay close to body size (this is a chat, not a document). */
   .prose-chat {
     font-size: 15px;
     line-height: 24px;
@@ -944,7 +949,8 @@
   }
   .prose-chat :is(h1, h2, h3, h4) {
     letter-spacing: -0.012em;
-    line-height: 1.32;
+    /* Whole pixels (the sizes below are em steps, so a ratio would land between pixels). */
+    line-height: 24px;
     text-wrap: balance;
   }
   .prose-chat h1 {
@@ -1094,7 +1100,7 @@
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.9em;
-    line-height: 1.5;
+    line-height: 20px;
     font-variant-numeric: tabular-nums;
   }
   .prose-chat th,
@@ -1160,11 +1166,7 @@
     color: var(--text-2);
   }
 
-  /* Soft fade where a long message or code block is folded. */
-  .fold-fade {
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
-  }
+  /* Soft fade where a long code block is folded. */
   .fold-fade-code {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
@@ -1361,9 +1363,11 @@ html[data-window="blurred"] ::after {
 /* The one sheet the main area sits on: the theme's page colour (as Classic's main area), framed by the
  * panel colour around it (as Classic's sidebar and title bar), so both looks use the same colours. */
 @utility m-sheet {
+  /* What sits on the sheet and must match it (a table's pinned first column) reads this. */
+  --sheet-bg: var(--bg-0);
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--bg-0);
+  background: var(--sheet-bg);
 }
 /* A piece that sits a step above its surface: the open agent's row, your message, a secondary button.
    Flat: one shade up and a hairline, no gradient or drop shadow. */

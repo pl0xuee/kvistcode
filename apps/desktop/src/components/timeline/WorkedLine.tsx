@@ -42,7 +42,7 @@ export const WorkedLine = memo(function WorkedLine({
   const { text, steps, failed } = useMemo(() => summarizeFold(items), [items]);
   const timed = durationMs !== null && durationMs >= 1000;
   return (
-    <div className="tl-worked group/worked flex h-[34px] w-full items-center gap-1.5 border-b border-line text-[13.5px] text-steel">
+    <div className="tl-worked group/worked flex h-[34px] w-full items-center gap-1.5 border-b border-line text-[13.5px] leading-5 text-steel">
       <button
         type="button"
         onClick={() => onToggle(foldId)}

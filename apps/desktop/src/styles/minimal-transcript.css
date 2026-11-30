@@ -19,7 +19,7 @@
 }
 
 /* ---- Prose ---- */
-/* The line stays 24px (whole pixels, and the fold heights in collapse.ts count on it). */
+/* The line stays 24px (whole pixels keep row heights exact for the virtualizer). */
 [data-look="minimal"] .prose-chat {
   font-size: 14.5px;
 }

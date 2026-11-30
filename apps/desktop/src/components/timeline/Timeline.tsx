@@ -24,7 +24,15 @@ import {
 } from "./items";
 import { ActivityGroup } from "./ActivityGroup";
 import { finalAnswers, groupActivity, replyThoughts } from "./activityGroups";
-import { ANCHOR_GAP, anchorPad, anchorsPrompt, jumpLabel } from "./anchor";
+import {
+  ANCHOR_GAP,
+  PROMPT_SENT_EVENT,
+  anchorPad,
+  anchorsPrompt,
+  jumpLabel,
+  sentRecently,
+  trimmedPad,
+} from "./anchor";
 import { UNFOLLOW_EVENT, messageRole } from "./collapse";
 import { stitchMessages } from "./messageFlow";
 import { clearHighlights, FindBar, findTargetEl, firstMatchIn, highlightMatches } from "./FindBar";
@@ -141,6 +149,19 @@ export function Timeline({
   const view = useMemo(() => buildView(list, unattributed), [structureKey]);
   const turnPrompts = useMemo(() => turnPromptByItemId(list), [structureKey]);
   const latestPromptId = useMemo(() => latestTurnPromptId(list), [structureKey]);
+  // A turn split into several "Worked" lines (by notes or pictures) offers its turn diff on the first only.
+  const turnDiffFolds = useMemo(() => {
+    const out = new Set<string>();
+    let prompt: string | null | undefined;
+    for (const f of view.folds) {
+      const id = list[f.first]?.id;
+      if (!id) continue;
+      const p = turnPrompts.get(id) ?? null;
+      if (p !== prompt) out.add(id);
+      prompt = p;
+    }
+    return out;
+  }, [view, turnPrompts]);
   const childrenOf = useResolvedLists(view.children, list, isToolItem);
   const groupItems = useResolvedLists(view.groups, list);
   // Runs of consecutive agent messages (one continuous text), resolved to the current items.
@@ -208,20 +229,31 @@ export function Timeline({
   const anchorId = useRef<string | null>(null);
   const lastRowId = useRef<string | undefined>(undefined);
   const spacerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const listElRef = useRef<HTMLDivElement>(null);
   const anchorInputs = useRef({ rows, list });
   anchorInputs.current = { rows, list };
   const virtRef = useRef<{ measurementsCache: { start: number }[] } | null>(null);
+  // Whether the agent is on a turn, for callbacks that outlive the render.
+  const liveRef = useRef(false);
+  liveRef.current = agent.status === "working" || agent.status === "starting";
+  // When you last sent a prompt from this pane (only such a prompt is anchored, see anchorsPrompt).
+  const sentAt = useRef<number | null>(null);
   // Size the spacer so the bottom of the conversation is the anchored prompt's place. Reads refs only, so
-  // it can run from the virtualizer and resize observers. Once the reply fills the view the anchor lets go.
+  // it can run from the virtualizer and resize observers. Once the reply fills the view the anchor lets go;
+  // with no anchor the spacer only shrinks to what is still on screen (see trimmedPad), so nothing jumps.
   const syncAnchor = useCallback(() => {
     const el = scrollRef.current;
     const spacer = spacerRef.current;
-    if (!el || !spacer) return;
+    const content = contentRef.current;
+    if (!el || !spacer || !content) return;
     // Nothing anchored and no room left over: no layout to read (this runs as content streams).
     if (!anchorId.current && !spacer.style.height) return;
     const current = spacer.offsetHeight;
-    let pad = 0;
+    const top = el.getBoundingClientRect().top - el.scrollTop;
+    // Where the content ends, in the scroller's coordinates (scrollHeight never drops below the viewport).
+    const contentEnd = content.getBoundingClientRect().bottom - top;
+    let pad: number | null = null;
     const id = anchorId.current;
     const listEl = listElRef.current;
     if (id && listEl) {
@@ -230,13 +262,19 @@ export function Timeline({
       const start = row < 0 ? undefined : virtRef.current?.measurementsCache[row]?.start;
       if (start === undefined) anchorId.current = null;
       else {
-        const listTop = listEl.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-        pad = anchorPad(listTop + start - ANCHOR_GAP, el.clientHeight, el.scrollHeight - current);
+        const listTop = listEl.getBoundingClientRect().top - top;
+        pad = anchorPad(listTop + start - ANCHOR_GAP, el.clientHeight, contentEnd);
         if (pad === 0) anchorId.current = null;
       }
     }
+    if (pad === null) pad = trimmedPad(current, el.scrollTop + el.clientHeight - contentEnd);
     if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
   }, []);
+  // The anchor lets go (the turn ended, or you scrolled): the spacer goes as soon as it is off screen.
+  const releaseAnchor = useCallback(() => {
+    anchorId.current = null;
+    syncAnchor();
+  }, [syncAnchor]);
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -266,8 +304,9 @@ export function Timeline({
       if (!el) return;
       syncAnchor();
       if (stick.current) el.scrollTop = el.scrollHeight;
-      // (Steps the reader just unfolded are not new activity.)
-      else if (grew && performance.now() - foldOpenedAt.current > 500) setHasNew(true);
+      // (Steps the reader just unfolded are not new activity, and neither are rows re-measuring, a picture
+      // loading say, while the agent is idle: only a working agent's growing reply is.)
+      else if (grew && liveRef.current && performance.now() - foldOpenedAt.current > 500) setHasNew(true);
     },
   });
 
@@ -275,7 +314,6 @@ export function Timeline({
 
   // Rows re-measure (and the thinking line / footer resize) after the virtualizer's onChange has
   // already pinned: its scrollHeight was still the old one then. Re-pin whenever the content grows.
-  const contentRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const content = contentRef.current;
     const scroller = scrollRef.current;
@@ -316,15 +354,31 @@ export function Timeline({
   // Reset when switching agents.
   useLayoutEffect(() => {
     anchorId.current = null;
+    sentAt.current = null;
     lastRowId.current = undefined;
-    syncAnchor();
+    if (spacerRef.current) spacerRef.current.style.height = "";
     stick.current = true;
     setAtBottom(true);
     setHasNew(false);
     lastCount.current = 0;
     lastTotal.current = 0;
     scrollToBottom();
-  }, [agent.id, scrollToBottom, syncAnchor]);
+  }, [agent.id, scrollToBottom]);
+
+  // You sent a prompt while reading above: back to the end, so it anchors near the top as it lands.
+  useEffect(() => {
+    const onSent = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== agent.id) return;
+      sentAt.current = performance.now();
+      if (stick.current) return;
+      stick.current = true;
+      setAtBottom(true);
+      setHasNew(false);
+      scrollToBottom();
+    };
+    window.addEventListener(PROMPT_SENT_EVENT, onSent);
+    return () => window.removeEventListener(PROMPT_SENT_EVENT, onSent);
+  }, [agent.id, scrollToBottom]);
 
   // Counted before folding (the same rows in Classic): opening a fold is not new activity.
   const rowCount = view.top.length;
@@ -335,8 +389,9 @@ export function Timeline({
       // A prompt that starts a turn, added at the end (not a page of older items, not the first load):
       // move it near the top and let the reply grow under it.
       const added = lastCount.current > 0 && n > lastCount.current && newestRow?.id !== lastRowId.current;
-      if (added && anchorsPrompt(newestRow, stick.current)) {
+      if (added && anchorsPrompt(newestRow, stick.current && sentRecently(sentAt.current, performance.now()))) {
         anchorId.current = newestRow?.id ?? null;
+        sentAt.current = null;
         syncAnchor();
       }
       if (stick.current) scrollToBottom();
@@ -575,7 +630,9 @@ export function Timeline({
     if (!hasOlder || olderLoading || olderError || !firstId || filledFor.current === firstId) return;
     const frame = requestAnimationFrame(() => {
       const el = scrollRef.current;
-      if (!el || el.scrollHeight > el.clientHeight) return;
+      // The content itself, not scrollHeight: an anchored prompt's spacer is room, not conversation.
+      const content = contentRef.current;
+      if (!el || !content || content.offsetHeight > el.clientHeight) return;
       filledFor.current = firstId;
       anchor.current = null;
       void useApp.getState().loadOlder(agent.id);
@@ -625,6 +682,7 @@ export function Timeline({
     if (e.deltaY < 0 && el && el.scrollTop > 0 && !nestedScrollTakes(e.target, el, e.deltaY)) {
       stick.current = false;
       setAtBottom(false);
+      releaseAnchor();
     }
   };
 
@@ -642,6 +700,9 @@ export function Timeline({
     }
     const movedUp = byUser && el.scrollTop < lastTop.current - 2;
     lastTop.current = el.scrollTop;
+    // Scrolling lets the anchor go, and drops whatever room below has gone off screen.
+    if (movedUp) anchorId.current = null;
+    if (byUser) syncAnchor();
     stick.current = bottom && !movedUp;
     if (stick.current !== atBottom) setAtBottom(stick.current);
     if (stick.current) setHasNew(false);
@@ -649,6 +710,10 @@ export function Timeline({
   };
 
   const live = agent.status === "working" || agent.status === "starting";
+  // The turn is over: no reply is coming to fill the room under the prompt, so the anchor lets go.
+  useEffect(() => {
+    if (!live) releaseAnchor();
+  }, [live, releaseAnchor]);
   const lastId = list[list.length - 1]?.id;
   const lastPrompt = view.lastPromptIdx !== null ? (list[view.lastPromptIdx] ?? null) : null;
   // Messages sent mid-turn that the agent hasn't answered yet get a quiet note, only while it is still on the turn.
@@ -878,7 +943,7 @@ export function Timeline({
                             open={step}
                             onToggle={toggleFold}
                             agentId={stableAgent.id}
-                            turnPromptId={turnPrompts.get(it.id) ?? null}
+                            turnPromptId={turnDiffFolds.has(it.id) ? (turnPrompts.get(it.id) ?? null) : null}
                           />
                         )}
                         {step ? (
@@ -951,14 +1016,22 @@ function JumpToLatest({ hasNew, queued, onJump }: { hasNew: boolean; queued: num
       type="button"
       onClick={onJump}
       aria-label={label}
+      title={label}
       className={cn(
-        "tl-jump pointer-events-auto flex h-8 items-center gap-2 rounded-full border bg-card pl-3 pr-2.5 text-caption font-medium text-fg shadow-md shadow-black/30 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+        // Narrow panes (grid tiles) get a round icon button that covers as little of the text as it can.
+        "tl-jump pointer-events-auto flex h-8 min-w-8 items-center justify-center gap-2 rounded-full border bg-card px-2 @md:pl-3 @md:pr-2.5 text-caption font-medium text-fg shadow-md shadow-black/30 transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
         hasNew ? "border-accent/40" : "border-line",
       )}
     >
       {hasNew && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />}
-      <span>Jump to latest</span>
-      {queued > 0 && <span className="font-normal tabular-nums text-steel">· {queued} queued</span>}
+      <span className="hidden @md:inline">Jump to latest</span>
+      {queued > 0 && (
+        <span className="font-normal tabular-nums text-steel">
+          <span className="hidden @md:inline">· </span>
+          {queued}
+          <span className="hidden @md:inline"> queued</span>
+        </span>
+      )}
       <ArrowDown aria-hidden className="h-3.5 w-3.5 text-muted" />
     </button>
   );
