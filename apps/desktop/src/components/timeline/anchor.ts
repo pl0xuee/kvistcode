@@ -37,21 +37,52 @@ export function sentRecently(sentAt: number | null, now: number): boolean {
 }
 
 /**
- * Once the anchor lets go (the turn ended, or you scrolled), the spacer only ever shrinks to the part of it
- * still on screen: dropping room you are looking at would make the conversation jump. `visible` is how much
- * of the spacer is inside the viewport.
+ * Once the anchor lets go (you scrolled up), the room below the content is what is on screen of
+ * it: it goes as you scroll it out of view, and it grows when the content above shrinks (a turn's steps
+ * folding, the end line replacing the live one) so the view keeps its place instead of being clamped up.
+ * `top` is where the view is meant to be (see `heldTop`).
  */
-export function trimmedPad(current: number, visible: number): number {
-  return Math.min(current, Math.max(0, Math.ceil(visible)));
+export function releasedPad(top: number, viewport: number, contentEnd: number): number {
+  return Math.max(0, Math.ceil(top + viewport - contentEnd));
+}
+
+/**
+ * Where the view is meant to be: the browser clamps scrollTop to the end when the content shrinks under a
+ * view there, before we get to grow the room; then it is where it last was (`lastTop`). A view moved up on
+ * purpose (a find, a jump) is not at the end, so it stays where it was put.
+ */
+export function heldTop(scrollTop: number, lastTop: number, maxTop: number): number {
+  return scrollTop < lastTop && scrollTop >= maxTop - 1 ? lastTop : scrollTop;
 }
 
 /** Sent on `window` when you send a prompt from this window: its conversation returns to the end. */
 export const PROMPT_SENT_EVENT = "kvistcode:prompt-sent";
 
+/**
+ * A send from this window. `startsTurn`: it goes to an agent that is not on a turn, so it starts one (a
+ * message queued behind the running turn, or sent into it, does not); `failed`: the send didn't go through.
+ */
+export interface PromptSent {
+  agentId: string;
+  startsTurn: boolean;
+  failed?: boolean;
+}
+
 /** Tells `agentId`'s conversation that you sent it a prompt (the Composer calls this as it sends). */
-export function announcePromptSent(agentId: string) {
+export function announcePromptSent(agentId: string, startsTurn: boolean, failed = false) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent(PROMPT_SENT_EVENT, { detail: agentId }));
+  const detail: PromptSent = failed ? { agentId, startsTurn, failed } : { agentId, startsTurn };
+  window.dispatchEvent(new CustomEvent(PROMPT_SENT_EVENT, { detail }));
+}
+
+/**
+ * When the conversation last saw a send that may be anchored (see `anchorsPrompt`), after `sent`: only a
+ * send that starts a turn counts, so a queued message that runs when the turn ends is never anchored; a
+ * failed send is forgotten. `onTurn`: the conversation sees its agent on a turn.
+ */
+export function sentStamp(prev: number | null, sent: PromptSent, onTurn: boolean, now: number): number | null {
+  if (sent.failed) return null;
+  return sent.startsTurn && !onTurn ? now : prev;
 }
 
 /** The jump button's spoken label. */

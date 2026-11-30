@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineItem } from "@/lib/types";
-import { applyFolds, isStep, summarizeFold, turnFolds } from "./turnFold";
+import { applyFolds, foldHolding, isStep, summarizeFold, turnFolds } from "./turnFold";
 import { turnFileStats } from "./turnFiles";
 
 let n = 0;
@@ -200,5 +200,32 @@ describe("turnFolds keeps what the agent says in view", () => {
     expect(f.flatMap((x) => x.rows)).not.toContain(3);
     // The turn's time sits on its first line only.
     expect(f.map((x) => x.durationMs)).toEqual([60_000, null]);
+  });
+});
+
+describe("foldHolding", () => {
+  const items = [user(), tool(), tool(), msg(), user(), tool(), msg()];
+  const rows = items.map((_, i) => i);
+  const f = turnFolds(items, rows, new Set([3, 6]));
+
+  it("opens the closed fold a row is hidden in, by its first row", () => {
+    const r = applyFolds(rows, f, () => false, false);
+    expect(foldHolding(r, 2)).toBe(1);
+  });
+  it("opens a closed fold for its own first row too, which shows only the fold's line", () => {
+    // (A run of grouped calls resolves to its first call, which is often the fold's first row.)
+    const r = applyFolds(rows, f, () => false, false);
+    expect(foldHolding(r, 1)).toBe(1);
+    expect(foldHolding(r, 5)).toBe(5);
+  });
+  it("leaves rows that already show alone", () => {
+    const r = applyFolds(rows, f, (first) => first === 1, false);
+    expect(foldHolding(r, 1)).toBe(null);
+    expect(foldHolding(r, 2)).toBe(null);
+    expect(foldHolding(r, 3)).toBe(null);
+    expect(foldHolding(r, 0)).toBe(null);
+    // A running turn's steps show live.
+    const running = applyFolds(rows, f, () => false, true);
+    expect(foldHolding(running, 5)).toBe(null);
   });
 });

@@ -119,6 +119,16 @@ export function applyFolds(
   return { rows: hidden.size ? rows.filter((r) => !hidden.has(r)) : [...rows], heads, steps, hidden };
 }
 
+/**
+ * The closed fold to open so that `row` (a timeline row: a group's or a run's first) shows, by its first row;
+ * null when nothing hides it. A closed fold hides its rows but the first, which carries the fold's line.
+ */
+export function foldHolding(folded: FoldedRows, row: number): number | null {
+  const first = folded.hidden.get(row);
+  if (first !== undefined) return first;
+  return folded.heads.has(row) && !folded.steps.has(row) ? row : null;
+}
+
 /** "read 3 files · edited 2 · ran 1 command", the number of steps, and how many failed. */
 export function summarizeFold(items: readonly TimelineItem[]): { text: string; steps: number; failed: number } {
   let read = 0,

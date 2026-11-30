@@ -29,14 +29,17 @@ import {
   PROMPT_SENT_EVENT,
   anchorPad,
   anchorsPrompt,
+  heldTop,
   jumpLabel,
+  type PromptSent,
+  releasedPad,
   sentRecently,
-  trimmedPad,
+  sentStamp,
 } from "./anchor";
 import { UNFOLLOW_EVENT, messageRole } from "./collapse";
 import { stitchMessages } from "./messageFlow";
 import { clearHighlights, FindBar, findTargetEl, firstMatchIn, highlightMatches } from "./FindBar";
-import { conversationKey, FindTargetContext, findMatches, stepUserRow } from "./findInConversation";
+import { conversationKey, FindTargetContext, findMatches, holdsFindTarget, stepUserRow } from "./findInConversation";
 import { dialogOpen, inTerminal } from "@/hooks/useGlobalShortcuts";
 import { SubagentCard } from "./SubagentCard";
 import { WorkflowCard } from "./WorkflowCard";
@@ -50,7 +53,7 @@ import { shouldShowThinking, turnEndOf, turnStart, waitingStatus } from "./think
 import { EverythingFinishedLine, TurnEndLine } from "./TurnEndLine";
 import { TurnSummaryCard, TurnSummaryLine } from "./TurnSummaryCard";
 import { latestTurnPromptId, turnPromptByItemId } from "./turnCheckpoint";
-import { applyFolds, turnFolds, type FoldedRows, type TurnFold } from "./turnFold";
+import { applyFolds, foldHolding, turnFolds, type FoldedRows, type TurnFold } from "./turnFold";
 import { WorkedLine } from "./WorkedLine";
 import { QuestionCard, questionCardSelector } from "./QuestionCard";
 import { isPlanApproval } from "@/lib/planApproval";
@@ -249,8 +252,10 @@ export function Timeline({
   // When you last sent a prompt from this pane (only such a prompt is anchored, see anchorsPrompt).
   const sentAt = useRef<number | null>(null);
   // Size the spacer so the bottom of the conversation is the anchored prompt's place. Reads refs only, so
-  // it can run from the virtualizer and resize observers. Once the reply fills the view the anchor lets go;
-  // with no anchor the spacer only shrinks to what is still on screen (see trimmedPad), so nothing jumps.
+  // it can run from the virtualizer and resize observers. Once the reply fills the view the spacer is gone and
+  // the view follows the end, but the anchor holds until you scroll or send again: steps that fold when the
+  // turn ends must not pull the prompt down. With no anchor the spacer is the room still on screen (see
+  // releasedPad), so nothing jumps.
   const syncAnchor = useCallback(() => {
     const el = scrollRef.current;
     const spacer = spacerRef.current;
@@ -273,13 +278,19 @@ export function Timeline({
       else {
         const listTop = listEl.getBoundingClientRect().top - top;
         pad = anchorPad(listTop + start - ANCHOR_GAP, el.clientHeight, contentEnd);
-        if (pad === 0) anchorId.current = null;
       }
     }
-    if (pad === null) pad = trimmedPad(current, el.scrollTop + el.clientHeight - contentEnd);
+    if (pad !== null) {
+      if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
+      return;
+    }
+    // Content that shrank under a view at the end (a turn's steps folding) has already pulled it up: put it back.
+    const at = heldTop(el.scrollTop, lastTop.current, el.scrollHeight - el.clientHeight);
+    pad = releasedPad(at, el.clientHeight, contentEnd);
     if (pad !== current) spacer.style.height = pad ? `${pad}px` : "";
+    if (at !== el.scrollTop) el.scrollTop = at;
   }, []);
-  // The anchor lets go (the turn ended, or you scrolled): the spacer goes as soon as it is off screen.
+  // The anchor lets go (you scrolled): the spacer goes as soon as it is off screen.
   const releaseAnchor = useCallback(() => {
     anchorId.current = null;
     syncAnchor();
@@ -353,12 +364,16 @@ export function Timeline({
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    // Size the room under an anchored prompt first: scrollHeight must already be the anchored place.
+    syncAnchor();
     el.scrollTop = el.scrollHeight;
     // A second pass after measurement settles.
     requestAnimationFrame(() => {
-      if (scrollRef.current && stick.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      if (!scrollRef.current || !stick.current) return;
+      syncAnchor();
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     });
-  }, []);
+  }, [syncAnchor]);
 
   // Reset when switching agents.
   useLayoutEffect(() => {
@@ -377,9 +392,10 @@ export function Timeline({
   // You sent a prompt while reading above: back to the end, so it anchors near the top as it lands.
   useEffect(() => {
     const onSent = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== agent.id) return;
-      sentAt.current = performance.now();
-      if (stick.current) return;
+      const sent = (e as CustomEvent<PromptSent>).detail;
+      if (sent?.agentId !== agent.id) return;
+      sentAt.current = sentStamp(sentAt.current, sent, liveRef.current, performance.now());
+      if (stick.current || sent.failed) return;
       stick.current = true;
       setAtBottom(true);
       setHasNew(false);
@@ -428,31 +444,34 @@ export function Timeline({
       if (parent === undefined) break;
       at = parent;
     }
-    // Folded away with its finished turn: open the fold, then come back for the row.
-    const foldedIn = at === undefined ? undefined : folded?.hidden.get(at);
-    if (foldedIn !== undefined) {
-      setOpenFolds((s) => new Set(s).add(list[foldedIn].id));
-      return;
-    }
-    let row = at === undefined ? -1 : rows.indexOf(at);
-    // Inside a collapsed run of steps (open it) or a run of messages: go to the row that holds it.
-    if (row < 0 && at !== undefined) {
+    // In a run of steps (open it, it may be collapsed) or a run of messages: the row that holds it.
+    let head = at;
+    let group: string | undefined;
+    if (at !== undefined) {
       const target = at;
       for (const [id, idxs] of view.groups) {
         if (!idxs.includes(target)) continue;
-        if (!openGroups.has(id)) setOpenGroups((s) => new Set(s).add(id));
-        row = rows.indexOf(idxs[0]);
+        group = id;
+        head = idxs[0];
         break;
       }
-      if (row < 0) {
+      if (group === undefined && !view.top.includes(target)) {
         for (const idxs of view.runs.values()) {
           if (idxs.includes(target)) {
-            row = rows.indexOf(idxs[0]);
+            head = idxs[0];
             break;
           }
         }
       }
     }
+    // Folded away with its finished turn: open the fold, then come back for the row.
+    const fold = head === undefined || !folded ? null : foldHolding(folded, head);
+    if (fold !== null) {
+      setOpenFolds((s) => new Set(s).add(list[fold].id));
+      return;
+    }
+    if (group !== undefined && !openGroups.has(group)) setOpenGroups((s) => new Set(s).add(group));
+    const row = head === undefined ? -1 : rows.indexOf(head);
     useUi.getState().clearRevealTarget();
     if (row < 0) return;
     stick.current = false;
@@ -651,10 +670,14 @@ export function Timeline({
     return () => cancelAnimationFrame(frame);
   }, [agent.id, hasOlder, olderLoading, olderError, firstId, rows.length]);
 
+  // Only a prepend uses it: an item appended while the page loads (the first item is the same) must not.
+  const prependedFrom = useRef(firstId);
   useLayoutEffect(() => {
     const a = anchor.current;
     const el = scrollRef.current;
-    if (!a || !el) return;
+    const prepended = prependedFrom.current !== firstId;
+    prependedFrom.current = firstId;
+    if (!a || !el || !prepended) return;
     const idx = rows.findIndex((r) => list[r]?.id === a.id);
     if (idx < 0) return;
     anchor.current = null;
@@ -721,11 +744,9 @@ export function Timeline({
   };
 
   const live = agent.status === "working" || agent.status === "starting";
-  // The turn is over (or never started: idle straight to error): no reply is coming to fill the room under
-  // the prompt, so the anchor lets go. Keyed on the status so every change off a turn counts.
-  useEffect(() => {
-    if (!onTurn) releaseAnchor();
-  }, [agent.status, onTurn, releaseAnchor]);
+  // (The anchor holds through the end of the turn, a cancel or an error: the end line, the steps folding and
+  // the composer settling all change the layout after the status does. Scrolling, a new prompt or another
+  // agent lets it go.)
   const lastId = list[list.length - 1]?.id;
   const lastPrompt = view.lastPromptIdx !== null ? (list[view.lastPromptIdx] ?? null) : null;
   // Messages sent mid-turn that the agent hasn't answered yet get a quiet note, only while it is still on the turn.
@@ -936,7 +957,7 @@ export function Timeline({
                       key={v.key}
                       role="listitem"
                       data-index={v.index}
-                      data-find-target={findTarget === it.id ? "" : undefined}
+                      data-find-target={holdsFindTarget(findTarget, it.id, group) ? "" : undefined}
                       ref={virtualizer.measureElement}
                       className={cn(
                         "absolute left-0 top-0 w-full",

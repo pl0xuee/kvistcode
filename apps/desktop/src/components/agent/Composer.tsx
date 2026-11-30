@@ -473,10 +473,12 @@ function ComposerImpl({
     attach.clear();
     setPastes([]);
     setHint(null);
-    announcePromptSent(agent.id);
+    // Only a message that starts a turn is held near the top as its reply comes in (see anchor.ts).
+    announcePromptSent(agent.id, !busy);
     try {
       await api.sendPrompt(agent.id, value, images, deliver);
     } catch (e) {
+      announcePromptSent(agent.id, !busy, true);
       update(restoreDraft(textRef.current, typed));
       setPastes([...held, ...pastesRef.current]);
       attach.setAttachments(images);
@@ -758,16 +760,26 @@ function ComposerImpl({
   );
 
   return (
-    <div ref={wrapRef} data-dictation-scope className={cn("shrink-0 pb-4 pt-1", tight ? "px-3" : "px-6")}>
-      <div className={cn("mx-auto w-full", width >= 1330 ? "max-w-[1000px]" : "max-w-[860px]")}>
-        <SideChatDock agentId={agent.id} />
-        <PinnedDock
-          agent={agent}
-          focused={focused}
-          compact={compact || tight}
-          resumable={resumable}
-          onEditQueued={stableTakeBack}
-        />
+    // In a short pane (a grid tile) the docks above the message box give way and scroll, so the box and
+    // every dock action stay inside the pane instead of spilling past its bottom.
+    <div
+      ref={wrapRef}
+      data-dictation-scope
+      className={cn("flex min-h-0 flex-col pb-4 pt-1", tight ? "px-3" : "px-6")}
+    >
+      <div
+        className={cn("mx-auto flex min-h-0 w-full flex-col", width >= 1330 ? "max-w-[1000px]" : "max-w-[860px]")}
+      >
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          <SideChatDock agentId={agent.id} />
+          <PinnedDock
+            agent={agent}
+            focused={focused}
+            compact={compact || tight}
+            resumable={resumable}
+            onEditQueued={stableTakeBack}
+          />
+        </div>
         {resumable ? (
           <ResumeBanner agent={agent} />
         ) : (

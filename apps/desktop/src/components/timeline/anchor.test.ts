@@ -6,9 +6,11 @@ import {
   anchorPad,
   anchorsPrompt,
   announcePromptSent,
+  heldTop,
   jumpLabel,
+  releasedPad,
   sentRecently,
-  trimmedPad,
+  sentStamp,
 } from "./anchor";
 
 const user = (midTurn = false) =>
@@ -70,9 +72,13 @@ describe("anchoring only what you just sent", () => {
     vi.stubGlobal("window", target);
     const seen: unknown[] = [];
     target.addEventListener(PROMPT_SENT_EVENT, (e) => seen.push((e as CustomEvent).detail));
-    announcePromptSent("a-1");
+    announcePromptSent("a-1", true);
+    announcePromptSent("a-1", false, true);
     vi.unstubAllGlobals();
-    expect(seen).toEqual(["a-1"]);
+    expect(seen).toEqual([
+      { agentId: "a-1", startsTurn: true },
+      { agentId: "a-1", startsTurn: false, failed: true },
+    ]);
   });
 });
 
@@ -85,16 +91,58 @@ describe("anchorPad with short content", () => {
   });
 });
 
-describe("trimmedPad", () => {
+describe("releasedPad", () => {
   it("keeps only the room still on screen once the anchor lets go, so nothing jumps", () => {
-    expect(trimmedPad(400, 250)).toBe(250);
-    expect(trimmedPad(400, 0)).toBe(0);
-    expect(trimmedPad(400, -100)).toBe(0);
+    // A 600px view at 1000 over content ending at 1350: 250px of room is on screen.
+    expect(releasedPad(1000, 600, 1350)).toBe(250);
+    expect(releasedPad(1000, 600, 1600)).toBe(0);
+    expect(releasedPad(1000, 600, 1700)).toBe(0);
   });
-  it("never grows the room back", () => {
-    expect(trimmedPad(100, 600)).toBe(100);
+  it("grows when the content above shrinks, so the view keeps its place", () => {
+    // The turn's steps fold away (content ends 200px sooner): the room makes up for it.
+    expect(releasedPad(1000, 600, 1150)).toBe(450);
   });
   it("rounds to whole pixels", () => {
-    expect(trimmedPad(400, 10.2)).toBe(11);
+    expect(releasedPad(0, 10.2, 0)).toBe(11);
+  });
+});
+
+describe("heldTop", () => {
+  it("puts back a view the browser clamped when the content shrank under it", () => {
+    // Was at 1000; the content shrank and the end is now 800, where the browser left the view.
+    expect(heldTop(800, 1000, 800)).toBe(1000);
+  });
+  it("leaves a view that moved on purpose, or down, where it is", () => {
+    // Moved up by a find or a jump: not at the end.
+    expect(heldTop(300, 1000, 800)).toBe(300);
+    expect(heldTop(1200, 1000, 1200)).toBe(1200);
+    expect(heldTop(1000, 1000, 1000)).toBe(1000);
+  });
+});
+
+describe("sentStamp", () => {
+  const sent = (startsTurn: boolean, failed = false) => ({ agentId: "a", startsTurn, failed });
+  it("counts a send that starts a turn", () => {
+    expect(sentStamp(null, sent(true), false, 500)).toBe(500);
+    expect(sentStamp(100, sent(true), false, 500)).toBe(500);
+  });
+  it("never counts a message queued behind (or sent into) a running turn", () => {
+    // The composer says so, and the conversation sees the turn too.
+    expect(sentStamp(null, sent(false), true, 500)).toBe(null);
+    expect(sentStamp(null, sent(false), false, 500)).toBe(null);
+    expect(sentStamp(null, sent(true), true, 500)).toBe(null);
+    // An earlier send that starts a turn and hasn't landed yet still counts.
+    expect(sentStamp(100, sent(false), true, 500)).toBe(100);
+  });
+  it("forgets a send that failed", () => {
+    expect(sentStamp(100, sent(true, true), false, 500)).toBe(null);
+  });
+  it("so the queued message that runs when the turn ends is not anchored", () => {
+    // Queued while working: no stamp, so the prompt that lands after the turn is not yours to anchor.
+    const at = sentStamp(null, sent(false), true, 1000);
+    expect(anchorsPrompt(user(), sentRecently(at, 3000))).toBe(false);
+    // Sent to an idle agent: anchored.
+    const now = sentStamp(null, sent(true), false, 1000);
+    expect(anchorsPrompt(user(), sentRecently(now, 1200))).toBe(true);
   });
 });
