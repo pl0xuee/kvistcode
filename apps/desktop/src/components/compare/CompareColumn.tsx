@@ -79,13 +79,6 @@ export function CompareColumn({
       }
     >
       <header className="relative shrink-0 border-b border-line px-4 py-3">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-60"
-          style={{
-            background: `linear-gradient(180deg, color-mix(in srgb, ${identity.color} 9%, transparent), transparent)`,
-          }}
-        />
         {working && (
           <div aria-hidden className="shimmer-bar shimmer-calm absolute inset-x-0 top-0 h-[2px] bg-accent/15" />
         )}

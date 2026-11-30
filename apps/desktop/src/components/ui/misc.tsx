@@ -10,18 +10,19 @@ export function Badge({
   className?: string;
   tone?: "neutral" | "accent" | "warn" | "ok" | "err" | "violet";
 }) {
+  // One quiet chip shape for every badge; the tone is only the word's colour (colour is for state, never fill).
   const tones = {
-    neutral: "border-line-strong bg-raised text-muted",
-    accent: "border-accent/30 bg-accent/10 text-accent",
-    warn: "border-warn/30 bg-warn/10 text-warn",
-    ok: "border-ok/30 bg-ok/10 text-ok",
-    err: "border-err/30 bg-err/10 text-err",
-    violet: "border-violet/30 bg-violet/10 text-violet",
+    neutral: "text-muted",
+    accent: "text-accent",
+    warn: "text-warn",
+    ok: "text-ok",
+    err: "text-err",
+    violet: "text-violet",
   } as const;
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-micro font-medium [&_svg]:h-3 [&_svg]:w-3",
+        "inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-md border border-line bg-transparent px-1.5 text-micro font-medium [&_svg]:h-3 [&_svg]:w-3",
         tones[tone],
         className,
       )}

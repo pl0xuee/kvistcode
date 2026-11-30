@@ -375,7 +375,7 @@ function AgentCard({ agent, column, onOpen }: { agent: Agent; column: AgentColum
       className="w-full rounded-lg border border-line bg-card p-2.5 text-left edge transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent/30"
     >
       <span className="flex items-start gap-2">
-        <span className="mt-1.5">
+        <span className="flex h-[19px] shrink-0 items-center">
           <StatusDot status={agent.status} size={6} />
         </span>
         <span className="min-w-0 flex-1 truncate text-small font-medium text-fg">{agent.title || "Untitled"}</span>

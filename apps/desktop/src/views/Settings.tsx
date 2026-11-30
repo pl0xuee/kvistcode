@@ -1492,7 +1492,7 @@ function About() {
 
   return (
     <>
-      <div className="relative mb-8 overflow-hidden rounded-2xl border border-line bg-card p-6 edge texture">
+      <div className="relative mb-8 overflow-hidden rounded-xl border border-line bg-card p-6 edge texture">
         <div className="relative flex items-center gap-4">
           <div className="relative">
             <AppMark size={52} className="relative" />

@@ -310,7 +310,7 @@ function AuthOption({
       className={cn(
         "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.98] [&_svg]:mt-0.5 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0",
         active
-          ? "border-accent/60 bg-accent/[0.07] shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_12%,transparent)] [&_svg]:text-accent"
+          ? "border-accent/60 bg-accent/[0.07] ring-1 ring-accent/30 [&_svg]:text-accent"
           : "border-line bg-base/40 hover:border-line-strong [&_svg]:text-steel",
       )}
     >

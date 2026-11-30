@@ -914,10 +914,10 @@ export const PermissionCard = memo(function PermissionCard({
       aria-label={`Approval needed: ${item.title}${keyboard ? ". Enter allows once." : ""}`}
       data-tone={docked ? undefined : "warn"}
       className={cn(
-        "tl-card relative overflow-hidden rounded-2xl border edge",
+        "tl-card relative overflow-hidden rounded-xl border edge",
         docked
           ? "border-line bg-card"
-          : "border-warn/40 bg-gradient-to-b from-warn/[0.09] to-card minimal:border-warn/30",
+          : "border-warn/40 bg-warn/[0.05] minimal:border-warn/30",
       )}
     >
       <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">

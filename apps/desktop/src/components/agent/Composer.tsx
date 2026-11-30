@@ -924,14 +924,14 @@ function ComposerImpl({
               >
                 {busy ? (
                   <>
-                    {/* Still dot with a glow: the shimmer line above and the header dot already move. */}
+                    {/* A still dot; its label shows whenever it fits (a lone dot reads as noise). */}
                     <span
                       className={cn(
                         "h-2 w-2 shrink-0 rounded-full",
                         blocked ? "bg-warn" : "bg-accent",
                       )}
                     />
-                    <span className="sr-only whitespace-nowrap @[7.5rem]:not-sr-only">
+                    <span className="sr-only whitespace-nowrap @[6.5rem]:not-sr-only">
                       {blocked ? "Waiting for you" : "Working…"}
                     </span>
                   </>

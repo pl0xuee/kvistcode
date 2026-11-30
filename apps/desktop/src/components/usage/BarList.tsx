@@ -48,7 +48,7 @@ export function BarList({
                 className="h-full origin-left rounded-[4px] transition-[width] duration-300 ease-out"
                 style={{
                   width: `${Math.max(pct, d.value > 0 ? 1.5 : 0)}%`,
-                  background: `linear-gradient(90deg, color-mix(in srgb, ${d.color} 70%, transparent), ${d.color})`,
+                  background: d.color,
                   boxShadow: `0 0 10px -2px color-mix(in srgb, ${d.color} 55%, transparent)`,
                 }}
               />

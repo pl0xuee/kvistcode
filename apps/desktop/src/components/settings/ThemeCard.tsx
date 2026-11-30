@@ -13,7 +13,7 @@ export function ThemeCard({ id, active, onSelect }: { id: ThemeId; active: boole
       className={cn(
         "group rounded-xl border p-2 text-left transition-[border-color,transform,box-shadow] duration-150 hover:-translate-y-0.5 active:scale-[0.98]",
         active
-          ? "border-accent/70 shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)]"
+          ? "border-accent/70 ring-1 ring-accent/40"
           : "border-line hover:border-line-strong",
       )}
     >

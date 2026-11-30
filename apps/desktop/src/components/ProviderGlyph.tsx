@@ -133,7 +133,7 @@ export function ProviderGlyph({
         height: s.box,
         borderRadius: s.radius,
         color,
-        background: `linear-gradient(180deg, color-mix(in srgb, ${color} 20%, var(--bg-2)), color-mix(in srgb, ${color} 9%, var(--bg-1)))`,
+        background: `color-mix(in srgb, ${color} 14%, var(--bg-2))`,
         borderColor: `color-mix(in srgb, ${color} 32%, var(--border))`,
         boxShadow: "inset 0 1px 0 var(--edge-strong)",
       }}

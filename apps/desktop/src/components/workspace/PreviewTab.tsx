@@ -734,7 +734,7 @@ function Empty({
 }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-      <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-line-strong bg-gradient-to-b from-raised to-card text-steel edge">
+      <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl border border-line-strong bg-raised text-steel">
         {icon}
       </div>
       <p className="text-body font-medium text-fg">{title}</p>

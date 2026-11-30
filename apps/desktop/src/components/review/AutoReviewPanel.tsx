@@ -295,7 +295,7 @@ export function AutoReviewBadge({
   const critical = state.findings.filter((f) => f.severity === "critical").length;
   if (state.status === "running") {
     return (
-      <span className="inline-flex h-5 items-center gap-1 rounded-full border border-accent/35 bg-accent/10 px-1.5 text-micro font-medium text-accent">
+      <span className="inline-flex h-5 items-center gap-1 text-micro font-medium text-accent">
         <Spinner className="h-2.5 w-2.5 text-current" />
         {compact ? "Reviewing" : "Reviewing…"}
       </span>
@@ -305,7 +305,7 @@ export function AutoReviewBadge({
     return (
       <span
         title={`${reviewerLabel(state)}: ${state.summary}`}
-        className="inline-flex h-5 items-center gap-1 rounded-full border border-ok/30 bg-ok/10 px-1.5 text-micro font-medium text-ok"
+        className="inline-flex h-5 items-center gap-1 text-micro font-medium text-ok"
       >
         <CheckCircle2 className="h-3 w-3" />
         {compact ? "Reviewed" : "Review passed"}
@@ -316,7 +316,7 @@ export function AutoReviewBadge({
     return (
       <span
         title={state.error ?? state.summary}
-        className="inline-flex h-5 items-center gap-1 rounded-full border border-err/30 bg-err/10 px-1.5 text-micro font-medium text-err"
+        className="inline-flex h-5 items-center gap-1 text-micro font-medium text-err"
       >
         <AlertCircle className="h-3 w-3" />
         Review failed

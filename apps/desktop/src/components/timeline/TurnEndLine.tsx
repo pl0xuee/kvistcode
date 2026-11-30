@@ -14,7 +14,7 @@ const TONE = {
 
 /**
  * Compact end-of-turn line that takes the thinking indicator's place: same box, so the spinner
- * reads as morphing into a drawn check (and a soft glow when the turn just ended).
+ * reads as morphing into a drawn check.
  */
 export function TurnEndLine({
   end,
@@ -49,7 +49,7 @@ export function TurnEndLine({
         )}
         style={
           fresh && end.tone === "done" && !minimal
-            ? { animation: "var(--animate-done-pop), var(--animate-done-glow)" }
+            ? { animation: "var(--animate-done-pop)" }
             : undefined
         }
       >

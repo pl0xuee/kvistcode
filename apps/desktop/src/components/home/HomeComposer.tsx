@@ -176,7 +176,7 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
           ? "m-composer"
           : cn(
               "rounded-2xl border border-line-strong bg-card shadow-[0_18px_60px_-24px_rgba(0,0,0,0.75)] transition-[border-color,box-shadow] duration-150 edge-strong",
-              "focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_12%,transparent),0_18px_60px_-24px_rgba(0,0,0,0.75)]",
+              "focus-within:border-line-strong",
             )
       }
     >

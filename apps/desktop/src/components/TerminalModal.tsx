@@ -326,7 +326,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
 function StatusChip({ state }: { state: RunState }) {
   if (state.kind === "running") {
     return (
-      <span className="inline-flex h-5 items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2 text-micro font-medium text-accent">
+      <span className="inline-flex h-5 items-center gap-1.5 text-micro font-medium text-accent">
         <Spinner className="h-3 w-3" /> Running
       </span>
     );
@@ -336,8 +336,8 @@ function StatusChip({ state }: { state: RunState }) {
     <span
       className={
         ok
-          ? "inline-flex h-5 items-center gap-1 rounded-full border border-ok/30 bg-ok/10 px-2 text-micro font-medium text-ok"
-          : "inline-flex h-5 items-center gap-1 rounded-full border border-err/30 bg-err/10 px-2 text-micro font-medium text-err"
+          ? "inline-flex h-5 items-center gap-1 text-micro font-medium text-ok"
+          : "inline-flex h-5 items-center gap-1 text-micro font-medium text-err"
       }
     >
       {ok ? <CircleCheck className="h-3 w-3" /> : <CircleX className="h-3 w-3" />}

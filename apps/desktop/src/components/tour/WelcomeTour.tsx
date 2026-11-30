@@ -179,18 +179,7 @@ export function WelcomeTour() {
 
 function Stage({ children }: { children: ReactNode }) {
   return (
-    <div aria-hidden className="relative h-[176px] overflow-hidden rounded-xl border border-line bg-base/70 edge">
-      <div
-        className="absolute inset-0 opacity-[0.35]"
-        style={{
-          backgroundImage:
-            "linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px)",
-          backgroundSize: "28px 28px",
-          maskImage: "radial-gradient(ellipse 70% 80% at 50% 50%, black, transparent)",
-          WebkitMaskImage: "radial-gradient(ellipse 70% 80% at 50% 50%, black, transparent)",
-        }}
-      />
-      <div className="absolute left-1/2 top-1/2 h-[140px] w-[300px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/[0.08] blur-[50px]" />
+    <div aria-hidden className="relative h-[176px] overflow-hidden rounded-[10px] border border-line bg-base/70">
       <div className="relative flex h-full items-center justify-center px-5">{children}</div>
     </div>
   );

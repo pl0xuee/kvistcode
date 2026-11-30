@@ -144,7 +144,7 @@ export const PinnedDock = memo(function PinnedDock({
               minimal
                 ? cn("m-dock overflow-hidden", urgent ? "m-raised rounded-[18px]" : "m-tray")
                 : cn(
-                    "overflow-hidden rounded-2xl border bg-card/90 transition-colors duration-200 edge",
+                    "overflow-hidden rounded-xl border bg-card/90 transition-colors duration-200 edge",
                     urgent
                       ? "border-warn/40"
                       : block.error || block.budget || worktreeFailed
@@ -163,7 +163,7 @@ export const PinnedDock = memo(function PinnedDock({
               >
                 <Fold open={needs !== null}>
                   {keptNeeds && (
-                    <div className="bg-gradient-to-b from-warn/[0.09] to-transparent">
+                    <div className="bg-warn/[0.05]">
                       {keptNeeds.kind === "question" ? (
                         <QuestionSection
                           key={keptNeeds.requestId}

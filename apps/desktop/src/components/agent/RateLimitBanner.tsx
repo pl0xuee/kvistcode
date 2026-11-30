@@ -99,7 +99,7 @@ export function RateLimitBanner({ agent, embedded = false }: { agent: Agent; emb
       className={cn(
         "relative",
         !embedded &&
-          "mb-2.5 overflow-hidden rounded-xl border border-warn/35 bg-gradient-to-b from-warn/[0.09] to-card/80 edge",
+          "mb-2.5 overflow-hidden rounded-xl border border-warn/35 bg-warn/[0.05] edge",
       )}
     >
       <div

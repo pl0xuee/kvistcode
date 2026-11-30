@@ -490,7 +490,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           >
             <span
               className="flex h-5 w-5 items-center justify-center rounded-full bg-ok/15 text-ok"
-              style={fresh ? { animation: "var(--animate-done-pop), var(--animate-done-glow)" } : undefined}
+              style={fresh ? { animation: "var(--animate-done-pop)" } : undefined}
             >
               <Check className="h-3 w-3" strokeWidth={3} />
             </span>

@@ -34,7 +34,7 @@ export function AccountAvatar({
         className="flex h-full w-full items-center justify-center rounded-full font-semibold tracking-tight text-fg"
         style={{
           fontSize: Math.max(8, size * (compact ? 0.42 : 0.36)),
-          background: `radial-gradient(circle at 30% 25%, color-mix(in srgb, ${account.color} 35%, var(--bg-3)), var(--bg-2))`,
+          background: `color-mix(in srgb, ${account.color} 22%, var(--bg-2))`,
           boxShadow: `inset 0 0 0 1px var(--border), 0 0 0 1.5px ${account.color}, 0 0 0 3px var(--bg-1)`,
           opacity: loggedOut ? 0.55 : 1,
         }}

@@ -218,8 +218,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
   return (
     <div className="flex flex-col items-center py-6 text-center">
       <div className="ob-pop relative mb-8">
-        <div className="absolute inset-0 -m-14 rounded-full bg-accent/25 blur-[60px] animate-breathe" />
-        <div className="relative flex h-[104px] w-[104px] items-center justify-center rounded-[28px] border border-line-strong bg-gradient-to-b from-raised to-panel shadow-[0_20px_60px_-10px_rgba(0,0,0,0.7)] edge-strong texture">
+        <div className="relative flex h-[104px] w-[104px] items-center justify-center rounded-[24px] border border-line-strong bg-raised">
           <AppMark size={60} />
         </div>
       </div>
@@ -649,7 +648,6 @@ function DoneStep({
   return (
     <div className="flex flex-col items-center py-6 text-center">
       <div className="ob-pop relative mb-7">
-        <div className="absolute inset-0 -m-10 rounded-full bg-ok/20 blur-[50px]" />
         <div className="relative flex h-20 w-20 items-center justify-center rounded-full border border-ok/40 bg-ok/10 text-ok">
           <Check className="h-9 w-9" strokeWidth={2.6} />
         </div>

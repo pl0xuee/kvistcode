@@ -42,7 +42,7 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
 
   if (setup.status === "needs_trust") {
     return (
-      <div role="alert" className="space-y-2.5 bg-gradient-to-b from-warn/[0.09] to-transparent px-3.5 py-3">
+      <div role="alert" className="space-y-2.5 bg-warn/[0.05] px-3.5 py-3">
         <div className="flex items-start gap-3">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-warn/35 bg-warn/10 text-warn">
             <ShieldAlert className="h-4 w-4" aria-hidden />

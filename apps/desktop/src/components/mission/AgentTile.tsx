@@ -95,20 +95,10 @@ export const AgentTile = memo(function AgentTile({
       )}
       style={{
         boxShadow: live
-          ? `inset 0 1px 0 var(--edge-strong), 0 0 0 1px color-mix(in srgb, ${color} 38%, var(--border)), 0 10px 36px -14px color-mix(in srgb, ${color} 55%, transparent)`
-          : "inset 0 1px 0 var(--edge)",
+          ? `0 0 0 1px color-mix(in srgb, ${color} 38%, var(--border))`
+          : undefined,
       }}
     >
-      {/* soft status wash */}
-      {live && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-70"
-          style={{
-            background: `radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, ${color} 12%, transparent), transparent 70%)`,
-          }}
-        />
-      )}
       {working && (
         <div aria-hidden className="shimmer-bar shimmer-calm absolute inset-x-0 top-0 h-[2px] bg-accent/15" />
       )}
@@ -143,7 +133,7 @@ export const AgentTile = memo(function AgentTile({
             </span>
           )}
           {agent.rateLimited && (
-            <span className="flex h-5 min-w-0 shrink items-center gap-1 rounded-full border border-warn/35 bg-warn/10 px-1.5 text-micro font-medium text-warn">
+            <span className="flex h-5 min-w-0 shrink items-center gap-1 text-micro font-medium text-warn">
               <Gauge className="h-3 w-3 shrink-0" />
               <span className="truncate">
                 <ResumesAt agent={agent} fallback="Rate limited" />
@@ -161,7 +151,7 @@ export const AgentTile = memo(function AgentTile({
           )}
           {agent.sandboxActive && (
             <span
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ok/35 bg-ok/10 text-ok"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line text-ok"
               title={`Sandboxed (${agent.sandboxActive.backend} · ${agent.sandboxActive.network ? "network allowed" : "no network"})`}
               aria-label={`Sandboxed (${agent.sandboxActive.backend} · ${agent.sandboxActive.network ? "network allowed" : "no network"})`}
             >
@@ -171,7 +161,7 @@ export const AgentTile = memo(function AgentTile({
           {summary.subagents > 0 && (
             <span
               title={`${summary.subagents} sub-agent${summary.subagents === 1 ? "" : "s"} running`}
-              className="flex h-5 shrink-0 items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent"
+              className="flex h-5 shrink-0 items-center gap-1 text-micro font-medium text-accent"
             >
               <Workflow className="h-3 w-3" />
               {background ? summary.subagents : `${summary.subagents} sub-agent${summary.subagents === 1 ? "" : "s"}`}

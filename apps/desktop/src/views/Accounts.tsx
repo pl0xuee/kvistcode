@@ -116,16 +116,9 @@ export function AccountsView() {
               return (
                 <section
                   key={p}
-                  className="relative overflow-hidden rounded-2xl border border-line bg-card edge"
+                  className="relative overflow-hidden rounded-xl border border-line bg-card edge"
                   aria-label={meta.name}
                 >
-                  <div
-                    className="pointer-events-none absolute inset-x-0 top-0 h-px"
-                    style={{
-                      background: `linear-gradient(90deg, transparent, color-mix(in srgb, ${meta.colorVar} 55%, transparent), transparent)`,
-                    }}
-                    aria-hidden
-                  />
                   <div className="relative flex items-center gap-3 border-b border-line px-4 py-3.5">
                     <ProviderGlyph provider={p} size="md" />
                     <div className="min-w-0 flex-1">
