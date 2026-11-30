@@ -112,7 +112,7 @@ export function NewAgent() {
                   }
                   className={cn(
                     "press flex min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left",
-                    selected ? "border-accent/60 bg-accent/[0.08] shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_30%,transparent)]" : "border-line bg-card",
+                    selected ? "border-accent/60 bg-accent/[0.06]" : "border-line bg-card",
                   )}
                 >
                   <ProviderBadge agent={{ provider: c.provider, customAgentId: c.customAgentId }} size={34} />

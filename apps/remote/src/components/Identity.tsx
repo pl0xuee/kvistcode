@@ -104,9 +104,8 @@ export function ProviderBadge({
           color: id.color,
           fontSize: Math.round(size * 0.42),
           letterSpacing: "-0.02em",
-          background: `linear-gradient(180deg, color-mix(in srgb, ${id.color} 18%, var(--bg-2)), color-mix(in srgb, ${id.color} 7%, var(--bg-1)))`,
+          background: `color-mix(in srgb, ${id.color} 12%, var(--bg-2))`,
           borderColor: `color-mix(in srgb, ${id.color} 30%, var(--border))`,
-          boxShadow: "inset 0 1px 0 var(--edge-strong)",
         }}
       >
         {id.provider === "custom" ? id.letter : <ProviderMark provider={id.provider} size={Math.round(size * 0.52)} />}
@@ -133,8 +132,6 @@ export function StatusDot({ status, size = 8, className }: { status: AgentStatus
         style={{
           background: hollow ? "transparent" : meta.color,
           border: hollow ? `1.5px solid ${meta.color}` : undefined,
-          // A static glow (no pulse): the accent one for working, a softer one for the rest.
-          boxShadow: !meta.live ? undefined : meta.color === "var(--accent)" ? "var(--accent-glow)" : `0 0 8px 1px color-mix(in srgb, ${meta.color} 60%, transparent)`,
         }}
       />
     </span>

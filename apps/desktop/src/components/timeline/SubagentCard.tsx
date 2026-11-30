@@ -78,7 +78,7 @@ export const SubagentCard = memo(function SubagentCard({
       aria-label={`${kind} sub-agent: ${title}`}
       className={cn(
         "tl-card relative overflow-hidden rounded-xl border bg-card/50",
-        running ? "border-accent/30" : failed ? "border-err/30" : "border-line",
+        running ? "border-line" : failed ? "border-err/30" : "border-line",
       )}
     >
       {running && <div aria-hidden className="shimmer-bar absolute inset-x-0 top-0 h-px" />}
@@ -86,14 +86,14 @@ export const SubagentCard = memo(function SubagentCard({
         <span
           className={cn(
             "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border",
-            running ? "border-accent/40 bg-accent/10 text-accent" : "border-line-strong bg-raised text-steel",
+            running ? "border-line-strong bg-raised text-accent" : "border-line bg-raised text-steel",
           )}
         >
           <Bot className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="inline-flex h-5 items-center rounded-md border border-violet/30 bg-violet/10 px-1.5 eyebrow text-violet">
+            <span className="inline-flex h-5 items-center eyebrow text-muted">
               {kind}
             </span>
             <SubagentChips chips={chips} />

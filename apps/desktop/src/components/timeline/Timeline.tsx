@@ -993,10 +993,11 @@ export function Timeline({
       {/* Floats over the conversation instead of taking layout space: a strip that shrinks the
           scroller when it appears leaves the bottom 44px out of reach of the "at bottom" check, so
           it would never go away. Only shown while scrolled up, so it never hides the last lines.
-          A corner pill, so it stays clear of the cards' own controls, like a question's options.
+          Centred under the conversation in a wide pane (like the reading column); a corner pill in a narrow
+          one, so it stays clear of the cards' own controls, like a question's options.
           It says when something new arrived and how many messages wait their turn. */}
       {!atBottom && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-end px-3.5 @lg:px-6">
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-end px-3.5 @lg:px-6 @2xl:justify-center">
           <JumpToLatest
             hasNew={hasNew}
             queued={agent.queue?.length ?? 0}

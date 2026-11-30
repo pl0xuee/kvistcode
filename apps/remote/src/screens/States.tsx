@@ -22,11 +22,11 @@ export function EmptyState({
   return (
     <div className={cn("animate-enter flex flex-col items-center px-6 py-16 text-center", className)}>
       <span
-        className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[20px] border edge-strong"
+        className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border"
         style={{
           color,
           borderColor: `color-mix(in srgb, ${color} 25%, var(--border))`,
-          background: `linear-gradient(180deg, color-mix(in srgb, ${color} 14%, var(--bg-2)), var(--bg-1))`,
+          background: `color-mix(in srgb, ${color} 10%, var(--bg-2))`,
         }}
       >
         <Icon name={icon} size={28} strokeWidth={1.6} />
@@ -45,7 +45,7 @@ export function EmptyState({
 export function ErrorState({ title, body, onRetry }: { title: string; body: string | null; onRetry: () => void }) {
   return (
     <div className="animate-enter flex flex-col items-center px-6 py-14 text-center" role="alert">
-      <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[20px] border border-err/30 bg-err/10 text-err edge">
+      <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-err/30 bg-err/10 text-err">
         <Icon name="alertCircle" size={28} strokeWidth={1.6} />
       </span>
       <h2 className="text-[17px] font-semibold text-fg">{title}</h2>

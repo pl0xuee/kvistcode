@@ -42,7 +42,7 @@ export class ErrorBoundary extends Component<Props, State> {
     const canLeave = getState().phase === "ready" && getState().session?.scope !== "viewer" && getRoute().name !== "fleet";
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center px-safe pt-[var(--safe-top)] pb-[var(--safe-bottom)] text-center" role="alert">
-        <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[20px] border border-err/30 bg-err/10 text-err edge">
+        <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-err/30 bg-err/10 text-err edge">
           <Icon name="alertCircle" size={28} strokeWidth={1.6} />
         </span>
         <h1 className="text-[18px] font-semibold text-fg">Something went wrong</h1>

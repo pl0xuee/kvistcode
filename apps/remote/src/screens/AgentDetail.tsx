@@ -202,7 +202,7 @@ function ViewerBar() {
 function TimelineSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Loading conversation">
-      <div className="ml-auto h-16 w-[70%] skeleton rounded-[20px]" />
+      <div className="ml-auto h-16 w-[70%] skeleton rounded-[14px]" />
       <div className="space-y-2">
         <div className="skeleton h-3.5 w-[92%]" />
         <div className="skeleton h-3.5 w-[84%]" />

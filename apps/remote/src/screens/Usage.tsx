@@ -78,7 +78,7 @@ export function Usage() {
         {rows.length > 0 && (
           <section aria-labelledby="usage-today">
             <SectionTitle id="usage-today">Today</SectionTitle>
-            <div className="lifted rounded-[18px] border border-line px-4 py-3">
+            <div className="lifted rounded-[14px] border border-line px-4 py-3">
               <ul className="space-y-3">
                 {rows.map((r) => (
                   <BudgetLine key={r.key} row={r} />
@@ -210,7 +210,7 @@ function SectionTitle({ id, children }: { id: string; children: string }) {
 }
 
 function Notice({ children }: { children: string }) {
-  return <p className="lifted rounded-[18px] border border-line px-4 py-4 text-[14px] leading-[20px] text-muted">{children}</p>;
+  return <p className="lifted rounded-[14px] border border-line px-4 py-4 text-[14px] leading-[20px] text-muted">{children}</p>;
 }
 
 const TONE: Record<string, string> = { ok: "var(--accent)", warn: "var(--warn)", err: "var(--err)", under: "var(--accent)", hit: "var(--err)" };
@@ -275,7 +275,7 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
   const billing = billingOf(account);
   const updated = state === "meters" && account.usage?.updatedAt ? account.usage.updatedAt : null;
   return (
-    <article className={cn("rounded-[18px] border border-line px-4 pt-3.5 pb-3.5", state === "signed_out" ? "bg-panel" : "lifted")}>
+    <article className={cn("rounded-[14px] border border-line px-4 pt-3.5 pb-3.5", state === "signed_out" ? "bg-panel" : "lifted")}>
       <header className="flex items-center gap-3">
         <ProviderBadge agent={{ provider: account.provider, customAgentId: null }} size={36} />
         <div className="min-w-0 flex-1">

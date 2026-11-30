@@ -52,7 +52,7 @@ export function SubagentList({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5">
-                  <span className="inline-flex h-4 shrink-0 items-center gap-1 rounded border border-violet/30 bg-violet/10 px-1 eyebrow text-violet">
+                  <span className="inline-flex h-4 shrink-0 items-center gap-1 eyebrow text-muted">
                     <Bot className="h-2.5 w-2.5" />
                     {r.kind ?? "Sub-agent"}
                   </span>

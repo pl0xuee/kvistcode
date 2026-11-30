@@ -24,15 +24,6 @@ import { QrScanner } from "@/components/QrScanner";
 function Frame({ children }: { children: ReactNode }) {
   return (
     <main className="relative flex min-h-dvh flex-col items-center overflow-hidden px-safe pt-[calc(var(--safe-top)+44px)] pb-[calc(var(--safe-bottom)+28px)]">
-      {/* Soft ice-blue glow behind the mark. */}
-      <div
-        className="pointer-events-none absolute -top-40 left-1/2 h-[420px] w-[620px] -translate-x-1/2 rounded-full opacity-60"
-        style={{
-          background:
-            "radial-gradient(closest-side, color-mix(in srgb, var(--accent) 16%, transparent), transparent)",
-        }}
-        aria-hidden
-      />
       <div className="animate-enter relative flex w-full max-w-[400px] flex-1 flex-col">
         {children}
       </div>
@@ -42,7 +33,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 function Mark() {
   return (
-    <span className="mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[22px] border border-line-strong bg-gradient-to-b from-raised to-panel shadow-[0_20px_50px_-20px_color-mix(in_srgb,var(--accent)_55%,transparent)] edge-strong">
+    <span className="mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[14px] border border-line-strong bg-raised">
       <AppMark size={38} />
     </span>
   );
@@ -416,7 +407,7 @@ export function Blocked() {
     <Frame>
       <span
         className={cn(
-          "mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[22px] border edge-strong",
+          "mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[14px] border edge-strong",
           rate
             ? "border-warn/30 bg-warn/10 text-warn"
             : unreachable

@@ -318,7 +318,7 @@ function DeskPermissionNeed({
           disabled={!allow}
           aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
           onClick={() => allow && void respond(allow)}
-          className={cn(btn, "border-warn bg-warn text-warn-fg hover:brightness-110")}
+          className={cn(btn, "border-warn/45 bg-warn/14 text-warn hover:bg-warn/20")}
         >
           {allow && allow.kind !== "allow_once" ? allow.name : "Allow once"}
           <Kbd>A</Kbd>

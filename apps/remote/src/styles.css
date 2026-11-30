@@ -1,22 +1,22 @@
 @import "tailwindcss";
 
 /* --------------------------------------------------------------------------
- * "Minimal" look on the desktop's gunmetal colours (docs/REDESIGN.md). Surfaces that lift
- * (an open row, your message, the message box, main cards) get a top highlight, a gentle
- * top-to-bottom gradient and a soft drop shadow; all shadows are static.
+ * The desktop's 1.0 look: neutral near-black, faint lines, one accent. Surfaces that lift
+ * (an open row, your message, the message box, main cards) are one flat step up; no
+ * gradients or glows. Colour is for state, as a dot or a word.
  * ------------------------------------------------------------------------ */
 :root {
   color-scheme: dark;
-  --bg-0: #0b0d10;
-  --bg-1: #12151a;
-  --bg-2: #191d23;
-  --bg-3: #21262d;
-  --gunmetal: #2c3539;
-  --border: #2a3038;
-  --border-strong: #353c46;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8190a0; /* 4.66:1 on --bg-3 (raised) */
+  --bg-0: #0a0a0b;
+  --bg-1: #0f0f11;
+  --bg-2: #151517;
+  --bg-3: #1b1b1e;
+  --gunmetal: #26262a;
+  --border: #222225;
+  --border-strong: #2e2e33;
+  --text-1: #ededef;
+  --text-2: #a1a1aa;
+  --steel: #8b8b94; /* 4.7:1 on --bg-3 (raised) */
   --accent: #4fc3f7;
   --accent-fg: #06141b;
   --warn: #f5b544;
@@ -28,14 +28,14 @@
   --openai: #10a37f;
   --grok: #e5e7eb;
   --gemini: #4285f4;
-  --edge: rgba(255, 255, 255, 0.05);
-  --edge-strong: rgba(255, 255, 255, 0.08);
-  --code-bg: #0e1115;
-  /* A lifted surface: highlight on top, a slight gradient, a soft shadow below. */
-  --lift-bg: linear-gradient(180deg, #1d2328, #181d22);
-  --lift-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 18px -10px rgba(0, 0, 0, 0.7);
-  /* The static glow on working dots and the send button. */
-  --accent-glow: 0 0 0 3px rgba(79, 195, 247, 0.16), 0 0 8px rgba(79, 195, 247, 0.7);
+  --edge: rgba(255, 255, 255, 0.03);
+  --edge-strong: rgba(255, 255, 255, 0.05);
+  --code-bg: #0c0c0e;
+  /* A surface that sits above the page: one flat step up, no gradient, no glow. */
+  --lift-bg: var(--bg-2);
+  --lift-shadow: none;
+  /* Working dots carry no glow: colour is for state, as a dot or a word. */
+  --accent-glow: none;
   --diff-add: rgba(61, 220, 151, 0.11);
   --diff-del: rgba(255, 92, 108, 0.11);
 
@@ -71,9 +71,9 @@
   --color-violet: var(--violet);
   --color-code: var(--code-bg);
 
-  /* Rounder corners: cards and controls (rounded-xl / rounded-2xl) at 14 and 18px. */
-  --radius-xl: 14px;
-  --radius-2xl: 18px;
+  /* Corners: 6 for chips and buttons, 10 for cards (rounded-xl), 14 for the message box and big cards (rounded-2xl). */
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "Roboto Mono", Consolas, "Liberation Mono", monospace;
@@ -138,8 +138,7 @@
   }
   .edge-strong {
     box-shadow:
-      inset 0 1px 0 0 var(--edge-strong),
-      0 1px 2px rgba(0, 0, 0, 0.35);
+      inset 0 1px 0 0 var(--edge-strong);
   }
 
   /* A surface that sits above the page (main cards, the open row, your message, the message box). */
@@ -149,28 +148,22 @@
   }
   /* Your message: a raised bubble on the right. */
   .user-bubble {
-    border-color: #2e373d;
-    background: linear-gradient(180deg, #22292f, #1d2328);
-    box-shadow: var(--lift-shadow);
+    border-color: var(--border-strong);
+    background: var(--bg-3);
   }
   /* The message box. */
   .composer-box {
-    border-color: #323b41;
-    background: var(--lift-bg);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 22px 40px -20px rgba(0, 0, 0, 0.85);
+    border-color: var(--border-strong);
+    background: var(--bg-2);
   }
+  /* The send button: a light circle, like the desktop's. */
   .send-glow {
-    background: linear-gradient(180deg, #6fd0fa, #2a9fd6);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 0 16px rgba(79, 195, 247, 0.4);
+    background: var(--text-1);
+    color: var(--bg-0);
   }
   /* One of the computer's sections: a quiet box around its projects. */
   .section-box {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 120px);
-    box-shadow: inset 0 1px 0 var(--edge);
+    background: var(--bg-1);
   }
   /* The empty part of a usage meter. */
   .meter-track {
@@ -732,10 +725,8 @@ html.has-rail::-webkit-scrollbar {
   bottom: var(--desk-gap) !important;
 }
 .desk-raised {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-3) 92%, white), var(--bg-3));
-  box-shadow:
-    inset 0 1px 0 var(--edge-strong),
-    0 8px 18px -10px rgba(0, 0, 0, 0.7);
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 /* The list is always there, so "Back to agents" has nowhere to go. */
 [data-pane] header button[aria-label="Back to agents"] {

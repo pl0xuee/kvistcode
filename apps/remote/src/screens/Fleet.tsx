@@ -254,7 +254,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               "press pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full pr-5 pl-4 text-[15.5px] font-semibold",
               offline
                 ? "border border-line-strong bg-raised text-steel"
-                : "animate-enter bg-accent text-accent-fg shadow-[0_14px_34px_-10px_color-mix(in_srgb,var(--accent)_75%,transparent),inset_0_1px_0_rgba(255,255,255,0.35)]",
+                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_rgba(0,0,0,0.8)]",
             )}
           >
             <Icon name="plus" size={22} strokeWidth={2.4} />
@@ -294,10 +294,10 @@ function NeedsYouCallout({ queue }: { queue: readonly TriageEntry[] }) {
       onClick={() => navigate({ name: "inbox" })}
       className={cn(
         "press animate-enter flex w-full items-center gap-3 rounded-2xl border p-3 pr-2 text-left",
-        blocked ? "border-warn/40 bg-warn/[0.08]" : "border-ok/30 bg-ok/[0.06]",
+        "border-line bg-card",
       )}
     >
-      <span className={cn("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", blocked ? "bg-warn text-warn-fg" : "bg-ok/90 text-base")}>
+      <span className={cn("inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", blocked ? "bg-warn/12 text-warn" : "bg-ok/12 text-ok")}>
         <Icon name={blocked ? "shield" : "check"} size={20} strokeWidth={2} />
       </span>
       <span className="min-w-0 flex-1">
@@ -329,7 +329,7 @@ function SectionBlock({
   const id = `section-${section.id}`;
   const needs = projects.reduce((n, p) => n + p.needs, 0);
   return (
-    <section aria-labelledby={id} className="section-box rounded-[18px] border border-line px-2.5 pt-1 pb-1">
+    <section aria-labelledby={id} className="section-box rounded-[14px] border border-line px-2.5 pt-1 pb-1">
       <h2 id={id}>
         <button
           type="button"
@@ -343,7 +343,7 @@ function SectionBlock({
             <span className="block truncate text-[12.5px] leading-[16px] text-steel">{sectionSummary(projects)}</span>
           </span>
           {!open && needs > 0 && (
-            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-warn/14 px-2.5 text-[12px] font-semibold text-warn tabular">
+            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-warn tabular">
               <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
               {needs} {needs === 1 ? "needs" : "need"} you
             </span>
@@ -427,7 +427,7 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
       type="button"
       onClick={() => navigate({ name: "agent", agentId: agent.id })}
       aria-current={selected ? "page" : undefined}
-      className={cn("press-row relative flex w-full items-start gap-3 px-3.5 py-3 text-left", selected ? "bg-accent/[0.09]" : needs && "bg-warn/[0.035]")}
+      className={cn("press-row relative flex w-full items-start gap-3 px-3.5 py-3 text-left", selected && "bg-raised")}
     >
       {needs && <span className="absolute inset-y-3 left-0 w-[3px] rounded-r-full bg-warn" aria-hidden />}
       <ProviderBadge agent={agent} size={42} status={limited ? "needs_permission" : shown.status} className="mt-0.5" />
@@ -467,7 +467,7 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
               {preview ?? (pending > 0 ? "Waiting for you" : "")}
             </span>
             {pending > 0 && (
-              <span className="mt-px inline-flex h-[22px] shrink-0 items-center gap-1 rounded-full bg-warn px-2 text-[12px] font-bold text-warn-fg tabular">
+              <span className="mt-px inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border border-warn/40 bg-warn/12 px-1.5 text-[12px] font-semibold text-warn tabular">
                 <Icon name={pendingIcon} size={12} strokeWidth={2.4} />
                 {pending}
                 <span className="sr-only"> waiting for {pendingKind === "question" ? "an answer" : "approval"}</span>

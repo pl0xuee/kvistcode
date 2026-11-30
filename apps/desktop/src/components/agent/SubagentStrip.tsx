@@ -81,7 +81,7 @@ export function SubagentRow({
             <CircleCheck className="h-3.5 w-3.5 shrink-0 text-ok" aria-hidden />
           )}
           {kind && !compact && (
-            <span className="shrink-0 rounded border border-violet/30 bg-violet/10 px-1 eyebrow text-violet">
+            <span className="shrink-0 eyebrow text-muted">
               {kind}
             </span>
           )}
