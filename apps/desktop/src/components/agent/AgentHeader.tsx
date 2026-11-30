@@ -142,7 +142,9 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   const minimal = useMinimal();
   const docked = useInspectorDocked();
   const list = useAgentListLayout();
-  const [ref, width] = useElementWidth<HTMLElement>();
+  // Measured outside the padding the tier picks (see Composer): `width` is the content width at px-5.
+  const [ref, outerWidth] = useElementWidth<HTMLElement>("border");
+  const width = outerWidth > 0 ? Math.max(1, outerWidth - 40) : 0;
   // full: labelled buttons · icons: icon buttons · compact: secondary actions live in ⋯
   const tier = headerTier(width, !!tile);
   // Live helpers (for a main agent): drives the "N helpers" chip and the tile toggle.

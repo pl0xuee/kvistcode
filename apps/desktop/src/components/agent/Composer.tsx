@@ -128,7 +128,11 @@ function ComposerImpl({
   };
   // Up/Down through what you sent: the entry shown now (null = not browsing). Read at key time, never subscribed.
   const histIdx = useRef<number | null>(null);
-  const [wrapRef, width] = useElementWidth<HTMLDivElement>();
+  // Measured outside the padding that `tight` picks, so the padding can't feed back into the width:
+  // content-box measuring made a pane 544-568px wide flip between the two paddings every frame.
+  // `width` stays the content width at the roomy padding (2 × 24px), so the breakpoints below hold.
+  const [wrapRef, outerWidth] = useElementWidth<HTMLDivElement>("border");
+  const width = outerWidth > 0 ? Math.max(1, outerWidth - 48) : 0;
   const minimal = useMinimal();
   // The shortcut hints need about 520px; in a narrow tile they would be cut off mid-word.
   const roomForHints = width === 0 || width >= 520;
