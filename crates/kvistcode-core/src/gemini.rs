@@ -183,22 +183,47 @@ pub fn google_sign_in(dir: &Path) -> (bool, Option<String>) {
 
 const USAGE_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// What a background `/usage` check found.
+#[derive(Debug, Clone)]
+pub enum UsageCheck {
+    Usage(AccountUsage),
+    /// The CLI has no usable sign-in (it wanted to start a Google login).
+    NeedsSignIn,
+    /// Nothing to show: not installed, API key, no quota in the output, an error or a timeout.
+    Unavailable,
+}
+
 /// Fetches Antigravity's subscription usage windows via `agy --print /usage --output-format json`.
 /// Returns `None` for API-key accounts, when the CLI isn't installed, or when the CLI doesn't
 /// report structured quota (best effort, never blocks sign-in or agents).
 pub async fn fetch_usage(account: &Account) -> Option<AccountUsage> {
+    match check_usage(account).await {
+        UsageCheck::Usage(usage) => Some(usage),
+        UsageCheck::NeedsSignIn | UsageCheck::Unavailable => None,
+    }
+}
+
+/// [`fetch_usage`], telling a missing sign-in apart. Runs in the background, so the CLI
+/// can never open a browser (see `nobrowser`), and a CLI that starts a login is stopped
+/// at once, along with anything it started.
+pub async fn check_usage(account: &Account) -> UsageCheck {
     if account.provider != Provider::Gemini || account.auth_kind == AuthKind::ApiKey {
-        return None;
+        return UsageCheck::Unavailable;
     }
     let (program, base_args) = if let Ok(cmd) = std::env::var("KVISTCODE_GEMINI_USAGE_COMMAND") {
         let mut parts = cmd.split_whitespace().map(str::to_string);
-        let prog = parts.next()?;
+        let Some(prog) = parts.next() else {
+            return UsageCheck::Unavailable;
+        };
         (
             which::which(&prog).unwrap_or_else(|_| PathBuf::from(prog)),
             parts.collect::<Vec<_>>(),
         )
     } else {
-        (providers::find_cli(Provider::Gemini)?, Vec::new())
+        match providers::find_cli(Provider::Gemini) {
+            Some(cli) => (cli, Vec::new()),
+            None => return UsageCheck::Unavailable,
+        }
     };
     let env = crate::accounts::account_env(account);
     let env_remove = crate::accounts::env_to_remove(account);
@@ -223,47 +248,138 @@ pub async fn fetch_usage(account: &Account) -> Option<AccountUsage> {
     } else {
         base_args
     };
-    let mut cmd = crate::accounts::quiet_command(&program);
-    for var in &env_remove {
+    let cmd = usage_command(&program, &args, &env, &env_remove);
+    let check = run_usage_command(cmd, USAGE_TIMEOUT).await;
+    if matches!(check, UsageCheck::NeedsSignIn) {
+        tracing::debug!(account = %account.id, "gemini usage check: not signed in");
+    }
+    check
+}
+
+/// The `/usage` command: the account's environment, no way to open a browser.
+fn usage_command(
+    program: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    env_remove: &[String],
+) -> tokio::process::Command {
+    let mut cmd = crate::accounts::quiet_command(program);
+    for var in env_remove {
         cmd.env_remove(var);
     }
     cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .args(&args)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let out = match tokio::time::timeout(USAGE_TIMEOUT, cmd.output()).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => {
-            tracing::debug!(account = %account.id, "gemini usage command failed to start: {e}");
-            return None;
-        }
-        Err(_) => {
-            tracing::debug!(account = %account.id, "gemini usage command timed out");
-            return None;
+    crate::nobrowser::no_browser(cmd.as_std_mut());
+    // Its own process group, so stopping it stops whatever it started too.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    cmd
+}
+
+/// Output from a CLI that wants to sign in instead of answering
+/// ("Authentication required. Please visit the URL to log in: ...").
+fn wants_sign_in(output: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(output).to_lowercase();
+    text.contains("authentication required")
+        || text.contains("please visit the url to log in")
+        || text.contains("accounts.google.com/o/oauth2")
+}
+
+/// Runs `cmd`, watching its output: a sign-in prompt or `timeout` ends it right away.
+async fn run_usage_command(mut cmd: tokio::process::Command, timeout: Duration) -> UsageCheck {
+    use tokio::io::AsyncReadExt;
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            tracing::debug!("gemini usage command failed to start: {e}");
+            return UsageCheck::Unavailable;
         }
     };
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    if out.status.success() {
+    let (Some(mut out), Some(mut err)) = (child.stdout.take(), child.stderr.take()) else {
+        stop_tree(&mut child).await;
+        return UsageCheck::Unavailable;
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    // Ok(()) once both streams end; Err(()) as soon as the CLI asks for a sign-in.
+    // (A grandchild holding the streams open is caught by the timeout.)
+    let read = async {
+        let (mut out_open, mut err_open) = (true, true);
+        let (mut ob, mut eb) = ([0u8; 4096], [0u8; 4096]);
+        while out_open || err_open {
+            tokio::select! {
+                r = out.read(&mut ob), if out_open => match r {
+                    Ok(n) if n > 0 => stdout.extend_from_slice(&ob[..n]),
+                    _ => out_open = false,
+                },
+                r = err.read(&mut eb), if err_open => match r {
+                    Ok(n) if n > 0 => stderr.extend_from_slice(&eb[..n]),
+                    _ => err_open = false,
+                },
+            }
+            if wants_sign_in(&stdout) || wants_sign_in(&stderr) {
+                return Err(());
+            }
+        }
+        Ok(())
+    };
+    let run = async {
+        read.await?;
+        Ok(child.wait().await)
+    };
+    let res = tokio::time::timeout(timeout, run).await;
+    let status = match res {
+        Ok(Ok(Ok(status))) => status,
+        Ok(Ok(Err(e))) => {
+            tracing::debug!("gemini usage command: {e}");
+            stop_tree(&mut child).await;
+            return UsageCheck::Unavailable;
+        }
+        Ok(Err(())) => {
+            stop_tree(&mut child).await;
+            return UsageCheck::NeedsSignIn;
+        }
+        Err(_) => {
+            tracing::debug!("gemini usage command timed out");
+            stop_tree(&mut child).await;
+            return UsageCheck::Unavailable;
+        }
+    };
+    let stdout = String::from_utf8_lossy(&stdout);
+    if status.success() {
         if let Some(usage) = parse_usage_output(&stdout) {
-            return Some(usage);
+            return UsageCheck::Usage(usage);
         }
         tracing::debug!(
-            account = %account.id,
             stdout_len = stdout.len(),
             "gemini usage command succeeded without parseable quota"
         );
     } else {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = String::from_utf8_lossy(&stderr);
         let detail = crate::redact::redact_secrets(stderr.trim());
         tracing::debug!(
-            account = %account.id,
-            code = ?out.status.code(),
+            code = ?status.code(),
             stderr = %detail.chars().take(200).collect::<String>(),
             "gemini usage command exited non-zero"
         );
     }
-    None
+    UsageCheck::Unavailable
+}
+
+/// Kills a child that hasn't been waited for, with its whole process group, and reaps it.
+async fn stop_tree(child: &mut tokio::process::Child) {
+    // Not reaped yet, so the id still names this child's group (it can't be reused).
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        // SAFETY: plain syscall; the group was created for this child (`process_group(0)`).
+        unsafe {
+            libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill().await;
 }
 
 /// Parses stdout from `agy --print /usage --output-format json`, tolerating log lines
@@ -857,5 +973,122 @@ mod tests {
         assert_eq!(extract_percent("•42.5%"), Some(42.5));
         assert_eq!(extract_percent("—100%"), Some(100.0));
         assert_eq!(extract_percent("│0%"), Some(0.0));
+    }
+
+    #[test]
+    fn recognises_a_sign_in_prompt() {
+        assert!(wants_sign_in(
+            b"Authentication required. Please visit the URL to log in:\nhttps://x"
+        ));
+        assert!(wants_sign_in(
+            b"open https://accounts.google.com/o/oauth2/auth?client_id=1"
+        ));
+        assert!(!wants_sign_in(
+            br#"{"status":"SUCCESS","response":"Weekly: 35% used"}"#
+        ));
+    }
+
+    /// Writes an executable `sh` script.
+    #[cfg(unix)]
+    fn script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Whether `pid` is gone (or only a zombie waiting for its new parent to reap it).
+    #[cfg(unix)]
+    fn dead(pid: i32) -> bool {
+        // SAFETY: signal 0 only checks that the process exists.
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return true;
+        }
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
+            s.rsplit(')')
+                .next()
+                .is_some_and(|r| r.trim_start().starts_with('Z'))
+        })
+    }
+
+    #[cfg(unix)]
+    async fn wait_dead(pid_file: &Path) {
+        let pid: i32 = std::fs::read_to_string(pid_file)
+            .expect("the fake CLI wrote its child's pid")
+            .trim()
+            .parse()
+            .unwrap();
+        for _ in 0..100 {
+            if dead(pid) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        panic!("the CLI's child {pid} outlived the check");
+    }
+
+    /// A signed-out `agy` opens Google's sign-in page with `xdg-open` and then waits.
+    /// The usage check must never reach a real launcher, and must give up at once.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn signed_out_cli_opens_no_browser_and_is_stopped_at_once() {
+        let dir = crate::testutil::scratch("gemini-no-browser");
+        // The "real" launchers, later on PATH: they log what they were asked to open.
+        let real = dir.join("real-bin");
+        std::fs::create_dir_all(&real).unwrap();
+        let log = dir.join("opened.log");
+        for name in ["xdg-open", "sensible-browser", "x-www-browser", "gio"] {
+            script(
+                &real.join(name),
+                &format!("echo \"{name} $*\" >> '{}'", log.display()),
+            );
+        }
+        let pid_file = dir.join("child.pid");
+        let cli = dir.join("fake-agy");
+        script(
+            &cli,
+            &format!(
+                "sleep 30 &\necho $! > '{}'\n\
+                 url='https://accounts.google.com/o/oauth2/auth?client_id=x'\n\
+                 xdg-open \"$url\"\nsensible-browser \"$url\"\n\"$BROWSER\" \"$url\"\n\
+                 echo 'Authentication required. Please visit the URL to log in:'\n\
+                 echo \"$url\"\nsleep 30",
+                pid_file.display()
+            ),
+        );
+        let path = format!("{}:/usr/bin:/bin", real.display());
+        let cmd = usage_command(&cli, &[], &[("PATH".into(), path)], &[]);
+        let started = std::time::Instant::now();
+        let check = run_usage_command(cmd, Duration::from_secs(20)).await;
+        assert!(matches!(check, UsageCheck::NeedsSignIn), "{check:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        assert!(
+            !log.exists(),
+            "a real launcher ran: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        wait_dead(&pid_file).await;
+    }
+
+    /// A CLI that hangs without a word is stopped at the timeout, with its children.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn hanging_cli_is_stopped_with_its_children() {
+        let dir = crate::testutil::scratch("gemini-usage-hang");
+        let pid_file = dir.join("child.pid");
+        let cli = dir.join("fake-agy");
+        script(
+            &cli,
+            &format!("sleep 30 &\necho $! > '{}'\nsleep 30", pid_file.display()),
+        );
+        let cmd = usage_command(&cli, &[], &[], &[]);
+        let started = std::time::Instant::now();
+        let check = run_usage_command(cmd, Duration::from_millis(500)).await;
+        assert!(matches!(check, UsageCheck::Unavailable), "{check:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        wait_dead(&pid_file).await;
     }
 }

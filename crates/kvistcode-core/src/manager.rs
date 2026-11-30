@@ -1400,9 +1400,24 @@ impl Core {
         if updated.auth_kind != AuthKind::ApiKey {
             let logged_in = updated.status.as_ref().is_some_and(|s| s.logged_in);
             let usage = match updated.provider {
-                // Never probe `/usage` before sign-in: a signed-out `agy` opens Google's
-                // login page in the browser, which would pop up when Kvistcode first starts.
-                Provider::Gemini if logged_in => crate::gemini::fetch_usage(&updated).await,
+                // Never probe `/usage` before sign-in: a signed-out `agy` starts Google's
+                // login. (The check can't open a browser, but it would be wasted.)
+                Provider::Gemini if logged_in => match crate::gemini::check_usage(&updated).await {
+                    crate::gemini::UsageCheck::Usage(usage) => Some(usage),
+                    // The sign-in marker is there, but Antigravity can't use it (signed out
+                    // elsewhere, or the keyring is locked): show the account as signed out.
+                    crate::gemini::UsageCheck::NeedsSignIn => {
+                        return self.update_account_locked(account_id, |a| {
+                            if let Some(st) = a.status.as_mut() {
+                                st.logged_in = false;
+                                st.error = Some(
+                                    "Sign in with Google again to use this Gemini account".into(),
+                                );
+                            }
+                        });
+                    }
+                    crate::gemini::UsageCheck::Unavailable => None,
+                },
                 Provider::Codex if logged_in => {
                     crate::codex::fetch_rate_limits(&updated, &self.inner.data_dir).await
                 }

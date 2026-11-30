@@ -269,16 +269,14 @@ async fn run(
     } else {
         providers::resolve_program(&program.to_string_lossy()).ok_or(RunError::NotFound)?
     };
-    let out = tokio::time::timeout(
-        STATUS_TIMEOUT,
-        account_command(cli, account, account_env(account))
-            .args(args)
-            .stdin(Stdio::null())
-            .output(),
-    )
-    .await
-    .map_err(|_| RunError::TimedOut)?
-    .map_err(|e| RunError::Failed(e.to_string()))?;
+    let mut cmd = account_command(cli, account, account_env(account));
+    cmd.args(args).stdin(Stdio::null());
+    // A status check never starts a browser login, even for a signed-out CLI.
+    crate::nobrowser::no_browser(cmd.as_std_mut());
+    let out = tokio::time::timeout(STATUS_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| RunError::TimedOut)?
+        .map_err(|e| RunError::Failed(e.to_string()))?;
     Ok((
         out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),

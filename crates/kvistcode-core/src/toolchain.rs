@@ -1183,6 +1183,7 @@ pub fn installed_version(provider: Provider, data_dir: &Path) -> Option<String> 
         let mut cmd = std::process::Command::new(bin);
         crate::childenv::sanitize_std_command(&mut cmd);
         cmd.arg("--version").stdin(Stdio::null());
+        crate::nobrowser::no_browser(&mut cmd);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

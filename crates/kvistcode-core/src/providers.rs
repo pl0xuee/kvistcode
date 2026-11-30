@@ -653,16 +653,13 @@ pub fn docs_url(provider: Provider) -> &'static str {
 }
 
 async fn version_of(cli: PathBuf) -> Option<String> {
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(15),
-        crate::accounts::quiet_command(&cli)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let mut cmd = crate::accounts::quiet_command(&cli);
+    cmd.arg("--version").stdin(Stdio::null());
+    crate::nobrowser::no_browser(cmd.as_std_mut());
+    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     let line = s.lines().next()?.trim();
     // "2.1.312 (Claude Code)", "codex-cli 0.164.0", "grok 1.0.70 (sha) [stable]", "0.70.0"

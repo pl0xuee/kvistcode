@@ -1889,7 +1889,10 @@ pub async fn fetch_rate_limits(account: &Account, data_dir: &Path) -> Option<Acc
         return None;
     }
     let (program, args) = crate::providers::launch_spec(Provider::Codex, data_dir).ok()?;
-    let env = crate::accounts::account_env(account);
+    let mut env = crate::accounts::account_env(account);
+    // A background check: never let Codex open a browser.
+    let no_browser = crate::nobrowser::no_browser_env(&env);
+    env.extend(no_browser);
     let env_remove = crate::accounts::env_to_remove(account);
     let cwd = std::env::temp_dir();
     let (peer, _rx) = Peer::spawn(SpawnOptions {
