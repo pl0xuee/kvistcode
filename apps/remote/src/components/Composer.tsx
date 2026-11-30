@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { agentIdentity, isBusy } from "@/lib/meta";
 import { busySendPlan, type BusySend } from "@/lib/sendOptions";
 import { draftKey } from "@/lib/drafts";
-import { backgroundActive, withSubagents } from "@/lib/background";
+import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/lib/background";
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { storage } from "@/lib/storage";
@@ -126,7 +126,7 @@ export const Composer = memo(function Composer({
   // The longest placeholder that fits on one line (a wrapped one would make the empty box taller).
   const asking = useAgentAsking(agent.id);
   const bg = withSubagents(useBackground(agent), useBackgroundSubagentCount(agent.id));
-  const bgKind = !backgroundActive(bg) ? null : bg.workflows > 0 ? "workflow" : "agents";
+  const bgKind = !backgroundActive(bg) ? null : bg.workflows > 0 ? "workflow" : tasksRunning(bg) > 0 ? tasksSentence(bg) : "agents";
   const candidates = useMemo(() => composerPlaceholders(agent, name, asking, bgKind), [agent.status, agent.unread, agent.availableCommands, agent.steerable, name, asking, bgKind]);
   const [placeholder, setPlaceholder] = useState(() => candidates[candidates.length - 1]);
   useLayoutEffect(() => {

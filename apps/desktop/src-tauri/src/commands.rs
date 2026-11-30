@@ -124,6 +124,20 @@ pub async fn workflow_progress(
         .map_err(err)
 }
 
+/// Background commands, helpers and monitors still running after the agent's turn ended
+/// (counts only; see `background.rs` in the core).
+#[tauri::command]
+pub async fn background_tasks(
+    core: State<'_, Core>,
+    agent_id: String,
+) -> CmdResult<kvistcode_core::background::BackgroundTasks> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || core.background_tasks(&agent_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)
+}
+
 /// Full-text search over every conversation, archived ones included, grouped by agent.
 #[tauri::command]
 pub async fn search_conversations(

@@ -47,7 +47,7 @@ import { TemplatePicker } from "../TemplatePicker";
 import { Button } from "../ui/button";
 import { useIsDone } from "@/store/completion";
 import { useBackground } from "@/store/background";
-import { backgroundActive } from "@/lib/background";
+import { backgroundNote } from "@/lib/background";
 import { Kbd } from "../ui/kbd";
 import { Tooltip } from "../ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/menu";
@@ -715,11 +715,7 @@ function ComposerImpl({
   const name = useIdentity(agent.provider, agent.customAgentId).short;
   const justDone = useIsDone(agent);
   const bg = useBackground(agent.id);
-  const bgNote = !backgroundActive(bg)
-    ? null
-    : bg.workflows > 0
-      ? "A workflow is still running"
-      : "Background agents may still be running";
+  const bgNote = backgroundNote(bg);
   const placeholder = blocked
     ? asking
       ? primary === "deliver"

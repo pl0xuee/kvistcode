@@ -75,6 +75,7 @@ import type {
   VoiceTranscript,
   WakeStatus,
   WorkflowProgress,
+  BackgroundTasks,
   ResolvedWorktreeHooks,
   SandboxCapabilities,
   EditorInfo,
@@ -126,6 +127,8 @@ const tauriApi = {
   /** How a Claude "Workflow" run is going; the backend finds its transcript folder from the tool call. */
   workflowProgress: (agentId: string, toolCallId: string) =>
     invoke<WorkflowProgress>("workflow_progress", { agentId, toolCallId }),
+  /** Background commands, helpers and monitors still running after its turn ended (counts only). */
+  backgroundTasks: (agentId: string) => invoke<BackgroundTasks>("background_tasks", { agentId }),
   /** Full-text search over every conversation (archived ones too), grouped by agent. */
   searchConversations: (query: string) => invoke<SearchResults>("search_conversations", { query }),
 

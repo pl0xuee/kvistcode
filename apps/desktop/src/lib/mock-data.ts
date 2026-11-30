@@ -1125,6 +1125,21 @@ export function seedAgents(): Agent[] {
       context: [19_000, 200_000],
       lastMessage: "Run the benchmark on its own.",
     }),
+    // Its turn ended with a command and a helper still running in the background (see mock-background.ts).
+    makeAgent({
+      id: "a-ci",
+      title: "Watch the release CI run",
+      provider: "claude",
+      accountId: "acc-claude-work",
+      project: "atlas-api",
+      branch: null,
+      status: "idle",
+      minsAgo: 1,
+      cost: 0.18,
+      tokens: 41_000,
+      context: [23_000, 200_000],
+      lastMessage: "Watching the CI run now, and a helper is reviewing the diff. I'll report when both finish.",
+    }),
   ];
 }
 
@@ -2511,6 +2526,77 @@ export function seedItems(): Record<string, TimelineItem[]> {
     {
       kind: "agent_message",
       text: "Here is the chart as a page you can preview:\n\n```html\n<!doctype html>\n<html><body style=\"font:14px system-ui;margin:12px\">\n<h3 style=\"margin:0 0 8px\">Parse time by run (ms)</h3>\n<canvas id=\"c\" width=\"420\" height=\"140\"></canvas>\n<script>\nvar v=[190,176,182,214,171,180,185],c=document.getElementById(\"c\").getContext(\"2d\");\nv.forEach(function(x,i){c.fillStyle=\"#4f8cff\";c.fillRect(10+i*58,140-x*0.6,44,x*0.6)});\n</script></body></html>\n```\n\nAnd the badge:\n\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 80\" width=\"240\" height=\"80\">\n  <rect x=\"4\" y=\"4\" width=\"232\" height=\"72\" rx=\"10\" fill=\"#10231a\" stroke=\"#3ecf8e\"/>\n  <text x=\"120\" y=\"46\" fill=\"#3ecf8e\" font-family=\"sans-serif\" font-size=\"18\" text-anchor=\"middle\">p95 214 ms</text>\n</svg>\n```",
+    },
+  ]);
+
+  // A turn that ended with work still running in the background: `gh run watch` and a helper.
+  const ciTasks = "/tmp/claude-1000/-home-sam-Projects-atlas-api/5f0c2b7e-9a41-4d0e-8c3f-1b2a3c4d5e6f/tasks";
+  out["a-ci"] = build("a-ci", 2, [
+    { kind: "user_message", text: "Push the release branch, watch CI, and have someone review the diff meanwhile." },
+    {
+      kind: "tool_call",
+      toolCallId: "ci-1",
+      title: "git push origin release/3.0",
+      toolKind: "execute",
+      status: "completed",
+      locations: [],
+      diffs: [],
+      output: "To github.com:acme/atlas-api.git\n * [new branch]      release/3.0 -> release/3.0",
+      command: "git push origin release/3.0",
+    },
+    {
+      kind: "tool_call",
+      toolCallId: "ci-2",
+      title: "gh run watch 46288778952 --exit-status",
+      toolKind: "execute",
+      status: "completed",
+      locations: [],
+      diffs: [],
+      output: `\`\`\`console\nCommand running in background with ID: b6hfbdzv3. Output is being written to: ${ciTasks}/b6hfbdzv3.output. You will be notified when it completes. To check interim output, use Read on that file path.\n\`\`\``,
+      command: "gh run watch 46288778952 --exit-status",
+    },
+    {
+      kind: "tool_call",
+      toolCallId: "ci-3",
+      title: "Review the release diff for bugs",
+      toolKind: "think",
+      status: "completed",
+      locations: [],
+      diffs: [],
+      output: `Async agent launched successfully.\nagentId: a59e48618094277f5 (internal ID - do not mention to user.)\nThe agent is working in the background. You will be notified automatically when it completes.\noutput_file: ${ciTasks}/a59e48618094277f5.output`,
+      command: null,
+      subagent: {
+        kind: "general-purpose",
+        description: "Review the release diff for bugs",
+        prompt: "Review the diff between main and release/3.0 for bugs. Report only real problems.",
+        model: "sonnet",
+        background: true,
+      },
+    },
+    {
+      kind: "tool_call",
+      toolCallId: "ci-3a",
+      title: "git diff main...release/3.0 --stat",
+      toolKind: "execute",
+      status: "completed",
+      locations: [],
+      diffs: [],
+      output: " 14 files changed, 412 insertions(+), 96 deletions(-)",
+      command: "git diff main...release/3.0 --stat",
+      parentToolCallId: "ci-3",
+    },
+    {
+      kind: "agent_message",
+      text: "Watching the CI run now, and a helper is reviewing the diff. I'll report when both finish.",
+    },
+    {
+      kind: "turn_summary",
+      durationMs: 48_000,
+      files: [],
+      toolCalls: 3,
+      commands: 2,
+      costUsd: 0.18,
+      tokens: 41_000,
     },
   ]);
 

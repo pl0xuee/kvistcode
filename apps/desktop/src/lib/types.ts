@@ -333,6 +333,13 @@ export interface WorkflowProgress {
   agents: WorkflowAgent[];
 }
 
+/** Background commands, helpers and monitors still running after an agent's turn ended (see `background_tasks`). */
+export interface BackgroundTasks {
+  commands: number;
+  helpers: number;
+  monitors: number;
+}
+
 export type QuestionKind = "single" | "multi" | "text" | "boolean" | "number";
 
 /**

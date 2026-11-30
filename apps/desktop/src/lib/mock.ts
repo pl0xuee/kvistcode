@@ -8,9 +8,10 @@ import type { KvistcodeApi } from "./api";
 import { emitVoiceBus } from "./voiceBus";
 import { budgetLevel } from "./budget";
 import { searchItems } from "./mock-search";
+import { mockBackgroundTasks } from "./mock-background";
 import { mockWorkflowProgress, mockWorkflowStart } from "./mock-workflow";
 import { pluralize } from "./format";
-import { TURN_ONLY_PREFIX } from "./background";
+import { TURN_ONLY_PREFIX, tasksSentence } from "./background";
 import { validateAlertUrl } from "./alertTargets";
 import { sameAccelerator } from "../components/settings/acceleratorLabels";
 import { WAKE_MODEL, wakePhraseProblem } from "./wakePhrase";
@@ -678,12 +679,13 @@ function finishTurn(agentId: string, text: string) {
   // Like the backend: a turn that ends with a launched workflow still running says so, not "done".
   const launched = itemsOf(agentId).findLast((i) => i.kind === "tool_call" && i.subagent?.workflow);
   const run = launched && launched.kind === "tool_call" ? mockWorkflowProgress(launched.toolCallId) : null;
-  if (run?.state === "running")
-    attention(
-      agentId,
-      "done",
-      `${TURN_ONLY_PREFIX} A workflow is still running (${pluralize(run.agents.length, "agent")}).`,
-    );
+  // ...and so does one whose background commands or helpers still run (core `background::turn_end_body`).
+  const tasks = tasksSentence({ workflows: 0, wfWorking: 0, wfTotal: 0, subagents: 0, ...mockBackgroundTasks(agentId) });
+  const notes = [
+    run?.state === "running" ? `A workflow is still running (${pluralize(run.agents.length, "agent")}).` : "",
+    tasks ? `${tasks}.` : "",
+  ].filter(Boolean);
+  if (notes.length > 0) attention(agentId, "done", `${TURN_ONLY_PREFIX} ${notes.join(" ")}`);
   else attention(agentId, "done", preview);
 }
 
@@ -1587,6 +1589,12 @@ export const mockApi: KvistcodeApi = {
 
   async workflowProgress(_agentId, toolCallId) {
     return delay(mockWorkflowProgress(toolCallId), 120);
+  },
+
+  async backgroundTasks(agentId) {
+    const a = db.agents.find((x) => x.id === agentId);
+    if (!a || a.archived || !a.running) return delay({ commands: 0, helpers: 0, monitors: 0 }, 80);
+    return delay(mockBackgroundTasks(agentId), 80);
   },
 
   async searchConversations(query) {

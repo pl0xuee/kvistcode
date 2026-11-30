@@ -9,6 +9,8 @@ import { useIdentity } from "@/hooks/useIdentity";
 import { useMinimal } from "@/hooks/useLook";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { agentHelpers } from "@/lib/agentHelpers";
+import { backgroundShort, recentTaskLaunches, tasksRunning } from "@/lib/background";
+import { useBackground } from "@/store/background";
 import { useApp } from "@/store/app";
 import { ProviderGlyph } from "../ProviderGlyph";
 import { useRunningSubagentCount, useSubagentRuns } from "../agent/useSubagents";
@@ -90,6 +92,9 @@ export function LiveStatus({
 }) {
   const name = useIdentity(agent.provider, agent.customAgentId).short;
   const subagents = useHeld(useRunningSubagentCount(agent.id), 0, WAITING_HOLD_MS);
+  // The turn ended with background commands / helpers still running: say that, not "Waiting on…".
+  const bg = useBackground(agent.id);
+  const tasksLabel = agent.status === "idle" && tasksRunning(bg) > 0 ? backgroundShort(bg) : null;
   const runs = useSubagentRuns(agent.id);
   const running = useMemo(() => runs.filter((r) => r.state === "running"), [runs]);
   const saver = useApp((st) => st.settings?.tokenSaver);
@@ -106,12 +111,14 @@ export function LiveStatus({
 
   useVisibleInterval(() => setVerb((v) => v + 1), VERB_MS);
 
-  const step = starting || subagents > 0 ? null : liveStep(items, messageSettled);
-  const cycling = !starting && subagents === 0 && !step;
+  const step = starting || subagents > 0 || tasksLabel ? null : liveStep(items, messageSettled);
+  const cycling = !starting && subagents === 0 && !tasksLabel && !step;
   const label = starting
     ? `Starting ${name}`
-    : subagents > 0
-      ? waitingLabel(subagents)
+    : tasksLabel
+      ? tasksLabel
+      : subagents > 0
+        ? waitingLabel(subagents)
       : step
         ? stepText(step)
         : THINKING_VERBS[(verb + offset.current) % THINKING_VERBS.length];
@@ -119,7 +126,19 @@ export function LiveStatus({
   // While waiting on sub-agents, time them the way the strip above the composer does (from the
   // earliest one still running), not from the turn start: two different clocks for the same wait
   // read as a bug, and the turn may have ended long before its background sub-agents.
-  const clockFrom = expandable ? Math.min(...running.map((r) => r.startedAt)) : since;
+  // Background tasks: timed from the first one launched this turn.
+  const tasksFrom = useMemo(() => {
+    if (!tasksLabel) return null;
+    const ts = recentTaskLaunches(items, Date.now())
+      .map((l) => l.ts)
+      .filter((t) => t >= since);
+    return ts.length ? Math.min(...ts) : null;
+  }, [tasksLabel, items, since]);
+  const clockFrom = Math.min(
+    expandable ? Math.min(...running.map((r) => r.startedAt)) : Infinity,
+    tasksFrom ?? Infinity,
+  );
+  const clockStart = Number.isFinite(clockFrom) ? clockFrom : since;
   const expanded = expandable && open;
 
   const text = (
@@ -163,7 +182,7 @@ export function LiveStatus({
             ))}
           </span>
         )}
-        <ElapsedText since={clockFrom} />
+        <ElapsedText since={clockStart} />
       </span>
       {expandable && (
         <ChevronRight

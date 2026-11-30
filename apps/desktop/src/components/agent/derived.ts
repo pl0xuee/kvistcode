@@ -13,6 +13,7 @@ import {
   type SubagentClock,
   type SubagentRun,
 } from "@/lib/agents";
+import { recentTaskLaunches, type TaskLaunchCall } from "@/lib/background";
 import { planIsLive } from "@/lib/pinned";
 import type { TimelineItem } from "@/lib/types";
 import { recentWorkflowCalls, type WorkflowCall } from "@/lib/workflows";
@@ -30,6 +31,8 @@ export interface AgentDerived {
   planLive: boolean;
   /** Workflow runs the agent launched recently (newest first); their progress lives in lib/workflows. */
   workflows: WorkflowCall[];
+  /** Background commands, helpers and monitors it launched recently (newest first); whether they still run is the core's call. */
+  taskLaunches: TaskLaunchCall[];
 }
 
 interface Entry {
@@ -54,6 +57,7 @@ const EMPTY: AgentDerived = {
   plan: null,
   planLive: false,
   workflows: [],
+  taskLaunches: [],
 };
 const cache = new Map<string, Entry>();
 const TOOL = 1;
@@ -162,6 +166,7 @@ export function agentDerived(
     plan: latestPlan(items),
     planLive: planIsLive(items),
     workflows: recentWorkflowCalls(items, clock?.now ?? Date.now()),
+    taskLaunches: recentTaskLaunches(items, clock?.now ?? Date.now()),
   };
   cache.set(agentId, { list: items, sig: signature(items), busy, live, bucket, hasBg: hasBackground(items), value });
   return value;

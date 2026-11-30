@@ -14,14 +14,17 @@ import {
   backgroundDetail,
   backgroundPill,
   backgroundShort,
+  backgroundOf,
   computeBackground,
   needsWatch,
+  TASK_MAX_AGE_MS,
+  tasksRunning,
   NO_BACKGROUND,
   setBackgroundWork,
   type BackgroundWork,
 } from "@/lib/background";
 import { DONE_META, LIMITED_META, STATUS, type StatusMeta } from "@/lib/providers";
-import type { Agent, AgentStatus } from "@/lib/types";
+import type { Agent, AgentStatus, BackgroundTasks } from "@/lib/types";
 import {
   forgetWorkflowsOf,
   pollWorkflowNow,
@@ -105,6 +108,12 @@ export function useStatusView(agent: Agent): StatusView {
  * checked this often so the "everything finished" alert can reach someone who stepped away. 0 turns it off.
  */
 export const BLURRED_CHECK_MS = 30_000;
+/** How often background commands, helpers and monitors known to be running are re-read (window focused). */
+export const TASK_POLL_MS = 10_000;
+/** A changed timeline is read at most this often for them (streamed items arrive in bursts). */
+const TASK_ASK_DEBOUNCE_MS = 800;
+/** `tasksAskedFor` marker: asked before the agent's timeline was loaded. */
+const UNLOADED = "\0unloaded";
 
 const bucketNow = () => Math.floor(Date.now() / SUBAGENT_TICK_MS) * SUBAGENT_TICK_MS;
 const blurred = () => document.documentElement.dataset.window === "blurred" || document.hidden;
@@ -117,9 +126,11 @@ function watching(agentId: string): boolean {
 
 /**
  * Keeps `useBackgroundStore` current. Reads each agent's launched Workflow runs (joining the shared
- * poller only for runs not yet finished, and only while the window is focused) and its background
- * sub-agents. Work is per agent whose items or status changed; the only timer runs while some agent
- * has background sub-agents (their rules are time based), and not while the window is blurred.
+ * poller only for runs not yet finished, and only while the window is focused), the background
+ * commands, helpers and monitors an idle agent started (`background_tasks`, re-read every
+ * TASK_POLL_MS while some run, BLURRED_CHECK_MS while the window is blurred) and its background
+ * sub-agents. Work is per agent whose items or status changed; the sub-agent timer runs while some
+ * agent has background sub-agents (their rules are time based), and not while the window is blurred.
  */
 export function installBackgroundTracker(): () => void {
   /** `agentId\0toolCallId` → leave the shared poller. */
@@ -134,6 +145,14 @@ export function installBackgroundTracker(): () => void {
   const notified = new NotifiedRuns();
   const seenRunning = new Set<string>();
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
+  // Background tasks: the core's latest answer per idle agent, the timeline it was asked for, and
+  // the helpers it judges (kept out of the sub-agent guesswork so nothing is counted twice).
+  const tasksOf = new Map<string, BackgroundTasks>();
+  const tasksAskedFor = new Map<string, unknown>();
+  const helperCalls = new Map<string, ReadonlySet<string>>();
+  const asking = new Map<string, ReturnType<typeof setTimeout>>();
+  let taskTimer: ReturnType<typeof setInterval> | null = null;
+  let lastAwayTaskPoll = 0;
 
   const leave = (key: string) => {
     joined.get(key)?.();
@@ -143,6 +162,39 @@ export function installBackgroundTracker(): () => void {
   function forget(id: string) {
     for (const tc of callsOf.get(id) ?? []) leave(workflowKey(id, tc));
     callsOf.delete(id);
+    forgetTasks(id);
+  }
+
+  function forgetTasks(id: string) {
+    clearTimeout(asking.get(id));
+    asking.delete(id);
+    tasksOf.delete(id);
+    tasksAskedFor.delete(id);
+    helperCalls.delete(id);
+  }
+
+  /** Asks the core which of the agent's background tasks still run; the answer re-counts the agent. */
+  function askTasks(id: string, delay = TASK_ASK_DEBOUNCE_MS) {
+    if (asking.has(id)) return;
+    asking.set(
+      id,
+      setTimeout(() => {
+        void (async () => {
+          let answer: BackgroundTasks | null = null;
+          try {
+            answer = await api.backgroundTasks(id);
+          } catch {
+            // Unreadable: claim nothing (the sub-agent guesswork stays as it was).
+          }
+          if (!asking.has(id)) return; // forgotten meanwhile (busy, stopped, removed)
+          asking.delete(id);
+          const agent = useApp.getState().agents[id];
+          if (!answer || !agent || agent.status !== "idle") return;
+          tasksOf.set(id, answer);
+          recompute(id);
+        })();
+      }, delay),
+    );
   }
 
   function recompute(id: string) {
@@ -158,6 +210,16 @@ export function installBackgroundTracker(): () => void {
     // seen even if nobody opened it); an idle one that was never loaded has nothing known.
     if (!items) {
       if (isBusy(agent)) void s.ensureItems(id);
+      // Background tasks are read by the core from the stored timeline: an idle agent active in the
+      // last 12 hours is asked once without loading its timeline (and polled while something runs).
+      else if (agent.status === "idle" && agent.running && Date.now() - agent.lastActivityAt < TASK_MAX_AGE_MS) {
+        if (!tasksAskedFor.has(id)) {
+          tasksAskedFor.set(id, UNLOADED);
+          askTasks(id);
+        }
+        const tasks = tasksOf.get(id);
+        if (tasks) commit(id, backgroundOf(0, 0, 0, 0, tasks), agent, false);
+      }
       return;
     }
     const d = agentDerived(id, items, isBusy(agent), { now: bucketNow(), live: true });
@@ -179,7 +241,20 @@ export function installBackgroundTracker(): () => void {
       id,
       d.workflows.map((c) => c.toolCallId),
     );
-    const subs = d.subagents.filter((r) => r.background && r.state === "running").length;
+    // Background commands, helpers and monitors: only an idle agent's (a working one is simply working).
+    if (agent.status === "idle" && d.taskLaunches.length > 0) {
+      const key = `${agent.status}\0${d.taskLaunches.map((l) => l.toolCallId).join(",")}`;
+      if (tasksAskedFor.get(id) !== key) {
+        tasksAskedFor.set(id, key);
+        askTasks(id);
+      }
+      helperCalls.set(id, new Set(d.taskLaunches.filter((l) => l.kind === "helper").map((l) => l.toolCallId)));
+    } else if (tasksAskedFor.has(id) || tasksOf.has(id)) forgetTasks(id);
+    const tasks = tasksOf.get(id) ?? null;
+    const judged = tasks ? helperCalls.get(id) : undefined;
+    const subs = d.subagents.filter(
+      (r) => r.background && r.state === "running" && !judged?.has(r.toolCallId),
+    ).length;
     const ended = d.workflows.some((c) => entries[workflowKey(id, c.toolCallId)]?.progress?.state === "finished");
     const endedCalls = d.workflows.filter((c) => {
       const key = workflowKey(id, c.toolCallId);
@@ -187,7 +262,7 @@ export function installBackgroundTracker(): () => void {
       if (state === "running") seenRunning.add(key);
       return state === "finished" && seenRunning.has(key) && !notified.has(key);
     });
-    commit(id, computeBackground(id, d.workflows, entries, subs), agent, ended, endedCalls);
+    commit(id, computeBackground(id, d.workflows, entries, subs, tasks), agent, ended, endedCalls);
   }
 
   function commit(
@@ -223,6 +298,9 @@ export function installBackgroundTracker(): () => void {
     if (ended && before.workflows > 0 && !backgroundActive(next) && agent?.status === "idle") {
       patch.finishedAt = { ...(patch.finishedAt ?? st.finishedAt), [id]: Date.now() };
       for (const call of endedCalls) settleAlert(id, call);
+    } else if (tasksRunning(before) > 0 && !backgroundActive(next) && agent?.status === "idle" && tasksOf.has(id)) {
+      // The core says its background commands / helpers have ended.
+      patch.finishedAt = { ...(patch.finishedAt ?? st.finishedAt), [id]: Date.now() };
     }
     if (Object.keys(patch).length > 0) useBackgroundStore.setState(patch);
     syncTimer();
@@ -265,6 +343,12 @@ export function installBackgroundTracker(): () => void {
       clearInterval(timer);
       timer = null;
     }
+    const tasks = [...tasksOf.values()].some((t) => t.commands + t.helpers + t.monitors > 0);
+    if (tasks && !taskTimer) taskTimer = setInterval(pollTasks, TASK_POLL_MS);
+    else if (!tasks && taskTimer) {
+      clearInterval(taskTimer);
+      taskTimer = null;
+    }
     const away = BLURRED_CHECK_MS > 0 && all.some((b) => b.workflows > 0);
     if (away && !awayTimer) awayTimer = setInterval(checkAway, BLURRED_CHECK_MS);
     else if (!away && awayTimer) {
@@ -280,6 +364,15 @@ export function installBackgroundTracker(): () => void {
     for (const [id, tcs] of callsOf)
       for (const tc of tcs)
         if (useWorkflows.getState().byKey[workflowKey(id, tc)]?.progress?.state === "running") pollWorkflowNow(id, tc);
+  }
+
+  // Re-read the agents whose background tasks were running; blurred, only every BLURRED_CHECK_MS.
+  function pollTasks() {
+    if (blurred()) {
+      if (BLURRED_CHECK_MS <= 0 || Date.now() - lastAwayTaskPoll < BLURRED_CHECK_MS) return;
+      lastAwayTaskPoll = Date.now();
+    }
+    for (const [id, t] of tasksOf) if (t.commands + t.helpers + t.monitors > 0) askTasks(id, 0);
   }
 
   // Sub-agents expire by the clock; re-judge only the agents that have some.
@@ -343,6 +436,10 @@ export function installBackgroundTracker(): () => void {
     clearTimeout(wakeTimer);
     if (timer) clearInterval(timer);
     if (awayTimer) clearInterval(awayTimer);
+    if (taskTimer) clearInterval(taskTimer);
+    for (const id of [...asking.keys()]) forgetTasks(id);
+    tasksOf.clear();
+    tasksAskedFor.clear();
     for (const key of [...joined.keys()]) leave(key);
     callsOf.clear();
     for (const t of settling.values()) clearTimeout(t);

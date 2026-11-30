@@ -222,7 +222,7 @@ fn counts() -> &'static Mutex<HashMap<PathBuf, (u64, u32)>> {
     COUNTS.get_or_init(Mutex::default)
 }
 
-fn secs_since(now: SystemTime, then: SystemTime) -> u64 {
+pub(crate) fn secs_since(now: SystemTime, then: SystemTime) -> u64 {
     now.duration_since(then).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -377,9 +377,10 @@ fn unlisted_agents(dir: &Path, known: &[JournalAgent]) -> Vec<String> {
 
 /// What the end of a transcript says.
 #[derive(Default)]
-struct Tail {
+pub(crate) struct Tail {
     latest: Option<String>,
-    /// The newest assistant/user line is an assistant message that ended its turn.
+    /// The newest assistant/user line is an assistant message that ended its turn (or the
+    /// result of a tool that ends it).
     ended_turn: bool,
     /// It has no tool call in it (the agent is only talking).
     text_only: bool,
@@ -388,7 +389,7 @@ struct Tail {
     api_error: bool,
 }
 
-fn read_tail_state(path: &Path) -> Tail {
+pub(crate) fn read_tail_state(path: &Path) -> Tail {
     let mut t = Tail::default();
     let Some(bytes) = read_tail(path, TAIL_BYTES) else {
         return t;
@@ -424,6 +425,9 @@ fn read_tail_state(path: &Path) -> Tail {
                     Some("end_turn" | "stop_sequence" | "max_tokens")
                 );
                 t.api_error = v["isApiErrorMessage"].as_bool() == Some(true);
+            } else {
+                // A tool that ends the turn (a helper's `SubagentHandback`) answers last.
+                t.ended_turn = v["toolEndsTurn"].as_bool() == Some(true);
             }
         }
         if kind == "assistant" && t.latest.is_none() {
@@ -568,7 +572,7 @@ fn count_calls(path: &Path, len: u64) -> u32 {
     calls
 }
 
-fn agent_status(
+pub(crate) fn agent_status(
     tail: &Tail,
     journal_end: Option<WorkflowAgentStatus>,
     idle: Option<u64>,

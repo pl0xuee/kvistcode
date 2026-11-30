@@ -158,6 +158,8 @@ struct CtxState {
     /// The generation whose handshake completed and was handed out as the agent's
     /// live process (a process that died before that never got a prompt).
     up_generation: u64,
+    /// When that process came up (ms); background tasks started before it died with the old one.
+    up_at: i64,
     exit_intent: ExitIntent,
     /// The current process is still in its handshake (start errors are reported
     /// by the starter, not by the exit handler).
@@ -250,6 +252,7 @@ impl AgentCtx {
                 lens: HashMap::new(),
                 generation: 0,
                 up_generation: 0,
+                up_at: 0,
                 exit_intent: ExitIntent::None,
                 starting: false,
                 start_peer: None,
@@ -1079,7 +1082,14 @@ impl AgentCtx {
 
     /// The process of `generation` finished starting and is now the agent's live one.
     pub fn mark_up(&self, generation: u64) {
-        self.st.lock().up_generation = generation;
+        let mut st = self.st.lock();
+        st.up_generation = generation;
+        st.up_at = now_ms();
+    }
+
+    /// When the agent's live process came up (ms), 0 before the first one did.
+    pub fn up_since(&self) -> i64 {
+        self.st.lock().up_at
     }
 
     /// Whether `generation` is still the agent's current process. Only a hint
@@ -1704,6 +1714,7 @@ impl AgentCtx {
         let mut next: Option<Prompt>;
         let summary;
         let launches: Vec<(WorkflowLaunch, bool)>;
+        let tasks: Vec<crate::background::TaskLaunch>;
         let finish_epoch: u64;
         let turn_tree: Option<String>;
         let was_automatic;
@@ -1737,6 +1748,11 @@ impl AgentCtx {
             summary = completed.then(|| self.turn_summary_locked(&st)).flatten();
             launches = if completed {
                 crate::workflow::recent_launches(st.items.values(), st.turn_started_at, now_ms())
+            } else {
+                Vec::new()
+            };
+            tasks = if completed {
+                crate::background::launches(st.items.values(), st.up_at, now_ms())
             } else {
                 Vec::new()
             };
@@ -1945,13 +1961,13 @@ impl AgentCtx {
                     a.unread = true;
                     a.last_activity_at = now_ms();
                 });
-                // A workflow the agent launched may outlive its turn: then the alert says so
+                // A workflow, command or helper the agent launched may outlive its turn: then the alert says so
                 // instead of reading as "everything is done", and still says what the agent did.
                 let said = agent.and_then(|a| a.last_message);
                 let body = match self
                     .core
                     .upgrade()
-                    .and_then(|core| core.turn_end_note(&self.agent_id, &launches))
+                    .and_then(|core| core.turn_end_note(&self.agent_id, &launches, &tasks))
                 {
                     Some(note) => crate::workflow::turn_end_alert_body(&note, said.as_deref()),
                     None => said.unwrap_or_else(|| "Finished".into()),

@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
+use kvistcode_core::background::BackgroundTasks;
 use kvistcode_core::budget::BudgetChoice;
 use kvistcode_core::redact::redact_secrets;
 use kvistcode_core::workflow::{WorkflowAgentStatus, WorkflowProgress, WorkflowState};
@@ -179,7 +180,8 @@ const WORKFLOW_MAX_RUNS: usize = 3;
 const WORKFLOW_TAIL_ITEMS: usize = 80;
 
 /// Background work still running for agents whose own turn has ended: Workflow runs they
-/// launched. Counts only (no agent names, steps or paths), so owners and share-link viewers
+/// launched, and commands, helpers and monitors they started in the background.
+/// Counts only (no agent names, steps, commands or paths), so owners and share-link viewers
 /// (for the one agent they can see) both get it. Keyed by agent id; agents with nothing
 /// running are left out.
 pub(super) async fn background(
@@ -203,14 +205,12 @@ pub(super) async fn background(
             }
             let tail = core.items_page(&agent.id, None, WORKFLOW_TAIL_ITEMS)?;
             let calls = recent_workflow_calls(&tail, now);
-            if calls.is_empty() {
-                continue;
-            }
             let runs: Vec<WorkflowProgress> = calls
                 .iter()
                 .filter_map(|id| core.workflow_progress(&agent.id, id).ok())
                 .collect();
-            if let Some(b) = background_summary(&runs) {
+            let tasks = core.background_tasks(&agent.id).unwrap_or_default();
+            if let Some(b) = with_tasks(background_summary(&runs), &tasks) {
                 out.insert(agent.id, b);
             }
         }
@@ -260,6 +260,19 @@ fn background_summary(runs: &[WorkflowProgress]) -> Option<Value> {
         .filter(|a| a.status == WorkflowAgentStatus::Working)
         .count();
     Some(json!({ "workflows": running.len(), "working": working, "total": total }))
+}
+
+/// The workflow summary with the agent's running background tasks added (`commands`,
+/// `helpers`, `monitors`, counts only); None when neither has anything running.
+fn with_tasks(summary: Option<Value>, tasks: &BackgroundTasks) -> Option<Value> {
+    if tasks.total() == 0 {
+        return summary;
+    }
+    let mut v = summary.unwrap_or_else(|| json!({ "workflows": 0, "working": 0, "total": 0 }));
+    v["commands"] = json!(tasks.commands);
+    v["helpers"] = json!(tasks.helpers);
+    v["monitors"] = json!(tasks.monitors);
+    Some(v)
 }
 
 #[derive(Deserialize)]
@@ -1142,6 +1155,29 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(v, json!({ "workflows": 2, "working": 3, "total": 5 }));
+    }
+
+    #[test]
+    fn background_tasks_are_added_as_counts() {
+        let none = BackgroundTasks::default();
+        assert!(with_tasks(None, &none).is_none());
+        let wf = json!({ "workflows": 1, "working": 2, "total": 3 });
+        assert_eq!(with_tasks(Some(wf.clone()), &none), Some(wf.clone()));
+        let tasks = BackgroundTasks {
+            commands: 1,
+            helpers: 2,
+            monitors: 0,
+        };
+        assert_eq!(
+            with_tasks(None, &tasks),
+            Some(json!({ "workflows": 0, "working": 0, "total": 0,
+                "commands": 1, "helpers": 2, "monitors": 0 }))
+        );
+        assert_eq!(
+            with_tasks(Some(wf), &tasks),
+            Some(json!({ "workflows": 1, "working": 2, "total": 3,
+                "commands": 1, "helpers": 2, "monitors": 0 }))
+        );
     }
 
     /// An account with everything set, including what must never reach a phone.

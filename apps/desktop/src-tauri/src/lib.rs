@@ -85,6 +85,7 @@ macro_rules! handler {
             clipboard::read_clipboard_images,
             commands::list_items,
             commands::workflow_progress,
+            commands::background_tasks,
             commands::search_conversations,
             commands::create_agent,
             commands::send_prompt,

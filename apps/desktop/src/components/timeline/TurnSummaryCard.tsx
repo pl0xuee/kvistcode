@@ -21,7 +21,7 @@ import type { Agent, BaseBranchStatus, TimelineItem } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useBackground } from "@/store/background";
-import { backgroundActive, backgroundDetail } from "@/lib/background";
+import { backgroundActive, backgroundChip, backgroundDetail } from "@/lib/background";
 import { ensureCheckpoints, useCheckpoints } from "@/store/checkpoints";
 import { useUi } from "@/store/ui";
 import { useMinimal } from "@/hooks/useLook";
@@ -267,7 +267,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           <Tooltip content={backgroundDetail(bg)}>
             <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent">
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-              {bg.workflows > 0 ? "Workflow still running" : "Background agents may still run"}
+              {backgroundChip(bg)}
             </span>
           </Tooltip>
         )}
@@ -515,7 +515,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           <Tooltip content={backgroundDetail(bg)}>
             <span className="inline-flex h-5 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent">
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent animate-breathe" />
-              {bg.workflows > 0 ? "Workflow still running" : "Background agents may still run"}
+              {backgroundChip(bg)}
             </span>
           </Tooltip>
         )}

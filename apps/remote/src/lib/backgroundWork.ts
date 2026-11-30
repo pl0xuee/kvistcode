@@ -71,7 +71,15 @@ export function installBackgroundTracker(): () => void {
         Object.keys(before).length === Object.keys(after).length &&
         Object.entries(after).every(([id, v]) => {
           const o = before[id];
-          return o && o.workflows === v.workflows && o.working === v.working && o.total === v.total;
+          return (
+            o &&
+            o.workflows === v.workflows &&
+            o.working === v.working &&
+            o.total === v.total &&
+            o.commands === v.commands &&
+            o.helpers === v.helpers &&
+            o.monitors === v.monitors
+          );
         });
       if (!same) setState({ background: after });
       const route = getRoute();

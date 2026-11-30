@@ -528,9 +528,9 @@ pub struct SubAgent {
     pub effort: Option<String>,
     /// Launched in the background (Claude `run_in_background`): the call
     /// completes as soon as the sub-agent starts, but the sub-agent keeps
-    /// running. The adapter reports no per-sub-agent end to us, so the UI treats
-    /// it as running until the turn ends (the adapter holds the turn open while
-    /// background sub-agents live).
+    /// running. The adapter reports no per-sub-agent end to us, and the turn
+    /// usually ends while it runs: `background::task_state` reads its transcript
+    /// to tell when it is done.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub background: bool,
     /// A management call on existing sub-agents (Codex wait / close / send

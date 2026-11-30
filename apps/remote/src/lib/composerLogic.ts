@@ -88,8 +88,8 @@ export function composerPlaceholders(
   name: string,
   /** The agent is waiting on a question: typing queues a message, it doesn't answer it. */
   asking = false,
-  /** The turn ended but work it launched still runs: "workflow" or "agents" (see lib/background). */
-  background: "workflow" | "agents" | null = null,
+  /** The turn ended but work it launched still runs: "workflow", "agents", or the note itself ("1 command is still running", see lib/background). */
+  background: "workflow" | "agents" | (string & {}) | null = null,
 ): string[] {
   if (asking) return ["Answer above, or queue a message to run after this turn…", "Answer above, or queue a message…", "Answer above, or queue…", "Answer above…"];
   if (agent.status === "needs_permission") {
@@ -103,7 +103,8 @@ export function composerPlaceholders(
     return [`${name} is working. Queue a follow-up message…`, `${name} is working. Queue a message…`, "Queue a message…"];
   }
   if (agent.status === "idle" && background) {
-    const note = background === "workflow" ? "A workflow is still running" : "Background agents may still be running";
+    const note =
+      background === "workflow" ? "A workflow is still running" : background === "agents" ? "Background agents may still be running" : background;
     return [`Turn finished. ${note}. Reply, or start something new…`, `Turn finished. ${note}…`, "Turn finished. Reply…", "Reply…"];
   }
   if (agent.status === "idle" && agent.unread) return ["Done. Reply, or start something new…", "Done. Reply…"];

@@ -51,7 +51,7 @@ import { useRunningSubagentCount, useSubagentRuns } from "../agent/useSubagents"
 import { useHeld, WAITING_HOLD_MS } from "@/hooks/useHeld";
 import { LiveStatus } from "./LiveStatus";
 import { isBackgroundLaunch, isBusy } from "@/lib/agents";
-import { backgroundActive, backgroundShort } from "@/lib/background";
+import { backgroundActive, backgroundShort, tasksRunning } from "@/lib/background";
 import { useBackground, useBackgroundStore } from "@/store/background";
 import { shouldShowThinking, turnEndOf, turnStart, waitingStatus } from "./thinking";
 import { EverythingFinishedLine, TurnEndLine } from "./TurnEndLine";
@@ -151,7 +151,11 @@ export function Timeline({
   // Sticky: the count can dip to 0 for a moment between a background sub-agent's turns; the line
   // stays for WAITING_HOLD_MS after the last counted one, and shows while the agent itself is idle.
   const runningSubagents = useHeld(useRunningSubagentCount(agent.id), 0, WAITING_HOLD_MS);
-  const waiting = runningSubagents > 0 && waitingStatus(agent.status);
+  // The turn is over but a workflow / background commands / sub-agents are not.
+  const bg = useBackground(agent.id);
+  // Background commands and helpers Claude Code still runs after the turn: the same waiting line.
+  const waiting =
+    (runningSubagents > 0 && waitingStatus(agent.status)) || (agent.status === "idle" && tasksRunning(bg) > 0);
   const bgRunningIds = useBackgroundRunning(agent.id);
   // While sub-agents run, a brand-new unattributed call is usually a sub-agent's, named a moment
   // later: held back briefly so it goes straight into its card instead of flashing in the chat.
@@ -876,8 +880,7 @@ export function Timeline({
   );
   const showThinking = !(loading && !items) && (waiting || shouldShowThinking(agent.status, lastRowItem));
   const ended = !loading && !showThinking ? turnEndOf(agent.status, list, lastRowItem, agent.lastActivityAt) : null;
-  // The turn is over but a workflow / background agents are not: "Done" would overstate it.
-  const bg = useBackground(agent.id);
+  // "Done" would overstate it while background work runs.
   const bgNote = backgroundActive(bg) ? backgroundShort(bg) : null;
   const turnEnd = ended && bgNote && ended.tone === "done" ? { ...ended, label: "Turn finished", note: bgNote } : ended;
   // All of it ended after the turn did (this session): a calm closing line, until the next turn.

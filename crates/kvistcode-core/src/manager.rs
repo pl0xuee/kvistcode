@@ -59,6 +59,8 @@ pub const SHUTTING_DOWN: &str = "Kvistcode is shutting down";
 const CANCEL_WATCHDOG_MS: u64 = 20_000;
 /// Interrupted agents resumed at the same time on startup.
 const AUTO_RESUME_CONCURRENCY: usize = 3;
+/// How many of an agent's newest timeline items are searched for background tasks it launched.
+const BACKGROUND_TAIL_ITEMS: usize = 300;
 
 #[derive(Clone)]
 enum Driver {
@@ -959,15 +961,17 @@ impl Core {
         Ok(crate::workflow::config_roots(config_dir))
     }
 
-    /// The "turn ended" alert text for an agent whose turn just ended with workflows it launched
-    /// possibly still going (see `workflow::turn_end_body`); `None` when none is known to run.
-    /// Each launch is flagged when it happened during the turn that ended.
+    /// The "turn ended" alert text for an agent whose turn just ended with workflows, commands
+    /// or helpers it launched possibly still going (see `workflow::turn_end_body` and
+    /// `background::turn_end_body`); `None` when none is known to run.
+    /// Each workflow launch is flagged when it happened during the turn that ended.
     pub fn turn_end_note(
         &self,
         agent_id: &str,
         launches: &[(WorkflowLaunch, bool)],
+        tasks: &[crate::background::TaskLaunch],
     ) -> Option<String> {
-        if launches.is_empty() {
+        if launches.is_empty() && tasks.is_empty() {
             return None;
         }
         let roots = self.workflow_roots(agent_id).ok()?;
@@ -978,7 +982,28 @@ impl Core {
                 crate::workflow::launched_run(&read, *this_turn)
             })
             .collect();
-        crate::workflow::turn_end_body(&runs)
+        let running = crate::background::running(tasks, &roots, now_ms());
+        crate::background::turn_end_body(crate::workflow::turn_end_body(&runs), &running)
+    }
+
+    /// Background commands, helpers and monitors the agent started that are still running
+    /// after its turn ended (counts only). Read from its newest timeline items and the files
+    /// Claude Code writes for them; nothing for an agent that is stopped or archived, and
+    /// nothing a process before the current one started.
+    pub fn background_tasks(&self, agent_id: &str) -> Result<crate::background::BackgroundTasks> {
+        let agent = self.agent(agent_id)?;
+        let ctx = self.inner.ctxs.lock().get(agent_id).cloned();
+        let since = ctx.map_or(0, |c| c.up_since());
+        if agent.archived || !agent.running || since == 0 {
+            return Ok(Default::default());
+        }
+        let items = self.items_page(agent_id, None, BACKGROUND_TAIL_ITEMS)?;
+        let launches = crate::background::launches(&items, since, now_ms());
+        if launches.is_empty() {
+            return Ok(Default::default());
+        }
+        let roots = self.workflow_roots(agent_id)?;
+        Ok(crate::background::running(&launches, &roots, now_ms()))
     }
 
     /// The last `limit` timeline items with `seq < before_seq` (the newest ones when
