@@ -236,7 +236,9 @@ export function Timeline({
   const virtRef = useRef<{ measurementsCache: { start: number }[] } | null>(null);
   // Whether the agent is on a turn, for callbacks that outlive the render.
   const liveRef = useRef(false);
-  liveRef.current = agent.status === "working" || agent.status === "starting";
+  // On a turn: an approval asked mid-turn (needs_permission) is still the same turn.
+  const onTurn = agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission";
+  liveRef.current = onTurn;
   // When you last sent a prompt from this pane (only such a prompt is anchored, see anchorsPrompt).
   const sentAt = useRef<number | null>(null);
   // Size the spacer so the bottom of the conversation is the anchored prompt's place. Reads refs only, so
@@ -391,9 +393,11 @@ export function Timeline({
       const added = lastCount.current > 0 && n > lastCount.current && newestRow?.id !== lastRowId.current;
       if (added && anchorsPrompt(newestRow, stick.current && sentRecently(sentAt.current, performance.now()))) {
         anchorId.current = newestRow?.id ?? null;
-        sentAt.current = null;
         syncAnchor();
       }
+      // The prompt you sent has landed (anchored or not, say mid-turn): a later queued or phone prompt must
+      // not borrow its send.
+      if (added && newestRow?.kind === "user_message") sentAt.current = null;
       if (stick.current) scrollToBottom();
       else if (n > lastCount.current) setHasNew(true);
       lastCount.current = n;
@@ -710,10 +714,11 @@ export function Timeline({
   };
 
   const live = agent.status === "working" || agent.status === "starting";
-  // The turn is over: no reply is coming to fill the room under the prompt, so the anchor lets go.
+  // The turn is over (or never started: idle straight to error): no reply is coming to fill the room under
+  // the prompt, so the anchor lets go. Keyed on the status so every change off a turn counts.
   useEffect(() => {
-    if (!live) releaseAnchor();
-  }, [live, releaseAnchor]);
+    if (!onTurn) releaseAnchor();
+  }, [agent.status, onTurn, releaseAnchor]);
   const lastId = list[list.length - 1]?.id;
   const lastPrompt = view.lastPromptIdx !== null ? (list[view.lastPromptIdx] ?? null) : null;
   // Messages sent mid-turn that the agent hasn't answered yet get a quiet note, only while it is still on the turn.
