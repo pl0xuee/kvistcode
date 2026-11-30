@@ -13,8 +13,8 @@ use kvistcode_core::budget::BudgetChoice;
 use kvistcode_core::redact::redact_secrets;
 use kvistcode_core::workflow::{WorkflowAgentStatus, WorkflowProgress, WorkflowState};
 use kvistcode_core::{
-    now_ms, Account, AgentStatus, ItemBody, KvistcodeEvent, ResponseStyle, SearchResults, SubAgent,
-    TimelineItem, UsageWindow,
+    now_ms, Account, AgentStatus, ItemBody, ResponseStyle, SearchResults, SubAgent, TimelineItem,
+    UsageWindow,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -41,14 +41,9 @@ pub(super) async fn budget_resolve(
 ) -> Result<StatusCode, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
     let core = c.remote.core();
-    let settings = core.budget_resolve(&id, choice).await?;
-    if matches!(choice, BudgetChoice::Raise { .. }) {
-        // A raised project or daily limit lives in the settings; the desktop window
-        // would otherwise keep (and later save) the old one.
-        core.emit(KvistcodeEvent::SettingsChanged {
-            settings: Box::new(settings),
-        });
-    }
+    // A raised project or daily limit lives in the settings; the core sends the desktop
+    // window the new copy, so it doesn't keep (and later save) the old one.
+    core.budget_resolve(&id, choice).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -316,10 +311,8 @@ pub(super) async fn set_response_style(
 ) -> Result<StatusCode, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
     let core = c.remote.core();
-    let settings = core.update_settings(|s| s.response_style = body.style)?;
-    core.emit(KvistcodeEvent::SettingsChanged {
-        settings: Box::new(settings),
-    });
+    // The core sends the desktop window the new settings.
+    core.update_settings(|s| s.response_style = body.style)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -342,10 +335,8 @@ pub(super) async fn set_daily_budget(
 ) -> Result<StatusCode, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
     let core = c.remote.core();
-    let settings = core.update_settings(|s| s.daily_budget_usd = body.usd)?;
-    core.emit(KvistcodeEvent::SettingsChanged {
-        settings: Box::new(settings),
-    });
+    // The core sends the desktop window the new settings.
+    core.update_settings(|s| s.daily_budget_usd = body.usd)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -353,6 +344,7 @@ pub(super) async fn set_daily_budget(
 mod tests {
     use super::*;
     use crate::pr_status::{ChecksSummary, PrInfo};
+    use kvistcode_core::KvistcodeEvent;
 
     fn info(url: &str) -> PrInfo {
         PrInfo {
@@ -890,7 +882,7 @@ mod tests {
         assert_eq!(settings.agent_budget_usd, Some(0.4));
         assert!(rig.events.0.lock().iter().any(|e| matches!(
             e,
-            KvistcodeEvent::SettingsChanged { settings } if settings.response_style == ResponseStyle::Detailed
+            KvistcodeEvent::SettingsChanged { settings, .. } if settings.response_style == ResponseStyle::Detailed
         )));
         let (_, body) = rig.call("GET", "/api/state", Some(&owner), None).await;
         let state: Value = serde_json::from_str(&body).unwrap();

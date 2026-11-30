@@ -55,6 +55,7 @@ import type {
   SearchResults,
   NavigateTarget,
   Settings,
+  SavedSettings,
   BudgetChoice,
   BudgetStatus,
   OutputFilterStats,
@@ -463,7 +464,12 @@ const tauriApi = {
   applyTokenSaver: () => invoke<Settings>("apply_token_saver"),
   /** What tidying shell output has saved so far (characters before and after). */
   outputFilterStats: () => invoke<OutputFilterStats>("output_filter_stats"),
-  updateSettings: (settings: Settings) => invoke<Settings>("update_settings", { settings }),
+  /**
+   * Saves the settings. `baseRev` is the revision the copy was made from: the backend keeps
+   * anything changed since that the copy didn't change itself.
+   */
+  updateSettings: (settings: Settings, baseRev?: number) =>
+    invoke<SavedSettings>("update_settings", { settings, baseRev: baseRev ?? null }),
   /** Today's spend (since local midnight) against the daily budget limits. */
   budgetStatus: () => invoke<BudgetStatus>("budget_status"),
   /**

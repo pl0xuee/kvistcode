@@ -286,6 +286,8 @@ function itemsOf(agentId: string): TimelineItem[] {
 }
 
 let idCounter = 1000;
+/** Bumped on every settings write, like the backend's settings revision. */
+let settingsRevision = 1;
 const newId = (p: string) => `${p}-${Date.now().toString(36)}-${(idCounter++).toString(36)}`;
 
 type NewItem = TimelineItem extends infer T
@@ -1567,6 +1569,7 @@ export const mockApi: KvistcodeApi = {
         accounts: db.accounts,
         providers: db.providers,
         settings: db.settings,
+        settingsRevision,
         version: "0.1.0-mock",
         platform,
       }),
@@ -3258,7 +3261,8 @@ export const mockApi: KvistcodeApi = {
     );
   },
 
-  async updateSettings(settings: Settings) {
+  // Saved whole: the backend's merge with changes made since `baseRev` isn't mocked.
+  async updateSettings(settings: Settings, _baseRev?: number) {
     const invalid = validateSettings(settings);
     if (invalid) {
       await sleep(150);
@@ -3279,7 +3283,9 @@ export const mockApi: KvistcodeApi = {
         remote.error = null;
       }
     }
-    return delay(clone(db.settings), 60);
+    const revision = ++settingsRevision;
+    emit({ type: "settings_changed", settings: clone(db.settings), revision });
+    return delay({ settings: clone(db.settings), revision }, 60);
   },
 
   async takePendingNavigation() {
@@ -3482,7 +3488,7 @@ export const mockApi: KvistcodeApi = {
     delete map[key];
     if (scriptHash) map[key] = scriptHash;
     db.settings = { ...db.settings, trustedWorktreeHooks: map };
-    emit({ type: "settings_changed", settings: clone(db.settings) });
+    emit({ type: "settings_changed", settings: clone(db.settings), revision: ++settingsRevision });
     return mockApi.getWorktreeHooks(projectPath);
   },
 

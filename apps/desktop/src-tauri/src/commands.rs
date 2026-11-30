@@ -43,6 +43,8 @@ pub struct AppState {
     pub accounts: Vec<Account>,
     pub providers: Vec<ProviderInfo>,
     pub settings: Settings,
+    /// The revision of `settings` (see `update_settings`).
+    pub settings_revision: u64,
     pub version: String,
     pub platform: &'static str,
 }
@@ -68,6 +70,7 @@ pub async fn get_state(
     core: State<'_, Core>,
     shell: State<'_, Shell>,
 ) -> CmdResult<AppState> {
+    let (settings, settings_revision) = core.settings_with_revision();
     Ok(AppState {
         agents: core.agents().map_err(err)?,
         accounts: core.accounts().map_err(err)?,
@@ -76,7 +79,8 @@ pub async fn get_state(
         providers: tokio::time::timeout(PROVIDERS_BOOT_WAIT, shell.providers())
             .await
             .unwrap_or_default(),
-        settings: core.settings().map_err(err)?,
+        settings,
+        settings_revision,
         version: app.package_info().version.to_string(),
         platform: platform(),
     })
@@ -1298,13 +1302,26 @@ fn validate_alert_targets(previous: Option<&Settings>, settings: &Settings) -> C
     Ok(())
 }
 
+/// The settings as saved, and their revision (newer than any `settings_changed` before it).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSettings {
+    pub settings: Settings,
+    pub revision: u64,
+}
+
 #[tauri::command]
 pub async fn update_settings(
     app: AppHandle,
     core: State<'_, Core>,
-    mut settings: Settings,
-) -> CmdResult<Settings> {
+    settings: Settings,
+    base_rev: Option<u64>,
+) -> CmdResult<SavedSettings> {
     let previous = core.settings().ok();
+    // The window's copy may be older than the backend's (the phone or the backend changed
+    // something meanwhile): what it changed goes on top of that, rather than over it.
+    // `base_rev` is the revision its copy was made from; without one its values all win.
+    let settings = core.merged_settings(&settings, base_rev).map_err(err)?;
     validate_settings(previous.as_ref(), &settings)?;
     // Shortcuts are registered before saving, so one that can't be had is refused rather
     // than saved. No-op when unchanged; unregisters changed slots first so swapping them
@@ -1342,20 +1359,27 @@ pub async fn update_settings(
     // The backend maintains recent projects (create_agent); a UI holding an older copy
     // of the settings must not roll that list back. Done under the settings lock so
     // a project remembered concurrently isn't lost either.
-    let saved = core
-        .update_settings(move |current| {
-            settings.recent_projects = std::mem::take(&mut current.recent_projects);
+    // Merged again under the settings lock, so a write that landed since isn't lost either.
+    let (saved, revision) = core
+        .save_edited_settings(settings.clone(), base_rev, |current, next| {
+            next.recent_projects = current.recent_projects.clone();
             // Likewise remembered composer choices and repo worktree-hook trust, which
             // the UI only edits through dedicated backend commands.
-            settings.config_defaults = std::mem::take(&mut current.config_defaults);
-            settings.trusted_worktree_hooks = std::mem::take(&mut current.trusted_worktree_hooks);
-            *current = settings;
+            next.config_defaults = current.config_defaults.clone();
+            next.trusted_worktree_hooks = current.trusted_worktree_hooks.clone();
         })
         .map_err(|e| {
             // Not saved: the shortcuts registered for it go back too.
             let _ = crate::hotkey::apply_both(&app, &old_global, &old_va);
             err(e)
         })?;
+    if saved.global_hotkey != settings.global_hotkey
+        || saved.voice_assistant.hotkey != settings.voice_assistant.hotkey
+    {
+        // A shortcut changed elsewhere in between: the saved ones are what's registered.
+        let _ =
+            crate::hotkey::apply_both(&app, &saved.global_hotkey, &saved.voice_assistant.hotkey);
+    }
     if previous.as_ref().map(|p| p.launch_at_login) != Some(saved.launch_at_login) {
         crate::apply_autostart(&app, saved.launch_at_login);
     }
@@ -1370,7 +1394,10 @@ pub async fn update_settings(
     app.state::<Arc<LocalMcpServer>>()
         .apply(&saved.local_mcp)
         .await;
-    Ok(saved)
+    Ok(SavedSettings {
+        settings: saved,
+        revision,
+    })
 }
 
 /// Where a cold start asked to go (`kvistcode --new-agent`), handed out once. The UI asks as

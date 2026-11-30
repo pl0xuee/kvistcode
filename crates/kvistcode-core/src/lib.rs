@@ -55,6 +55,7 @@ mod pictures;
 mod plan_approval;
 mod secrets;
 mod session;
+mod settings_rev;
 #[cfg(test)]
 mod testutil;
 pub mod token_saver;

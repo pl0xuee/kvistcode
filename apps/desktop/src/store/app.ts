@@ -263,7 +263,29 @@ function evictTimelines(items: Record<string, TimelineItem[]>, agents: Record<st
   }
   return out;
 }
-let settingsVersion = 0;
+// The backend numbers every settings write (`revision`, sent with `settings_changed` and
+// with a save's reply). `settingsRev` is the revision the window's copy was made from; a
+// save sends it, so the backend merges the window's changes into anything changed since
+// (the phone, the backend) instead of overwriting it. While the window's own saves are in
+// flight its copy holds the user's unsaved edits, so newer backend copies wait in
+// `newerSettings` and the newest of them is shown once the last save answers.
+let settingsRev = 0;
+let savesInFlight = 0;
+let newerSettings: { settings: Settings; revision: number } | null = null;
+/** The backend's copy at `settingsRev`: what a failed save goes back to. */
+let confirmedSettings: Settings | null = null;
+
+/** A backend copy of the settings: the newest one wins. Returns it when it should be shown now. */
+function heardSettings(settings: Settings, revision: number): Settings | null {
+  if (revision <= Math.max(settingsRev, newerSettings?.revision ?? 0)) return null;
+  if (savesInFlight > 0) {
+    newerSettings = { settings, revision };
+    return null;
+  }
+  settingsRev = revision;
+  confirmedSettings = settings;
+  return settings;
+}
 
 function itemEventAgent(e: ItemEvent): string {
   return e.type === "item_upserted" ? e.item.agentId : e.agentId;
@@ -333,7 +355,8 @@ export const useApp = create<AppStore>((set, get) => ({
         accounts,
         // An empty list is get_state timing out on detection: keep one a providers_changed already set.
         providers: s.providers.length ? s.providers : get().providers,
-        settings: s.settings,
+        // A settings_changed that arrived while getState was in flight may be newer.
+        settings: heardSettings(s.settings, s.settingsRevision) ?? get().settings ?? s.settings,
       });
       // Divider positions saved for agents that were deleted in an earlier session.
       if (s.agents.length > 0) pruneTileWeights((id) => id in agents);
@@ -433,15 +456,25 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSettings: async (s) => {
     const prev = get().settings;
-    const version = ++settingsVersion;
+    const base = settingsRev;
+    savesInFlight++;
     set({ settings: s });
+    let failed = false;
     try {
-      const saved = await api.updateSettings(s);
-      // A newer save is in flight: let it win.
-      if (version === settingsVersion) set({ settings: saved });
+      const saved = await api.updateSettings(s, base);
+      heardSettings(saved.settings, saved.revision);
     } catch (e) {
-      if (version === settingsVersion) set({ settings: prev });
+      failed = true;
       throw e;
+    } finally {
+      // The last save to answer shows the newest backend copy: it holds every save that
+      // went through and every change made elsewhere. If none came, all of them failed.
+      if (--savesInFlight === 0) {
+        const newer = newerSettings;
+        newerSettings = null;
+        if (newer && heardSettings(newer.settings, newer.revision)) set({ settings: newer.settings });
+        else if (failed) set({ settings: confirmedSettings ?? prev });
+      }
     }
   },
 
@@ -593,11 +626,11 @@ export const useApp = create<AppStore>((set, get) => ({
         case "update_progress":
           patch.updateProgress = { downloaded: e.downloaded, total: e.total };
           break;
-        case "settings_changed":
-          patch.settings = e.settings;
-          // Newer than any save still in flight: its reply (or its rollback) must not replace these.
-          settingsVersion++;
+        case "settings_changed": {
+          const shown = heardSettings(e.settings, e.revision);
+          if (shown) patch.settings = shown;
           break;
+        }
         // attention / terminal / navigate are UI concerns, handled in store/events.ts
         default:
           break;

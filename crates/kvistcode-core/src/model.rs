@@ -1078,10 +1078,14 @@ pub enum KvistcodeEvent {
         downloaded: u64,
         total: Option<u64>,
     },
-    /// The settings were changed from somewhere other than the desktop window (the phone),
-    /// so the window shows the new values and doesn't save an older copy over them.
+    /// The settings were saved (by the window, the phone or the backend itself), so the
+    /// window shows the new values and doesn't save an older copy over them.
     SettingsChanged {
         settings: Box<Settings>,
+        /// Bumped on every write (per process): the window keeps the newest copy it has
+        /// seen and says which one an edit was made from (`Core::save_edited_settings`).
+        #[serde(default)]
+        revision: u64,
     },
     /// A non-interrupting `/btw` side-chat question started, streamed text, or finished.
     SideChatUpdated {

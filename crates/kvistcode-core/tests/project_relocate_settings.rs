@@ -201,7 +201,7 @@ async fn relocating_a_project_tells_the_window_about_the_moved_settings() {
 
     let mut sent = None;
     while let Ok(e) = rx.try_recv() {
-        if let KvistcodeEvent::SettingsChanged { settings } = e {
+        if let KvistcodeEvent::SettingsChanged { settings, .. } = e {
             sent = Some(settings);
         }
     }

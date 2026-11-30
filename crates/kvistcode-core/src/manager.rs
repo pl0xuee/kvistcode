@@ -171,6 +171,8 @@ struct Inner {
     agents: Mutex<HashMap<String, AgentRow>>,
     accounts: Mutex<HashMap<String, Account>>,
     settings: Mutex<Settings>,
+    /// The settings' revision and recent copies; locked only while `settings` is held.
+    settings_history: Mutex<crate::settings_rev::History>,
     ctxs: Mutex<HashMap<String, Arc<AgentCtx>>>,
     live: Mutex<HashMap<String, Driver>>,
     /// Project file listings for @-mentions, keyed by folder.
@@ -337,6 +339,7 @@ impl Core {
                 db,
                 agents: Mutex::new(agents),
                 accounts: Mutex::new(accounts),
+                settings_history: Mutex::new(crate::settings_rev::History::new(&settings)),
                 settings: Mutex::new(settings),
                 ctxs: Mutex::default(),
                 live: Mutex::default(),
@@ -1051,36 +1054,70 @@ impl Core {
         Ok(self.inner.settings.lock().clone())
     }
 
+    /// The settings and their revision (see `settings_rev.rs`).
+    pub fn settings_with_revision(&self) -> (Settings, u64) {
+        let current = self.inner.settings.lock();
+        let revision = self.inner.settings_history.lock().revision();
+        (current.clone(), revision)
+    }
+
     /// Replaces the settings (validated first). Prefer `update_settings` for changing
     /// a few fields: it can't lose a concurrent change.
     pub fn save_settings(&self, settings: Settings) -> Result<Settings> {
-        settings.validate().map_err(|e| anyhow!(e))?;
-        let mut current = self.inner.settings.lock();
-        self.inner.db.put_settings(&settings)?;
-        let helpers_changed = helper_settings_differ(&current, &settings);
-        let orphans = orphaned_registry_dirs(
-            &self.inner.data_dir,
-            &current.custom_agents,
-            &settings.custom_agents,
-        );
-        *current = settings.clone();
-        drop(current);
-        remove_dirs_later(orphans);
-        if helpers_changed {
-            self.refresh_live_subagents();
-        }
-        Ok(settings)
+        Ok(self.write_settings(|_, _| Ok(settings))?.0)
     }
 
     /// Read-modify-write of the settings under one lock, so concurrent updates
     /// (recent projects, the settings screen, the remote API) can't overwrite each
     /// other. `f` must not call back into `Core`'s settings methods.
     pub fn update_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<Settings> {
+        let next = self.write_settings(|current, _| {
+            let mut next = current.clone();
+            f(&mut next);
+            Ok(next)
+        })?;
+        Ok(next.0)
+    }
+
+    /// What saving `edited`, a whole copy changed from the settings at revision `base`,
+    /// would give: its changes on top of whatever else changed since (see
+    /// `settings_rev::History::merge`).
+    pub fn merged_settings(&self, edited: &Settings, base: Option<u64>) -> Result<Settings> {
+        let current = self.inner.settings.lock();
+        let history = self.inner.settings_history.lock();
+        history.merge(&current, edited, base)
+    }
+
+    /// Saves `edited`, a whole copy changed from the settings at revision `base`, merged
+    /// with whatever else changed since, so neither side's change is lost. `keep` then
+    /// adjusts the result (given the settings as they were). Returns the saved settings
+    /// and their revision.
+    pub fn save_edited_settings(
+        &self,
+        edited: Settings,
+        base: Option<u64>,
+        keep: impl FnOnce(&Settings, &mut Settings),
+    ) -> Result<(Settings, u64)> {
+        self.write_settings(|current, history| {
+            let mut merged = history.merge(current, &edited, base)?;
+            keep(current, &mut merged);
+            Ok(merged)
+        })
+    }
+
+    /// Every settings write goes through here: validated, stored, given the next revision
+    /// and sent to the window, which keeps whichever copy is newest.
+    fn write_settings(
+        &self,
+        f: impl FnOnce(&Settings, &crate::settings_rev::History) -> Result<Settings>,
+    ) -> Result<(Settings, u64)> {
         let mut current = self.inner.settings.lock();
-        let mut next = current.clone();
-        f(&mut next);
+        let mut history = self.inner.settings_history.lock();
+        let next = f(&current, &history)?;
         next.validate().map_err(|e| anyhow!(e))?;
         self.inner.db.put_settings(&next)?;
+        let revision = history.record(&next);
+        drop(history);
         let helpers_changed = helper_settings_differ(&current, &next);
         let orphans = orphaned_registry_dirs(
             &self.inner.data_dir,
@@ -1093,7 +1130,11 @@ impl Core {
         if helpers_changed {
             self.refresh_live_subagents();
         }
-        Ok(next)
+        self.emit(KvistcodeEvent::SettingsChanged {
+            settings: Box::new(next.clone()),
+            revision,
+        });
+        Ok((next, revision))
     }
 
     /// Running Claude agents that follow the helper settings get them for their next helper.
@@ -3349,13 +3390,10 @@ impl Core {
                     list.retain(|p| seen.insert(p.clone()));
                 }
             });
-            match moved {
-                // The window keeps its own copy and saves it whole: without this it would
-                // put the old folder's entries back on its next save.
-                Ok(settings) => self.emit(KvistcodeEvent::SettingsChanged {
-                    settings: Box::new(settings),
-                }),
-                Err(e) => tracing::warn!("moving project settings: {e:#}"),
+            // The window is sent the result (every settings write is), so its next save
+            // doesn't put the old folder's entries back.
+            if let Err(e) = moved {
+                tracing::warn!("moving project settings: {e:#}");
             }
         }
         let (from, to) = (

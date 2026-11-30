@@ -515,7 +515,8 @@ export type KvistcodeEvent =
   | { type: "update_available"; update: UpdateInfo }
   | { type: "update_progress"; downloaded: number; total: number | null }
   /** Settings changed from the phone: show them, so the window doesn't save an older copy over them. */
-  | { type: "settings_changed"; settings: Settings }
+  /** `revision` grows with every settings write: the newest copy wins. */
+  | { type: "settings_changed"; settings: Settings; revision: number }
   /** A non-interrupting `/btw` side-chat question started, streamed text, or finished. */
   | { type: "side_chat_updated"; entry: SideChatEntry };
 
@@ -1103,8 +1104,16 @@ export interface AppState {
   accounts: Account[];
   providers: ProviderInfo[];
   settings: Settings;
+  /** The revision of `settings` (see `SavedSettings`). */
+  settingsRevision: number;
   version: string;
   platform: "linux" | "macos" | "windows";
+}
+
+/** The settings as saved, and their revision (newer than any `settings_changed` before it). */
+export interface SavedSettings {
+  settings: Settings;
+  revision: number;
 }
 
 export interface CreateAgentRequest {
