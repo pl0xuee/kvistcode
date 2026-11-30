@@ -166,6 +166,9 @@ pub struct Core {
     inner: Arc<Inner>,
 }
 
+/// Timeline write count, process start, and the launches read then.
+type CachedLaunches = (u64, i64, Vec<crate::background::TaskLaunch>);
+
 struct Inner {
     data_dir: PathBuf,
     sink: Arc<dyn EventSink>,
@@ -179,6 +182,9 @@ struct Inner {
     live: Mutex<HashMap<String, Driver>>,
     /// Project file listings for @-mentions, keyed by folder.
     file_cache: Mutex<HashMap<PathBuf, CachedFiles>>,
+    /// Agent id → its background task launches, read from the timeline, with the timeline's
+    /// write count and process start they were read at (the phone asks every few seconds).
+    task_launches: Mutex<HashMap<String, CachedLaunches>>,
     /// account id → when it last hit a usage limit (for failover decisions).
     limited_accounts: Mutex<HashMap<String, i64>>,
     start_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -347,6 +353,7 @@ impl Core {
                 live: Mutex::default(),
                 limited_accounts: Mutex::default(),
                 file_cache: Mutex::default(),
+                task_launches: Mutex::default(),
                 start_locks: Mutex::default(),
                 running_schedules: Mutex::default(),
                 shutting_down: AtomicBool::new(false),
@@ -997,13 +1004,37 @@ impl Core {
         if agent.archived || !agent.running || since == 0 {
             return Ok(Default::default());
         }
-        let items = self.items_page(agent_id, None, BACKGROUND_TAIL_ITEMS)?;
-        let launches = crate::background::launches(&items, since, now_ms());
+        let now = now_ms();
+        self.flush_ctx(agent_id);
+        let writes = self.inner.db.item_writes(agent_id);
+        let cached = self
+            .inner
+            .task_launches
+            .lock()
+            .get(agent_id)
+            .and_then(|(w, s, l)| {
+                (*w == writes && *s == since).then(|| crate::background::still_current(l, now))
+            });
+        let launches = match cached {
+            Some(l) => l,
+            None => {
+                let items = self
+                    .inner
+                    .db
+                    .items_page(agent_id, None, BACKGROUND_TAIL_ITEMS)?;
+                let l = crate::background::launches(&items, since, now);
+                self.inner
+                    .task_launches
+                    .lock()
+                    .insert(agent_id.to_string(), (writes, since, l.clone()));
+                l
+            }
+        };
         if launches.is_empty() {
             return Ok(Default::default());
         }
         let roots = self.workflow_roots(agent_id)?;
-        Ok(crate::background::running(&launches, &roots, now_ms()))
+        Ok(crate::background::running(&launches, &roots, now))
     }
 
     /// The last `limit` timeline items with `seq < before_seq` (the newest ones when

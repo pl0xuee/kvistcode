@@ -414,3 +414,30 @@ fn wording() {
         json!({"commands": 1, "helpers": 2, "monitors": 0})
     );
 }
+
+#[test]
+fn launches_read_earlier_drop_what_has_aged_out_or_expired() {
+    let launch = |id: &str, at: i64, expires: Option<i64>| TaskLaunch {
+        kind: if expires.is_some() {
+            TaskKind::Monitor
+        } else {
+            TaskKind::Command
+        },
+        task_id: id.into(),
+        output_file: None,
+        launched_at: at,
+        expires_at: expires,
+    };
+    let now = TASK_MAX_AGE_MS + 1_000_000;
+    let all = vec![
+        launch("fresh", now - 1_000, None),
+        launch("old", now - TASK_MAX_AGE_MS, None),
+        launch("watching", now - 1_000, Some(now + 60_000)),
+        launch("expired", now - 1_000, Some(now)),
+    ];
+    let ids: Vec<String> = still_current(&all, now)
+        .into_iter()
+        .map(|l| l.task_id)
+        .collect();
+    assert_eq!(ids, ["fresh", "watching"]);
+}

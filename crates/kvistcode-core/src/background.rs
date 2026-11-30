@@ -280,6 +280,18 @@ pub fn launches<'a>(
     out
 }
 
+/// `launches` found earlier, less those that have since aged out or expired (what
+/// [`launches`] would now drop from the same timeline).
+pub fn still_current(launches: &[TaskLaunch], now_ms: i64) -> Vec<TaskLaunch> {
+    launches
+        .iter()
+        .filter(|l| {
+            now_ms - l.launched_at < TASK_MAX_AGE_MS && l.expires_at.is_none_or(|e| e > now_ms)
+        })
+        .cloned()
+        .collect()
+}
+
 /// A helper whose last call under its launch is `SubagentHandback` has reported: it is done
 /// (unless a `SendMessage` to it came after, which sets it going again).
 fn handed_back(launch: &TimelineItem, later: &[&TimelineItem]) -> bool {

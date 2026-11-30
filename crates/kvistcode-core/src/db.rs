@@ -1,6 +1,7 @@
 //! SQLite storage. Rows hold JSON blobs of the model types so the schema can
 //! evolve without migrations for every new field.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,6 +23,9 @@ pub struct Db {
     /// while agents keep writing, instead of queueing behind every put_item.
     reader: Mutex<Connection>,
     dir: PathBuf,
+    /// Agent id → how many times its timeline rows were written or deleted since this
+    /// process opened the database. Lets a reader reuse what it derived from them.
+    item_writes: Mutex<HashMap<String, u64>>,
 }
 
 /// `PRAGMA user_version` this build writes. Bump with real schema migrations.
@@ -306,6 +310,7 @@ impl Db {
             conn: Mutex::new(conn),
             reader: Mutex::new(reader),
             dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
+            item_writes: Mutex::default(),
         })
     }
 
@@ -411,6 +416,7 @@ impl Db {
         tx.execute("DELETE FROM checkpoints WHERE agent_id = ?1", params![id])?;
         tx.execute("DELETE FROM agents WHERE id = ?1", params![id])?;
         tx.commit()?;
+        self.item_writes.lock().remove(id);
         // Give the freed pages back to the OS where the database supports it (new
         // databases do; older ones would need a full VACUUM, which we never force).
         let incremental: i64 = conn
@@ -551,6 +557,7 @@ impl Db {
                 search_text
             ],
         )?;
+        self.items_written(&item.agent_id);
         Ok(())
     }
 
@@ -573,7 +580,21 @@ impl Db {
                 data
             ],
         )?;
+        self.items_written(&item.agent_id);
         Ok(())
+    }
+
+    fn items_written(&self, agent_id: &str) {
+        *self
+            .item_writes
+            .lock()
+            .entry(agent_id.to_string())
+            .or_default() += 1;
+    }
+
+    /// Changes whenever the agent's timeline rows are written (see `item_writes`).
+    pub fn item_writes(&self, agent_id: &str) -> u64 {
+        self.item_writes.lock().get(agent_id).copied().unwrap_or(0)
     }
 
     /// Item rows to timeline items; rows this build can't parse become a notice
@@ -1265,6 +1286,35 @@ mod tests {
             &items[0].body,
             ItemBody::ToolCall { subagent: Some(sa), .. } if sa.background
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn item_writes_count_every_timeline_write() {
+        let dir = temp("item-writes");
+        let db = Db::open(&dir.join("armada.db")).unwrap();
+        let msg = |text: &str| TimelineItem {
+            id: "m1".into(),
+            agent_id: "a".into(),
+            seq: 1,
+            ts: 1,
+            body: ItemBody::AgentMessage {
+                text: text.into(),
+                images: Vec::new(),
+            },
+        };
+        assert_eq!(db.item_writes("a"), 0);
+        db.put_item(&msg("hi")).unwrap();
+        let first = db.item_writes("a");
+        assert!(first > 0);
+        // An update in place (same row, same seq) still counts.
+        db.put_item_draft(&msg("hi there")).unwrap();
+        assert!(db.item_writes("a") > first);
+        let second = db.item_writes("a");
+        db.put_item(&msg("hi there.")).unwrap();
+        assert!(db.item_writes("a") > second);
+        assert_eq!(db.item_writes("b"), 0);
+        drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
