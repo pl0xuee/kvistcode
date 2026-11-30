@@ -12,6 +12,8 @@
 @custom-variant minimal (&:where([data-look="minimal"], [data-look="minimal"] *));
 /* The Terminal look (the conversation drawn like a terminal): `terminal:` styles apply only in it. */
 @custom-variant terminal (&:where([data-chat="terminal"], [data-chat="terminal"] *));
+/* The light themes: `light:` styles lift a dimmed colour to full strength where the dark themes can afford the dimming. */
+@custom-variant light (&:where([data-theme="titanium"] *, [data-theme="paper"] *, [data-theme="lilac"] *));
 
 /* ------------------------------------------------------------------------
  * Theme tokens. "Gunmetal" values come straight from docs/PLAN.md §8.
@@ -26,10 +28,10 @@
   --bg-3: #1b1b1e;
   --gunmetal: #2a2a2f;
   --border: #212124;
-  --border-strong: #5b5b63;
+  --border-strong: #66666f;
   --text-1: #ededef;
   --text-2: #a1a1aa;
-  --steel: #7a7a83;
+  --steel: #84848d;
   --accent: #4fc3f7;
   --accent-fg: #06141b;
   --warn: #f5b544;
@@ -126,12 +128,12 @@
   --steel: #56616e;
   --accent: #0268a4;
   --accent-fg: #ffffff;
-  --warn: #824c07;
+  --warn: #704305;
   --warn-fg: #ffffff;
   --ok: #0a6a49;
   --err: #a81f35;
   --err-fg: #ffffff;
-  --violet: #6d4fd8;
+  --violet: #6243cc;
   --claude: #c25e3e;
   --openai: #0d8a6b;
   --grok: #39414c;
@@ -140,6 +142,8 @@
   --edge-strong: rgba(255, 255, 255, 1);
   --scrim: rgba(40, 48, 58, 0.35);
   --texture-opacity: 0.25;
+  /* A custom agent's own colour is picked for dark surfaces: its mark mixes this much of it with the text colour. */
+  --glyph-ink: 60%;
   --code-bg: #f1f3f6;
   --diff-add: rgba(16, 133, 92, 0.1);
   --diff-del: rgba(212, 47, 67, 0.09);
@@ -354,14 +358,14 @@
   --text-1: #1d1a14;
   --text-2: #544c3f;
   --steel: #5f5648;
-  --accent: #a8480f;
+  --accent: #9c430e;
   --accent-fg: #ffffff;
-  --warn: #7a4a06;
+  --warn: #6b4005;
   --warn-fg: #ffffff;
   --ok: #0a6a49;
   --err: #a81f35;
   --err-fg: #ffffff;
-  --violet: #6d4fd8;
+  --violet: #6243cc;
   --claude: #c25e3e;
   --openai: #0d8a6b;
   --grok: #39414c;
@@ -370,6 +374,8 @@
   --edge-strong: rgba(255, 255, 255, 1);
   --scrim: rgba(48, 40, 28, 0.35);
   --texture-opacity: 0.25;
+  /* A custom agent's own colour is picked for dark surfaces: its mark mixes this much of it with the text colour. */
+  --glyph-ink: 60%;
   --code-bg: #f4f0e6;
   --diff-add: rgba(16, 133, 92, 0.1);
   --diff-del: rgba(212, 47, 67, 0.09);
@@ -402,12 +408,12 @@
   --steel: #58546f;
   --accent: #5a3fd0;
   --accent-fg: #ffffff;
-  --warn: #7a4a06;
+  --warn: #6b4005;
   --warn-fg: #ffffff;
   --ok: #0a6a49;
   --err: #a81f35;
   --err-fg: #ffffff;
-  --violet: #8a3fd0;
+  --violet: #7d36c4;
   --claude: #c25e3e;
   --openai: #0d8a6b;
   --grok: #39414c;
@@ -416,6 +422,8 @@
   --edge-strong: rgba(255, 255, 255, 1);
   --scrim: rgba(36, 30, 60, 0.35);
   --texture-opacity: 0.25;
+  /* A custom agent's own colour is picked for dark surfaces: its mark mixes this much of it with the text colour. */
+  --glyph-ink: 60%;
   --code-bg: #f1eff9;
   --diff-add: rgba(16, 133, 92, 0.1);
   --diff-del: rgba(212, 47, 67, 0.09);
@@ -432,6 +440,23 @@
   --syntax-token-function: #5a3fd0;
   --syntax-token-punctuation: #58546f;
   --syntax-token-link: #5a3fd0;
+}
+
+/* The "needs you" mark before a word: a dot in a thin ring with a gap (as StatusDot draws Needs you), so it
+   differs from Working's plain dot by shape, not only colour. */
+@utility needs-mark {
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 4px;
+    height: 4px;
+    margin: 0 6px 0 2px;
+    border-radius: 9999px;
+    vertical-align: 1px;
+    background: currentColor;
+    outline: 1px solid currentColor;
+    outline-offset: 1px;
+  }
 }
 
 /* A headline phrase in the accent: one flat colour, no gradient. */

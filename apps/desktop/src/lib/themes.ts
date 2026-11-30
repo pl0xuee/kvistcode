@@ -24,7 +24,7 @@ export const THEMES: ThemeInfo[] = [
   { id: "midnight", name: "Midnight", description: "Deep navy, soft blue", light: false },
   { id: "forest", name: "Forest", description: "Deep green, easy on the eyes", light: false },
   { id: "dusk", name: "Dusk", description: "Warm purple twilight", light: false },
-  { id: "ember", name: "Ember", description: "Warm charcoal, orange glow", light: false },
+  { id: "ember", name: "Ember", description: "Warm charcoal, orange accent", light: false },
   { id: "titanium", name: "Titanium", description: "Light, brushed metal", light: true },
   { id: "paper", name: "Paper", description: "Light, warm and easy to read", light: true },
   { id: "lilac", name: "Lilac", description: "Light with a soft purple tint", light: true },

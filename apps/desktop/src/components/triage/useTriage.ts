@@ -66,11 +66,12 @@ export function useQuestionAgents(): ReadonlySet<string> {
   }, [questions, permissions]);
 }
 
-// A word in the state's colour, no pill (the classes also clear the badge's border and padding).
+// A word in the state's colour, no pill (the classes also clear the badge's border and padding). The amber
+// reasons lead with the ringed "needs you" dot, so they differ from Working by shape too (see StatusDot).
 export const REASON_TONE: Record<NeedsReason, string> = {
-  permission: "border-transparent bg-transparent px-0 text-warn",
-  budget: "border-transparent bg-transparent px-0 text-warn",
-  rate_limited: "border-transparent bg-transparent px-0 text-warn",
+  permission: "border-transparent bg-transparent px-0 text-warn needs-mark",
+  budget: "border-transparent bg-transparent px-0 text-warn needs-mark",
+  rate_limited: "border-transparent bg-transparent px-0 text-warn needs-mark",
   error: "border-transparent bg-transparent px-0 text-err",
   done: "border-transparent bg-transparent px-0 text-ok",
 };

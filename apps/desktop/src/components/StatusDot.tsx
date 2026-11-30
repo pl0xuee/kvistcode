@@ -38,6 +38,9 @@ export function StatusDot({
   const animated = pulse && size >= 8;
   // No glow: a small active dot gets a faint still ring instead, so it still reads as live.
   const still = `0 0 0 2px color-mix(in srgb, ${meta.colorVar} 28%, transparent)`;
+  // "Needs you" also differs by shape, not only colour (warn and accent are close in some themes):
+  // a crisp ring with a gap around the dot, where Working is a plain dot.
+  const asks = status === "needs_permission";
   return (
     <span
       role="img"
@@ -59,7 +62,9 @@ export function StatusDot({
           height: size,
           background: status === "stopped" ? "transparent" : meta.colorVar,
           border: status === "stopped" ? `1.5px solid ${meta.colorVar}` : undefined,
-          boxShadow: pulse && !animated ? still : undefined,
+          boxShadow: pulse && !animated && !asks ? still : undefined,
+          outline: asks ? `1px solid ${meta.colorVar}` : undefined,
+          outlineOffset: asks ? 1 : undefined,
         }}
       />
     </span>

@@ -143,7 +143,7 @@ export function QueueStack({
                     ? "Queue paused"
                     : "Queue paused — sending (or Resume queue) runs it"}
                 {/* How many are waiting, which the running header says and the paused one did not. */}
-                <span className="tabular text-warn/75"> · {queue.length} waiting</span>
+                <span className="tabular text-warn/75 light:text-warn"> · {queue.length} waiting</span>
               </>
             ) : (
               <>

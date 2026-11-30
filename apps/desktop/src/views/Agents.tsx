@@ -235,7 +235,7 @@ const Tile = memo(function Tile({
         <TimelinePane agent={agent} focused={focused} />
       </Suspense>
       {between}
-      <div ref={composerRef} className="shrink-0">
+      <div ref={composerRef} className="flex min-h-0 flex-col">
         <Composer agent={agent} focused={focused} compact={tiled} />
       </div>
     </section>

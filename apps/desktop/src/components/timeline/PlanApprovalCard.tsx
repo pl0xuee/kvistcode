@@ -196,7 +196,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
             {busy === c.option.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
             {c.label}
             {keyboard && keyed.allow?.id === c.option.id && (
-              <Kbd className="ml-0.5 border-current/25 bg-transparent text-current opacity-75">A</Kbd>
+              <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">A</Kbd>
             )}
           </Button>
         ))}
@@ -210,7 +210,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
           >
             {busy === keepPlanning.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
             Keep planning
-            {keyboard && <Kbd className="ml-0.5 border-current/25 bg-transparent text-current opacity-75">D</Kbd>}
+            {keyboard && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">D</Kbd>}
           </Button>
         )}
         {keepPlanning && !showReason && (

@@ -132,7 +132,9 @@ export function ProviderGlyph({
         width: s.box,
         height: s.box,
         borderRadius: s.radius,
-        color,
+        // A custom agent's colour is the user's pick (often too light for a light theme): its mark leans
+        // toward the text colour there (--glyph-ink), so it keeps 3:1. Built-in providers use theme tokens.
+        color: provider === "custom" ? `color-mix(in srgb, ${color} var(--glyph-ink, 100%), var(--text-1))` : color,
         background: `color-mix(in srgb, ${color} 14%, var(--bg-2))`,
         borderColor: `color-mix(in srgb, ${color} 32%, var(--border))`,
         boxShadow: "inset 0 1px 0 var(--edge-strong)",

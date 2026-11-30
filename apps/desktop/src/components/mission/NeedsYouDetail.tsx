@@ -247,7 +247,7 @@ export function NeedsYouDetail({
               <Kbd
                 className={cn(
                   "ml-1 hidden bg-transparent @2xl:inline-flex",
-                  reason === "done" && "border-warn/35 text-warn/80",
+                  reason === "done" && "border-warn/50 text-warn",
                 )}
               >
                 E
@@ -352,14 +352,14 @@ function PermissionActions({ agentId, item }: { agentId: string; item: Permissio
           >
             {allow ? <ShieldCheck className="!h-3.5 !w-3.5" /> : <ShieldX className="!h-3.5 !w-3.5" />}
             {planLabels?.get(o.id) ?? o.name}
-            {letterKeys && o === once && <Kbd className="ml-1 border-warn/35 bg-transparent text-warn/80">A</Kbd>}
+            {letterKeys && o === once && <Kbd className="ml-1 border-warn/50 bg-transparent text-warn">A</Kbd>}
             {letterKeys && o === always && (
               <span className="ml-1 flex gap-0.5">
                 <Kbd className="bg-transparent">⇧</Kbd>
                 <Kbd className="bg-transparent">A</Kbd>
               </span>
             )}
-            {letterKeys && o === deny && <Kbd className="ml-1 bg-transparent">D</Kbd>}
+            {letterKeys && o === deny && <Kbd className="ml-1 border-err/50 bg-transparent text-err">D</Kbd>}
           </Button>
         );
       })}

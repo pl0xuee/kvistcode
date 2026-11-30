@@ -165,7 +165,7 @@ export function ApprovalSection({
             >
               {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
               <span className={cn(compact && "truncate")}>{labelOf(o)}</span>
-              {k && <Kbd className="ml-0.5 border-current/25 bg-transparent text-current opacity-75">{k}</Kbd>}
+              {k && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">{k}</Kbd>}
             </Button>
           );
         })}
