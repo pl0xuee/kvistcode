@@ -362,7 +362,11 @@ function disconnect() {
  */
 function tokenRejected(ref: TokenRef) {
   disconnect();
-  if (ref.source === "stored") clearPairing(ref.token);
+  if (ref.source === "stored" && clearPairing(ref.token)) {
+    // The pairing is gone (revoked or expired): forget what it left behind, as unpairing does.
+    forgetHost();
+    purgeAllDrafts();
+  }
   if (ref.source === "shared") setShared(null);
   if (current?.token === ref.token) current = null;
   attempting = null;
@@ -1645,7 +1649,23 @@ export async function sendPrompt(
     reconcile(agentId, getState().timelines[agentId]?.items ?? []);
   } catch (e) {
     patchPending(agentId, id, { failed: true, progress: null });
-    if (!handleAuthError(e)) toastError("Message not sent", e);
+    if (!handleAuthError(e))
+      // The toast sits over the bubble's own Retry, so it offers one too.
+      pushToast({
+        tone: "err",
+        title: "Message not sent",
+        body: errorMessage(e),
+        agentId: null,
+        reason: null,
+        duration: 6_000,
+        action: {
+          label: "Retry",
+          run: () => {
+            const still = getState().pendingPrompts[agentId]?.some((p) => p.id === id && p.failed);
+            if (still) void sendPrompt(agentId, body, attachments, id);
+          },
+        },
+      });
   }
 }
 

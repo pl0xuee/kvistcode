@@ -84,7 +84,7 @@ export function FileBlock({ file, defaultOpen, id }: { file: ParsedDiff; default
                 <button
                   type="button"
                   onClick={() => setExpanded((e) => !e)}
-                  className="press-row h-10 w-full text-[12.5px] font-medium text-accent"
+                  className="press-row h-11 w-full text-[12.5px] font-medium text-accent"
                 >
                   {expanded ? "Show less" : `Show all ${file.lines.length} lines`}
                 </button>

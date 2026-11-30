@@ -25,7 +25,7 @@ import { useDelayed } from "@/lib/hooks";
 import { resumesLabel } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
 import { isProgrammaticScroll, isUserLayoutChange } from "@/lib/scroll";
-import { accountOf, useBackground, useCostIsEquivalent, useOtherPendingCount } from "@/lib/selectors";
+import { accountOf, useBackground, useCostIsEquivalent, useOtherNeedsYouCount } from "@/lib/selectors";
 import { EQUIVALENT_NOTE } from "@/lib/cost";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { useStore, type PendingPrompt, type Timeline as TimelineState } from "@/lib/store";
@@ -88,7 +88,7 @@ const DetailHeader = memo(function DetailHeader({
 }) {
   const accounts = useStore((s) => s.accounts);
   const customAgents = useStore((s) => s.customAgents);
-  const otherPending = useOtherPendingCount(agent?.id ?? null);
+  const otherNeedsYou = useOtherNeedsYouCount(agent?.id ?? null);
   const account = agent ? accountOf(accounts, agent) : undefined;
   const id = agent ? agentIdentity(agent, customAgents) : null;
   const meta = agent ? statusMeta(agent.status) : null;
@@ -123,7 +123,7 @@ const DetailHeader = memo(function DetailHeader({
               </span>
               <PrChip agent={agent} inline />
               <span className="flex-1" />
-              {otherPending > 0 && <IconButton icon="inbox" label="Inbox" badge={otherPending} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
+              {otherNeedsYou > 0 && <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
               {onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
             </>
           ) : (
@@ -140,8 +140,8 @@ const DetailHeader = memo(function DetailHeader({
       left={readOnly ? <span className="w-2.5" /> : <IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />}
       right={
         <>
-          {!readOnly && otherPending > 0 && (
-            <IconButton icon="inbox" label="Inbox" badge={otherPending} tone="warn" onClick={() => navigate({ name: "inbox" })} />
+          {!readOnly && otherNeedsYou > 0 && (
+            <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />
           )}
           {agent && onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
         </>

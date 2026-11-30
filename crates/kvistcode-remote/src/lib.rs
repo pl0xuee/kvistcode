@@ -2535,14 +2535,16 @@ async fn state(
         })
         .transpose()?;
     // The model Claude's general-purpose helpers run on (null: the agent's own), for sub-agent chips.
-    let saver = core.settings()?.token_saver;
+    let saver = (scope == Scope::Owner)
+        .then(|| core.settings().map(|s| s.token_saver))
+        .transpose()?;
     // The desktop sidebar's sections and project order, so the phone lists agents the same way.
     let layout = (scope == Scope::Owner)
         .then(|| core.settings().map(|s| s.project_layout))
         .transpose()?;
     // Today against the daily limits (kept in memory by the core; nothing is asked of a provider).
     let budget = (scope == Scope::Owner).then(|| core.budget_status());
-    Ok(Json(json!({
+    let mut out = json!({
         "agents": agents,
         "accounts": accounts,
         "projectLayout": layout,
@@ -2554,9 +2556,13 @@ async fn state(
         "defaultPermissionMode": default_mode,
         "responseStyle": response_style,
         "claudeChoicesRemembered": claude_remembered,
-        "helperModel": saver.subagent_model,
-        "helperEffort": saver.subagent_effort,
-    })))
+    });
+    // Owner only: a viewer is told nothing about the computer's settings.
+    if let Some(saver) = saver {
+        out["helperModel"] = json!(saver.subagent_model);
+        out["helperEffort"] = json!(saver.subagent_effort);
+    }
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]
@@ -2922,7 +2928,9 @@ async fn resume(
     // phone as agent updates and notices.
     c.remote.handle.spawn(async move {
         if let Err(e) = core.resume_agent(&id, interrupted).await {
-            warn!(agent = %id, "remote resume failed: {e:#}");
+            // Provider errors can quote a key.
+            let e = kvistcode_core::redact::redact_secrets(&format!("{e:#}")).into_owned();
+            warn!(agent = %id, "remote resume failed: {e}");
         }
     });
     Ok(StatusCode::ACCEPTED)
@@ -4056,6 +4064,7 @@ mod tests {
         )
         .await;
         let state: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert!(state.as_object().unwrap().contains_key("helperModel"));
         assert!(state["projects"]
             .as_array()
             .unwrap()
@@ -4198,6 +4207,11 @@ mod tests {
         let state: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["agents"].as_array().unwrap().len(), 1);
         assert!(state["accounts"].as_array().unwrap().is_empty());
+        let keys = state.as_object().unwrap();
+        assert!(
+            !keys.contains_key("helperModel") && !keys.contains_key("helperEffort"),
+            "viewers don't see the helper model settings"
+        );
         assert!(
             state["agents"][0]["cwd"].is_null(),
             "viewers don't see local paths"

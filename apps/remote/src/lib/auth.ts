@@ -177,10 +177,11 @@ export function setShared(token: string | null) {
 }
 
 /** Forget the pairing (only if it is still `token`, so a newer pairing survives). */
-export function clearPairing(token?: string) {
-  if (token && storage.get(TOKEN_KEY) !== token) return;
+export function clearPairing(token?: string): boolean {
+  if (token && storage.get(TOKEN_KEY) !== token) return false;
   storage.remove(TOKEN_KEY);
   storage.remove(TOKEN_SCOPE_KEY);
+  return true;
 }
 
 export type PastedPairing =

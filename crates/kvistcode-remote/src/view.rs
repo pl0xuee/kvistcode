@@ -170,7 +170,8 @@ pub fn project_event(json: &str, roots: &[String]) -> Option<String> {
 }
 
 /// Whether a viewer-visible message or tool title mentions `path` (or its
-/// project-relative form), so `/image` only serves what the viewer was shown.
+/// project-relative form) as a whole path, so `/image` only serves what the
+/// viewer was shown (`a.png` doesn't match `data.png` or `shots/a.png`).
 pub fn mentions_path(visible: &[TimelineItem], path: &str, relative: Option<&str>) -> bool {
     let path = path.trim();
     if path.is_empty() {
@@ -182,7 +183,25 @@ pub fn mentions_path(visible: &[TimelineItem], path: &str, relative: Option<&str
             ItemBody::ToolCall { title, .. } => title,
             _ => return false,
         };
-        text.contains(path) || relative.is_some_and(|r| !r.is_empty() && text.contains(r))
+        mentions_whole(text, path)
+            || relative.is_some_and(|r| !r.is_empty() && mentions_whole(text, r))
+    })
+}
+
+/// Whether `needle` occurs in `text` with no path characters glued to either end.
+/// A trailing `.` that ends a sentence is fine; one that starts an extension isn't.
+fn mentions_whole(text: &str, needle: &str) -> bool {
+    let joins = |c: char| c.is_alphanumeric() || matches!(c, '/' | '\\' | '_' | '-' | '~');
+    text.match_indices(needle).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let mut after = text[at + needle.len()..].chars();
+        let next = after.next();
+        !before.is_some_and(|c| joins(c) || c == '.')
+            && match next {
+                Some('.') => !after.next().is_some_and(joins),
+                Some(c) => !joins(c),
+                None => true,
+            }
     })
 }
 
@@ -396,5 +415,21 @@ mod tests {
         assert!(mentions_path(&visible, "hidden.png", None));
         assert!(!mentions_path(&visible, "private.png", None));
         assert!(!mentions_path(&visible, "", None));
+        // Only whole paths count, not a longer name or a folder's file of the same name.
+        assert!(!mentions_path(&visible, "home.png", None));
+        assert!(!mentions_path(&visible, "ots/home.png", None));
+        assert!(!mentions_path(&visible, "shots/home.p", None));
+        assert!(!mentions_path(&visible, "/x/a.png", Some("den.png")));
+    }
+
+    #[test]
+    fn whole_path_mentions_allow_quotes_and_sentence_ends() {
+        assert!(mentions_whole("See `shots/a.png`.", "shots/a.png"));
+        assert!(mentions_whole("(shots/a.png) and more", "shots/a.png"));
+        assert!(mentions_whole("Saved shots/a.png.", "shots/a.png"));
+        assert!(mentions_whole("data.png then a.png", "a.png"));
+        assert!(!mentions_whole("Saved a.png.bak", "a.png"));
+        assert!(!mentions_whole("Saved a.png_old", "a.png"));
+        assert!(!mentions_whole("Saved ../a.png", "a.png"));
     }
 }

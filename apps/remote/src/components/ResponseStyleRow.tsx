@@ -27,7 +27,7 @@ export function ResponseStyleRow() {
             onClick={() => void setResponseStyle(o.value)}
             className={cn(
               "press h-11 min-w-0 truncate rounded-lg px-2 text-[13.5px] font-medium",
-              o.value === style ? "bg-raised text-fg shadow-[inset_0_0_0_1px_var(--border-strong)]" : "text-muted",
+              o.value === style ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
             )}
           >
             {o.label}

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* A phone on its side: little height to spare, so the dock above the composer compacts. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
 /* --------------------------------------------------------------------------
  * The desktop's 1.0 look: neutral near-black, faint lines, one accent. Surfaces that lift
  * (an open row, your message, the message box, main cards) are one flat step up; no
@@ -250,7 +253,11 @@
     mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
   }
 
-  /* The dock's chips (plan, sub-agents) step aside while the keyboard is up or the screen is short. */
+  /* The dock's chips (plan, sub-agents) step aside while the keyboard is up or the screen is short.
+     The row's flex lives here, not as a utility, or the utility layer would win over these. */
+  .dock-chips {
+    display: flex;
+  }
   .kb-open .dock-chips {
     display: none;
   }

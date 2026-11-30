@@ -1,6 +1,7 @@
 //! Agent operations the desktop and the remote server share: committing, merging and
 //! shipping an idle agent's work, and the recent-projects list.
 
+use kvistcode_core::redact::redact_secrets;
 use kvistcode_core::{Agent, AgentStatus, Core};
 use serde::Serialize;
 
@@ -121,10 +122,14 @@ pub async fn ship_excluding_impl(
         }),
         Err(e) => match committed {
             Some(hash) => Ok(ShipResult {
-                error: Some(format!(
-                    "Committed {hash} on {}, but the merge failed: {e:#}",
-                    agent.branch.as_deref().unwrap_or("the agent's branch")
-                )),
+                // Git's output can echo a remote URL with a token in it.
+                error: Some(
+                    redact_secrets(&format!(
+                        "Committed {hash} on {}, but the merge failed: {e:#}",
+                        agent.branch.as_deref().unwrap_or("the agent's branch")
+                    ))
+                    .into_owned(),
+                ),
                 committed: Some(hash),
                 merged: None,
                 base_status: None,

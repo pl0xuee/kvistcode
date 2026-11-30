@@ -116,7 +116,7 @@ export function Inbox() {
           <section key={sec.id} aria-labelledby={`needs-${sec.id}`} className="space-y-3">
             <h2 id={`needs-${sec.id}`} className={cn("flex items-center gap-1.5 px-1 text-[12px] font-semibold tracking-[0.08em] uppercase", sec.id === "blocked" ? "text-warn" : "text-steel")}>
               {sec.label}
-              <span className="tabular opacity-80">{sec.entries.length}</span>
+              <span className="tabular">{sec.entries.length}</span>
             </h2>
             {sec.entries.map((e) => (
               <QueueEntry

@@ -120,7 +120,7 @@ function CardHeader({
   aside?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-start gap-3 px-3.5 pt-3 pb-2.5">
+    <div className="flex items-start gap-3 px-3.5 pt-3 pb-2.5 short:min-w-0 short:flex-1 short:py-2">
       <span className="mt-px inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/15 text-warn">
         <Icon name={icon} size={17} />
       </span>
@@ -129,7 +129,7 @@ function CardHeader({
         {title && (
           <p
             className={cn(
-              "mt-0.5 line-clamp-2 text-[14.5px] leading-snug font-medium break-words text-fg",
+              "mt-0.5 line-clamp-2 text-[14.5px] leading-snug font-medium break-words text-fg short:[-webkit-line-clamp:1]",
               mono && "font-mono text-[13px]",
             )}
           >
@@ -202,7 +202,8 @@ function PermissionNeed({
   };
   if (useDesk()) return <DeskPermissionNeed item={item} label={label} allow={allow} reject={reject} respond={respond} onSheet={onSheet} />;
   return (
-    <section aria-label="Approval needed" aria-live="polite" className={CARD}>
+    // On a phone on its side the request and its two buttons share one row, so the conversation keeps the screen.
+    <section aria-label="Approval needed" aria-live="polite" className={cn(CARD, "short:flex short:items-center")}>
       <CardHeader
         icon="shield"
         label={label}
@@ -211,10 +212,11 @@ function PermissionNeed({
         sub={item.command && item.command !== item.title ? `$ ${item.command.split("\n")[0]}` : null}
         aside={<DetailsButton label="Show the full request and every option" onClick={() => onSheet("options")} />}
       />
-      <div className="grid grid-cols-2 gap-2 px-3.5 pb-3">
+      <div className="grid grid-cols-2 gap-2 px-3.5 pb-3 short:w-[min(320px,45%)] short:shrink-0 short:py-2 short:pl-0">
         <Button
           size="lg"
           variant="danger"
+          className="short:h-11"
           icon="x"
           disabled={!reject}
           aria-label={reject ? `Deny: ${reject.name}` : "Deny"}
@@ -226,6 +228,7 @@ function PermissionNeed({
           size="lg"
           variant="primary"
           icon="check"
+          className="short:h-11"
           disabled={!allow}
           aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
           onClick={() => allow && void respond(allow)}
@@ -318,7 +321,8 @@ function DeskPermissionNeed({
           disabled={!allow}
           aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
           onClick={() => allow && void respond(allow)}
-          className={cn(btn, "border-warn/45 bg-warn/14 text-warn hover:bg-warn/20")}
+          // The main choice: the one solid button in the row.
+          className={cn(btn, "border-warn bg-warn font-semibold text-warn-fg hover:brightness-110")}
         >
           {allow && allow.kind !== "allow_once" ? allow.name : "Allow once"}
           <Kbd>A</Kbd>
@@ -355,27 +359,27 @@ function PlanNeed({ agent, item, label, onSheet }: { agent: Agent; item: Permiss
   const { approve, keepPlanning } = planChoices(item);
   const first = approve[0];
   return (
-    <section aria-label="Plan waiting for your approval" aria-live="polite" className={CARD}>
+    <section aria-label="Plan waiting for your approval" aria-live="polite" className={cn(CARD, "short:flex short:items-center")}>
       <CardHeader
         icon="bookText"
         label={label}
         title={planTitle(item.plan ?? "")}
         aside={<DetailsButton label="Read the whole plan" onClick={() => onSheet("plan")} />}
       />
-      <div className="space-y-2 px-3.5 pb-3">
+      <div className="space-y-2 px-3.5 pb-3 short:flex short:w-[min(440px,55%)] short:shrink-0 short:gap-2 short:space-y-0 short:py-2 short:pl-0">
         {first && (
           <Button
             size="lg"
             variant="primary"
             icon="check"
-            className="w-full"
+            className="w-full short:h-11 short:w-auto short:flex-1"
             aria-label={`${first.label}`}
             onClick={() => void respondToPermission(agent.id, item.requestId, first.option.id)}
           >
             <span className="truncate">{first.label}</span>
           </Button>
         )}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-2 short:contents">
           {keepPlanning && (
             <Button size="md" variant="danger" onClick={() => void respondToPermission(agent.id, item.requestId, keepPlanning.id)}>
               Keep planning
@@ -422,10 +426,10 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
     <section
       aria-label={block.title}
       role="status"
-      className="mt-2 rounded-2xl border p-3 pl-3.5"
+      className="mt-2 rounded-2xl border p-3 pl-3.5 short:flex short:items-center short:gap-3 short:py-2"
       style={{ borderColor: `color-mix(in srgb, ${color} 32%, var(--border))`, background: `color-mix(in srgb, ${color} 8%, var(--bg-1))` }}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3 short:min-w-0 short:flex-1">
         <span className="mt-0.5 shrink-0" style={{ color }}>
           <Icon name={kind === "usage_limit" ? "gauge" : kind === "error" ? "alertCircle" : "info"} size={20} />
         </span>
@@ -438,7 +442,7 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
         </div>
       </div>
       {kind !== "conflict" && (
-        <div className="mt-2.5 flex gap-2">
+        <div className="mt-2.5 flex gap-2 short:mt-0 short:w-[min(360px,50%)] short:shrink-0">
           {kind === "usage_limit" && canSwitch && (
             <Button size="md" variant="primary" icon="user" className="min-w-0 flex-1" onClick={onSwitchAccount}>
               Switch account
@@ -513,7 +517,7 @@ function Chips({ agent, sheet, onSheet }: { agent: Agent; sheet: Sheets; onSheet
 
   return (
     <>
-      <div className="dock-chips mt-2 flex gap-2">
+      <div className="dock-chips mt-2 gap-2">
         {showPlan && progress && (
           <button
             type="button"

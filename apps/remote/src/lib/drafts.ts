@@ -9,8 +9,8 @@ export function purgeDraft(agentId: string) {
   storage.remove(draftKey(agentId));
 }
 
-/** Other per-pairing choices kept on this device: the last project and the remembered "together" groups. */
-const PAIRING_KEYS = ["armada.newAgent.last", "armada.together"];
+/** Other per-pairing choices kept on this device: the last project, the remembered "together" groups and the folded projects (by folder path). */
+const PAIRING_KEYS = ["armada.newAgent.last", "armada.together", "armada.fleet.collapsed", "kvistcode.web.foldedProjects"];
 
 /** Unpairing: drafts, and the project and agent ids remembered for that desktop, may be private; don't leave them behind. */
 export function purgeAllDrafts() {
