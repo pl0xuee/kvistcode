@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import type { Agent, ConfigOption } from "@/lib/types";
 import { isRememberableOption } from "@/lib/configMemory";
 import { formatTokens } from "@/lib/format";
-import { choiceHint, menuNote, switchNeedsNote } from "@/lib/modelGuide";
+import { choiceHint, isEffortOption, isModelOption, menuNote, switchNeedsNote } from "@/lib/modelGuide";
 import { cn } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
 import { ConfirmDialog } from "../ui/alert-dialog";
@@ -15,6 +15,8 @@ import {
   DropdownMenuCheckItem,
   DropdownMenuContent,
   DropdownMenuLabel,
+  DropdownMenuRadioRow,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -27,10 +29,13 @@ import { canCompact, compactContext } from "./compact";
 export function ConfigSelect({
   agent,
   option,
+  effort,
   compact,
 }: {
   agent: Agent;
   option: ConfigOption;
+  /** The model's chip also holds the effort (see `pairModelEffort`): one chip, one menu. */
+  effort?: ConfigOption | null;
   /** Narrow composer: shorter label. */
   compact?: boolean;
 }) {
@@ -69,47 +74,173 @@ export function ConfigSelect({
   const label = current?.name ?? option.currentValue;
   // "Default" or "None" says nothing on its own: name the option too.
   const bare = /^(default|none)\b/i.test(label);
+  const suffix = effort ? effortSuffix(effort) : null;
   return (
     <DropdownMenu>
-      <Tooltip content={option.name}>
+      <Tooltip content={effort ? `${option.name} and ${effort.name.toLowerCase()}` : option.name}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`${option.name}: ${current?.name ?? option.currentValue}`}
+            aria-label={
+              effort ? `${option.name}: ${label}, ${effort.name}: ${currentName(effort)}` : `${option.name}: ${label}`
+            }
             className={cn(
-              "inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-meta text-muted transition-colors hover:bg-raised hover:text-fg data-[state=open]:bg-raised data-[state=open]:text-fg minimal:h-7 minimal:rounded-lg minimal:px-2 minimal:text-small",
+              "inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1.5 text-meta text-muted transition-colors hover:bg-raised hover:text-fg data-[state=open]:bg-raised data-[state=open]:text-fg minimal:h-7 minimal:rounded-lg minimal:px-2 minimal:text-small",
               warn && "text-warn hover:text-warn",
             )}
           >
-            <span className={cn("truncate", compact ? "max-w-[96px]" : "max-w-[130px]")}>
-              {bare && <span className="text-steel">{option.name}: </span>}
-              {label}
+            {/* Fixed caps, never taken from the label's own width: the model name gives way, the effort stays whole. */}
+            <span
+              className={cn(
+                "flex min-w-0",
+                effort ? (compact ? "max-w-[136px]" : "max-w-[190px]") : compact ? "max-w-[96px]" : "max-w-[130px]",
+              )}
+            >
+              <span className="min-w-0 truncate">
+                {bare && <span className="text-steel">{option.name}: </span>}
+                {label}
+              </span>
+              {suffix && <span className="shrink-0 whitespace-pre text-steel">{` · ${suffix}`}</span>}
             </span>
-            <ChevronDown className="h-3 w-3 text-steel" />
+            <ChevronDown className="h-3 w-3 shrink-0 text-steel" />
           </button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="start" side="top" className="w-64">
-        <DropdownMenuLabel>{option.name}</DropdownMenuLabel>
-        {option.options.map((o) => (
-          <DropdownMenuCheckItem
-            key={o.value}
-            checked={o.value === option.currentValue}
-            description={o.description || choiceHint(agent, option, o.value)}
-            onSelect={() => pick(option, o.value)}
-          >
-            {o.name}
-          </DropdownMenuCheckItem>
-        ))}
-        {(note || remembered) && (
-          <div className="space-y-1 border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
-            {note && <p>{note}</p>}
-            {remembered && <p>New {identity.short} agents start with your last choice</p>}
-          </div>
-        )}
+      <DropdownMenuContent align="start" side="top" className={effort ? "w-72" : "w-64"}>
+        <OptionItems agent={agent} option={option} effort={effort} pick={pick} />
+        <MenuNotes
+          notes={[note, effort ? menuNote(agent, effort) : null]}
+          remembered={remembered || (!!effort && agent.provider !== "local" && isRememberableOption(effort))}
+          who={identity.short}
+        />
       </DropdownMenuContent>
       {switchDialog}
     </DropdownMenu>
+  );
+}
+
+/**
+ * Pairs the model option with the effort option, so the composer shows both as one chip with one menu. Returns the
+ * options without the effort (it rides along with the model) and the effort option; or the options unchanged when
+ * there is no model to pair it with, or no effort (Grok, local models, Gemini).
+ */
+export function pairModelEffort(options: ConfigOption[]): {
+  options: ConfigOption[];
+  modelId: string | null;
+  effort: ConfigOption | null;
+} {
+  const model = options.find((o) => isModelOption(o) && !onOff(o));
+  const effort = options.find((o) => o !== model && isEffortOption(o) && !isModelOption(o) && !onOff(o));
+  if (!model || !effort) return { options, modelId: null, effort: null };
+  return { options: options.filter((o) => o !== effort), modelId: model.id, effort };
+}
+
+/** What the model chip shows after the model name: the effort, unless it is just the default. */
+export function effortSuffix(effort: ConfigOption): string | null {
+  const name = currentName(effort);
+  return name && !/^(default|auto)\b/i.test(name) ? name : null;
+}
+
+const currentName = (option: ConfigOption) =>
+  option.options.find((o) => o.value === option.currentValue)?.name ?? option.currentValue;
+
+/** The choices of one option; with `effort`, the model's choices and then an effort section. */
+function OptionItems({
+  agent,
+  option,
+  effort,
+  pick,
+}: {
+  agent: Agent;
+  option: ConfigOption;
+  effort?: ConfigOption | null;
+  pick: (option: ConfigOption, value: string) => void;
+}) {
+  return (
+    <>
+      <DropdownMenuLabel>{option.name}</DropdownMenuLabel>
+      {option.options.map((o) => (
+        <DropdownMenuCheckItem
+          key={o.value}
+          checked={o.value === option.currentValue}
+          description={o.description || choiceHint(agent, option, o.value)}
+          onSelect={() => pick(option, o.value)}
+        >
+          {o.name}
+        </DropdownMenuCheckItem>
+      ))}
+      {effort && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{effort.name}</DropdownMenuLabel>
+          <EffortChoices agent={agent} effort={effort} pick={pick} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * Whether the effort levels fit one row of the menu (288px wide): a few names, at about 6.5px a letter plus 14px of
+ * padding each. Otherwise they get a list like the models, so no level is ever cut short.
+ */
+export function effortInRow(effort: ConfigOption): boolean {
+  const width = effort.options.reduce((sum, o) => sum + o.name.length * 6.5 + 14, 0);
+  return effort.options.length <= 6 && width <= 264;
+}
+
+/** The effort levels: a row of radios (arrows move along it) with the hint of the one in focus under it. */
+function EffortChoices({
+  agent,
+  effort,
+  pick,
+}: {
+  agent: Agent;
+  effort: ConfigOption;
+  pick: (option: ConfigOption, value: string) => void;
+}) {
+  const [focus, setFocus] = useState<string | null>(null);
+  const hintOf = (v: string) => effort.options.find((o) => o.value === v)?.description || choiceHint(agent, effort, v);
+  if (!effortInRow(effort))
+    return effort.options.map((o) => (
+      <DropdownMenuCheckItem
+        key={o.value}
+        checked={o.value === effort.currentValue}
+        description={hintOf(o.value)}
+        onSelect={() => pick(effort, o.value)}
+      >
+        {o.name}
+      </DropdownMenuCheckItem>
+    ));
+  const hint = hintOf(focus ?? effort.currentValue);
+  return (
+    <>
+      <DropdownMenuRadioRow
+        label={effort.name}
+        value={effort.currentValue}
+        choices={effort.options.map((o) => ({ value: o.value, name: o.name, hint: hintOf(o.value) }))}
+        onPick={(v) => pick(effort, v)}
+        onFocusChoice={setFocus}
+      />
+      {/* Always one line tall, so the menu doesn't jump as the focus moves along the row. */}
+      <p className="h-7 truncate px-2 pt-1.5 text-micro leading-4 text-steel" title={hint ?? undefined}>
+        {hint}
+      </p>
+    </>
+  );
+}
+
+/** The lines under a menu: when to use it, and that new agents start with the last choice. */
+function MenuNotes({ notes, remembered, who }: { notes: (string | null)[]; remembered: boolean; who: string }) {
+  const shown = notes.filter((n): n is string => !!n);
+  if (shown.length === 0 && !remembered) return null;
+  return (
+    <div className="space-y-1 border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
+      {shown.map((n) => (
+        <p key={n}>{n}</p>
+      ))}
+      {remembered && <p>New {who} agents start with your last choice</p>}
+    </div>
   );
 }
 
@@ -167,10 +298,15 @@ function useOptionPicker(agent: Agent) {
 export function ConfigOverflowMenu({
   agent,
   options,
+  modelId,
+  effort,
   extra,
 }: {
   agent: Agent;
   options: ConfigOption[];
+  /** The model option (by id) carries `effort` in its submenu, as its chip would. */
+  modelId?: string | null;
+  effort?: ConfigOption | null;
   /** More entries after the options (the Helpers submenu). */
   extra?: ReactNode;
 }) {
@@ -212,25 +348,19 @@ export function ConfigOverflowMenu({
               </DropdownMenuCheckItem>
             );
           }
+          const withEffort = effort && opt.id === modelId ? effort : null;
+          const suffix = withEffort ? effortSuffix(withEffort) : null;
           return (
             <DropdownMenuSub key={opt.id}>
               <DropdownMenuSubTrigger>
-                <span>{opt.name}</span>
-                <span className="ml-auto max-w-[110px] truncate pl-3 text-meta text-steel">
-                  {current?.name ?? opt.currentValue}
+                <span className="shrink-0">{opt.name}</span>
+                <span className="ml-auto flex min-w-0 max-w-[140px] pl-3 text-meta text-steel">
+                  <span className="min-w-0 truncate">{current?.name ?? opt.currentValue}</span>
+                  {suffix && <span className="shrink-0 whitespace-pre">{` · ${suffix}`}</span>}
                 </span>
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                {opt.options.map((o) => (
-                  <DropdownMenuCheckItem
-                    key={o.value}
-                    checked={o.value === opt.currentValue}
-                    description={o.description || choiceHint(agent, opt, o.value)}
-                    onSelect={() => pick(opt, o.value)}
-                  >
-                    {o.name}
-                  </DropdownMenuCheckItem>
-                ))}
+              <DropdownMenuSubContent className={withEffort ? "w-72" : undefined}>
+                <OptionItems agent={agent} option={opt} effort={withEffort} pick={pick} />
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           );

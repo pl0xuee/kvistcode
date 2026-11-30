@@ -33,6 +33,7 @@ import { isStressMode, STRESS_AGENTS, STRESS_TICK_MS, stressAgents, stressItems,
 import { createTriggerMock } from "./mock-triggers";
 import { EMPTY_LAYOUT, layoutProblem } from "./projectLayout";
 import {
+  CLAUDE_EFFORT,
   commandsFor,
   mockScreenshot,
   mockStoredPictures,
@@ -2074,7 +2075,16 @@ export const mockApi: KvistcodeApi = {
 
   async setAgentConfig(agentId, optionId, value) {
     const a = getAgent(agentId);
-    const configOptions = a.configOptions.map((o) => (o.id === optionId ? { ...o, currentValue: value } : o));
+    let configOptions = a.configOptions.map((o) => (o.id === optionId ? { ...o, currentValue: value } : o));
+    // Like Claude Code: Haiku has no effort levels, the other models bring them back.
+    if (a.provider === "claude" && optionId === "model") {
+      const effort = a.configOptions.find((o) => o.id === "effort");
+      if (value === "haiku") configOptions = configOptions.filter((o) => o.id !== "effort");
+      else if (!effort) {
+        const at = configOptions.findIndex((o) => o.id === "model") + 1;
+        configOptions = [...configOptions.slice(0, at), clone(CLAUDE_EFFORT), ...configOptions.slice(at)];
+      }
+    }
     const opt = a.configOptions.find((o) => o.id === optionId);
     const configChoices =
       opt && isRememberableOption(opt) ? { ...a.configChoices, [optionId]: value } : a.configChoices;

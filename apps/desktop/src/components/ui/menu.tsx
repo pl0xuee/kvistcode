@@ -2,7 +2,7 @@
 import * as CM from "@radix-ui/react-context-menu";
 import * as DM from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const contentClass =
@@ -113,13 +113,74 @@ export function DropdownMenuSubTrigger({ children }: { children: ReactNode }) {
   );
 }
 
-export function DropdownMenuSubContent({ children }: { children: ReactNode }) {
+export function DropdownMenuSubContent({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <DM.Portal>
-      <DM.SubContent sideOffset={6} className={contentClass}>
+      <DM.SubContent sideOffset={6} className={cn(contentClass, className)}>
         {children}
       </DM.SubContent>
     </DM.Portal>
+  );
+}
+
+/** Moves focus along a row of menu items with Left / Right (Up / Down still walk every item, as in any menu). */
+function onRowKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitemradio]:not([data-disabled])"));
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (at < 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  items[(at + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length]?.focus();
+}
+
+/**
+ * A few short choices side by side in a menu (an effort level, say), one of them checked. Each is a menu radio item,
+ * so arrows, Enter and type-ahead work as for the rest of the menu.
+ */
+export function DropdownMenuRadioRow({
+  label,
+  value,
+  choices,
+  onPick,
+  onFocusChoice,
+}: {
+  /** Accessible name of the group. */
+  label: string;
+  value: string;
+  choices: { value: string; name: string; hint?: string | null }[];
+  onPick: (value: string) => void;
+  /** The choice in focus (hovered or reached by keyboard), or null once focus leaves the row. */
+  onFocusChoice?: (value: string | null) => void;
+}) {
+  return (
+    <DM.RadioGroup
+      value={value}
+      aria-label={label}
+      onKeyDown={onRowKeyDown}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusChoice?.(null);
+      }}
+      className="mx-1 flex gap-0.5 rounded-[10px] border border-line bg-base/70 p-0.5"
+    >
+      {choices.map((c) => (
+        <DM.RadioItem
+          key={c.value}
+          value={c.value}
+          textValue={c.name}
+          aria-description={c.hint ?? undefined}
+          onSelect={() => onPick(c.value)}
+          onFocus={() => onFocusChoice?.(c.value)}
+          className={cn(
+            "flex h-7 min-w-0 flex-auto cursor-default select-none items-center justify-center rounded-md px-1.5 text-meta leading-4 text-muted outline-none transition-colors",
+            "data-[highlighted]:bg-gunmetal data-[highlighted]:text-fg",
+            "data-[state=checked]:bg-accent/15 data-[state=checked]:font-semibold data-[state=checked]:text-accent",
+          )}
+        >
+          <span className="truncate">{c.name}</span>
+        </DM.RadioItem>
+      ))}
+    </DM.RadioGroup>
   );
 }
 

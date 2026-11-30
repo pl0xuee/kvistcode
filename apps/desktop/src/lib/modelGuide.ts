@@ -138,11 +138,11 @@ const MODEL_HINTS: Record<string, string> = {
   fable: "Big refactors, migrations and deep research",
 };
 
-const isEffortOption = (option: Pick<ConfigOption, "id" | "category">) =>
+export const isEffortOption = (option: Pick<ConfigOption, "id" | "category">) =>
   option.id === "effort" ||
   /effort|reasoning|thinking/i.test(option.id) ||
   (option.category === "thought_level" && option.id !== "mode" && option.id !== "approval");
-const isModelOption = (option: Pick<ConfigOption, "id" | "category">) =>
+export const isModelOption = (option: Pick<ConfigOption, "id" | "category">) =>
   option.id === "model" || option.category === "model";
 
 /** A short "good for" line for a choice the runtime gave no description for. */

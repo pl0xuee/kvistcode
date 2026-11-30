@@ -51,7 +51,7 @@ import { backgroundActive } from "@/lib/background";
 import { Kbd } from "../ui/kbd";
 import { Tooltip } from "../ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/menu";
-import { ConfigOverflowMenu, ConfigSelect } from "./ConfigSelect";
+import { ConfigOverflowMenu, ConfigSelect, pairModelEffort } from "./ConfigSelect";
 import { HelperSelect, HelperSubmenu, hasHelperChoice } from "./HelperSelect";
 import { plainConfigOptions } from "./composerModes";
 import { PinnedDock } from "./PinnedDock";
@@ -157,7 +157,12 @@ function ComposerImpl({
   // Toolbar tiers by available width: labels → icons → extra options in a "+" menu.
   const roomy = width === 0 || width >= 700;
   const tight = width > 0 && width < 520;
-  const configOptions = useMemo(() => plainConfigOptions(agent), [agent]);
+  // The effort rides with the model: one chip, one menu (see pairModelEffort).
+  const {
+    options: configOptions,
+    modelId,
+    effort,
+  } = useMemo(() => pairModelEffort(plainConfigOptions(agent)), [agent]);
   /** A Claude agent's Helpers menu folds like one more option, after the others. */
   const helpers = hasHelperChoice(agent);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -537,6 +542,7 @@ function ComposerImpl({
     actionsRef,
     [
       configOptions.map((o) => `${o.id}=${o.currentValue}`).join(","),
+      effort && `effort=${effort.currentValue}`,
       helpers && `helpers=${agent.subagentModel ?? ""}/${agent.subagentEffort ?? ""}`,
       busy,
       docked,
@@ -920,12 +926,20 @@ function ComposerImpl({
               <div className="flex min-w-0 shrink-0 items-center gap-0.5">
                 {minimal && tools}
                 {leftOptions.map((opt) => (
-                  <ConfigSelect key={opt.id} agent={agent} option={opt} compact={!roomy} />
+                  <ConfigSelect
+                    key={opt.id}
+                    agent={agent}
+                    option={opt}
+                    effort={opt.id === modelId ? effort : null}
+                    compact={!roomy}
+                  />
                 ))}
                 {helpersInline && !minimal && <HelperSelect agent={agent} compact={!roomy} />}
                 <ConfigOverflowMenu
                   agent={agent}
                   options={configOptions.slice(fold.inline)}
+                  modelId={modelId}
+                  effort={effort}
                   extra={helpers && !helpersInline ? <HelperSubmenu agent={agent} /> : undefined}
                 />
                 {!minimal && tools}
@@ -965,7 +979,13 @@ function ComposerImpl({
                 {rightOptions.length + (helpersInline && minimal ? 1 : 0) > 0 && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     {rightOptions.map((opt) => (
-                      <ConfigSelect key={opt.id} agent={agent} option={opt} compact={!roomy} />
+                      <ConfigSelect
+                        key={opt.id}
+                        agent={agent}
+                        option={opt}
+                        effort={opt.id === modelId ? effort : null}
+                        compact={!roomy}
+                      />
                     ))}
                     {helpersInline && <HelperSelect agent={agent} compact={!roomy} />}
                   </div>

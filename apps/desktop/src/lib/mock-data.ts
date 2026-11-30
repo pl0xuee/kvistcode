@@ -518,6 +518,21 @@ export function seedSettings(onboarded: boolean): Settings {
 
 // ---------------------------------------------------------------- config options
 
+/** Claude Code's effort levels (the runtime reports none for Haiku). */
+export const CLAUDE_EFFORT: ConfigOption = {
+  id: "effort",
+  name: "Effort",
+  category: "thought_level",
+  currentValue: "medium",
+  options: [
+    { value: "low", name: "Low", description: null },
+    { value: "medium", name: "Medium", description: null },
+    { value: "high", name: "High", description: null },
+    { value: "xhigh", name: "Extra high", description: null },
+    { value: "max", name: "Max", description: null },
+  ],
+};
+
 export function configFor(provider: Provider, model?: string | null): ConfigOption[] {
   if (provider === "custom") return [];
   if (provider === "gemini") {
@@ -588,6 +603,8 @@ export function configFor(provider: Provider, model?: string | null): ConfigOpti
           { value: "haiku", name: "Haiku", description: "Fastest for quick answers" },
         ],
       },
+      // Haiku has no effort levels: the mock drops this option while it is the model (see setAgentConfig).
+      ...(model === "haiku" ? [] : [CLAUDE_EFFORT]),
       {
         id: "mode",
         name: "Mode",
