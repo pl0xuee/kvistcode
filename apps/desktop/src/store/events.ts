@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { onKvistcodeEvent } from "@/lib/api";
+import { api, onKvistcodeEvent } from "@/lib/api";
 import { tileNeighbour } from "@/lib/helpers";
 import { publishScheduleEvent } from "@/lib/scheduleEvents";
 import { TURN_ONLY_PREFIX } from "@/lib/background";
@@ -137,8 +137,18 @@ export function connectEvents(): () => void {
     schedule();
   })
     .then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
+      if (disposed) {
+        fn();
+        return;
+      }
+      unlisten = fn;
+      // A cold start asked to open somewhere (`kvistcode --new-agent`): now nothing is missed.
+      void api
+        .takePendingNavigation()
+        .then((to) => {
+          if (to && !disposed) handleUiEvent({ type: "navigate", to });
+        })
+        .catch(() => {});
     })
     .catch((e: unknown) => {
       // Without the event stream the UI silently goes stale: say so, persistently.

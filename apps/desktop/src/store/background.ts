@@ -288,8 +288,14 @@ export function installBackgroundTracker(): () => void {
     for (const [id, b] of Object.entries(useBackgroundStore.getState().byAgent)) if (b.subagents > 0) recompute(id);
   }
 
+  // Deferred: useWindowActivity clears the "blurred" marker on this same focus event, and
+  // listener order is not guaranteed.
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
   const onWake = () => {
-    if (!blurred()) tick();
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(() => {
+      if (!blurred()) tick();
+    }, 0);
   };
   window.addEventListener("focus", onWake);
 
@@ -334,6 +340,7 @@ export function installBackgroundTracker(): () => void {
     offWf();
     offRemoved();
     window.removeEventListener("focus", onWake);
+    clearTimeout(wakeTimer);
     if (timer) clearInterval(timer);
     if (awayTimer) clearInterval(awayTimer);
     for (const key of [...joined.keys()]) leave(key);

@@ -360,7 +360,11 @@ impl Core {
         };
         for (agent_id, prompts) in saved {
             if self.agent(&agent_id).is_err() {
-                let _ = self.inner.db.put_queue(&agent_id, &[]);
+                // Only a queue whose agent is gone; an agent row this version can't read
+                // (written by a newer one) keeps its messages for when it can.
+                if matches!(self.inner.db.agent_row_exists(&agent_id), Ok(false)) {
+                    let _ = self.inner.db.put_queue(&agent_id, &[]);
+                }
                 continue;
             }
             self.ctx(&agent_id).restore_queue(prompts);
@@ -633,6 +637,13 @@ impl Core {
                     return;
                 }
                 drop(_permit);
+                // The user got there first (sent a message, or stopped it): theirs wins.
+                if core
+                    .agent(&id)
+                    .is_ok_and(|a| a.status != AgentStatus::Interrupted)
+                {
+                    return;
+                }
                 if let Err(e) = core.resume_agent(&id, true).await {
                     tracing::warn!("auto-resume {id}: {e:#}");
                 }
@@ -2412,7 +2423,15 @@ impl Core {
             match core.ensure_running(&id).await {
                 Ok(driver) => {
                     if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
-                        match driver.set_config("model", m.trim()).await {
+                        // Bounded like the other setting changes: a silent agent must not
+                        // leave the agent "starting" for good.
+                        let r = tokio::time::timeout(
+                            std::time::Duration::from_secs(30),
+                            driver.set_config("model", m.trim()),
+                        )
+                        .await
+                        .unwrap_or_else(|_| Err(anyhow!("the agent didn't answer")));
+                        match r {
                             Ok(()) => core.remember_choice(&id, "model", m.trim()),
                             Err(e) => core.ctx(&id).notice(
                                 NoticeLevel::Warn,
@@ -2538,7 +2557,12 @@ impl Core {
         if first_message && !text.is_empty() {
             self.suggest_title(agent_id, &title_from_prompt(text));
         }
-        if let Some(text) = ctx.submit_prompt(text, attachments) {
+        let submitted = if internal {
+            ctx.submit_internal_prompt(text)
+        } else {
+            ctx.submit_prompt(text, attachments)
+        };
+        if let Some(text) = submitted {
             self.update_agent(agent_id, |a| {
                 a.unread = false;
                 a.last_activity_at = now_ms();
@@ -3308,8 +3332,13 @@ impl Core {
                     list.retain(|p| seen.insert(p.clone()));
                 }
             });
-            if let Err(e) = moved {
-                tracing::warn!("moving project settings: {e:#}");
+            match moved {
+                // The window keeps its own copy and saves it whole: without this it would
+                // put the old folder's entries back on its next save.
+                Ok(settings) => self.emit(KvistcodeEvent::SettingsChanged {
+                    settings: Box::new(settings),
+                }),
+                Err(e) => tracing::warn!("moving project settings: {e:#}"),
             }
         }
         let (from, to) = (

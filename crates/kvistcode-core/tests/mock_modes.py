@@ -1,8 +1,8 @@
 """Configurable ACP agent for lifecycle tests.
-Modes: normal, die, badstderr, slowinit, hanginit, replay, noresume, flood, steer, queue.
+Modes: normal, die, badstderr, slowinit, hanginit, replay, noresume, flood, steer, queue, hangconfig.
 (queue: like claude-agent-acp, a session/prompt sent while a turn waits is queued and read by that turn;
 _session/steering is advertised too but would abort the response, so using it shows as "!steered".)
-Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), CRASH, PERM, HANG, CANCELERR, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
+Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
 import json, sys, os, time
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
 # Agents that take another `session/prompt` mid-turn (Claude, Antigravity).
@@ -82,6 +82,21 @@ while True:
             while read().get("method") != "session/cancel":
                 pass
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": "Request aborted"}})
+            continue
+        if "LATEPERM" in text:
+            # Asks for an approval only after the client cancelled, then reports the answer.
+            while read().get("method") != "session/cancel":
+                pass
+            next_id += 1; pid = next_id
+            send({"jsonrpc": "2.0", "id": pid, "method": "session/request_permission", "params": {"sessionId": sid,
+                  "toolCall": {"toolCallId": "late", "title": "Run rm", "kind": "execute"},
+                  "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}]}})
+            while True:
+                r = read()
+                if r.get("id") == pid and "method" not in r:
+                    break
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "late=" + r["result"]["outcome"]["outcome"]}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "cancelled"}})
             continue
         if "NOOPTS" in text:
             next_id += 1; pid = next_id
@@ -217,6 +232,9 @@ while True:
             time.sleep(0.3)
             sys.exit(0)
     elif method == "session/cancel":
+        pass
+    elif method == "session/set_config_option" and MODE == "hangconfig":
+        # Never answers a setting change.
         pass
     elif method == "_session/steering" and MODE == "steer":
         # No turn running: the client sends it as a normal prompt.

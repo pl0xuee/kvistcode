@@ -374,6 +374,16 @@ impl Db {
         Ok(out)
     }
 
+    /// Whether a row is stored for this agent, readable or not.
+    pub fn agent_row_exists(&self, id: &str) -> anyhow::Result<bool> {
+        let n: i64 = self.reader.lock().query_row(
+            "SELECT COUNT(*) FROM agents WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn put_agent(&self, agent: &Agent) -> anyhow::Result<()> {
         let data = serde_json::to_string(agent)?;
         self.conn.lock().execute(

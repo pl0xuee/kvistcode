@@ -595,6 +595,8 @@ export const useApp = create<AppStore>((set, get) => ({
           break;
         case "settings_changed":
           patch.settings = e.settings;
+          // Newer than any save still in flight: its reply (or its rollback) must not replace these.
+          settingsVersion++;
           break;
         // attention / terminal / navigate are UI concerns, handled in store/events.ts
         default:

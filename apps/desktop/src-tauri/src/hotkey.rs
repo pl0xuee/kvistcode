@@ -15,6 +15,9 @@ use crate::window;
 /// Tells the webview to run `toggleVoiceAssistant()`.
 pub const VA_HOTKEY_EVENT: &str = "va-hotkey";
 
+/// A shortcut was saved but can't work as one (Wayland); the webview shows the text.
+pub const HOTKEY_WARNING_EVENT: &str = "hotkey-warning";
+
 pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state != ShortcutState::Pressed {
         return;
@@ -68,7 +71,7 @@ fn wayland_from(display: Option<&str>, session: Option<&str>) -> bool {
 }
 
 /// X11 grabs "succeed" under Wayland but never fire.
-fn is_wayland() -> bool {
+pub fn is_wayland() -> bool {
     cfg!(target_os = "linux")
         && wayland_from(
             std::env::var("WAYLAND_DISPLAY").ok().as_deref(),

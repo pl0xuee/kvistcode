@@ -47,9 +47,12 @@ pub struct RpcError {
 
 impl std::fmt::Display for RpcError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} (code {})", self.message, self.code)?;
+        // The agent's own text: it may quote a credential, and this ends up in notices,
+        // alerts and logs.
+        let redact = crate::redact::redact_secrets;
+        write!(f, "{} (code {})", redact(&self.message), self.code)?;
         if let Some(details) = self.data.as_str() {
-            write!(f, ": {details}")?;
+            write!(f, ": {}", redact(details))?;
         }
         Ok(())
     }
@@ -1040,5 +1043,22 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), peer.kill())
             .await
             .expect("second kill hung");
+    }
+
+    /// The agent's error text ends up in notices, alerts and logs: never with a credential.
+    #[test]
+    fn rpc_errors_are_shown_without_credentials() {
+        let key = ["sk-ant-api03-", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"].concat();
+        let e = RpcError {
+            code: -32000,
+            message: format!("invalid x-api-key {key}"),
+            data: Value::String(format!("Authorization: Bearer {key}")),
+        };
+        let shown = format!(
+            "{:#}",
+            anyhow::Error::new(e).context("session/prompt failed")
+        );
+        assert!(!shown.contains(&key), "{shown}");
+        assert!(shown.contains("invalid x-api-key"), "{shown}");
     }
 }

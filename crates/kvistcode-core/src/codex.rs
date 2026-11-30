@@ -1488,7 +1488,8 @@ impl CodexDriver {
             "item/tool/requestUserInput" => {
                 let questions = p["questions"].as_array().cloned().unwrap_or_default();
                 let fields = crate::questions::fields_from_codex(&questions);
-                if fields.is_empty() {
+                // Nothing to show, or asked after the user cancelled the turn: no answers.
+                if fields.is_empty() || self.ctx.cancel_was_requested() {
                     return RequestReply::Now(json!({ "answers": {} }));
                 }
                 // One question reads as its own heading; several get an introduction.
@@ -1546,6 +1547,9 @@ impl CodexDriver {
                     );
                     return RequestReply::Now(json!({ "action": "decline", "content": null }));
                 }
+                if self.ctx.cancel_was_requested() {
+                    return RequestReply::Now(json!({ "action": "cancel", "content": null }));
+                }
                 let message = p["message"]
                     .as_str()
                     .map(str::trim)
@@ -1575,6 +1579,10 @@ impl CodexDriver {
         diffs: Vec<FileDiff>,
         options: Vec<PermissionOption>,
     ) -> RequestReply {
+        // Asked after the user cancelled the turn: never shown, never allowed for them.
+        if self.ctx.cancel_was_requested() {
+            return RequestReply::Now(kind.response("cancel"));
+        }
         // "Run without asking" (on-request): Kvistcode allows it for the user, like
         // Claude's bypass mode, so nothing waits on a click.
         if *self.approval_policy.lock() == "on-request" {
@@ -1658,13 +1666,15 @@ struct SkillCall {
 }
 
 fn skill_call(text: &str, skills: &HashMap<String, String>) -> Option<SkillCall> {
-    let t = text.trim_start();
-    let word = t.strip_prefix('/')?.split_whitespace().next()?;
+    let rest = text.trim_start().strip_prefix('/')?;
+    // The name follows the slash directly ("/ deploy" is not a command).
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let (word, tail) = rest.split_at(end);
     let path = skills.get(word)?;
     Some(SkillCall {
         name: word.to_string(),
         path: path.clone(),
-        text: format!("${word}{}", &t[1 + word.len()..]),
+        text: format!("${word}{tail}"),
     })
 }
 
@@ -2100,10 +2110,9 @@ fn codex_status(s: Option<&str>, completed: bool) -> ToolStatus {
 }
 
 fn error_message(e: &Value) -> String {
-    let msg = e["message"]
-        .as_str()
-        .unwrap_or("The turn failed")
-        .to_string();
+    // Shown in the timeline, alerts and logs: never with a credential the error quoted.
+    let msg = crate::redact::redact_secrets(e["message"].as_str().unwrap_or("The turn failed"))
+        .into_owned();
     if looks_like_auth_error(&msg) {
         format!("Sign-in required: open Accounts and sign in to this Codex account.\n\n{msg}")
     } else {
@@ -2488,5 +2497,32 @@ mod subagent_state_tests {
         );
         let args166 = mcp_approval_args(&p166["_meta"]).expect("raw params");
         assert!(args166.contains("\"level\": \"/Game/Main\""), "{args166}");
+    }
+
+    /// Only "/name" is a skill: a space after the slash, or a multi-byte character there,
+    /// never corrupts the text or panics.
+    #[test]
+    fn a_skill_name_follows_the_slash_directly() {
+        let paths: HashMap<String, String> = [
+            ("deploy".to_string(), "/s/deploy/SKILL.md".to_string()),
+            ("déploy".to_string(), "/s/d/SKILL.md".to_string()),
+        ]
+        .into();
+        assert!(skill_call("/ deploy to prod", &paths).is_none());
+        assert!(skill_call("/  déploy", &paths).is_none());
+        let c = skill_call("  /déploy\tnow", &paths).unwrap();
+        assert_eq!(
+            (c.name.as_str(), c.text.as_str()),
+            ("déploy", "$déploy\tnow")
+        );
+        assert_eq!(skill_call("/deploy", &paths).unwrap().text, "$deploy");
+    }
+
+    #[test]
+    fn turn_errors_are_shown_without_credentials() {
+        let key = ["sk-ant-api03-", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"].concat();
+        let msg = error_message(&json!({ "message": format!("bad key {key}") }));
+        assert!(!msg.contains(&key), "{msg}");
+        assert!(msg.contains("bad key"), "{msg}");
     }
 }

@@ -1191,13 +1191,20 @@ impl AgentCtx {
     /// Records the user's prompt. Returns the prompt to send now, or None if a turn
     /// is already running (the prompt is queued and sent when the turn ends).
     pub fn submit_prompt(&self, text: &str, attachments: Vec<Attachment>) -> Option<Prompt> {
-        self.submit_prompt_as(text, attachments, false)
+        self.submit_prompt_as(text, attachments, false, true)
     }
 
     /// `submit_prompt` for Kvistcode's own "continue" after a usage limit reset: shown in the
     /// timeline as automatic, and never queued (None when a turn is running, so it is dropped).
     pub fn submit_automatic_prompt(&self, text: &str) -> Option<Prompt> {
-        self.submit_prompt_as(text, Vec::new(), true)
+        self.submit_prompt_as(text, Vec::new(), true, true)
+    }
+
+    /// `submit_prompt` for Kvistcode's own "continue" (after a restart, or on another
+    /// account): dropped when a turn is running (the user got there first), and a queue
+    /// on hold stays on hold (only the user lets it run).
+    pub fn submit_internal_prompt(&self, text: &str) -> Option<Prompt> {
+        self.submit_prompt_as(text, Vec::new(), false, false)
     }
 
     fn submit_prompt_as(
@@ -1205,6 +1212,7 @@ impl AgentCtx {
         text: &str,
         attachments: Vec<Attachment>,
         automatic: bool,
+        resume_queue: bool,
     ) -> Option<Prompt> {
         let mut prompt = Prompt {
             text: text.to_string(),
@@ -1213,7 +1221,7 @@ impl AgentCtx {
         };
         {
             let mut st = self.st.lock();
-            if st.turn_active && automatic {
+            if st.turn_active && (automatic || !resume_queue) {
                 return None;
             }
             if st.turn_active {
@@ -1227,7 +1235,9 @@ impl AgentCtx {
             st.turn_active = true;
             prompt.token = Self::next_token_locked(&mut st);
             // Sending a new message resumes a paused queue (it runs after this).
-            st.queue_paused = false;
+            if resume_queue {
+                st.queue_paused = false;
+            }
             st.next_automatic = automatic;
             self.record_prompt_locked(&mut st, &prompt);
         }
@@ -1473,13 +1483,14 @@ impl AgentCtx {
         st.queue_paused && !st.queue.is_empty()
     }
 
-    /// Puts a message the agent never got back at the front of the queue, on hold,
-    /// so a failed delivery doesn't lose it.
-    pub fn requeue_front_paused(&self, prompt: Prompt) {
+    /// Puts a message the agent never got back in the queue at `at` (0 is the front),
+    /// on hold, so a failed delivery doesn't lose it.
+    pub fn requeue_paused_at(&self, at: usize, prompt: Prompt) {
         {
             let mut st = self.st.lock();
+            let at = at.min(st.queue.len());
             st.queue
-                .push_front((uuid::Uuid::new_v4().to_string(), prompt));
+                .insert(at, (uuid::Uuid::new_v4().to_string(), prompt));
             st.queue_paused = true;
         }
         self.publish_queue();
@@ -1540,7 +1551,6 @@ impl AgentCtx {
                 return false;
             }
             st.turn_begun = true;
-            st.advance_on_cancel = false;
             st.turn_started_at = now_ms();
             st.turn_cost_start = cost;
             st.turn_tokens_start = tokens;
@@ -1888,9 +1898,14 @@ impl AgentCtx {
         if dropped > 0 || requeued {
             self.publish_queue();
         }
-        if let (Some(hold), Some(core)) = (hold, self.core.upgrade()) {
-            core.budget_hold_agent(&self.agent_id, hold);
-        }
+        // Not if a message was sent since the turn ended: it already answered the hold.
+        let held = match (hold, self.core.upgrade()) {
+            (Some(hold), Some(core)) => core.budget_hold_agent_if(&self.agent_id, hold, || {
+                let st = self.st.lock();
+                !st.turn_active && st.turn_epoch == finish_epoch
+            }),
+            _ => false,
+        };
         // The agent is idle now: helpers merge into it, or it merges into its main.
         if let (Some(core), Ok(rt)) = (self.core.upgrade(), tokio::runtime::Handle::try_current()) {
             let id = self.agent_id.clone();
@@ -1898,7 +1913,6 @@ impl AgentCtx {
                 outcome,
                 TurnOutcome::Completed | TurnOutcome::CompletedWithNote(_)
             );
-            let held = hold.is_some();
             rt.spawn(async move {
                 core.on_turn_idle(&id).await;
                 core.refresh_account_usage_for_agent(&id).await;
@@ -3046,5 +3060,40 @@ mod tests {
         let (mut base, mut last) = (0, None);
         assert_eq!(running_tokens(&mut base, &mut last, 11_000, 400), 11_000);
         assert_eq!(running_tokens(&mut base, &mut last, 11_000, 1_400), 12_000);
+    }
+
+    /// Kvistcode's own "continue" never lets a queue on hold run, and is dropped (not
+    /// queued) when the user already started a turn.
+    #[test]
+    fn an_internal_prompt_keeps_the_queue_on_hold_and_never_queues() {
+        let ctx = ctx();
+        ctx.restore_queue(vec![StoredPrompt {
+            id: "q".into(),
+            text: "held".into(),
+            attachments: vec![],
+        }]);
+        let p = ctx.submit_internal_prompt("continue").expect("runs now");
+        assert!(ctx.begin_turn(p.token));
+        assert!(ctx.st.lock().queue_paused, "still on hold");
+        assert!(ctx.submit_internal_prompt("continue again").is_none());
+        assert_eq!(ctx.st.lock().queue.len(), 1, "dropped, not queued");
+        assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
+        assert_eq!(ctx.st.lock().queue[0].1.text, "held");
+    }
+
+    /// "Send now" with interrupt on a turn whose driver hasn't started it yet: starting it
+    /// must not forget the interrupt, so the cancel still moves on to the message.
+    #[test]
+    fn send_now_survives_the_turn_starting() {
+        let ctx = ctx();
+        let first = ctx.submit_prompt("first", vec![]).unwrap();
+        assert!(ctx.submit_prompt("second", vec![]).is_none());
+        let id = ctx.st.lock().queue[0].0.clone();
+        assert!(matches!(ctx.send_queued_now(&id, true), Some((None, true))));
+        assert!(ctx.begin_turn(first.token));
+        let next = ctx
+            .turn_finished(TurnOutcome::Cancelled)
+            .expect("the cancel moves on to the message");
+        assert_eq!(next.text, "second");
     }
 }

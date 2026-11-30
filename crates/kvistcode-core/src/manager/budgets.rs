@@ -123,7 +123,10 @@ impl Core {
         if pending_turn {
             own.turns += 1.0;
             project.turns += 1.0;
-            daily.turns += 1.0;
+            // Local models never count toward the day (see `budget_turn_done`).
+            if agent.provider != Provider::Local {
+                daily.turns += 1.0;
+            }
         }
         let readings = budget::readings(&caps, own, project, daily);
         Some((agent, action, readings))
@@ -260,9 +263,30 @@ impl Core {
 
     /// Holds the agent at a limit and asks the user what to do.
     pub(crate) fn budget_hold_agent(&self, agent_id: &str, hold: BudgetHold) {
-        let Ok(agent) = self.update_agent(agent_id, |a| a.budget_hold = Some(hold)) else {
-            return;
+        self.budget_hold_agent_if(agent_id, hold, || true);
+    }
+
+    /// `budget_hold_agent`, only if `still` (checked atomically with placing the hold) says
+    /// nothing has started since: a message sent meanwhile is the answer to the hold. Returns
+    /// whether the agent was held.
+    pub(crate) fn budget_hold_agent_if(
+        &self,
+        agent_id: &str,
+        hold: BudgetHold,
+        still: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut held = false;
+        let Ok(agent) = self.update_agent(agent_id, |a| {
+            if still() {
+                a.budget_hold = Some(hold);
+                held = true;
+            }
+        }) else {
+            return false;
         };
+        if !held {
+            return false;
+        }
         let equivalent = self.budget_equivalent(&agent);
         let (head, body) = hold.text(&agent.title, &basename(&agent.project_path), equivalent);
         self.ctx(agent_id)
@@ -275,6 +299,7 @@ impl Core {
             body,
             request_id: None,
         });
+        true
     }
 
     /// Today's spend against the daily limits (for the Usage view).
@@ -472,5 +497,72 @@ mod save_tests {
             .collect();
         assert_eq!(leftovers, vec![FILE.to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    struct NullSink;
+    impl crate::EventSink for NullSink {
+        fn emit(&self, _: KvistcodeEvent) {}
+    }
+
+    fn agent(id: &str, provider: &str) -> Agent {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": id, "provider": provider, "accountId": "x",
+            "projectPath": "/p", "cwd": "/p", "worktree": false, "status": "idle",
+            "running": false, "branch": null, "baseBranch": null, "baseCommit": null,
+            "sessionId": null, "groupId": null, "createdAt": 0, "updatedAt": 0,
+            "lastActivityAt": 0, "costUsd": 0.0, "tokensUsed": 0, "contextUsed": null,
+            "contextSize": null, "unread": false, "archived": false, "lastMessage": null,
+            "pendingPermissions": 0
+        }))
+        .unwrap()
+    }
+
+    fn core() -> Core {
+        let core = Core::open(crate::testutil::scratch("budget-gate"), Arc::new(NullSink)).unwrap();
+        core.update_settings(|s| {
+            s.daily_budget_turns = Some(2);
+            s.budget_action = BudgetAction::Pause;
+        })
+        .unwrap();
+        // One turn of the day's two is used.
+        core.inner
+            .budget
+            .lock()
+            .tracker
+            .add_turns(Local::now().date_naive(), 1);
+        for (id, provider) in [("local", "local"), ("cloud", "claude")] {
+            core.inner.agents.lock().insert(
+                id.into(),
+                AgentRow {
+                    agent: agent(id, provider),
+                    title_custom: false,
+                },
+            );
+        }
+        core
+    }
+
+    /// A local model's turn never counts toward the day, so it isn't held at the daily limit.
+    #[test]
+    fn a_local_turn_is_not_counted_toward_the_day() {
+        let core = core();
+        assert!(core.budget_gate("local", true).is_none());
+        assert!(core.budget_gate("cloud", true).is_some());
+    }
+
+    /// A hold that comes too late (a message was sent since the turn ended) is not placed.
+    #[test]
+    fn a_hold_is_only_placed_while_nothing_started_since() {
+        let core = core();
+        let hold = core.budget_gate("cloud", true).unwrap();
+        assert!(!core.budget_hold_agent_if("cloud", hold, || false));
+        assert!(core.agent("cloud").unwrap().budget_hold.is_none());
+        assert!(core.budget_hold_agent_if("cloud", hold, || true));
+        assert!(core.agent("cloud").unwrap().budget_hold.is_some());
     }
 }

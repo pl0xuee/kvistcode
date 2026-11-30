@@ -181,3 +181,30 @@ async fn relocating_a_project_keeps_its_place_in_the_sidebar_order_and_sections(
     core.relocate_project(&old, &new).await.unwrap();
     assert_eq!(core.settings().unwrap().project_layout, moved_again);
 }
+
+/// The window keeps its own copy of the settings and saves it whole: it is told about the
+/// move, or its next save would put the old folder's entries back.
+#[tokio::test]
+async fn relocating_a_project_tells_the_window_about_the_moved_settings() {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let base = common::scratch("test-relocate-event");
+    let core = Core::open(base.join("data"), Arc::new(Sink(tx))).unwrap();
+    let old = base.join("old").to_string_lossy().into_owned();
+    let new = base.join("new");
+    std::fs::create_dir_all(&new).unwrap();
+    let new = new.canonicalize().unwrap().to_string_lossy().into_owned();
+    core.update_settings(|s| s.recent_projects = vec![old.clone()])
+        .unwrap();
+    while rx.try_recv().is_ok() {}
+
+    core.relocate_project(&old, &new).await.unwrap();
+
+    let mut sent = None;
+    while let Ok(e) = rx.try_recv() {
+        if let KvistcodeEvent::SettingsChanged { settings } = e {
+            sent = Some(settings);
+        }
+    }
+    let sent = sent.expect("the window is sent the new settings");
+    assert_eq!(sent.recent_projects, vec![new.clone()]);
+}

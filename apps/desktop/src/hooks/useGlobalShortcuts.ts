@@ -1,8 +1,9 @@
 import { useEffect } from "react";
+import { toast } from "sonner";
 import "./useShortcutMap";
 import { shortcutFor, type ShortcutId } from "@/lib/shortcuts";
 import { shortcutOrder } from "@/store/shortcutOrder";
-import { onVaHotkey, onVaWake } from "@/lib/api";
+import { onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
 import { selectNextTriage, triageQueueNow } from "@/components/triage/useTriage";
 import { showOrHideAgentList } from "./useAgentListLayout";
 import { isEditableTarget, isMac } from "@/lib/utils";
@@ -226,6 +227,10 @@ export function useGlobalShortcuts(enabled: boolean) {
     };
     void onVaHotkey(toggleVoiceAssistant).then(keep);
     void onVaWake((e) => void wakeVoiceAssistant(e.request)).then(keep);
+    // A shortcut was saved but this desktop doesn't let apps grab one (Wayland).
+    void onHotkeyWarning((message) => toast.warning("Shortcut saved", { description: message, duration: 15000 })).then(
+      keep,
+    );
     return () => {
       gone = true;
       for (const off of offs) off();

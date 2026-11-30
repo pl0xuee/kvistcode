@@ -198,6 +198,7 @@ macro_rules! handler {
             budget::budget_status,
             budget::budget_resolve,
             commands::set_interface_zoom,
+            commands::take_pending_navigation,
             commands::preview_sound,
             commands::test_notification,
             commands::test_alert_target,
@@ -465,12 +466,10 @@ fn setup(app: &AppHandle, startup_data_dir: Option<&Path>) -> anyhow::Result<()>
         }
     }
     if std::env::args().any(|a| a == "--new-agent") {
-        // Cold start via `kvistcode --new-agent`: open New agent once the UI is listening.
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(2000)).await;
-            window::navigate(&app, kvistcode_core::NavigateTarget::NewAgent);
-        });
+        // Cold start via `kvistcode --new-agent`: New agent opens once the UI is listening
+        // (it asks with `take_pending_navigation`).
+        *app.state::<Shell>().pending_nav.lock() = Some(kvistcode_core::NavigateTarget::NewAgent);
+        window::show_main(app);
     }
 
     updater::spawn_background_checks(app.clone());

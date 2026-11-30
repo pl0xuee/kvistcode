@@ -7,11 +7,11 @@ use crate::AppHandle;
 use kvistcode_core::{
     accounts, toolchain, Account, Agent, AgentStatus, AlertKind, Attachment, AttentionReason, Core,
     CreateAccountRequest, CreateAgentRequest, CustomAgent, KvistcodeEvent, McpServer,
-    ProjectRefresh, Provider, ProviderInfo, Schedule, SearchResults, Settings, TimelineItem,
-    UpdateInfo,
+    NavigateTarget, ProjectRefresh, Provider, ProviderInfo, Schedule, SearchResults, Settings,
+    TimelineItem, UpdateInfo,
 };
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tracing::{info, warn};
@@ -1306,6 +1306,39 @@ pub async fn update_settings(
 ) -> CmdResult<Settings> {
     let previous = core.settings().ok();
     validate_settings(previous.as_ref(), &settings)?;
+    // Shortcuts are registered before saving, so one that can't be had is refused rather
+    // than saved. No-op when unchanged; unregisters changed slots first so swapping them
+    // succeeds. An unchanged one that still can't be registered doesn't fail every later save.
+    let (old_global, old_va) = previous
+        .as_ref()
+        .map(|p| (p.global_hotkey.clone(), p.voice_assistant.hotkey.clone()))
+        .unwrap_or_default();
+    let (hotkey, va_hotkey) = crate::hotkey::apply_both(
+        &app,
+        &settings.global_hotkey,
+        &settings.voice_assistant.hotkey,
+    );
+    let mut warnings = Vec::new();
+    for (result, old, new) in [
+        (hotkey, &old_global, &settings.global_hotkey),
+        (va_hotkey, &old_va, &settings.voice_assistant.hotkey),
+    ] {
+        let Err(e) = result else { continue };
+        if old.trim() == new.trim() {
+            continue;
+        }
+        // Wayland never lets an app grab a shortcut: saved anyway (the message says how to
+        // bind it in the compositor), and shown as a warning.
+        if crate::hotkey::is_wayland() {
+            warnings.push(e);
+            continue;
+        }
+        let _ = crate::hotkey::apply_both(&app, &old_global, &old_va);
+        return Err(format!(
+            "The shortcut \"{}\" couldn't be registered: {e}. It may be invalid or used by another app.",
+            new.trim()
+        ));
+    }
     // The backend maintains recent projects (create_agent); a UI holding an older copy
     // of the settings must not roll that list back. Done under the settings lock so
     // a project remembered concurrently isn't lost either.
@@ -1318,41 +1351,33 @@ pub async fn update_settings(
             settings.trusted_worktree_hooks = std::mem::take(&mut current.trusted_worktree_hooks);
             *current = settings;
         })
-        .map_err(err)?;
+        .map_err(|e| {
+            // Not saved: the shortcuts registered for it go back too.
+            let _ = crate::hotkey::apply_both(&app, &old_global, &old_va);
+            err(e)
+        })?;
     if previous.as_ref().map(|p| p.launch_at_login) != Some(saved.launch_at_login) {
         crate::apply_autostart(&app, saved.launch_at_login);
     }
-    // No-op when unchanged; unregisters changed slots first so swapping them succeeds.
-    let (hotkey, va_hotkey) =
-        crate::hotkey::apply_both(&app, &saved.global_hotkey, &saved.voice_assistant.hotkey);
+    for warning in warnings {
+        if let Err(e) = app.emit(crate::hotkey::HOTKEY_WARNING_EVENT, warning) {
+            tracing::warn!("could not send the hotkey warning to the window: {e}");
+        }
+    }
     // Starts, restarts or stops listening for the wake phrase (no-op when unchanged).
     crate::wake::apply(&app);
     app.state::<Arc<Remote>>().apply(&saved.remote).await;
     app.state::<Arc<LocalMcpServer>>()
         .apply(&saved.local_mcp)
         .await;
-    // Reported when the user just set this hotkey; an unchanged one that still can't
-    // be registered (e.g. Wayland) shouldn't fail every later save.
-    let global_changed =
-        previous.as_ref().map(|p| p.global_hotkey.trim()) != Some(saved.global_hotkey.trim());
-    let va_changed = previous.as_ref().map(|p| p.voice_assistant.hotkey.trim())
-        != Some(saved.voice_assistant.hotkey.trim());
-    for (result, changed, hotkey) in [
-        (hotkey, global_changed, saved.global_hotkey.trim()),
-        (va_hotkey, va_changed, saved.voice_assistant.hotkey.trim()),
-    ] {
-        if let (Err(e), true) = (result, changed) {
-            return Err(format!(
-                "Settings saved, but the shortcut \"{hotkey}\" couldn't be registered: {e}{}",
-                if e.contains("Wayland") {
-                    ""
-                } else {
-                    ". It may be invalid or used by another app."
-                }
-            ));
-        }
-    }
     Ok(saved)
+}
+
+/// Where a cold start asked to go (`kvistcode --new-agent`), handed out once. The UI asks as
+/// soon as it hears events, so nothing is missed and nothing waits a fixed time.
+#[tauri::command]
+pub fn take_pending_navigation(shell: State<'_, Shell>) -> Option<NavigateTarget> {
+    shell.pending_nav.lock().take()
 }
 
 /// Zooms the whole webview (layout, scrollbars and measurements stay consistent).

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use kvistcode_core::{providers, ProviderInfo};
+use kvistcode_core::{providers, NavigateTarget, ProviderInfo};
 use parking_lot::Mutex;
 
 pub struct Shell {
@@ -13,6 +13,8 @@ pub struct Shell {
     pub hotkey: Mutex<Option<String>>,
     /// The voice assistant hotkey currently registered with the OS.
     pub va_hotkey: Mutex<Option<String>>,
+    /// Where a cold start asked to go (`kvistcode --new-agent`), until the UI takes it.
+    pub pending_nav: Mutex<Option<NavigateTarget>>,
 }
 
 impl Shell {
@@ -22,6 +24,7 @@ impl Shell {
             providers: tokio::sync::Mutex::new(None),
             hotkey: Mutex::new(None),
             va_hotkey: Mutex::new(None),
+            pending_nav: Mutex::new(None),
         }
     }
 

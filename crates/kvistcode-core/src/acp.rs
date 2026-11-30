@@ -45,6 +45,11 @@ struct Extras {
     closed: bool,
     /// The worst outcome among the answered ones.
     outcome: Option<TurnOutcome>,
+    /// Messages sent into this turn so far.
+    sent: usize,
+    /// Which of them (by send order) the agent refused and went back to the queue, so
+    /// they go back in the order they were sent whatever order the refusals came in.
+    refused: Vec<usize>,
 }
 
 /// The more serious of two outcomes (the earlier one on a tie).
@@ -85,6 +90,8 @@ pub struct AcpDriver {
     /// Prompts sent into the running turn that the agent hasn't answered yet.
     extras: Mutex<Extras>,
     extras_wake: tokio::sync::Notify,
+    /// Held while a refused message is put back, so two refusals can't interleave.
+    requeueing: Mutex<()>,
     /// Barriers waiting for the event loop to catch up (see `sync_events`).
     barriers: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<()>>>,
     next_barrier: std::sync::atomic::AtomicU64,
@@ -200,6 +207,7 @@ impl AcpDriver {
                 ..Extras::default()
             }),
             extras_wake: tokio::sync::Notify::new(),
+            requeueing: Mutex::default(),
             barriers: Mutex::default(),
             next_barrier: std::sync::atomic::AtomicU64::new(FIRST_SYNC_BARRIER),
             config_src: Mutex::default(),
@@ -635,6 +643,8 @@ impl AcpDriver {
         st.pending = 0;
         st.closed = false;
         st.outcome = None;
+        st.sent = 0;
+        st.refused.clear();
     }
 
     /// The turn's own prompt was answered. Waits for the messages delivered into it
@@ -676,13 +686,14 @@ impl AcpDriver {
     /// `_session/steering` is no substitute here: claude-agent-acp delivers it at
     /// priority `now`, which aborts the response being generated.
     async fn deliver_next(self: &Arc<Self>, prompt: &Prompt) -> anyhow::Result<Steer> {
-        let seq = {
+        let (seq, nth) = {
             let mut st = self.extras.lock();
             if st.closed {
                 return Ok(Steer::NotRunning);
             }
             st.pending += 1;
-            st.turn_seq
+            st.sent += 1;
+            (st.turn_seq, st.sent - 1)
         };
         let blocks = self.blocks(prompt.text.clone(), &prompt.attachments);
         let me = self.clone();
@@ -723,8 +734,25 @@ impl AcpDriver {
                 Ok(v) => me.reply_outcome(&v),
                 Err(_) if me.ctx.cancel_was_requested() => TurnOutcome::Cancelled,
                 Err(e) => {
-                    // The agent never took it: keep it in the queue (on hold) rather than lose it.
-                    me.ctx.requeue_front_paused(prompt);
+                    // The agent answered that it won't take it: keep it in the queue (on hold)
+                    // rather than lose it. Not when the process went away (stopped or crashed):
+                    // it may have read the message already, and it is shown as sent.
+                    let refused = crate::jsonrpc::error_code(&e).is_some_and(|c| {
+                        c != crate::jsonrpc::CODE_EXITED && c != crate::jsonrpc::CODE_TOO_LARGE
+                    });
+                    if refused && me.ctx.is_current(me.generation) {
+                        let _order = me.requeueing.lock();
+                        let at = {
+                            let mut st = me.extras.lock();
+                            if st.turn_seq == seq {
+                                st.refused.push(nth);
+                                st.refused.iter().filter(|&&n| n < nth).count()
+                            } else {
+                                0
+                            }
+                        };
+                        me.ctx.requeue_paused_at(at, prompt);
+                    }
                     TurnOutcome::Failed(format!("{:#}", auth_hint(me.peer.with_stderr(e, mark))))
                 }
             };
@@ -765,6 +793,10 @@ impl AcpDriver {
             // Grok takes plain text only: a message with attachments waits its turn.
             if !prompt.attachments.is_empty() {
                 return Ok(Steer::Unsupported);
+            }
+            // The turn's reply is in: Grok has no turn left to take it.
+            if self.extras.lock().closed {
+                return Ok(Steer::NotRunning);
             }
             self.peer
                 .request_timeout(
@@ -1099,8 +1131,9 @@ impl AcpDriver {
     }
 
     fn on_question(&self, rpc_id: Value, params: &Value) -> bool {
-        // Only forms were advertised; a URL elicitation has no fields to show.
-        if params["mode"].as_str().is_some_and(|m| m != "form") {
+        // Only forms were advertised; a URL elicitation has no fields to show. Nor is a
+        // question asked after the user cancelled the turn (declined).
+        if params["mode"].as_str().is_some_and(|m| m != "form") || self.ctx.cancel_was_requested() {
             return false;
         }
         let schema = params["requestedSchema"].clone();
@@ -1151,6 +1184,10 @@ impl AcpDriver {
 
     /// Shows an approval, or answers it right away: `Some(reply)` goes back to the agent now.
     fn on_permission_request(&self, rpc_id: Value, params: &Value) -> Option<Value> {
+        // Asked after the user cancelled the turn: never shown, never allowed for them.
+        if self.ctx.cancel_was_requested() {
+            return Some(json!({ "outcome": { "outcome": "cancelled" } }));
+        }
         let tc = &params["toolCall"];
         let request_id = uuid::Uuid::new_v4().to_string();
         let title = tc["title"]

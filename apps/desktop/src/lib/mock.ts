@@ -1851,7 +1851,7 @@ export const mockApi: KvistcodeApi = {
         updateItem(agentId, it.id, { status: "failed" });
       }
     }
-    addItem(agentId, { kind: "notice", level: "info", text: "Turn cancelled." });
+    addItem(agentId, { kind: "notice", level: "info", text: "Turn cancelled" });
     const cur = getAgent(agentId);
     // Stopping holds the queue; the next message you send resumes it.
     patchAgent(agentId, { status: "idle", pendingPermissions: 0, queuePaused: cur.queue.length > 0 });
@@ -3280,6 +3280,10 @@ export const mockApi: KvistcodeApi = {
       }
     }
     return delay(clone(db.settings), 60);
+  },
+
+  async takePendingNavigation() {
+    return null;
   },
 
   async setInterfaceZoom(percent) {
