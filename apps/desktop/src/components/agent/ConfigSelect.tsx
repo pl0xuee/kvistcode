@@ -235,7 +235,7 @@ function MenuNotes({ notes, remembered, who }: { notes: (string | null)[]; remem
   const shown = notes.filter((n): n is string => !!n);
   if (shown.length === 0 && !remembered) return null;
   return (
-    <div className="space-y-1 border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
+    <div className="space-y-1 border-t border-line px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
       {shown.map((n) => (
         <p key={n}>{n}</p>
       ))}
