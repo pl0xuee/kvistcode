@@ -26,7 +26,8 @@ export function ImageLightbox({
   return (
     <D.Root open={!!current} onOpenChange={(o) => !o && onIndexChange(null)}>
       <D.Portal>
-        <D.Overlay className="anim-fade fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm" />
+        {/* No backdrop blur: blurring the whole window behind a big picture is slow in WebKitGTK (the open stutters). */}
+        <D.Overlay className="anim-fade fixed inset-0 z-[90] bg-black/85" />
         <D.Content
           aria-describedby={undefined}
           onOpenAutoFocus={focus.onOpenAutoFocus}

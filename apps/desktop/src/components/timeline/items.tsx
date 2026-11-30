@@ -2,7 +2,9 @@ import {
   ArrowRightLeft,
   Brain,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronsUp,
   CircleCheck,
   CirclePause,
   CircleX,
@@ -30,7 +32,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
-import { memo, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { respondPermission } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { PREVIEW_LINK_HINT, splitLoopbackUrls } from "@/lib/external";
@@ -57,6 +59,7 @@ import { LocationThumb } from "../LocalImage";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useMinimal, useTerminal } from "@/hooks/useLook";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
+import { PICTURE_FRAME } from "@/lib/pictureSize";
 import { AttachmentImg } from "../AttachmentImg";
 import { AttachmentStrip } from "../AttachmentStrip";
 import { CopyButton } from "../CopyButton";
@@ -65,7 +68,8 @@ import { quoteBlock } from "@/lib/composerExtras";
 import { DiffStat, FileDiffView } from "../DiffView";
 import { Markdown } from "../Markdown";
 import { PlanChecklist } from "./PlanChecklist";
-import { userMessageFolds, userMessageLines, type MessageRole } from "./collapse";
+import { UNFOLLOW_EVENT, userMessageFolds, userMessageLines, type MessageRole } from "./collapse";
+import { answerCanFold, foldedAwayLines, foldedHeightPx, isAnswerFolded, setAnswerFolded } from "./answerFold";
 import { runText } from "./messageFlow";
 import { useFindTarget } from "./findInConversation";
 import { CodeText } from "../CodeText";
@@ -262,6 +266,49 @@ export const AgentMessage = memo(function AgentMessage({
   const demoted = useRef(false);
   if (lastRole.current !== "narration" && role === "narration") demoted.current = true;
   lastRole.current = role;
+  // Folded by hand ("Fold this answer"; nothing folds by itself). Measured only when it matters: on hover or
+  // focus (when the fold action can show) and while folded, so a long conversation runs no observers for it.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState(() => isAnswerFolded(item.id));
+  const [size, setSize] = useState<{ h: number; line: number } | null>(null);
+  const finished = !streaming && !!text;
+  const measure = () => {
+    const el = bodyRef.current;
+    if (!el || !finished) return;
+    const line = parseFloat(getComputedStyle(el.firstElementChild ?? el).lineHeight) || 24;
+    const h = el.scrollHeight;
+    setSize((cur) => (cur && cur.h === h && cur.line === line ? cur : { h, line }));
+  };
+  const isFolded = folded && finished;
+  const refocus = useRef(false);
+  const fold = (next: boolean) => {
+    setAnswerFolded(item.id, next);
+    setFolded(next);
+    // Growing downward from where you read: "follow the stream" must not pull you to the end.
+    if (!next) rootRef.current?.dispatchEvent(new CustomEvent(UNFOLLOW_EVENT, { bubbles: true }));
+    else refocus.current = true;
+  };
+  useLayoutEffect(() => {
+    if (isFolded) measure();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFolded, text]);
+  // Find went here: unfold, so the match shows.
+  useLayoutEffect(() => {
+    if (found && isFolded) fold(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [found, isFolded]);
+  // Folded from the hover actions at its end: keep the answer's top in view, not what came after it.
+  useLayoutEffect(() => {
+    if (!refocus.current || !isFolded) return;
+    refocus.current = false;
+    const root = rootRef.current;
+    const scroller = root?.closest<HTMLElement>("[data-timeline-scroll]");
+    if (!root || !scroller) return;
+    const top = root.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    if (top < 8) scroller.scrollTop += top - 12;
+  }, [isFolded]);
+  const line = size?.line ?? (role === "narration" ? 21 : 24);
+  const canFold = finished && !isFolded && size !== null && answerCanFold(size.h, size.line);
   return (
     // With text, the row's own bottom padding becomes a 20px gutter for the copy button, so it never
     // prints over the last line (the negative margin keeps the gap to the next row at 20px).
@@ -270,16 +317,40 @@ export const AgentMessage = memo(function AgentMessage({
       data-role={role}
       data-find-target={found ? "" : undefined}
       ref={rootRef}
+      onPointerEnter={measure}
+      onFocus={measure}
     >
       {images.length > 0 && <MessageImages images={images} />}
       {text ? (
-        <Markdown
-          text={text}
-          streaming={streaming}
-          agentId={agent.id}
-          runAgentId={agent.cwd ? agent.id : undefined}
-          className={cn("prose-chat", role === "narration" && "prose-narration", demoted.current && "prose-demote")}
-        />
+        <>
+          <div
+            ref={bodyRef}
+            className={cn(isFolded && "fold-fade overflow-hidden")}
+            style={isFolded ? { maxHeight: foldedHeightPx(line) } : undefined}
+            // A link or button in the hidden part got focus (Tab): unfold so it can be seen.
+            onFocusCapture={() => isFolded && fold(false)}
+          >
+            <Markdown
+              text={text}
+              streaming={streaming}
+              agentId={agent.id}
+              runAgentId={agent.cwd ? agent.id : undefined}
+              className={cn("prose-chat", role === "narration" && "prose-narration", demoted.current && "prose-demote")}
+            />
+          </div>
+          {isFolded && (
+            <button
+              type="button"
+              aria-expanded={false}
+              onClick={() => fold(false)}
+              className="mt-1 inline-flex h-7 items-center gap-1 rounded-md pl-1.5 pr-2 text-meta text-steel transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+              Show more
+              {size && <span className="tabular-nums">· {foldedAwayLines(size.h, size.line)} more lines</span>}
+            </button>
+          )}
+        </>
       ) : images.length > 0 ? null : !streaming ? (
         <p className="text-small italic text-steel">No reply (the turn ended before any text).</p>
       ) : (
@@ -302,6 +373,11 @@ export const AgentMessage = memo(function AgentMessage({
           >
             <Quote className="h-3.5 w-3.5" />
           </MessageAction>
+          {canFold && (
+            <MessageAction label="Fold this answer" onClick={() => fold(true)}>
+              <ChevronsUp className="h-3.5 w-3.5" />
+            </MessageAction>
+          )}
           {retryPrompt && !turnOpen && agent.running && (
             <MessageAction label="Retry: send your last message again" disabled={retrying} onClick={() => void retry()}>
               {retrying ? <Spinner className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
@@ -324,10 +400,11 @@ function MessageImages({ images }: { images: Attachment[] }) {
           type="button"
           onClick={() => setOpen(i)}
           aria-label={`View ${img.name}`}
-          className="overflow-hidden rounded-xl border border-line-strong bg-base transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99]"
+          className={PICTURE_FRAME}
         >
           <AttachmentImg
             attachment={img}
+            fit={420}
             placeholder="h-[180px] w-[240px]"
             className="block max-h-[420px] w-auto max-w-full object-contain"
             draggable={false}
@@ -1184,10 +1261,11 @@ function ToolImages({ item, agentId }: { item: Item<"tool_call">; agentId: strin
           type="button"
           onClick={() => setOpen(i)}
           aria-label={`View ${img.name}`}
-          className="overflow-hidden rounded-xl border border-line-strong bg-base transition-transform duration-150 hover:scale-[1.01] active:scale-[0.99]"
+          className={PICTURE_FRAME}
         >
           <AttachmentImg
             attachment={img}
+            fit={320}
             placeholder="h-[140px] w-[200px]"
             className="block max-h-[320px] w-auto max-w-full object-contain"
             draggable={false}

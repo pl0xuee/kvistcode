@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { attachmentSrc } from "./attachments";
+import { measurePicture, storedSizeKey } from "./pictureSize";
 
 /**
  * Pictures stored as files in the timeline are loaded one by one, when a picture is shown, and
@@ -27,7 +28,7 @@ export function loadPicture(path: string): Promise<string> {
   if (!p) {
     p = api
       .readPicture(path)
-      .then((a) => {
+      .then(async (a) => {
         const src = attachmentSrc(a);
         cache.set(path, { src, bytes: src.length });
         cached += src.length;
@@ -36,6 +37,8 @@ export function loadPicture(path: string): Promise<string> {
           cache.delete(k);
           cached -= v.bytes;
         }
+        // Its size is known before it is drawn, so it takes its box in one step (see pictureSize).
+        await measurePicture(storedSizeKey(path), src);
         return src;
       })
       .finally(() => inflight.delete(path));

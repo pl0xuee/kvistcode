@@ -52,7 +52,7 @@ export function AttachmentStrip({
               type="button"
               onClick={() => setOpen(i)}
               aria-label={`View ${a.name}`}
-              className="block overflow-hidden rounded-lg border border-line-strong bg-base transition-transform duration-150 hover:scale-[1.03] active:scale-[0.98]"
+              className="block overflow-hidden rounded-lg border border-line-strong bg-base transition-colors duration-150 hover:border-steel/70"
               style={{ width: size, height: size }}
             >
               <AttachmentImg attachment={a} className="h-full w-full object-cover" draggable={false} />

@@ -1,4 +1,6 @@
 import { api } from "./api";
+import { attachmentSrc } from "./attachments";
+import { fileSizeKey, measurePicture } from "./pictureSize";
 import type { Attachment } from "./types";
 import { errorMessage } from "./utils";
 
@@ -80,9 +82,11 @@ export function loadAgentImage(agentId: string, path: string, force = false): Pr
   if (!p) {
     p = api
       .readImage(agentId, path)
-      .then((image): Entry => {
+      .then(async (image): Promise<Entry> => {
         errors.delete(key);
         remember(key, image);
+        // Its size is known before it is drawn, so it takes its box in one step (see pictureSize).
+        await measurePicture(fileSizeKey(agentId, path), attachmentSrc(image));
         return { state: "ok", image };
       })
       .catch((e: unknown): Entry => {

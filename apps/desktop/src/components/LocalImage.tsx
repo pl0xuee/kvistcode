@@ -2,6 +2,7 @@ import { ImageOff, RotateCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { attachmentSrc } from "@/lib/attachments";
 import { cachedAgentImage, loadAgentImage } from "@/lib/images";
+import { fileSizeKey, GUESSED_SIZE, knownSize, PICTURE_FRAME, pictureBox, rememberSize } from "@/lib/pictureSize";
 import type { Attachment } from "@/lib/types";
 import { ImageLightbox } from "./ImageLightbox";
 import { Tooltip } from "./ui/tooltip";
@@ -76,31 +77,34 @@ export function LocalImage({ agentId, path, alt }: { agentId: string; path: stri
   const { ref, st, retry } = useLazyAgentImage(agentId, path);
   const [open, setOpen] = useState<number | null>(null);
   if (st.state === "error") return <Chip path={path} alt={alt} error={st.error} onRetry={retry} />;
+  // Seen before (here or before a restart): its box is kept while it loads, so nothing below it moves.
+  const key = fileSizeKey(agentId, path);
+  const size = knownSize(key);
   return (
-    <span ref={ref} className="my-1 block">
+    <span ref={ref} className="my-1 flex">
       {st.state === "ok" ? (
         <>
-          <button
-            type="button"
-            onClick={() => setOpen(0)}
-            aria-label={`View ${alt || path}`}
-            className="block overflow-hidden rounded-xl border border-line-strong bg-base transition-transform duration-150 hover:scale-[1.005] active:scale-[0.995]"
-          >
+          <button type="button" onClick={() => setOpen(0)} aria-label={`View ${alt || path}`} className={PICTURE_FRAME}>
             <img
               src={attachmentSrc(st.image)}
               alt={alt || path}
               decoding="async"
               className="block max-h-[320px] w-auto max-w-full object-contain"
+              style={pictureBox(size, 320)}
+              onLoad={(e) => rememberSize(key, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
               draggable={false}
             />
           </button>
           <ImageLightbox images={[st.image]} index={open} onIndexChange={setOpen} />
         </>
       ) : (
-        <span
-          className="skeleton block h-[180px] w-[min(100%,320px)] rounded-xl"
-          aria-label={`Loading ${alt || path}`}
-        />
+        <span className="min-w-0 rounded-xl border border-transparent">
+          <span
+            className="skeleton block rounded-[11px]"
+            style={pictureBox(size ?? GUESSED_SIZE, 320)}
+            aria-label={`Loading ${alt || path}`}
+          />
+        </span>
       )}
     </span>
   );
@@ -126,7 +130,7 @@ export function LocationThumb({
           onClick={() => onOpen(st.image)}
           title={path}
           aria-label={`View ${name}`}
-          className="block h-[88px] overflow-hidden rounded-lg border border-line-strong bg-base transition-transform duration-150 hover:scale-[1.03] active:scale-[0.98]"
+          className="block h-[88px] overflow-hidden rounded-lg border border-line-strong bg-base transition-colors duration-150 hover:border-steel/70"
         >
           <img
             src={attachmentSrc(st.image)}

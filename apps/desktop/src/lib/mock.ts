@@ -35,6 +35,7 @@ import { EMPTY_LAYOUT, layoutProblem } from "./projectLayout";
 import {
   commandsFor,
   mockScreenshot,
+  mockStoredPictures,
   configFor,
   seedAccounts,
   seedAgents,
@@ -3349,7 +3350,10 @@ export const mockApi: KvistcodeApi = {
   },
 
   async readPicture(path) {
-    throw new Error(`No stored picture ${path}`);
+    const stored = mockStoredPictures.get(path);
+    if (!stored) throw new Error(`No stored picture ${path}`);
+    await sleep(rand(150, 400));
+    return stored;
   },
 
   async testMcpServer(server) {

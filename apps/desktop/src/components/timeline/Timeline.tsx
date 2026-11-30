@@ -58,6 +58,7 @@ import { PlanApprovalCard } from "./PlanApprovalCard";
 import { latestPending, usePermissionKeys } from "./usePermissionKeys";
 import { latestPendingQuestion } from "@/lib/question";
 import { midTurnAwaiting } from "@/lib/sendNow";
+import { markdownPictureCount, picturesHeight } from "@/lib/pictureSize";
 
 /** Within this distance of the bottom counts as "following" the stream. */
 const STICK_THRESHOLD = 24;
@@ -75,13 +76,19 @@ function estimateSize(it: TimelineItem | undefined, messageChars?: number, minim
   }
   switch (it.kind) {
     case "user_message":
-      return 72 + Math.min(240, Math.floor(it.text.length / 90) * 22);
+      // Attached pictures: one row of 88px thumbnails.
+      return 72 + Math.min(240, Math.floor(it.text.length / 90) * 22) + (it.attachments?.length ? 94 : 0);
     case "agent_message":
-      return 60 + Math.min(900, Math.floor((messageChars ?? it.text.length) / 80) * 24) + (it.images?.length ? 340 : 0);
+      // Pictures: a row up to 420px tall, and each markdown picture up to 320px in its frame (see items.tsx).
+      return (
+        (it.text ? 60 + Math.min(900, Math.floor((messageChars ?? it.text.length) / 80) * 24) : 30) +
+        (it.images?.length ? picturesHeight(it.images, 420) : 0) +
+        Math.min(4, markdownPictureCount(it.text)) * 350
+      );
     case "thought":
       return 34;
     case "tool_call":
-      return it.subagent ? 150 : it.images?.length ? 380 : 48;
+      return it.subagent ? 150 : it.images?.length ? 70 + picturesHeight(it.images, 320) : 48;
     case "permission":
       return it.resolution === null ? (it.plan ? 520 : 220) : 48;
     case "question":

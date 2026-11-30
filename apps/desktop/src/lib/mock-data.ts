@@ -1823,6 +1823,8 @@ export function seedItems(): Record<string, TimelineItem[]> {
   ]);
 
   out["a-e2e"] = build("a-e2e", 34, [
+    // ?pictures (dev): a long conversation full of pictures first, for checking how they load and scroll.
+    ...(mockFlag("pictures") ? picturesTurns() : []),
     {
       kind: "user_message",
       text: "Write Playwright e2e tests for the checkout flow: guest checkout, saved cards, coupon codes, and the 3DS challenge path.",
@@ -1888,10 +1890,10 @@ export function seedItems(): Record<string, TimelineItem[]> {
       diffs: [],
       output: "Saved 2 screenshots to e2e/__screenshots__/",
       command: null,
-      images: [mockScreenshot("checkout-guest.png"), mockScreenshot("checkout-3ds.png")],
+      images: [mockStoredScreenshot("checkout-guest.png"), mockStoredScreenshot("checkout-3ds.png")],
     },
     // A picture the model put in its reply (an image block), with no text of its own.
-    { kind: "agent_message", text: "", images: [mockScreenshot("checkout-receipt.png")] },
+    { kind: "agent_message", text: "", images: [mockStoredScreenshot("checkout-receipt.png")] },
     {
       kind: "tool_call",
       toolCallId: "e-4",
@@ -2492,7 +2494,6 @@ export function seedItems(): Record<string, TimelineItem[]> {
     {
       kind: "agent_message",
       text: "Here is the chart as a page you can preview:\n\n```html\n<!doctype html>\n<html><body style=\"font:14px system-ui;margin:12px\">\n<h3 style=\"margin:0 0 8px\">Parse time by run (ms)</h3>\n<canvas id=\"c\" width=\"420\" height=\"140\"></canvas>\n<script>\nvar v=[190,176,182,214,171,180,185],c=document.getElementById(\"c\").getContext(\"2d\");\nv.forEach(function(x,i){c.fillStyle=\"#4f8cff\";c.fillRect(10+i*58,140-x*0.6,44,x*0.6)});\n</script></body></html>\n```\n\nAnd the badge:\n\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 80\" width=\"240\" height=\"80\">\n  <rect x=\"4\" y=\"4\" width=\"232\" height=\"72\" rx=\"10\" fill=\"#10231a\" stroke=\"#3ecf8e\"/>\n  <text x=\"120\" y=\"46\" fill=\"#3ecf8e\" font-family=\"sans-serif\" font-size=\"18\" text-anchor=\"middle\">p95 214 ms</text>\n</svg>\n```",
-
     },
   ]);
 
@@ -2756,6 +2757,20 @@ export function seedSchedules(): Schedule[] {
 
 // ---------------------------------------------------------------- sample screenshots
 
+/** Pictures the mock keeps "on disk": a timeline item carries only the file name, like the real backend's. */
+export const mockStoredPictures = new Map<string, Attachment>();
+
+/** A sample screenshot stored as a file (`path`, no `data`), loaded through `readPicture` like a real one. */
+export function mockStoredScreenshot(name: string): Attachment {
+  const path = `${name
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase()
+    .padEnd(32, "0")
+    .slice(0, 32)}.png`;
+  mockStoredPictures.set(path, mockScreenshot(name));
+  return { name, mimeType: "image/png", path };
+}
+
 /** A UI-looking SVG "screenshot" (stands in for PNGs the real backend reads from disk). */
 export function mockScreenshot(name: string, seed = name): Attachment {
   let h = 0;
@@ -2878,6 +2893,49 @@ export function mockRegistry(): RegistryAgent[] {
       unsupported: "Its download has no checksum, so Kvistcode can't verify it.",
     }),
   ];
+}
+
+function mockFlag(name: string): boolean {
+  try {
+    return new URLSearchParams(location.search).has(name);
+  } catch {
+    return false;
+  }
+}
+
+/** Ten turns with every kind of picture: yours, a tool's screenshots, the agent's own, and a markdown image. */
+function picturesTurns(): ItemInit[] {
+  const out: ItemInit[] = [];
+  const filler =
+    "Here is what changed on this screen and why. The layout keeps the summary on the right and the form on the left, so the totals stay in view while you type.";
+  for (let t = 1; t <= 10; t++) {
+    out.push(
+      {
+        kind: "user_message",
+        text: `Round ${t}: this is how it looks for me, can you tidy it up?`,
+        attachments: [mockStoredScreenshot(`mine-${t}.png`)],
+      },
+      { kind: "agent_message", text: `${filler} (${t}a)\n\n${filler}` },
+      {
+        kind: "tool_call",
+        toolCallId: `pic-${t}`,
+        title: `Screenshot /checkout round ${t}`,
+        toolKind: "other",
+        status: "completed",
+        locations: [],
+        diffs: [],
+        output: "Saved 2 screenshots",
+        command: null,
+        images: [mockStoredScreenshot(`round-${t}-a.png`), mockStoredScreenshot(`round-${t}-b.png`)],
+      },
+      { kind: "agent_message", text: "", images: [mockStoredScreenshot(`reply-${t}.png`)] },
+      {
+        kind: "agent_message",
+        text: `${filler} (${t}b)\n\n![after](e2e/__screenshots__/round-${t}.png)\n\n${filler}`,
+      },
+    );
+  }
+  return out;
 }
 
 function mockSections(): boolean {

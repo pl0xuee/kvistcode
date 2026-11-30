@@ -1138,7 +1138,11 @@
     color: var(--text-2);
   }
 
-  /* Soft fade where a long code block is folded. */
+  /* Soft fade where a long answer or code block is folded. */
+  .fold-fade {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
+  }
   .fold-fade-code {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
