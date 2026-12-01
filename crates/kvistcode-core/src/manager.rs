@@ -1769,11 +1769,12 @@ impl Core {
             exe.as_deref(),
             live_subagents.as_ref().map(|(l, p)| (l, p.as_path())),
         );
-        let (response_style, language, sandbox_cfg) = {
+        let (response_style, language, problem_reports, sandbox_cfg) = {
             let s = self.inner.settings.lock();
             (
                 s.response_style,
                 s.default_language.clone(),
+                s.agent_problem_reports,
                 crate::sandbox::config_for_project(&s.project_sandboxes, &agent.project_path),
             )
         };
@@ -1794,8 +1795,13 @@ impl Core {
                     readonly_dirs,
                 }
             });
-        let guidance = crate::guidance::guidance(response_style, &language);
-        let guide_tag = crate::guidance::tag(response_style, &language);
+        // Opt-in (Settings → New agents): only then is the guide written and agents told of it.
+        let report_guide = problem_reports
+            .then(|| crate::report_guide::ensure(&self.inner.data_dir))
+            .flatten();
+        let guidance =
+            crate::guidance::guidance(response_style, &language, report_guide.as_deref());
+        let guide_tag = crate::guidance::tag(response_style, &language, report_guide.is_some());
         let started = match agent.provider {
             Provider::Codex | Provider::Local => CodexDriver::start(
                 ctx.clone(),
@@ -1899,8 +1905,12 @@ impl Core {
         // note goes ahead of its next prompt instead, once per version and style (the session
         // keeps it from then on).
         if !driver.guided() && agent.guide_tag != guide_tag {
-            let note =
-                crate::guidance::note(response_style, &language, !agent.guide_tag.is_empty());
+            let note = crate::guidance::note(
+                response_style,
+                &language,
+                report_guide.as_deref(),
+                !agent.guide_tag.is_empty(),
+            );
             ctx.set_preamble(match ctx.take_preamble() {
                 Some(pre) => format!("{note}\n\n---\n\n{pre}"),
                 None => note,

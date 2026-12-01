@@ -295,6 +295,10 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the details, and [`SECURITY.md`](SE
 
 Add a user-facing entry under `## Unreleased` in [`CHANGELOG.md`](CHANGELOG.md) for anything people using the app will notice, written for them rather than as a commit subject.
 
+## Reporting problems
+
+Open an issue at [github.com/pl0xuee/kvistcode/issues](https://github.com/pl0xuee/kvistcode/issues), or use **Report a problem** in the app's Help and support menu. If you like, you can also turn on **Agents can report Kvistcode problems** (Settings → New agents, off by default). Then you can ask an agent to draft the issue for you. It leaves out anything private, shows you every word, and posts only after you say yes. [How it works and what it sends](docs/REPORTING-PROBLEMS.md).
+
 ## Support
 
 Kvistcode is free and open source. If it saves you time, you can help keep it maintained. It is entirely optional and unlocks nothing.

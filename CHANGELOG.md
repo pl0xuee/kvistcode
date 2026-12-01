@@ -5,6 +5,11 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.0.1 — 2026-12-01
+
+- Optional: let agents help report a Kvistcode problem. It is off by default; turn it on in Settings → New agents. Then tell any agent (Claude, Codex, Antigravity, Grok or a local model) that something is wrong with Kvistcode, and it drafts a GitHub issue with you. It asks before reading Kvistcode's logs, leaves out anything private (keys, names, paths, your projects and code), and shows you every word. Nothing is posted until you say yes, and you can choose to submit it yourself on GitHub instead. Issues are public; Kvistcode never sends anything on its own. Exactly what it does: docs/REPORTING-PROBLEMS.md in the repository.
+- Agents working in a git worktree can use git again in modes that limit them to the project folder (such as Antigravity's Auto mode): Kvistcode now gives them the repository's git folder as well.
+
 ## v1.0.0 — 2026-11-30
 
 A calmer, cleaner Kvistcode: conversations stay where you're reading, the whole app is restyled, and idle agents say when work they started is still running.

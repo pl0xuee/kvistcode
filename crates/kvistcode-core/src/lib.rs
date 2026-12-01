@@ -28,6 +28,7 @@ pub mod providers;
 pub mod questions;
 pub mod redact;
 pub mod registry;
+pub mod report_guide;
 pub mod sandbox;
 pub mod scripts;
 pub mod skill_prefs;

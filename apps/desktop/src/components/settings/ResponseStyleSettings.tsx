@@ -1,10 +1,15 @@
 import { toast } from "sonner";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { openExternal } from "@/lib/external";
 import { LANGUAGES } from "@/lib/languages";
 import type { ResponseStyle, Settings } from "@/lib/types";
 import { SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
+
+/** The public explanation of the problem-report option. */
+export const PROBLEM_REPORTS_DOC = "https://github.com/pl0xuee/kvistcode/blob/main/docs/REPORTING-PROBLEMS.md";
 
 /** The select's stand-in for "no language chosen" (an item can't have an empty value). */
 const MATCH = "match";
@@ -79,6 +84,36 @@ export function ResponseStyleSettings({ settings }: { settings: Settings }) {
             { value: MATCH, label: "Match what I write" },
             ...LANGUAGES.map((l) => ({ value: l, label: l })),
           ]}
+        />
+      </SettingRow>
+      <SettingRow
+        title="Agents can report Kvistcode problems"
+        description={
+          <>
+            Off by default. When on, you can ask any agent to report a problem with Kvistcode itself as a GitHub
+            issue. It asks before reading Kvistcode&rsquo;s logs, leaves out anything private (keys, names, paths,
+            your projects and code) and shows you every word first. Nothing is posted unless you say yes, and you can
+            choose to submit it yourself on GitHub instead. Issues are public. Kvistcode never sends anything on its
+            own.{" "}
+            <button
+              type="button"
+              className="text-accent underline-offset-2 hover:underline"
+              onClick={() => void openExternal(PROBLEM_REPORTS_DOC)}
+            >
+              How it works
+            </button>
+          </>
+        }
+        htmlFor="agent-problem-reports"
+      >
+        <Switch
+          id="agent-problem-reports"
+          checked={settings.agentProblemReports ?? false}
+          onCheckedChange={(v) =>
+            void saveSettingsPatch({ agentProblemReports: v }, (message) =>
+              toast.error("Couldn't save settings", { description: message }),
+            )
+          }
         />
       </SettingRow>
     </SettingGroup>

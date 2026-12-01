@@ -676,6 +676,8 @@ export interface Settings {
   responseStyle: ResponseStyle;
   /** The language agents and the voice assistant reply in; "" = follow the language you write in. */
   defaultLanguage: string;
+  /** Opt-in: agents may help report a Kvistcode problem as a GitHub issue, posted only after you approve it. */
+  agentProblemReports: boolean;
   helperDefaults: HelperDefaults;
   /** Cap on all agents' spend per local day, in USD; null = no cap. */
   dailyBudgetUsd: number | null;

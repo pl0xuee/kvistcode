@@ -1438,6 +1438,10 @@ pub struct Settings {
     /// The language agents and the voice assistant reply in: a name from `guidance::LANGUAGES`,
     /// or empty to follow whatever language the user writes in. Applied like the response style.
     pub default_language: String,
+    /// Agents may help report a problem with Kvistcode itself as a GitHub issue (off by default).
+    /// When on, they are pointed at `report_guide`; they post only after the user approves the
+    /// exact text. Applied like the response style.
+    pub agent_problem_reports: bool,
     /// Which agent a helper runs as (unset = same as the main agent).
     pub helper_defaults: HelperDefaults,
     /// Cap on what all agents together spend per local day, in USD (None = no cap).
@@ -2123,6 +2127,7 @@ impl Default for Settings {
             busy_send: BusySend::Deliver,
             response_style: ResponseStyle::Concise,
             default_language: String::new(),
+            agent_problem_reports: false,
             helper_defaults: HelperDefaults::default(),
             daily_budget_usd: None,
             agent_budget_usd: None,
@@ -2380,6 +2385,15 @@ mod voice_settings_tests {
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back.config_defaults["claude"]["model"], "opus");
         assert!(back.validate().is_ok());
+    }
+
+    #[test]
+    fn problem_reports_are_off_unless_turned_on() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.agent_problem_reports);
+        assert!(!Settings::default().agent_problem_reports);
+        let on: Settings = serde_json::from_str(r#"{"agentProblemReports":true}"#).unwrap();
+        assert!(on.agent_problem_reports);
     }
 
     #[test]

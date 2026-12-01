@@ -375,6 +375,7 @@ export function seedSettings(onboarded: boolean): Settings {
     busySend: "deliver",
     responseStyle: "concise",
     defaultLanguage: "",
+    agentProblemReports: false,
     helperDefaults: { provider: null, accountId: null, customAgentId: null, model: null },
     dailyBudgetUsd: 15,
     agentBudgetUsd: 3,
