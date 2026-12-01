@@ -124,6 +124,37 @@ pub struct StartOptions<'a> {
     pub sandbox: Option<&'a crate::sandbox::LaunchSandbox>,
 }
 
+/// Folders outside `cwd` that git needs when `cwd` is a linked worktree: the repository's
+/// git folder, which also holds the worktree's own `HEAD` and index (`worktrees/<name>`).
+/// An agent whose commands are confined to its workspace (Antigravity's Auto mode runs
+/// them in a sandbox) can't run `git status` or `git add` without it. Empty for an
+/// ordinary checkout.
+pub(crate) fn worktree_git_dirs(cwd: &Path) -> Vec<std::path::PathBuf> {
+    // A directory (an ordinary checkout) doesn't read as a string.
+    let Ok(text) = std::fs::read_to_string(cwd.join(".git")) else {
+        return Vec::new();
+    };
+    let Some(gitdir) = text
+        .lines()
+        .find_map(|l| l.strip_prefix("gitdir:"))
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+    else {
+        return Vec::new();
+    };
+    let gitdir = cwd.join(gitdir);
+    let common = match std::fs::read_to_string(gitdir.join("commondir")) {
+        Ok(c) if !c.trim().is_empty() => gitdir.join(c.trim()),
+        _ => gitdir,
+    };
+    let common = common.canonicalize().unwrap_or(common);
+    let inside = cwd.canonicalize().is_ok_and(|c| common.starts_with(c));
+    if !common.is_dir() || inside {
+        return Vec::new();
+    }
+    vec![common]
+}
+
 /// `params` with the session `_meta` attached (when there is any).
 fn with_meta(mut params: Value, meta: &Option<Value>) -> Value {
     if let Some(meta) = meta {
@@ -269,6 +300,25 @@ impl AcpDriver {
         );
         let cwd = opts.cwd.to_string_lossy().into_owned();
         let mcp = mcp_json(opts.mcp_servers, caps);
+        // A worktree's git folder lives in the main checkout: offered to agents that take
+        // extra folders, so commands confined to the workspace can still use git.
+        let extra_dirs: Vec<String> = if caps["sessionCapabilities"]
+            .get("additionalDirectories")
+            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+        {
+            worktree_git_dirs(opts.cwd)
+                .into_iter()
+                .map(|d| d.to_string_lossy().into_owned())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let with_dirs = |mut params: Value| {
+            if !extra_dirs.is_empty() {
+                params["additionalDirectories"] = json!(extra_dirs);
+            }
+            params
+        };
 
         let mut session: Option<(String, Value)> = None;
         if let Some(prev) = opts.resume {
@@ -277,7 +327,7 @@ impl AcpDriver {
                 .is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
             let can_load = caps["loadSession"].as_bool().unwrap_or(false);
             let params = with_meta(
-                json!({ "sessionId": prev, "cwd": cwd, "mcpServers": mcp }),
+                with_dirs(json!({ "sessionId": prev, "cwd": cwd, "mcpServers": mcp })),
                 &opts.session_meta,
             );
             let mut resumed = None;
@@ -315,8 +365,10 @@ impl AcpDriver {
         let (session_id, resp) = match session {
             Some(s) => s,
             None => {
-                let mut params =
-                    with_meta(json!({ "cwd": cwd, "mcpServers": mcp }), &opts.session_meta);
+                let mut params = with_meta(
+                    with_dirs(json!({ "cwd": cwd, "mcpServers": mcp })),
+                    &opts.session_meta,
+                );
                 if let Some(prompt) = system_prompt(caps, opts.guidance) {
                     params["systemPrompt"] = prompt;
                     driver
@@ -2724,5 +2776,30 @@ mod session_meta_tests {
         let with = with_meta(base.clone(), &Some(meta.clone()));
         assert_eq!(with["_meta"], meta);
         assert_eq!(with["cwd"], "/p");
+    }
+
+    #[test]
+    fn a_worktree_offers_its_repository_git_folder() {
+        let root = std::env::temp_dir().join(format!("kv-wtgit-{}", uuid::Uuid::new_v4().simple()));
+        let repo_git = root.join("repo/.git");
+        let wt_meta = repo_git.join("worktrees/wt");
+        let wt = root.join("wt");
+        std::fs::create_dir_all(&wt_meta).unwrap();
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt_meta.join("commondir"), "../..\n").unwrap();
+        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", wt_meta.display())).unwrap();
+        assert_eq!(
+            worktree_git_dirs(&wt),
+            vec![repo_git.canonicalize().unwrap()]
+        );
+        // An ordinary checkout (a .git folder) and a folder without git need nothing more.
+        assert!(worktree_git_dirs(&root.join("repo")).is_empty());
+        assert!(worktree_git_dirs(&root).is_empty());
+        // A gitdir inside the workspace itself isn't "outside".
+        let inner = root.join("inner");
+        std::fs::create_dir_all(inner.join("meta")).unwrap();
+        std::fs::write(inner.join(".git"), "gitdir: meta\n").unwrap();
+        assert!(worktree_git_dirs(&inner).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
