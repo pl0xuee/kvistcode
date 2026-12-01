@@ -7,7 +7,7 @@
     "test": "node smoke.mjs"
   },
   "dependencies": {
-    "webdriverio": "10.1.0"
+    "webdriverio": "10.2.0"
   },
   "engines": {
     "node": ">=22.19.0"
