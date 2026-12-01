@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.0.2 — 2026-12-01
 
 - New permission choice: **Full access**. The agent works with no sandbox and never asks: it can change any file your account can, run any command and use the network. Pick it per agent from the Permissions menu when you start one (it is never a default, and schedules can't use it). The agent's header shows a red "Full access" badge, and choosing another permission takes it away again. For Codex this turns its sandbox off; Claude and Grok already run this way under "Run without asking".
 - Permission choices have plain names that say what they do, the same on every agent, in Settings and on the phone: Ask first, Edit without asking, Plan only, Run without asking, Sandbox only and Full access. Each one says what the agent may do and where its limits are.
