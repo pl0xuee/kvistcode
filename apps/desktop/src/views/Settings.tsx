@@ -34,6 +34,7 @@ import { CompanionSection } from "@/components/settings/CompanionSection";
 import { InstallAllBanner } from "@/components/settings/InstallAllBanner";
 import { HelperSettings } from "@/components/settings/HelperSettings";
 import { ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
+import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/components/home/PermissionModeChip";
 import { ModelGuideSettings } from "@/components/settings/ModelGuideSettings";
 import { TokenSavingSettings } from "@/components/settings/TokenSavingSettings";
 import { RememberedChoicesRow } from "@/components/settings/RememberedChoicesRow";
@@ -1036,19 +1037,11 @@ const PERMISSION_MODES: {
   value: Settings["defaultPermissionMode"];
   label: string;
   description: string;
-}[] = [
-  {
-    value: "auto",
-    label: "Auto",
-    description:
-      "New agents start in their Auto mode: Claude decides when to ask you, Codex works freely inside its sandbox. Change it per agent from the composer.",
-  },
-  {
-    value: "ask",
-    label: "Ask before acting",
-    description: "New agents start in their default mode and ask before edits and commands.",
-  },
-];
+}[] = (["ask", "auto"] as const).map((value) => ({
+  value,
+  label: PERMISSION_LABEL[value],
+  description: `${PERMISSION_DESCRIPTION[value]} You can pick another mode when you start an agent, or change it later from the agent's Permissions menu. Full access is never a default.`,
+}));
 
 /** The global hotkey: record a shortcut, or type one. The backend refuses ones it can't register. */
 function HotkeyRow({ settings }: { settings: Settings }) {
@@ -1228,11 +1221,11 @@ function NewAgents({ settings }: { settings: Settings }) {
         <SettingGroup title="Starting">
           <SettingRow
             stack
-            title="Permission mode for new agents"
+            title="Permissions for new agents"
             description={PERMISSION_MODES.find((m) => m.value === settings.defaultPermissionMode)?.description}
           >
             <Segmented
-              aria-label="Permission mode for new agents"
+              aria-label="Permissions for new agents"
               value={settings.defaultPermissionMode}
               onChange={(v) => void save({ defaultPermissionMode: v })}
               className="w-full"

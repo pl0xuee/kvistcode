@@ -55,7 +55,10 @@ while True:
         sid = msg["params"].get("sessionId", "mock-session-1")
         send({"jsonrpc": "2.0", "id": mid, "result": {
             "sessionId": sid,
-            "modes": ({"currentModeId": "build", "availableModes": [
+            "modes": ({"currentModeId": "default", "availableModes": [
+                {"id": m, "name": m} for m in os.environ["MOCK_ACP_MODES"].split(",")]}
+                if os.environ.get("MOCK_ACP_MODES") else
+                {"currentModeId": "build", "availableModes": [
                 {"id": "build", "name": "Build"}, {"id": "plan", "name": "Plan"}]}
                 if os.environ.get("MOCK_ACP_NO_AUTO") else
                 {"currentModeId": "ask", "availableModes": [

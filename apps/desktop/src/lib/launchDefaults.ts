@@ -128,7 +128,7 @@ export function rememberLaunch(
 function launchRequest(
   t: ResolvedLaunch,
   prompt: string,
-  permissionMode: "auto" | "ask" | null,
+  permissionMode: "auto" | "ask" | "full" | null,
   worktree: boolean,
   configChoices: Record<string, string> = {},
 ): CreateAgentRequest {
@@ -162,7 +162,7 @@ export async function savedWorkChoices(provider: Provider): Promise<Record<strin
 export async function launchAgent(
   t: ResolvedLaunch,
   prompt: string,
-  permissionMode: "auto" | "ask" | null = null,
+  permissionMode: "auto" | "ask" | "full" | null = null,
   configChoices: Record<string, string> = {},
 ): Promise<Agent> {
   const agent = await api.createAgent(launchRequest(t, prompt, permissionMode, t.worktree, configChoices));
@@ -197,7 +197,7 @@ export interface LaunchBatch {
 export async function launchAgents(
   t: ResolvedLaunch,
   prompt: string,
-  permissionMode: "auto" | "ask" | null,
+  permissionMode: "auto" | "ask" | "full" | null,
   count: number,
   groupId: string | null = null,
   configChoices: Record<string, string> = {},

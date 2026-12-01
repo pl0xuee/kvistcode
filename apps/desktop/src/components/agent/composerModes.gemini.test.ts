@@ -18,8 +18,13 @@ describe("plainConfigOptions for Gemini", () => {
     };
     const [o] = plainConfigOptions({ provider: "gemini", configOptions: [mode] } as unknown as Agent);
     expect(o.options.map((c) => c.value)).toEqual(["default", "autoEdit", "yolo", "plan"]);
-    expect(o.options.map((c) => c.name)).toEqual(["Ask before changes", "Auto Edit", "Run without asking", "Plan"]);
-    expect(o.options[2].description).toBe("Auto-approves all tools (“YOLO”)");
+    expect(o.options.map((c) => c.name)).toEqual([
+      "Ask first",
+      "Edit without asking",
+      "Run without asking",
+      "Plan only",
+    ]);
+    expect(o.options[2].description).toBe("Changes files and runs commands on its own. (“YOLO”)");
   });
 });
 
@@ -38,7 +43,12 @@ describe("plainConfigOptions for Antigravity", () => {
       ],
     };
     const [o] = plainConfigOptions({ provider: "gemini", configOptions: [mode] } as unknown as Agent);
-    expect(o.options.map((c) => c.name)).toEqual(["Ask before changes", "Accept edits", "Run without asking", "Plan"]);
-    expect(o.options[2].description).toBe("“Auto”");
+    expect(o.options.map((c) => c.name)).toEqual([
+      "Ask first",
+      "Edit without asking",
+      "Run without asking",
+      "Plan only",
+    ]);
+    expect(o.options[2].description).toContain("no network. (“Auto”)");
   });
 });

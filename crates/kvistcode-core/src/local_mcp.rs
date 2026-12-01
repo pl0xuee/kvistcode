@@ -469,7 +469,7 @@ fn tool_definitions(settings: &LocalMcpSettings) -> Vec<Value> {
                     },
                     "permission_mode": {
                         "type": "string",
-                        "description": "Optional permission mode: auto or ask."
+                        "description": "Optional permission mode: auto or ask. (Full access can only be chosen by the user in Kvistcode.)"
                     }
                 },
                 "required": ["provider", "project_path", "prompt"],
@@ -1071,6 +1071,12 @@ async fn tool_spawn_agent(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    // An agent must not be able to start another with more access than the user gave it.
+    if permission_mode.as_deref() == Some("full") {
+        return Err(anyhow!(
+            "Full access can only be chosen by the user in Kvistcode; use auto or ask."
+        ));
+    }
 
     let accounts = core.accounts()?;
     let account_id = match args

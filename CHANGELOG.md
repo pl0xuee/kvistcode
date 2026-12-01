@@ -5,6 +5,11 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- New permission choice: **Full access**. The agent works with no sandbox and never asks: it can change any file your account can, run any command and use the network. Pick it per agent from the Permissions menu when you start one (it is never a default, and schedules can't use it). The agent's header shows a red "Full access" badge, and choosing another permission takes it away again. For Codex this turns its sandbox off; Claude and Grok already run this way under "Run without asking".
+- Permission choices have plain names that say what they do, the same on every agent, in Settings and on the phone: Ask first, Edit without asking, Plan only, Run without asking, Sandbox only and Full access. Each one says what the agent may do and where its limits are.
+
 ## v1.0.1 — 2026-12-01
 
 - Optional: let agents help report a Kvistcode problem. It is off by default; turn it on in Settings → New agents. Then tell any agent (Claude, Codex, Antigravity, Grok or a local model) that something is wrong with Kvistcode, and it drafts a GitHub issue with you. It asks before reading Kvistcode's logs, leaves out anything private (keys, names, paths, your projects and code), and shows you every word. Nothing is posted until you say yes, and you can choose to submit it yourself on GitHub instead. Issues are public; Kvistcode never sends anything on its own. Exactly what it does: docs/REPORTING-PROBLEMS.md in the repository.

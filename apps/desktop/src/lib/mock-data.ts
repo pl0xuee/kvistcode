@@ -584,9 +584,10 @@ export function configFor(provider: Provider, model?: string | null): ConfigOpti
         category: "mode",
         currentValue: "on-request",
         options: [
-          { value: "untrusted", name: "Untrusted", description: "Ask for anything non-trivial" },
-          { value: "on-request", name: "On request", description: "Model decides when to ask" },
-          { value: "never", name: "Full auto", description: "Never ask" },
+          { value: "on-request", name: "Run without asking", description: "Runs on its own in the project folder" },
+          { value: "untrusted", name: "Ask first", description: "Asks before anything but read-only commands" },
+          { value: "never", name: "Sandbox only", description: "Never asks; stays in the project folder" },
+          { value: "full-access", name: "Full access", description: "No sandbox and never asks" },
         ],
       },
     ];
@@ -677,9 +678,10 @@ export function configFor(provider: Provider, model?: string | null): ConfigOpti
         category: "mode",
         currentValue: "on-request",
         options: [
-          { value: "untrusted", name: "Untrusted", description: "Ask for anything non-trivial" },
-          { value: "on-request", name: "On request", description: "Model decides when to ask" },
-          { value: "never", name: "Full auto", description: "Never ask" },
+          { value: "on-request", name: "Run without asking", description: "Runs on its own in the project folder" },
+          { value: "untrusted", name: "Ask first", description: "Asks before anything but read-only commands" },
+          { value: "never", name: "Sandbox only", description: "Never asks; stays in the project folder" },
+          { value: "full-access", name: "Full access", description: "No sandbox and never asks" },
         ],
       },
     ];

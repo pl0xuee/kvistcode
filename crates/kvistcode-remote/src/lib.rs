@@ -2732,7 +2732,7 @@ struct CreateBody {
     custom_agent_id: Option<String>,
     #[serde(default)]
     model: Option<String>,
-    /// "auto" or "ask"; omitted uses the settings default.
+    /// "auto", "ask" or "full"; omitted uses the settings default.
     #[serde(default)]
     permission_mode: Option<String>,
     /// Agents started together share one; "Add agents" on the phone joins the siblings' group.

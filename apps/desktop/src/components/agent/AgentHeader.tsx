@@ -25,6 +25,7 @@ import {
   Plus,
   Pencil,
   Play,
+  ShieldAlert,
   ShieldCheck,
   SquareTerminal,
   Trash2,
@@ -79,6 +80,8 @@ import {
 } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 import { IssuesButton, IssuesMenuItems } from "../git/IssuesButton";
+import { PERMISSION_DESCRIPTION } from "../home/PermissionModeChip";
+import { isFullAccess } from "./composerModes";
 import { PrChip } from "./PrChip";
 import { ResumesAt } from "./ResumesAt";
 import { ForkedFromLine, HelperOfLine, HelpersChip, SyncChip, TileToggle } from "./HelperBits";
@@ -346,6 +349,21 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 </Chip>
               </Tooltip>
             ))}
+          {/* Always shown, at every size: this agent has no limits. */}
+          {isFullAccess(agent) && (
+            <Tooltip content={`Full access. ${PERMISSION_DESCRIPTION.full} Change it from the Permissions menu.`}>
+              {tight ? (
+                <span role="img" aria-label="Full access" className="flex h-6 w-5 items-center justify-center text-err">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                </span>
+              ) : (
+                <Chip className="border-err/40 bg-err/10 text-err">
+                  <ShieldAlert className="h-3 w-3 shrink-0" />
+                  <span className={cn(tier !== "full" && "sr-only")}>Full access</span>
+                </Chip>
+              )}
+            </Tooltip>
+          )}
           {agent.rateLimited &&
             (tight ? (
               <LimitMark agent={agent} />

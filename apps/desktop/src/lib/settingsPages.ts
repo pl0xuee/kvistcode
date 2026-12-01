@@ -134,7 +134,11 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   },
   { label: "Slack, Discord and webhooks", page: "notifications", anchor: "webhooks", keywords: ["webhook", "alerts"] },
   { label: "Sounds", page: "notifications", anchor: "sounds", keywords: ["audio", "volume", "sound pack", "custom"] },
-  { label: "Permission mode for new agents", page: "behavior", keywords: ["auto", "ask", "approvals"] },
+  {
+    label: "Permissions for new agents",
+    page: "behavior",
+    keywords: ["auto", "ask", "approvals", "full access", "yolo", "sandbox"],
+  },
   { label: "Remembered composer choices", page: "behavior", keywords: ["composer", "remember"] },
   { label: "Auto-resume interrupted agents", page: "behavior", keywords: ["crash", "reboot", "restart"] },
   { label: "Use a git worktree by default", page: "behavior", keywords: ["branch", "worktree", "folder"] },

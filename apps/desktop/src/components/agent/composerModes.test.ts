@@ -24,8 +24,8 @@ describe("plainConfigOptions", () => {
       ]),
     );
     expect(o.options.map((c) => c.value)).toEqual(["default", "plan", "bypassPermissions"]);
-    expect(o.options.map((c) => c.name)).toEqual(["Ask before changes", "Plan mode", "Run without asking"]);
-    expect(o.options[0].description).toBe("“Ask before edits”");
+    expect(o.options.map((c) => c.name)).toEqual(["Ask first", "Plan only", "Run without asking"]);
+    expect(o.options[0].description).toBe("Asks you before it changes files or runs commands. (“Ask before edits”)");
   });
 
   it("maps Codex's approval policies", () => {
@@ -38,7 +38,7 @@ describe("plainConfigOptions", () => {
         ]),
       ]),
     );
-    expect(o.options.map((c) => c.name)).toEqual(["Ask before changes", "Run without asking", "Never ask"]);
+    expect(o.options.map((c) => c.name)).toEqual(["Ask first", "Run without asking", "Sandbox only"]);
   });
 
   it("leaves other options and custom agents alone", () => {

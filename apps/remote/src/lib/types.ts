@@ -139,7 +139,7 @@ export interface CreateAgentRequest {
   configChoices?: Record<string, string>;
 }
 
-export type PermissionMode = "auto" | "ask";
+export type PermissionMode = "auto" | "ask" | "full";
 
 export type Scope = "owner" | "viewer";
 

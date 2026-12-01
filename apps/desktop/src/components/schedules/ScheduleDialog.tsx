@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
+import { PERMISSION_LABEL } from "@/lib/permissionModes";
 import { DAY_LONG, DAY_SHORT, nextRun, normalizeDays, runsOn, untilLabel, whenLabel, WEEKDAYS } from "@/lib/schedules";
 import type { Account, Provider, Schedule } from "@/lib/types";
 import { basename, cn, errorMessage, prettyPath } from "@/lib/utils";
@@ -435,9 +436,9 @@ function ScheduleForm({
               value={draft.permissionMode ?? "default"}
               onChange={(v) => set("permissionMode", v === "default" ? null : v)}
               options={[
-                { value: "default", label: `Default (${defaultMode === "auto" ? "Auto" : "Ask"})` },
-                { value: "auto", label: "Auto" },
-                { value: "ask", label: "Ask" },
+                { value: "default", label: `Default (${PERMISSION_LABEL[defaultMode === "auto" ? "auto" : "ask"]})` },
+                { value: "ask", label: PERMISSION_LABEL.ask },
+                { value: "auto", label: PERMISSION_LABEL.auto },
               ]}
             />
           </div>

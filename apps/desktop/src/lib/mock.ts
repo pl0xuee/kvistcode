@@ -1658,6 +1658,15 @@ export const mockApi: KvistcodeApi = {
       pendingPermissions: 0,
       // Like the real backend: the remembered defaults, then what this launch asked for (a kind of work).
       configOptions: configFor(req.provider, req.model).map((o) => {
+        // Like the core: the launch's permission mode picks the provider's own choice.
+        if (o.id === "approval") {
+          const mode = req.permissionMode ?? db.settings.defaultPermissionMode;
+          return { ...o, currentValue: mode === "full" ? "full-access" : mode === "ask" ? "untrusted" : "on-request" };
+        }
+        if (o.id === "mode" && req.provider === "claude") {
+          const mode = req.permissionMode ?? db.settings.defaultPermissionMode;
+          return { ...o, currentValue: mode === "ask" ? "default" : "bypassPermissions" };
+        }
         if (req.provider !== "claude") return o;
         const asked = { ...configDefaultsDb[configDefaultsKey(req.provider, null)], ...req.configChoices }[o.id];
         return asked && (o.id === "model" || o.id === "effort") && o.options.some((c) => c.value === asked)
@@ -2099,7 +2108,17 @@ export const mockApi: KvistcodeApi = {
     const opt = a.configOptions.find((o) => o.id === optionId);
     const configChoices =
       opt && isRememberableOption(opt) ? { ...a.configChoices, [optionId]: value } : a.configChoices;
-    patchAgent(agentId, { configOptions, configChoices });
+    // Like the core: Codex's Full access choice makes the agent a full-access one; another
+    // permission choice drops it (Plan leaves it).
+    const permissionMode =
+      opt?.category === "mode" && (a.provider === "codex" || a.provider === "local") && value !== "plan"
+        ? value === "full-access"
+          ? "full"
+          : a.permissionMode === "full"
+            ? "auto"
+            : a.permissionMode
+        : a.permissionMode;
+    patchAgent(agentId, { configOptions, configChoices, permissionMode });
     if (opt && isRememberableOption(opt) && a.provider !== "local") {
       const key = configDefaultsKey(a.provider, a.customAgentId);
       configDefaultsDb[key] = { ...configDefaultsDb[key], [optionId]: value };

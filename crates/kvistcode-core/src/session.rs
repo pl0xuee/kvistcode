@@ -341,10 +341,13 @@ impl AgentCtx {
             return false;
         };
         match a.provider {
-            Provider::Gemini => a
-                .config_options
-                .iter()
-                .any(|o| o.id == "mode" && matches!(o.current_value.as_str(), "auto" | "yolo")),
+            // Its own auto/yolo, or Full access (its accept-edits mode, which has no sandbox).
+            Provider::Gemini => a.config_options.iter().any(|o| {
+                o.id == "mode"
+                    && (matches!(o.current_value.as_str(), "auto" | "yolo")
+                        || (crate::manager::full_access(&a)
+                            && crate::manager::is_gemini_edit_mode(&o.current_value)))
+            }),
             // These CLIs have no mode of their own for this (or only an optional "auto"), so
             // Kvistcode answers for the user. Leaving a native "auto" mode means they want asking.
             Provider::Opencode | Provider::Cursor | Provider::Custom => {

@@ -74,11 +74,14 @@ export function DropdownMenuCheckItem({
   checked,
   onSelect,
   description,
+  wrap = false,
 }: {
   children: ReactNode;
   checked: boolean;
   onSelect: () => void;
   description?: string | null;
+  /** Show the whole description (short ones that must be read in full, like permission limits). */
+  wrap?: boolean;
 }) {
   return (
     <DM.Item onSelect={onSelect} className={cn(itemClass, "h-auto min-h-8 py-1.5")}>
@@ -87,7 +90,7 @@ export function DropdownMenuCheckItem({
         <span>{children}</span>
         {description && (
           // Some descriptions run to a paragraph (sub-agent instructions); keep the menu short.
-          <span title={description} className="line-clamp-2 max-w-72 text-meta text-steel">
+          <span title={description} className={cn("max-w-72 text-meta text-steel", !wrap && "line-clamp-2")}>
             {description}
           </span>
         )}

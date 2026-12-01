@@ -1,10 +1,12 @@
-import { ShieldCheck, Zap } from "lucide-react";
+import { ChevronDown, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/store/app";
+import { PERMISSION_DESCRIPTION, PERMISSION_LABEL, type PermissionMode } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
+import { DropdownMenu, DropdownMenuCheckItem, DropdownMenuContent, DropdownMenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
 
-export type PermissionMode = "auto" | "ask";
+export { PERMISSION_DESCRIPTION, PERMISSION_LABEL, type PermissionMode };
 
 /**
  * Per-launch permission mode, starting from settings.defaultPermissionMode each time the
@@ -16,13 +18,10 @@ export function usePermissionMode(): [PermissionMode, (m: PermissionMode) => voi
   return [override ?? fallback, setOverride];
 }
 
-/** Plain names for the two modes, shared by the home chip and the New agent dialog. */
-export const PERMISSION_LABEL: Record<PermissionMode, string> = {
-  ask: "Ask before changes",
-  auto: "Run without asking",
-};
+const ORDER: PermissionMode[] = ["ask", "auto", "full"];
+const ICON = { ask: ShieldCheck, auto: Zap, full: ShieldAlert } as const;
 
-/** "Ask before changes / Run without asking" toggle for the launch about to happen. `compact` is just the icon. */
+/** The mode for the launch about to happen, picked from a short menu. `compact` is just the icon. */
 export function PermissionModeChip({
   value,
   onChange,
@@ -34,39 +33,55 @@ export function PermissionModeChip({
   className?: string;
   compact?: boolean;
 }) {
-  const auto = value === "auto";
-  const isDefault = useApp((s) => (s.settings?.defaultPermissionMode ?? "ask") === value);
+  const Icon = ICON[value];
   return (
-    <Tooltip
-      content={
-        <span className="block max-w-[260px] leading-snug">
-          <span className="font-medium">{PERMISSION_LABEL[value]}.</span>{" "}
-          {auto
-            ? "Auto means this agent edits files and runs commands without asking you first."
-            : "This agent asks you before it edits files or runs commands."}{" "}
-          Click to switch for this launch{isDefault ? " (this is your default)" : ""}. The default lives in Settings →
-          Behavior.
-        </span>
-      }
-    >
-      <button
-        type="button"
-        role="switch"
-        aria-checked={auto}
-        aria-label={`${PERMISSION_LABEL[value]}. Click to switch.`}
-        onClick={() => onChange(auto ? "ask" : "auto")}
-        className={cn(
-          "inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-full border text-meta font-medium transition-colors",
-          compact ? "w-7" : "px-2",
-          auto
-            ? "border-accent/35 bg-accent/10 text-accent hover:bg-accent/15"
-            : "border-line-strong bg-raised text-muted hover:text-fg",
-          className,
-        )}
+    <DropdownMenu>
+      <Tooltip
+        content={
+          <span className="block max-w-[260px] leading-snug">
+            <span className="font-medium">{PERMISSION_LABEL[value]}.</span> {PERMISSION_DESCRIPTION[value]} Click to
+            change for this launch; the default is in Settings → New agents.
+          </span>
+        }
       >
-        {auto ? <Zap className="h-3 w-3" /> : <ShieldCheck className="h-3 w-3" />}
-        {!compact && PERMISSION_LABEL[value]}
-      </button>
-    </Tooltip>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Permissions: ${PERMISSION_LABEL[value]}. Click to change.`}
+            className={cn(
+              "inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-full border text-meta font-medium transition-colors",
+              compact ? "w-7" : "px-2",
+              value === "full"
+                ? "border-err/40 bg-err/10 text-err hover:bg-err/15"
+                : value === "auto"
+                  ? "border-accent/35 bg-accent/10 text-accent hover:bg-accent/15"
+                  : "border-line-strong bg-raised text-muted hover:text-fg",
+              className,
+            )}
+          >
+            <Icon className="h-3 w-3" />
+            {!compact && (
+              <>
+                {PERMISSION_LABEL[value]}
+                <ChevronDown className="h-3 w-3 opacity-70" />
+              </>
+            )}
+          </button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent className="w-80">
+        {ORDER.map((m) => (
+          <DropdownMenuCheckItem
+            key={m}
+            checked={m === value}
+            onSelect={() => onChange(m)}
+            description={PERMISSION_DESCRIPTION[m]}
+            wrap
+          >
+            <span className={cn(m === "full" && "text-err")}>{PERMISSION_LABEL[m]}</span>
+          </DropdownMenuCheckItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

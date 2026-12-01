@@ -4,6 +4,7 @@ import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
 import type { Agent, ConfigOption } from "@/lib/types";
 import { isRememberableOption } from "@/lib/configMemory";
+import { isPermissionOption } from "@/lib/permissionModes";
 import { formatTokens } from "@/lib/format";
 import { choiceHint, isEffortOption, isModelOption, menuNote, switchNeedsNote } from "@/lib/modelGuide";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,10 @@ export function ConfigSelect({
   const current = option.options.find((o) => o.value === option.currentValue);
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const remembered = agent.provider !== "local" && isRememberableOption(option);
-  const warn = option.currentValue === "bypassPermissions" || option.currentValue === "never";
+  const warn =
+    option.currentValue === "bypassPermissions" ||
+    option.currentValue === "never" ||
+    option.currentValue === "full-access";
   const [pick, switchDialog] = useOptionPicker(agent);
   const note = menuNote(agent, option);
   const toggle = onOff(option);
@@ -164,6 +168,7 @@ function OptionItems({
           key={o.value}
           checked={o.value === option.currentValue}
           description={o.description || choiceHint(agent, option, o.value)}
+          wrap={isPermissionOption(option)}
           onSelect={() => pick(option, o.value)}
         >
           {o.name}

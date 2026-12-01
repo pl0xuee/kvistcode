@@ -14,6 +14,7 @@ import {
 import { memo } from "react";
 import { relativeTimeLong } from "@/lib/format";
 import { useIdentity } from "@/hooks/useIdentity";
+import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/lib/permissionModes";
 import { nextRun, scheduleSummary, untilLabel, whenLabel } from "@/lib/schedules";
 import type { Account, Agent, Schedule } from "@/lib/types";
 import { basename, cn, prettyPath } from "@/lib/utils";
@@ -116,8 +117,8 @@ export const ScheduleRow = memo(function ScheduleRow({
                 <Tooltip
                   content={
                     schedule.permissionMode === "auto"
-                      ? "Runs start in Auto: agents edit and run commands without asking"
-                      : "Runs start in Ask: agents ask before editing or running commands"
+                      ? `Runs start in ${PERMISSION_LABEL.auto}: ${PERMISSION_DESCRIPTION.auto}`
+                      : `Runs start in ${PERMISSION_LABEL.ask}: ${PERMISSION_DESCRIPTION.ask}`
                   }
                 >
                   <span className="flex items-center gap-1 text-meta text-steel">
@@ -126,7 +127,7 @@ export const ScheduleRow = memo(function ScheduleRow({
                     ) : (
                       <ShieldCheck className="h-3.5 w-3.5" />
                     )}
-                    {schedule.permissionMode === "auto" ? "Auto" : "Ask"}
+                    {PERMISSION_LABEL[schedule.permissionMode === "auto" ? "auto" : "ask"]}
                   </span>
                 </Tooltip>
               )}

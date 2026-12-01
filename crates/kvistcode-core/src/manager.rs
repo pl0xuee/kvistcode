@@ -1814,10 +1814,16 @@ impl Core {
                     label: &label,
                     children_file: Some(&children_file),
                     resume,
-                    // Codex's "Auto" is on-request (works in its sandbox, asks to go
-                    // beyond); "ask first" is untrusted (asks before anything not
-                    // known to be safe). A resumed thread keeps its own policy.
-                    approval_policy: if auto_mode { "on-request" } else { "untrusted" },
+                    // "Run without asking" is on-request (works in its sandbox; Kvistcode
+                    // approves going beyond); "Ask first" is untrusted (asks before anything
+                    // not known to be safe); "Full access" drops the sandbox (Codex's --yolo).
+                    approval_policy: if full_access(&agent) {
+                        crate::codex::FULL_ACCESS
+                    } else if auto_mode {
+                        "on-request"
+                    } else {
+                        "untrusted"
+                    },
                     attachments_dir: &attachments_dir,
                     version: VERSION,
                     mcp_servers: &mcp_servers,
@@ -2125,11 +2131,38 @@ impl Core {
         Ok(s.config_defaults)
     }
 
-    /// Whether the agent was started with "Run without asking".
+    /// Whether the agent was started with "Run without asking" (or "Full access").
     pub(crate) fn runs_without_asking(&self, agent: &Agent) -> bool {
         match agent.permission_mode.as_deref() {
-            Some(mode) => mode == "auto",
+            Some(mode) => mode == "auto" || mode == "full",
             None => self.inner.settings.lock().default_permission_mode == "auto",
+        }
+    }
+
+    /// Keeps "Full access" in step with the mode menu: picking Codex's Full access makes the
+    /// agent a full-access one; picking any other mode drops it (so a restart doesn't bring
+    /// it back). Plan mode leaves it, since leaving the plan returns to where it was.
+    fn note_mode_choice(&self, agent_id: &str, option_id: &str, value: &str) {
+        let Ok(agent) = self.agent(agent_id) else {
+            return;
+        };
+        let is_mode = agent.config_options.iter().any(|o| {
+            o.id == option_id && (o.id == "mode" || o.category.as_deref() == Some("mode"))
+        });
+        if !is_mode || value.eq_ignore_ascii_case("plan") {
+            return;
+        }
+        let full = match agent.provider {
+            Provider::Codex | Provider::Local => value == crate::codex::FULL_ACCESS,
+            // Antigravity's full access is its accept-edits mode, picked while full.
+            Provider::Gemini => full_access(&agent) && is_gemini_edit_mode(value),
+            // Claude and Grok have no separate full mode: their own choice is kept as is.
+            _ => return,
+        };
+        if full != full_access(&agent) {
+            let _ = self.update_agent(agent_id, |a| {
+                a.permission_mode = Some(if full { "full" } else { "auto" }.to_string());
+            });
         }
     }
 
@@ -2138,9 +2171,16 @@ impl Core {
         let Ok(agent) = self.agent(agent_id) else {
             return;
         };
+        // Antigravity's own "auto" runs commands in its sandbox (project folder only, no
+        // network). Full access uses its accept-edits mode instead, which has no sandbox, and
+        // Kvistcode approves the commands it asks about (`answers_permissions_itself`).
+        let gemini_full = agent.provider == Provider::Gemini && full_access(&agent);
         let Some((option_id, value)) = agent.config_options.iter().find_map(|o| {
             let is_mode = o.id == "mode" || o.category.as_deref() == Some("mode");
             let auto = o.options.iter().find(|c| {
+                if gemini_full {
+                    return is_gemini_edit_mode(&c.value);
+                }
                 c.value.eq_ignore_ascii_case("auto")
                     || c.name.eq_ignore_ascii_case("auto")
                     // Gemini has no "auto": "yolo" is its run-without-asking mode.
@@ -2274,7 +2314,7 @@ impl Core {
         self.prepare_attachments(&mut req.attachments)?;
         let permission_mode = match req.permission_mode.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(m @ ("auto" | "ask")) => Some(m.to_string()),
+            Some(m @ ("auto" | "ask" | "full")) => Some(m.to_string()),
             Some(other) => bail!("Unknown permission mode \u{201c}{other}\u{201d}"),
         };
         req.project_path = providers::expand_home(&req.project_path)
@@ -3541,6 +3581,7 @@ impl Core {
         .await
         .map_err(|_| anyhow!("The agent didn't respond to the setting change"))??;
         self.remember_choice(agent_id, option_id, value);
+        self.note_mode_choice(agent_id, option_id, value);
         // A local agent remembers its model, so a restart keeps using it.
         if option_id == "model" {
             let _ = self.update_agent(agent_id, |a| {
@@ -4640,6 +4681,20 @@ fn helper_settings_differ(a: &Settings, b: &Settings) -> bool {
     ) != (
         &b.token_saver.subagent_model,
         &b.token_saver.subagent_effort,
+    )
+}
+
+/// The agent was started with "Full access" (or switched to it): no sandbox, never asks.
+pub(crate) fn full_access(agent: &Agent) -> bool {
+    agent.permission_mode.as_deref() == Some("full")
+}
+
+/// Antigravity's "edit without asking" mode (named `accept-edits`, `acceptEdits` or `autoEdit`
+/// depending on the version).
+pub(crate) fn is_gemini_edit_mode(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().replace(['-', '_'], "").as_str(),
+        "acceptedits" | "autoedit"
     )
 }
 

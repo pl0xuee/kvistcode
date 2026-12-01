@@ -130,7 +130,10 @@ pub struct CodexDriver {
     /// Items from a sub-agent thread we didn't know yet: thread id → item ids,
     /// re-parented once the collaborator call naming that thread shows up.
     orphans: Mutex<HashMap<String, Vec<String>>>,
+    /// The Approvals choice: one of `APPROVAL_CHOICES` (Codex's own policy, or `FULL_ACCESS`).
     approval_policy: Mutex<String>,
+    /// The thread runs without Codex's sandbox (`FULL_ACCESS`); a change is sent with the next turn.
+    full_sandbox: std::sync::atomic::AtomicBool,
     /// Skill name → path, from `skills/list`; typing `/name` in the composer runs it.
     skills: Mutex<HashMap<String, String>>,
     attachments_dir: std::path::PathBuf,
@@ -154,8 +157,8 @@ pub struct StartOptions<'a> {
     pub label: &'a str,
     pub children_file: Option<&'a Path>,
     pub resume: Option<&'a str>,
-    /// Approval policy for a new thread ("on-request" = Auto, "untrusted" = ask
-    /// first). A resumed thread keeps its own.
+    /// The Approvals choice to start with ("on-request" = run without asking, "untrusted" =
+    /// ask first, `FULL_ACCESS` = no sandbox and never ask).
     pub approval_policy: &'a str,
     /// Where image attachments are written for Codex to read.
     pub attachments_dir: &'a Path,
@@ -170,21 +173,48 @@ pub struct StartOptions<'a> {
     pub sandbox: Option<&'a crate::sandbox::LaunchSandbox>,
 }
 
-const APPROVAL_CHOICES: [(&str, &str, &str); 3] = [
+/// Kvistcode's "Full access" Approvals choice: Codex's own `--yolo` (approval policy `never`
+/// and no sandbox), so commands get the network and the whole user account.
+pub const FULL_ACCESS: &str = "full-access";
+
+/// What Codex is sent for an Approvals choice.
+fn wire_policy(choice: &str) -> &str {
+    if choice == FULL_ACCESS {
+        "never"
+    } else {
+        choice
+    }
+}
+
+/// The thread sandbox for an Approvals choice.
+fn thread_sandbox(choice: &str) -> &'static str {
+    if choice == FULL_ACCESS {
+        "danger-full-access"
+    } else {
+        "workspace-write"
+    }
+}
+
+const APPROVAL_CHOICES: [(&str, &str, &str); 4] = [
     (
         "on-request",
-        "Auto",
-        "Runs without asking; Kvistcode approves anything beyond the workspace sandbox",
+        "Run without asking",
+        "Changes files and runs commands on its own in the project folder; Kvistcode approves anything that needs more",
     ),
     (
         "untrusted",
-        "Ask for most actions",
-        "Only trusted read-only commands run without asking",
+        "Ask first",
+        "Asks before anything except simple read-only commands",
     ),
     (
         "never",
-        "Never ask",
-        "Runs everything inside the sandbox without asking",
+        "Sandbox only",
+        "Never asks; anything that needs more than the project folder just fails",
+    ),
+    (
+        FULL_ACCESS,
+        "Full access",
+        "No sandbox and never asks: commands can use the network and anything your user account can reach",
     ),
 ];
 
@@ -267,8 +297,8 @@ impl CodexDriver {
                         "threadId": prev,
                         "cwd": cwd,
                         "excludeTurns": true,
-                        "approvalPolicy": opts.approval_policy,
-                        "sandbox": "workspace-write",
+                        "approvalPolicy": wire_policy(opts.approval_policy),
+                        "sandbox": thread_sandbox(opts.approval_policy),
                         "config": codex_config(opts.mcp_servers)
                     }),
                     Some(Duration::from_secs(120)),
@@ -293,8 +323,8 @@ impl CodexDriver {
                     "thread/start",
                     json!({
                         "cwd": cwd,
-                        "approvalPolicy": opts.approval_policy,
-                        "sandbox": "workspace-write",
+                        "approvalPolicy": wire_policy(opts.approval_policy),
+                        "sandbox": thread_sandbox(opts.approval_policy),
                         "serviceName": "kvistcode",
                         "developerInstructions": opts.guidance,
                         "config": codex_config(opts.mcp_servers)
@@ -321,12 +351,15 @@ impl CodexDriver {
             perms: Mutex::default(),
             questions: Mutex::default(),
             orphans: Mutex::default(),
-            approval_policy: Mutex::new(
+            approval_policy: Mutex::new(if opts.approval_policy == FULL_ACCESS {
+                FULL_ACCESS.to_string()
+            } else {
                 resp["approvalPolicy"]
                     .as_str()
                     .unwrap_or(opts.approval_policy)
-                    .to_string(),
-            ),
+                    .to_string()
+            }),
+            full_sandbox: std::sync::atomic::AtomicBool::new(opts.approval_policy == FULL_ACCESS),
             skills: Mutex::default(),
             attachments_dir: opts.attachments_dir.to_path_buf(),
             model: Mutex::new(resp["model"].as_str().map(str::to_string)),
@@ -569,11 +602,25 @@ impl CodexDriver {
                 json!({ "type": "skill", "name": s.name, "path": s.path }),
             );
         }
+        let choice = self.approval_policy.lock().clone();
         let mut params = json!({
             "threadId": self.thread_id,
             "input": input,
-            "approvalPolicy": self.approval_policy.lock().clone(),
+            "approvalPolicy": wire_policy(&choice),
         });
+        // Switching into or out of Full access changes the thread's sandbox from this turn on.
+        let full = choice == FULL_ACCESS;
+        if self
+            .full_sandbox
+            .swap(full, std::sync::atomic::Ordering::SeqCst)
+            != full
+        {
+            params["sandboxPolicy"] = if full {
+                json!({ "type": "dangerFullAccess" })
+            } else {
+                json!({ "type": "workspaceWrite" })
+            };
+        }
         if let Some(m) = self.model.lock().clone() {
             params["model"] = json!(m);
         }
@@ -804,7 +851,12 @@ impl CodexDriver {
         match option_id {
             "model" => *self.model.lock() = Some(value.to_string()),
             "effort" => *self.effort.lock() = Some(value.to_string()),
-            "approval" => *self.approval_policy.lock() = value.to_string(),
+            "approval" => {
+                if !APPROVAL_CHOICES.iter().any(|(v, ..)| *v == value) {
+                    return Err(anyhow!("Unknown Codex approval choice {value}"));
+                }
+                *self.approval_policy.lock() = value.to_string();
+            }
             other => return Err(anyhow!("Unknown Codex setting {other}")),
         }
         // Codex applies these per turn (they're sent with the next turn/start).
@@ -1585,7 +1637,10 @@ impl CodexDriver {
         }
         // "Run without asking" (on-request): Kvistcode allows it for the user, like
         // Claude's bypass mode, so nothing waits on a click.
-        if *self.approval_policy.lock() == "on-request" {
+        if matches!(
+            self.approval_policy.lock().as_str(),
+            "on-request" | FULL_ACCESS
+        ) {
             if let Some(allow) = crate::session::auto_allow_option(&options) {
                 return RequestReply::Now(kind.response(&allow));
             }

@@ -1136,8 +1136,8 @@ export interface CreateAgentRequest {
   groupId: string | null;
   customAgentId: string | null;
   attachments: Attachment[];
-  /** null = settings.defaultPermissionMode. */
-  permissionMode?: "auto" | "ask" | null;
+  /** null = settings.defaultPermissionMode. "full" = no sandbox, never asks (only ever picked per launch). */
+  permissionMode?: "auto" | "ask" | "full" | null;
   /** Claude only: the model and effort to start on (a "kind of work" pick), over the remembered defaults. */
   configChoices?: Record<string, string>;
 }

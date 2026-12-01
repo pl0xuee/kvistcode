@@ -17,6 +17,7 @@ import { storage } from "@/lib/storage";
 import { goBack, navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
 import type { Attachment } from "@/lib/types";
+import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@shared/permissionModes";
 import { EmptyState, ErrorState } from "./States";
 import { hw } from "@/lib/host";
 
@@ -255,15 +256,17 @@ export function NewAgent() {
         )}
 
         {form.permissionMode && (
-          <Section title="Approvals">
+          <Section title="Permissions">
             <Segmented
-              label="Approvals"
+              label="Permissions"
               value={form.permissionMode}
               onChange={(permissionMode) => update({ permissionMode })}
-              options={[
-                { value: "auto", label: "Auto", hint: "Routine edits and commands run without asking" },
-                { value: "ask", label: "Ask first", hint: "The agent asks before it changes anything" },
-              ]}
+              options={(["ask", "auto", "full"] as const).map((m) => ({
+                value: m,
+                label: PERMISSION_LABEL[m],
+                hint: PERMISSION_DESCRIPTION[m],
+                danger: m === "full",
+              }))}
             />
           </Section>
         )}
@@ -521,7 +524,7 @@ function Segmented<V extends string>({
   label: string;
   value: V;
   onChange: (v: V) => void;
-  options: { value: V; label: string; hint: string }[];
+  options: { value: V; label: string; hint: string; danger?: boolean }[];
 }) {
   const current = options.find((o) => o.value === value);
   return (
@@ -539,6 +542,7 @@ function Segmented<V extends string>({
               className={cn(
                 "press h-11 rounded-xl text-[14.5px] font-medium",
                 selected ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
+                selected && o.danger && "bg-err/10 text-err",
               )}
             >
               {o.label}
@@ -546,7 +550,7 @@ function Segmented<V extends string>({
           );
         })}
       </div>
-      {current && <p className="mt-1.5 px-1 text-[12.5px] leading-snug text-steel">{current.hint}</p>}
+      {current && <p className={cn("mt-1.5 px-1 text-[12.5px] leading-snug", current.danger ? "text-err" : "text-steel")}>{current.hint}</p>}
     </div>
   );
 }

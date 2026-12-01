@@ -332,7 +332,8 @@ pub struct Agent {
     /// until the user sends one of them or a new message.
     #[serde(default)]
     pub queue_paused: bool,
-    /// How this agent's sessions start: "auto" or "ask" (None = the settings default).
+    /// How this agent's sessions start: "auto", "ask" or "full" (no sandbox, never asks; never a
+    /// default, only chosen per agent). None = the settings default.
     #[serde(default)]
     pub permission_mode: Option<String>,
     /// When the user last marked this agent "done" in triage; attention from
@@ -2167,7 +2168,7 @@ pub struct CreateAgentRequest {
     pub group_id: Option<String>,
     #[serde(default)]
     pub custom_agent_id: Option<String>,
-    /// "auto" or "ask" for this agent; None uses `Settings::default_permission_mode`.
+    /// "auto", "ask" or "full" for this agent; None uses `Settings::default_permission_mode`.
     #[serde(default)]
     pub permission_mode: Option<String>,
     #[serde(default)]

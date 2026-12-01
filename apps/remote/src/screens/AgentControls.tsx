@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn";
 import { confirmAction } from "@/lib/confirm";
 import { navigate } from "@/lib/router";
 import { choiceName, onOff, visibleOptions } from "@/lib/config";
+import { plainConfigOptions } from "@shared/permissionModes";
 import { cancelTurn, resumeAgent, setArchived, setConfigOption, stopAgent, switchAccount } from "@/lib/controller";
 import { isBusy, isResumable, safeColor } from "@/lib/meta";
 import { choiceHint, optionNote, switchNeedsNote } from "@/lib/modelGuide";
@@ -60,7 +61,7 @@ export const SettingsChips = memo(function SettingsChips({
   /** In the message box's bottom row, as on the desktop app (headless server's wide layout). */
   inline?: boolean;
 }) {
-  const options = visibleOptions(agent.configOptions);
+  const options = visibleOptions(plainConfigOptions(agent));
   const busy = useStore((s) => s.busy);
   const shown = options.length > 0;
   const { ref, edges } = useScrollEdges(shown && !inline);
@@ -152,7 +153,7 @@ export const SettingsChips = memo(function SettingsChips({
 
 /** Pick a value for one session option. */
 export function OptionSheet({ agent, optionId, onClose }: { agent: Agent; optionId: string | null; onClose: () => void }) {
-  const option = (agent.configOptions ?? []).find((o) => o.id === optionId) ?? null;
+  const option = plainConfigOptions(agent).find((o) => o.id === optionId) ?? null;
   const [shown, setShown] = useState<ConfigOption | null>(option);
   if (option && option !== shown) setShown(option);
   const o = option ?? shown;
@@ -278,7 +279,7 @@ export function AgentActions({
 }) {
   const accounts = useStore((s) => s.accounts);
   const busy = useStore((s) => s.busy);
-  const options = visibleOptions(agent.configOptions);
+  const options = visibleOptions(plainConfigOptions(agent));
   const canSwitch = switchableAccounts(agent, accounts).length > 1;
   const running = agent.running && agent.status !== "stopped";
   const working = isBusy(agent.status);
