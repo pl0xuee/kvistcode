@@ -51,19 +51,14 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     // macOS menu bar icons are template images (black + alpha, tinted by the OS);
     // elsewhere use the ice-blue mark, which reads on both light and dark panels.
     #[cfg(target_os = "macos")]
-    let (icon, template) = (
-        Image::from_bytes(include_bytes!("../icons/tray-template-64.png"))?,
-        true,
-    );
+    let tray = TrayIconBuilder::with_id(TRAY_ID).icon_templated(Image::from_bytes(
+        include_bytes!("../icons/tray-template-64.png"),
+    )?);
     #[cfg(not(target_os = "macos"))]
-    let (icon, template) = (
-        Image::from_bytes(include_bytes!("../icons/tray-64.png"))?,
-        false,
-    );
-
     let tray = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .icon_as_template(template)
+        .icon(Image::from_bytes(include_bytes!("../icons/tray-64.png"))?);
+
+    let tray = tray
         .tooltip("Kvistcode")
         .menu(&menu)
         .show_menu_on_left_click(false)
