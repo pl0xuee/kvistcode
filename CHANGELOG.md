@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.0.3 — 2026-12-02
 
 - Talk to Kvistcode: pick the voice model in Settings → Voice. **Cheaper (default)** costs about a third as much and handles everyday requests well; **Best quality** is OpenAI's strongest voice model, better with names and numbers, noisy rooms and multi-step requests. OpenAI retired the old model, so if you used it you are moved to Best quality, which costs the same. The cost estimate now uses the prices of the model you picked.
 - Talk to Kvistcode fixes: muting or asking something while it connects is no longer ignored; it no longer gets stuck when OpenAI refuses a reply; turning it off in Settings, switching its account or deleting that account ends a running session; confirmation cards can be answered while a diff review is open, and opening another screen by voice closes the review; it agrees with the sidebar on which agents need you; it understands "Antigravity" and the Mission Control Board, and knows the settings by the names you see; agent numbers it already gave you no longer change under it.
