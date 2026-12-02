@@ -303,23 +303,21 @@ pub fn disk_free(path: &Path) -> Option<u64> {
     }
     #[cfg(windows)]
     {
-        let drive = p.to_string_lossy().chars().next()?;
-        if !drive.is_ascii_alphabetic() {
-            return None;
-        }
-        run(
-            "powershell",
-            &[
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &format!("(Get-PSDrive -Name '{drive}').Free"),
-            ],
-            Duration::from_secs(8),
-        )?
-        .trim()
-        .parse()
-        .ok()
+        // Asked of Windows directly: starting PowerShell for this could take longer than its
+        // timeout on a busy machine, and then no free space was shown.
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut free: u64 = 0;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
     }
 }
 
