@@ -92,6 +92,10 @@ export function ReviewSheet() {
           onEscapeKeyDown={(e) => {
             if (document.activeElement?.closest("[data-comment-editor]")) e.preventDefault();
           }}
+          // Answering the voice assistant's confirmation card doesn't close the review.
+          onInteractOutside={(e) => {
+            if (e.target instanceof Element && e.target.closest("[data-voice-panel]")) e.preventDefault();
+          }}
           className="anim-sheet fixed inset-y-2 right-2 z-50 flex w-[min(1180px,calc(100vw-72px))] flex-col max-[900px]:left-2 max-[900px]:w-auto overflow-hidden rounded-2xl border border-line-strong bg-panel shadow-[0_24px_80px_-12px_rgba(0,0,0,0.7)] edge-strong focus:outline-none"
         >
           {agent && <ReviewBody key={agent.id} agent={agent} onClose={() => setReviewAgent(null)} />}

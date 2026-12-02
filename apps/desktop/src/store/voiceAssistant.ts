@@ -31,6 +31,9 @@ const SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
 
 export function applyNavigation(view: string, agentId: string | null, section: string | null = null) {
   const ui = useUi.getState();
+  // The diff review is a sheet over everything: going anywhere else closes it, or it would hide where
+  // the assistant just went.
+  if (view !== "review" && ui.reviewAgentId) ui.setReviewAgent(null);
   if (view === "mission_control") {
     if (section === "needs" || section === "all" || section === "board") ui.openMission(section as MissionTab);
     else ui.setView("mission");

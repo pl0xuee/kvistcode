@@ -1458,3 +1458,290 @@ fn a_spoken_request_is_tidied_and_kept_short() {
         super::MAX_REQUEST_CHARS
     );
 }
+
+fn saw_state(events: &Events, want: VaState) -> bool {
+    events
+        .0
+        .lock()
+        .iter()
+        .any(|e| matches!(e, VaEvent::State { state, .. } if *state == want))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn muting_while_connecting_pauses_instead_of_being_ignored() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/", listener.local_addr().unwrap());
+    let devices = NullAudio::new();
+    let (opens, releases) = (devices.opens.clone(), devices.releases.clone());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let live = Arc::new(AtomicUsize::new(0));
+    let (acc, lv) = (accepted.clone(), live.clone());
+    let server = tokio::spawn(async move {
+        // The first handshake never completes: OpenAI is slow to answer.
+        let (_stalled, _) = listener.accept().await.unwrap();
+        acc.store(1, Ordering::SeqCst);
+        let (s, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "session.update");
+        send(&mut ws, json!({"type":"session.created"})).await;
+        lv.store(1, Ordering::SeqCst);
+        until_closed(&mut ws).await;
+    });
+    let sink = Arc::new(Events::default());
+    let (ctl_tx, ctl_rx) = unbounded_channel();
+    let events = sink.clone();
+    let rel = releases.clone();
+    let driver = tokio::spawn(async move {
+        wait_for(|| accepted.load(Ordering::SeqCst) == 1).await;
+        let _ = ctl_tx.send(Control::Pause);
+        wait_for(|| saw_state(&events, VaState::Paused)).await;
+        // Paused means the microphone is released, as with a pause mid-conversation.
+        assert_eq!(rel.load(Ordering::SeqCst), 1);
+        let _ = ctl_tx.send(Control::Resume);
+        wait_for(|| live.load(Ordering::SeqCst) == 1).await;
+        let _ = ctl_tx.send(Control::Stop);
+    });
+    let end = tokio::time::timeout(
+        Duration::from_secs(20),
+        run(
+            config(url),
+            sink.clone(),
+            Arc::new(FakeHost),
+            Box::new(devices),
+            ctl_rx,
+        ),
+    )
+    .await
+    .expect("session hung");
+    assert_eq!(end.reason, EndReason::UserStopped);
+    driver.await.unwrap();
+    server.await.unwrap();
+    assert_eq!(opens.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_made_while_connecting_is_asked_once_connected() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/", listener.local_addr().unwrap());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let proceed = Arc::new(tokio::sync::Notify::new());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (acc, go, ask) = (accepted.clone(), proceed.clone(), asked.clone());
+    let server = tokio::spawn(async move {
+        let (s, _) = listener.accept().await.unwrap();
+        acc.store(1, Ordering::SeqCst);
+        go.notified().await;
+        let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "session.update");
+        send(&mut ws, json!({"type":"session.created"})).await;
+        expect_user_request(&mut ws, "anything new?").await;
+        ask.store(1, Ordering::SeqCst);
+        until_closed(&mut ws).await;
+    });
+    let sink = Arc::new(Events::default());
+    let (ctl_tx, ctl_rx) = unbounded_channel();
+    let driver = tokio::spawn(async move {
+        wait_for(|| accepted.load(Ordering::SeqCst) == 1).await;
+        let _ = ctl_tx.send(Control::Request("anything new?".into()));
+        // Let the session see the request while the handshake is still pending.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        proceed.notify_one();
+        wait_for(|| asked.load(Ordering::SeqCst) == 1).await;
+        let _ = ctl_tx.send(Control::Stop);
+    });
+    let end = tokio::time::timeout(
+        Duration::from_secs(20),
+        run(
+            config(url),
+            sink.clone(),
+            Arc::new(FakeHost),
+            Box::new(NullAudio::new()),
+            ctl_rx,
+        ),
+    )
+    .await
+    .expect("session hung");
+    assert_eq!(end.reason, EndReason::UserStopped);
+    driver.await.unwrap();
+    server.await.unwrap();
+    assert_eq!(user_captions(&sink), vec!["anything new?"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_request_survives_a_connection_that_drops_before_it_is_up() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut cfg = config(format!("ws://{}/", listener.local_addr().unwrap()));
+    cfg.first_request = Some("what changed?".into());
+    let asked = Arc::new(AtomicUsize::new(0));
+    let ask = asked.clone();
+    let server = tokio::spawn(async move {
+        // Hangs up before the session is created.
+        let (s, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "session.update");
+        drop(ws);
+        let (s, _) = listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+        assert_eq!(next_json(&mut ws).await["type"], "session.update");
+        send(&mut ws, json!({"type":"session.created"})).await;
+        expect_user_request(&mut ws, "what changed?").await;
+        ask.store(1, Ordering::SeqCst);
+        until_closed(&mut ws).await;
+    });
+    let sink = Arc::new(Events::default());
+    let (ctl_tx, ctl_rx) = unbounded_channel();
+    let driver = tokio::spawn(async move {
+        wait_for(|| asked.load(Ordering::SeqCst) == 1).await;
+        let _ = ctl_tx.send(Control::Stop);
+    });
+    let end = tokio::time::timeout(
+        Duration::from_secs(20),
+        run(
+            cfg,
+            sink.clone(),
+            Arc::new(FakeHost),
+            Box::new(NullAudio::new()),
+            ctl_rx,
+        ),
+    )
+    .await
+    .expect("session hung");
+    assert_eq!(end.reason, EndReason::UserStopped);
+    driver.await.unwrap();
+    server.await.unwrap();
+    assert_eq!(user_captions(&sink), vec!["what changed?"]);
+}
+
+fn rejected_create(code: &str) -> Value {
+    json!({"type":"error","error":{"type":"invalid_request_error","code":code,
+        "message":"refused","event_id":super::protocol::RESPONSE_CREATE_ID}})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_reply_request_does_not_leave_the_assistant_busy() {
+    let ran = Arc::new(AtomicUsize::new(0));
+    let sink =
+        gated_session(
+            Duration::from_secs(30),
+            ran,
+            |mut ws| async move {
+                let item = next_json(&mut ws).await;
+                assert_eq!(item["item"]["content"][0]["text"], "one");
+                let create = next_json(&mut ws).await;
+                assert_eq!(create["type"], "response.create");
+                assert_eq!(create["event_id"], super::protocol::RESPONSE_CREATE_ID);
+                send(&mut ws, rejected_create("invalid_value")).await;
+                // No response.done follows a refusal; the next request must still be answered.
+                expect_user_request(&mut ws, "two").await;
+                until_closed(&mut ws).await;
+            },
+            |events, tx| async move {
+                let _ = tx.send(Control::Request("one".into()));
+                wait_for(|| {
+                    events.0.lock().iter().any(
+                        |e| matches!(e, VaEvent::Notice { message: Some(m) } if m == "refused"),
+                    )
+                })
+                .await;
+                let _ = tx.send(Control::Request("two".into()));
+                wait_for(|| user_captions(&events).len() == 2).await;
+            },
+        )
+        .await;
+    assert_eq!(user_captions(&sink), vec!["one", "two"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_refused_as_busy_is_asked_again_when_the_reply_ends() {
+    let ran = Arc::new(AtomicUsize::new(0));
+    let asked_again = Arc::new(AtomicUsize::new(0));
+    let again = asked_again.clone();
+    gated_session(
+        Duration::from_secs(30),
+        ran,
+        |mut ws| async move {
+            expect_user_request(&mut ws, "one").await;
+            send(
+                &mut ws,
+                rejected_create("conversation_already_has_active_response"),
+            )
+            .await;
+            send(
+                &mut ws,
+                json!({"type":"response.done","response":{"status":"completed"}}),
+            )
+            .await;
+            assert_eq!(next_json(&mut ws).await["type"], "response.create");
+            again.store(1, Ordering::SeqCst);
+            until_closed(&mut ws).await;
+        },
+        |_events, tx| async move {
+            let _ = tx.send(Control::Request("one".into()));
+            wait_for(|| asked_again.load(Ordering::SeqCst) == 1).await;
+        },
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_cannot_be_sent_ends_the_session_without_retrying() {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut cfg = config(format!("ws://{}/", l.local_addr().unwrap()));
+    drop(l);
+    cfg.api_key = ApiKey("sk-test\nkey".into());
+    let sink = Arc::new(Events::default());
+    let (_t, ctl_rx) = unbounded_channel();
+    let end = run(
+        cfg,
+        sink.clone(),
+        Arc::new(FakeHost),
+        Box::new(NullAudio::new()),
+        ctl_rx,
+    )
+    .await;
+    assert!(matches!(&end.reason, EndReason::Error(m) if m.contains("Enter it again")));
+    assert!(!sink
+        .0
+        .lock()
+        .iter()
+        .any(|e| matches!(e, VaEvent::State { message: Some(m), .. } if m == "Reconnecting")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn server_error_messages_are_shown_without_secrets() {
+    let ran = Arc::new(AtomicUsize::new(0));
+    let sink = gated_session(
+        Duration::from_secs(30),
+        ran,
+        |mut ws| async move {
+            send(
+                &mut ws,
+                json!({"type":"error","error":{"type":"server_error","code":"server_error",
+                "message":"bad key sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"}}),
+            )
+            .await;
+            until_closed(&mut ws).await;
+        },
+        |events, _tx| async move {
+            wait_for(|| {
+                events
+                    .0
+                    .lock()
+                    .iter()
+                    .any(|e| matches!(e, VaEvent::Notice { message: Some(_) }))
+            })
+            .await;
+        },
+    )
+    .await;
+    let ev = sink.0.lock();
+    let shown: Vec<_> = ev
+        .iter()
+        .filter_map(|e| match e {
+            VaEvent::Notice { message: Some(m) } => Some(m.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(shown.iter().any(|m| m.starts_with("bad key")));
+    assert!(shown.iter().all(|m| !m.contains("abcdefghijklmnop")));
+}

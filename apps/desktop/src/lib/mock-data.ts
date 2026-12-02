@@ -421,7 +421,7 @@ export function seedSettings(onboarded: boolean): Settings {
       enabled: true,
       accountId: null,
       voice: "marin",
-      model: "gpt-realtime",
+      model: "gpt-realtime-2.1-mini",
       maxSessionMins: 10,
       silenceTimeoutSecs: 60,
       headphones: false,

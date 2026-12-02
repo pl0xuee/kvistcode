@@ -5,11 +5,12 @@ import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
-import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
+import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_CHOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
 import { cn, errorMessage, isMac, modKey } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
@@ -35,6 +36,9 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
   const [usage, setUsage] = useState<VoiceAssistantUsage | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [model, setModel] = useState(va.model);
+  // Follow the saved model when it changes elsewhere (the picker, another window).
+  useEffect(() => setModel(va.model), [va.model]);
+  const choice = VA_MODEL_CHOICES.find((c) => c.value === va.model);
   const [advanced, setAdvanced] = useState(false);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [hotkeySaving, setHotkeySaving] = useState(false);
@@ -209,6 +213,20 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
         aria-disabled={!hasAccount}
       >
         <SettingGroup title="Session">
+          <SettingRow
+            title="Model"
+            description={
+              choice?.description ?? `A model you typed under Advanced (${va.model}). Pick one here to go back.`
+            }
+          >
+            <Segmented<string>
+              aria-label="Model"
+              size="sm"
+              value={choice?.value ?? ""}
+              onChange={(m) => void update({ model: m })}
+              options={VA_MODEL_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+            />
+          </SettingRow>
           <SettingRow title="Voice" htmlFor="va-voice">
             <Select
               id="va-voice"
@@ -285,8 +303,8 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
             {advanced && (
               <div className="border-t border-line">
                 <SettingRow
-                  title="Model"
-                  description={`Realtime model id. Default: ${VA_MODEL_DEFAULT}.`}
+                  title="Model id"
+                  description={`Any OpenAI Realtime model id; it replaces the choice above. Default: ${VA_MODEL_DEFAULT}.`}
                   htmlFor="va-model"
                 >
                   <Input
@@ -311,7 +329,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
       <SettingGroup title="This month">
         <SettingRow
           title={`${minutes} min used`}
-          description="The cost is an estimate from the token usage OpenAI reports, at published gpt-realtime audio rates. Your OpenAI usage page has the real figure."
+          description="The cost is an estimate from the token usage OpenAI reports, at the published rates of the model each session used. Your OpenAI usage page has the real figure."
         >
           <span className="tabular text-body text-fg">
             ~{formatCost(usage?.costUsd ?? 0)} <span className="text-steel">estimate</span>

@@ -1530,7 +1530,9 @@ impl Default for VoiceAssistantSettings {
             enabled: false,
             account_id: None,
             voice: "marin".into(),
-            model: "gpt-realtime".into(),
+            // The cheaper of the two choices in Settings; keep in step with the
+            // desktop app's `voice_assistant::cost::DEFAULT_MODEL`.
+            model: "gpt-realtime-2.1-mini".into(),
             max_session_mins: 10,
             silence_timeout_secs: 60,
             headphones: false,
@@ -1900,6 +1902,11 @@ impl Settings {
     pub fn sanitize(&mut self) -> Vec<&'static str> {
         let defaults = Settings::default();
         let mut reset = Vec::new();
+        // OpenAI retired `gpt-realtime`; `gpt-realtime-2.1` is its successor at the same
+        // quality and price. A migration, not a reset: nothing to back up.
+        if self.voice_assistant.model == "gpt-realtime" {
+            self.voice_assistant.model = "gpt-realtime-2.1".into();
+        }
         if !matches!(self.failover.as_str(), "off" | "ask" | "auto") {
             self.failover = defaults.failover;
             reset.push("failover");
@@ -2346,6 +2353,20 @@ mod voice_settings_tests {
             serde_json::from_str(r#"{"enabled":true,"voice":"marin"}"#).unwrap();
         assert!(va.enabled);
         assert!(va.hotkey.is_empty());
+    }
+
+    #[test]
+    fn the_retired_voice_model_moves_to_its_successor_and_nothing_else_changes() {
+        let mut s = Settings::default();
+        assert_eq!(s.voice_assistant.model, "gpt-realtime-2.1-mini");
+        s.voice_assistant.model = "gpt-realtime".into();
+        assert!(s.sanitize().is_empty(), "a migration is not a reset");
+        assert_eq!(s.voice_assistant.model, "gpt-realtime-2.1");
+        for kept in ["gpt-realtime-2.1-mini", "gpt-realtime-mini", "my-model"] {
+            s.voice_assistant.model = kept.into();
+            s.sanitize();
+            assert_eq!(s.voice_assistant.model, kept);
+        }
     }
 
     #[test]

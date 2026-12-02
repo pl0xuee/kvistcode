@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::AppHandle;
+use kvistcode_core::worktree_hooks::WorktreeSetupStatus;
 use kvistcode_core::{
     Agent, AgentStatus, Core, CreateAgentRequest, ItemBody, Provider, TimelineItem, ToolStatus,
 };
@@ -77,9 +78,11 @@ impl ToolHost for KvistcodeTools {
         let focus = self.screen_agent();
         let due = self.news.lock().due(Instant::now(), focus.as_deref())?;
         let ordered = self.ordered_agents().ok()?;
-        // Numbers the model already has stay as they are; a list that is stale gets renewed
-        // (nothing it remembers is valid then). An agent it has no number for is not guessed.
-        if !self.numbers.lock().agents.is_fresh(Instant::now()) {
+        // Numbers the model already has stay as they are, even once stale: renewing the list
+        // here would quietly give numbers it remembers (and was told to list again for) to
+        // other agents. With no list yet, the numbers are the order the user sees, as
+        // `agent_by_number` uses. An agent it has no number for is not guessed.
+        if !self.numbers.lock().agents.is_set() {
             self.number_agents(&ordered);
         }
         let items: Vec<_> = self
@@ -161,33 +164,68 @@ fn provider_label(p: Provider) -> &'static str {
     }
 }
 
-/// Why an agent wants the user, if it does.
+/// Why an agent wants the user, if it does. Mirrors the window's own `needsAttention`, so the
+/// assistant and the sidebar agree; paused queued messages are one more reason.
 pub fn needs_you(a: &Agent) -> Option<String> {
+    if a.archived {
+        return None;
+    }
     if a.status == AgentStatus::NeedsPermission || a.pending_permissions > 0 {
         return Some(format!(
             "waiting for approval ({})",
             a.pending_permissions.max(1)
         ));
     }
-    if a.status == AgentStatus::Error {
-        return Some("error".into());
+    if needs_trust(a) {
+        return Some("waiting for approval to run its worktree setup".into());
     }
-    if a.rate_limited {
-        return Some("hit its rate limit".into());
+    if a.budget_hold.is_some() {
+        return Some("stopped at a spending limit".into());
     }
     if a.queue_paused && a.queued_prompts > 0 {
         return Some("queued messages paused".into());
     }
-    if a.unread && a.status == AgentStatus::Idle {
+    // "Done" in triage dismisses the rest until the agent does something new.
+    if a.acknowledged_at.is_some_and(|t| t >= a.last_activity_at) {
+        return None;
+    }
+    if a.rate_limited {
+        return Some("hit its rate limit".into());
+    }
+    if a.status == AgentStatus::Error {
+        return Some("error".into());
+    }
+    if a.unread
+        && matches!(
+            a.status,
+            AgentStatus::Idle | AgentStatus::Stopped | AgentStatus::Interrupted
+        )
+    {
         return Some("finished, not yet read".into());
     }
     None
 }
 
+/// For a helper agent: the main agent it works for, by its number in `listed` (when it is
+/// in the list) and its title.
+fn helper_of(a: &Agent, listed: &[Agent]) -> Option<Value> {
+    let parent = a.parent_id.as_deref()?;
+    let i = listed.iter().position(|x| x.id == parent)?;
+    let number = (i < tools::MAX_LISTED_AGENTS).then_some(i + 1);
+    Some(json!({ "number": number, "title": listed[i].title }))
+}
+
+/// Waiting for the user to trust the repo's worktree setup script.
+fn needs_trust(a: &Agent) -> bool {
+    a.worktree_setup
+        .as_ref()
+        .is_some_and(|w| w.status == WorktreeSetupStatus::NeedsTrust)
+}
+
 /// Where an agent sorts in the sidebar: 0..=4 it needs the user (most urgent first), 5 working,
 /// 6 the rest. Mirrors the window's own `needsAttention`.
 fn order_rank(a: &Agent) -> u8 {
-    if a.pending_permissions > 0 || a.status == AgentStatus::NeedsPermission {
+    if a.pending_permissions > 0 || a.status == AgentStatus::NeedsPermission || needs_trust(a) {
         return 0;
     }
     if a.budget_hold.is_some() {
@@ -336,6 +374,19 @@ impl KvistcodeTools {
                     "No agent is open on screen. Ask the user which agent they mean.",
                 ))
             })?;
+            // An agent opened from the Archived list: say so rather than "no agent matches".
+            let agents = self
+                .core
+                .agents()
+                .map_err(|e| Box::new(fail(&format!("{e:#}"))))?;
+            if let Some(a) = agents.into_iter().find(|a| a.id == on_screen) {
+                if a.archived {
+                    return Err(Box::new(fail(
+                        "The agent on screen is archived. The user can restore it from the Archived list first.",
+                    )));
+                }
+                return Ok(a);
+            }
             on_screen.as_str()
         } else {
             query
@@ -469,6 +520,7 @@ impl KvistcodeTools {
                     "needsYou": needs_you(a),
                     "runningSubagents": subs,
                     "lastActivity": ago(now, a.last_activity_at),
+                    "helperOf": helper_of(a, &agents),
                 })
             })
             .collect();
@@ -915,13 +967,24 @@ impl KvistcodeTools {
             Ok(a) => a,
             Err(e) => return fail(&e),
         };
-        self.number_agents(&ordered);
+        // A fresh list keeps its numbers: catch_up shows only some agents, so renumbering
+        // would quietly change the ones the model has. An old or missing list is renewed,
+        // and the model is told.
+        let (fresh, renewed) = {
+            let nums = self.numbers.lock();
+            let fresh = nums.agents.is_fresh(Instant::now());
+            (fresh, !fresh && nums.agents.is_set())
+        };
+        if !fresh {
+            self.number_agents(&ordered);
+        }
         let now = kvistcode_core::now_ms();
         // Something that asked for the user and has been answered since is not news.
         let waiting = |a: &Agent| {
             a.pending_permissions > 0
                 || a.status == AgentStatus::NeedsPermission
                 || a.budget_hold.is_some()
+                || needs_trust(a)
         };
         let rows: Vec<_> = self
             .news_rows(events, &ordered)
@@ -943,11 +1006,26 @@ impl KvistcodeTools {
                 })
             })
             .collect();
+        let mut note = String::from(if rows.is_empty() {
+            "Nothing new since the session began or the last catch_up. list_agents shows everything."
+        } else {
+            "Most urgent first."
+        });
+        if renewed {
+            note.push_str(
+                " Agent numbers were renewed: numbers from earlier lists no longer apply.",
+            );
+        }
+        if shown.iter().any(|r| r["number"].is_null()) {
+            note.push_str(
+                " An agent with no number is not in the last list; call list_agents for one.",
+            );
+        }
         ok(json!({
             "count": rows.len(),
             "omitted": rows.len().saturating_sub(shown.len()),
             "agents": shown,
-            "note": if rows.is_empty() { "Nothing new since the session began or the last catch_up. list_agents shows everything." } else { "Most urgent first." },
+            "note": note,
         }))
     }
 
@@ -1382,5 +1460,54 @@ mod tests {
         assert_eq!(ago(100_000, 90_000), "just now");
         assert_eq!(ago(10 * 60_000, 0), "10 min ago");
         assert_eq!(ago(3 * 3_600_000, 0), "3 h ago");
+    }
+
+    #[test]
+    fn needs_you_agrees_with_the_sidebar() {
+        let mut done = agent_with(AgentStatus::Stopped);
+        done.unread = true;
+        assert_eq!(needs_you(&done).as_deref(), Some("finished, not yet read"));
+        // "Done" in triage dismisses it until the agent does something new.
+        done.acknowledged_at = Some(done.last_activity_at);
+        assert_eq!(needs_you(&done), None);
+        let mut err = agent_with(AgentStatus::Error);
+        err.acknowledged_at = Some(0);
+        assert_eq!(needs_you(&err), None);
+        // Approvals and spending holds stay until answered, acknowledged or not.
+        let mut held = agent_with(AgentStatus::Idle);
+        held.acknowledged_at = Some(0);
+        held.budget_hold = Some(
+            serde_json::from_value(json!({
+                "scope": "daily", "metric": "cost", "spent": 5.0, "cap": 5.0, "since": 0
+            }))
+            .expect("a hold"),
+        );
+        assert!(needs_you(&held).unwrap().contains("spending limit"));
+        let mut trust = agent_with(AgentStatus::Idle);
+        trust.worktree_setup =
+            Some(serde_json::from_value(json!({ "status": "needs_trust" })).expect("setup"));
+        assert!(needs_you(&trust).unwrap().contains("worktree setup"));
+        assert_eq!(order_rank(&trust), 0);
+        let mut archived = agent_with(AgentStatus::Error);
+        archived.archived = true;
+        assert_eq!(needs_you(&archived), None);
+    }
+
+    #[test]
+    fn a_helper_names_its_main_agent() {
+        let mut main = agent_with(AgentStatus::Working);
+        main.id = "main".into();
+        main.title = "Fix login".into();
+        let mut helper = agent_with(AgentStatus::Working);
+        helper.id = "h".into();
+        helper.parent_id = Some("main".into());
+        let listed = vec![helper.clone(), main.clone()];
+        assert_eq!(
+            helper_of(&helper, &listed),
+            Some(json!({ "number": 2, "title": "Fix login" }))
+        );
+        assert_eq!(helper_of(&main, &listed), None);
+        // A main agent that isn't listed (archived) isn't guessed.
+        assert_eq!(helper_of(&helper, &[helper.clone()]), None);
     }
 }

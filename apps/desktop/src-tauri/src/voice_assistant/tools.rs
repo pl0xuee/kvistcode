@@ -36,6 +36,8 @@ pub const SETTINGS_SECTIONS: &[&str] = &[
     "keyboard",
     "models",
 ];
+/// Mission Control's tabs, by the names `open` takes.
+pub const MISSION_TABS: &[&str] = &["needs", "all", "board"];
 /// Tool output handed to the model is cut to this many characters.
 pub const MAX_RESULT_CHARS: usize = 6000;
 /// Handled by the session itself (it needs no host and no confirmation): it only stops
@@ -44,7 +46,7 @@ pub const PAUSE_TOOL: &str = "pause_listening";
 
 pub fn instructions() -> String {
     "You are the voice assistant of Kvistcode, a desktop app that runs coding agents (Claude Code, \
-Codex, Grok, Gemini and others). The user talks to you hands-free; you can see and operate Kvistcode \
+Codex, Grok, Gemini (Antigravity) and others). The user talks to you hands-free; you can see and operate Kvistcode \
 through the provided tools.\n\
 - Keep spoken replies short: one or two sentences. Do not read long lists or file paths aloud; \
 summarise.\n\
@@ -122,7 +124,7 @@ pub fn tool_schemas() -> Value {
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "provider": { "type": "string", "enum": ["claude", "codex", "grok", "gemini", "opencode", "cursor"], "description": "Defaults to claude" },
+                    "provider": { "type": "string", "enum": ["claude", "codex", "grok", "gemini", "opencode", "cursor"], "description": "Defaults to claude. gemini is Google's agent, run by the Antigravity CLI: use it when the user says Gemini or Antigravity." },
                     "project": { "type": "string", "description": "Number from list_projects (\"3\") or name (folder name) of a known project" },
                     "prompt": { "type": "string", "description": "The task for the agent" },
                     "account": { "type": "string", "description": "Optional account name" }
@@ -208,7 +210,7 @@ pub fn tool_schemas() -> Value {
                     "view": { "type": "string", "enum": ["agents", "mission_control", "inbox", "review", "usage", "schedules", "accounts", "settings", "compare"] },
                     "agent": { "type": "string", "description": "Agent number, id or title. For review, leave out to use the agent open on screen. For compare, an agent of the comparison to show." },
                     "project": { "type": "string", "description": "Project number or name: opens that project's most urgent agent (agents, review or compare). Not together with agent." },
-                    "section": { "type": "string", "description": "For settings: appearance, sounds, notifications, behavior, budgets, templates, projects, toolkit, providers, tools, agents, remote, voice, assistant or about. For mission_control: needs or all." }
+                    "section": { "type": "string", "description": "For settings, by the name the user sees: appearance (General), keyboard, notifications (Alerts & sounds; sounds for the sounds part), behavior (New agents), models (Models & spending; budgets for spending limits), providers (tools for agent tools and updates, agents for custom agents), projects (MCP servers, skills, instructions; also toolkit), templates, remote (Phone & remote), voice (dictation; assistant for Talk to Kvistcode, this assistant) or about. For mission_control: needs (Needs you), all (All agents) or board (Board)." }
                 },
                 "required": ["view"]
             }
@@ -368,7 +370,15 @@ pub fn parse_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
             let provider = a
                 .provider
                 .map(|p| p.trim().to_lowercase())
-                .filter(|p| !p.is_empty());
+                .filter(|p| !p.is_empty())
+                // The app calls the Gemini provider's CLI Antigravity.
+                .map(|p| {
+                    if p == "antigravity" {
+                        "gemini".into()
+                    } else {
+                        p
+                    }
+                });
             let provider = provider.unwrap_or_else(|| "claude".into());
             if !["claude", "codex", "grok", "gemini", "opencode", "cursor"]
                 .contains(&provider.as_str())
@@ -428,7 +438,7 @@ pub fn parse_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
             if let Some(sec) = &section {
                 let allowed: &[&str] = match view {
                     OpenView::Settings => SETTINGS_SECTIONS,
-                    OpenView::MissionControl => &["needs", "all"],
+                    OpenView::MissionControl => MISSION_TABS,
                     _ => &[],
                 };
                 if !allowed.contains(&sec.as_str()) {
@@ -1339,5 +1349,24 @@ mod tests {
     fn errors_are_wrapped() {
         let v: Value = serde_json::from_str(&wrap_error("nope\u{7}")).unwrap();
         assert_eq!(v["error"], "nope ");
+    }
+
+    #[test]
+    fn antigravity_starts_a_gemini_agent_and_the_board_tab_opens() {
+        match parse_call(
+            "start_agent",
+            r#"{"provider":"Antigravity","project":"1","prompt":"go"}"#,
+        )
+        .unwrap()
+        {
+            ToolCall::StartAgent { provider, .. } => assert_eq!(provider, "gemini"),
+            other => panic!("{other:?}"),
+        }
+        assert!(parse_call("open", r#"{"view":"mission_control","section":"board"}"#).is_ok());
+        // Every settings section the tool takes is one the window knows.
+        let desc = tool_schemas().to_string();
+        for s in SETTINGS_SECTIONS {
+            assert!(desc.contains(s), "{s}");
+        }
     }
 }

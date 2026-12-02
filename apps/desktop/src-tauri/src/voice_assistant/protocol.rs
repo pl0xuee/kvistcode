@@ -108,8 +108,12 @@ pub fn user_text(text: &str) -> Value {
     })
 }
 
+/// Tags every `response.create` Kvistcode sends, so an `error` naming it (OpenAI rejected
+/// the request, and no `response.done` will follow) can be told apart from other errors.
+pub const RESPONSE_CREATE_ID: &str = "kvistcode_response_create";
+
 pub fn response_create() -> Value {
-    json!({ "type": "response.create" })
+    json!({ "type": "response.create", "event_id": RESPONSE_CREATE_ID })
 }
 
 pub fn response_cancel() -> Value {
@@ -184,6 +188,9 @@ pub enum ServerEvent {
 pub struct ApiError {
     #[serde(default)]
     pub code: Option<String>,
+    /// The client event that caused the error, when there is one.
+    #[serde(default)]
+    pub event_id: Option<String>,
     #[serde(default)]
     pub message: String,
 }

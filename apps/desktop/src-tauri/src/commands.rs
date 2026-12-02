@@ -25,6 +25,7 @@ use crate::pr_status::{self, PrCache, PrStatus};
 use crate::remote::{Remote, RemoteStatus, ShareLink};
 use crate::state::Shell;
 use crate::terminal::{SpawnSpec, Terminals};
+use crate::voice_assistant::VoiceAssistant;
 use kvistcode_remote::ops::{
     commit_excluding_impl, lock_idle_agent, remember_project, secret_files_impl,
     ship_excluding_impl, ShipResult,
@@ -945,8 +946,20 @@ pub async fn update_account(
 }
 
 #[tauri::command]
-pub async fn delete_account(core: State<'_, Core>, account_id: String) -> CmdResult<()> {
-    core.delete_account(&account_id).map_err(err)
+pub async fn delete_account(
+    core: State<'_, Core>,
+    va: State<'_, VoiceAssistant>,
+    account_id: String,
+) -> CmdResult<()> {
+    let voice_account = core
+        .settings()
+        .ok()
+        .and_then(|s| s.voice_assistant.account_id)
+        .is_some_and(|id| id == account_id);
+    core.delete_account(&account_id).map_err(err)?;
+    // A live voice session must not keep using the removed account's key.
+    va.stop_unless_allowed(true, voice_account);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1402,6 +1415,11 @@ pub async fn update_settings(
             tracing::warn!("could not send the hotkey warning to the window: {e}");
         }
     }
+    app.state::<VoiceAssistant>().stop_unless_allowed(
+        saved.voice_assistant.enabled,
+        previous.as_ref().map(|p| &p.voice_assistant.account_id)
+            != Some(&saved.voice_assistant.account_id),
+    );
     // Starts, restarts or stops listening for the wake phrase (no-op when unchanged).
     crate::wake::apply(&app);
     app.state::<Arc<Remote>>().apply(&saved.remote).await;

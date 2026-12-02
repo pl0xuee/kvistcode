@@ -93,7 +93,13 @@ function PanelBody() {
   return (
     <div
       ref={wrapRef}
-      className="group/drag fixed bottom-[var(--composer-clear,1rem)] right-4 z-40 w-[360px] max-w-[calc(100vw-2rem)]"
+      data-voice-panel
+      // A pending action must stay answerable over a modal (like the diff review the assistant can
+      // open): above its scrim, and clickable although the modal turns pointer events off elsewhere.
+      className={cn(
+        "group/drag fixed bottom-[var(--composer-clear,1rem)] right-4 w-[360px] max-w-[calc(100vw-2rem)]",
+        confirming ? "pointer-events-auto z-[60]" : "z-40",
+      )}
       style={{ willChange: "transform" }}
     >
       <section

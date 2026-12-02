@@ -1,9 +1,9 @@
 //! Cost estimate and the monthly usage ledger.
 //!
 //! The estimate is computed from the token counts OpenAI reports in `response.done`.
-//! Prices are per 1M tokens for `gpt-realtime` as published in 2026-10 and WILL drift;
-//! the UI labels the figure an estimate and the real bill is on the user's OpenAI
-//! account. Update the constants when the price list changes.
+//! Prices are per 1M tokens, per model, as published in 2026-12 and WILL drift; the UI
+//! labels the figure an estimate and the real bill is on the user's OpenAI account.
+//! Update [`Prices::for_model`] when the price list changes.
 
 use std::path::{Path, PathBuf};
 
@@ -11,12 +11,58 @@ use serde::{Deserialize, Serialize};
 
 use super::protocol::TokenUsage;
 
-pub const AUDIO_IN_PER_M: f64 = 32.0;
-pub const AUDIO_OUT_PER_M: f64 = 64.0;
-pub const TEXT_IN_PER_M: f64 = 4.0;
-pub const TEXT_OUT_PER_M: f64 = 16.0;
-/// Cached input (audio and text alike) is billed at this much per 1M tokens.
-pub const CACHED_IN_PER_M: f64 = 0.40;
+/// The default model: about a third of the cost of [`BEST_MODEL`].
+pub const DEFAULT_MODEL: &str = "gpt-realtime-2.1-mini";
+/// OpenAI's strongest voice model.
+pub const BEST_MODEL: &str = "gpt-realtime-2.1";
+
+/// What a model charges per 1M tokens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Prices {
+    pub audio_in: f64,
+    pub audio_out: f64,
+    pub text_in: f64,
+    pub text_out: f64,
+    pub cached_audio_in: f64,
+    pub cached_text_in: f64,
+}
+
+impl Prices {
+    /// The mini models; the 2025 `gpt-realtime` (deprecated); anything else, including
+    /// a model id typed in Settings, at `gpt-realtime-2.1`'s prices, the highest.
+    pub fn for_model(model: &str) -> Prices {
+        if model.contains("mini") {
+            Prices {
+                audio_in: 10.0,
+                audio_out: 20.0,
+                text_in: 0.60,
+                text_out: 2.40,
+                cached_audio_in: 0.30,
+                cached_text_in: 0.06,
+            }
+        } else if model == "gpt-realtime" || model.starts_with("gpt-realtime-20") {
+            Prices {
+                text_out: 16.0,
+                ..Prices::for_model(BEST_MODEL)
+            }
+        } else {
+            Prices {
+                audio_in: 32.0,
+                audio_out: 64.0,
+                text_in: 4.0,
+                text_out: 24.0,
+                cached_audio_in: 0.40,
+                cached_text_in: 0.40,
+            }
+        }
+    }
+}
+
+impl Default for Prices {
+    fn default() -> Self {
+        Prices::for_model(DEFAULT_MODEL)
+    }
+}
 
 /// The session also transcribes the user's speech with `gpt-4o-mini-transcribe`
 /// (`protocol::session_update`), which is billed per audio minute, outside the
@@ -28,12 +74,22 @@ pub const TRANSCRIBE_PER_MIN: f64 = 0.003;
 pub struct Usage {
     pub audio_in: u64,
     pub text_in: u64,
-    pub cached_in: u64,
+    pub cached_audio_in: u64,
+    pub cached_text_in: u64,
     pub audio_out: u64,
     pub text_out: u64,
+    /// The session's model's prices.
+    pub prices: Prices,
 }
 
 impl Usage {
+    pub fn for_model(model: &str) -> Usage {
+        Usage {
+            prices: Prices::for_model(model),
+            ..Usage::default()
+        }
+    }
+
     pub fn add(&mut self, u: &TokenUsage) {
         let i = &u.input_token_details;
         // Cached tokens are included in the audio/text counts; they are billed at the
@@ -48,18 +104,20 @@ impl Usage {
         let cached_text = cached.saturating_sub(cached_audio).min(i.text_tokens);
         self.audio_in += i.audio_tokens - cached_audio;
         self.text_in += i.text_tokens - cached_text;
-        self.cached_in += cached_audio + cached_text;
+        self.cached_audio_in += cached_audio;
+        self.cached_text_in += cached_text;
         self.audio_out += u.output_token_details.audio_tokens;
         self.text_out += u.output_token_details.text_tokens;
     }
 
     pub fn cost_usd(&self) -> f64 {
-        let m = 1_000_000.0;
-        self.audio_in as f64 / m * AUDIO_IN_PER_M
-            + self.text_in as f64 / m * TEXT_IN_PER_M
-            + self.cached_in as f64 / m * CACHED_IN_PER_M
-            + self.audio_out as f64 / m * AUDIO_OUT_PER_M
-            + self.text_out as f64 / m * TEXT_OUT_PER_M
+        let (m, p) = (1_000_000.0, &self.prices);
+        self.audio_in as f64 / m * p.audio_in
+            + self.text_in as f64 / m * p.text_in
+            + self.cached_audio_in as f64 / m * p.cached_audio_in
+            + self.cached_text_in as f64 / m * p.cached_text_in
+            + self.audio_out as f64 / m * p.audio_out
+            + self.text_out as f64 / m * p.text_out
     }
 }
 
@@ -175,7 +233,7 @@ mod tests {
 
     #[test]
     fn estimates_cost() {
-        let mut u = Usage::default();
+        let mut u = Usage::for_model("gpt-realtime");
         u.add(&TokenUsage {
             input_token_details: InputDetails {
                 audio_tokens: 1_000_000,
@@ -207,7 +265,41 @@ mod tests {
             },
             output_token_details: OutputDetails::default(),
         });
-        assert_eq!((u.audio_in, u.text_in, u.cached_in), (10, 60, 40));
+        assert_eq!(
+            (u.audio_in, u.text_in, u.cached_audio_in, u.cached_text_in),
+            (10, 60, 0, 40)
+        );
+    }
+
+    #[test]
+    fn each_model_is_priced_as_published() {
+        let usage = |model: &str| {
+            let mut u = Usage::for_model(model);
+            u.add(&TokenUsage {
+                input_token_details: InputDetails {
+                    audio_tokens: 1_000_000,
+                    text_tokens: 1_000_000,
+                    cached_tokens: 0,
+                    cached_tokens_details: CachedDetails {
+                        audio_tokens: 500_000,
+                        text_tokens: 500_000,
+                    },
+                },
+                output_token_details: OutputDetails {
+                    audio_tokens: 1_000_000,
+                    text_tokens: 1_000_000,
+                },
+            });
+            u.cost_usd()
+        };
+        // Half of each input cached: 16 + 0.2 + 2 + 0.2 + 64 + 24.
+        assert!((usage(BEST_MODEL) - 106.4).abs() < 1e-9);
+        // 5 + 0.15 + 0.3 + 0.03 + 20 + 2.4.
+        assert!((usage(DEFAULT_MODEL) - 27.88).abs() < 1e-9);
+        // The deprecated model's text output was cheaper.
+        assert!((usage("gpt-realtime") - 98.4).abs() < 1e-9);
+        // A typed-in model id is never estimated below the best model's prices.
+        assert!((usage("my-realtime-preview") - 106.4).abs() < 1e-9);
     }
 
     #[test]

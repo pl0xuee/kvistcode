@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
+use kvistcode_core::redact::redact_secrets;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
@@ -286,6 +287,12 @@ fn describe_ws_error(e: &tokio_tungstenite::tungstenite::Error) -> (String, bool
                 s < 500,
             ),
         },
+        // Retrying can't help: the stored key itself can't be sent.
+        E::Utf8(m) if m.as_str() == BAD_KEY_CHARS => (
+            "The OpenAI API key has characters a key can't have. Enter it again in Accounts."
+                .into(),
+            true,
+        ),
         E::Io(_) | E::Tls(_) | E::Url(_) => (
             "Couldn't reach OpenAI. Check your internet connection.".into(),
             false,
@@ -305,7 +312,7 @@ pub async fn run(
     // Moved forward by the time spent paused, so a pause counts toward neither the
     // cost estimate nor the maximum session length.
     let mut started = Instant::now();
-    let mut usage = Usage::default();
+    let mut usage = Usage::for_model(&cfg.model);
     fn finish(started: Instant, reason: EndReason, usage: Usage) -> SessionEnd {
         SessionEnd {
             reason,
@@ -328,42 +335,56 @@ pub async fn run(
     let mut attempt = 0;
     let mut announce: Option<&'static str> = None;
     let mut request = cfg.first_request.clone();
+    // Set when the user muted while a reconnect was waiting: pause instead of connecting.
+    let mut pause_next = false;
     loop {
-        let ws = match connect_or_stop(&cfg, &mut control).await {
-            Ok(Some(ws)) => ws,
-            Ok(None) => return finish(started, EndReason::UserStopped, usage),
-            Err(e) => {
-                let (msg, fatal) = describe_ws_error(&e);
-                warn!("realtime connect failed: {msg}");
-                if fatal || attempt >= 1 {
-                    return finish(started, EndReason::Error(msg), usage);
+        let ws = if std::mem::take(&mut pause_next) {
+            None
+        } else {
+            match connect_or_stop(&cfg, &mut control, &mut request).await {
+                Ok(Gate::Ready(ws)) => Some(ws),
+                Ok(Gate::Stop) => return finish(started, EndReason::UserStopped, usage),
+                Ok(Gate::Pause) => None,
+                Err(e) => {
+                    let (msg, fatal) = describe_ws_error(&e);
+                    warn!("realtime connect failed: {msg}");
+                    if fatal || attempt >= 1 {
+                        return finish(started, EndReason::Error(msg), usage);
+                    }
+                    attempt += 1;
+                    sink.emit(VaEvent::State {
+                        state: VaState::Connecting,
+                        message: Some("Reconnecting".into()),
+                    });
+                    match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut request).await {
+                        Gate::Ready(()) => continue,
+                        Gate::Stop => return finish(started, EndReason::UserStopped, usage),
+                        Gate::Pause => None,
+                    }
                 }
-                attempt += 1;
-                sink.emit(VaEvent::State {
-                    state: VaState::Connecting,
-                    message: Some("Reconnecting".into()),
-                });
-                if !sleep_or_stop(cfg.reconnect_delay, &mut control).await {
-                    return finish(started, EndReason::UserStopped, usage);
-                }
-                continue;
             }
         };
         let connected_at = Instant::now();
-        let end = connection(
-            &cfg,
-            ws,
-            &sink,
-            &host,
-            &mut io.mic,
-            &io.speaker,
-            &mut control,
-            &mut usage,
-            started,
-            announce.take(),
-            request.take(),
-        )
-        .await;
+        let end = match ws {
+            // Muted before the connection was up: nothing to hang up, just pause.
+            None => ConnEnd::Paused,
+            Some(ws) => {
+                connection(
+                    &cfg,
+                    ws,
+                    &sink,
+                    &host,
+                    &mut io.mic,
+                    &io.speaker,
+                    &mut control,
+                    &mut usage,
+                    started,
+                    announce.take(),
+                    &mut request,
+                )
+                .await
+            }
+        };
         match end {
             ConnEnd::Done(reason) => return finish(started, reason, usage),
             ConnEnd::Paused => {
@@ -413,44 +434,74 @@ pub async fn run(
                     state: VaState::Connecting,
                     message: Some("Reconnecting".into()),
                 });
-                if !sleep_or_stop(cfg.reconnect_delay, &mut control).await {
-                    return finish(started, EndReason::UserStopped, usage);
+                match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut request).await {
+                    Gate::Ready(()) => {}
+                    Gate::Stop => return finish(started, EndReason::UserStopped, usage),
+                    Gate::Pause => pause_next = true,
                 }
             }
         }
     }
 }
 
-/// Connects to the Realtime API, returning `Ok(None)` if `Control::Stop` arrives (or the
+/// What the user asked for while the session waited on something (a handshake, a delay).
+enum Gate<T> {
+    Ready(T),
+    Stop,
+    Pause,
+}
+
+/// Applies a control message that arrives while no connection is up. A request is kept
+/// for the next connection to answer. A confirmation can't be answered (its connection
+/// is gone and its card was cancelled), and a screen change needs no note: the model
+/// reads the screen with `get_screen` when it needs to.
+fn gate_control(ctrl: Option<Control>, request: &mut Option<String>) -> Option<Gate<()>> {
+    match ctrl {
+        None | Some(Control::Stop) => Some(Gate::Stop),
+        Some(Control::Pause) => Some(Gate::Pause),
+        Some(Control::Request(text)) => {
+            *request = Some(text);
+            None
+        }
+        Some(Control::Resume | Control::Screen(_) | Control::Confirm { .. }) => None,
+    }
+}
+
+/// Connects to the Realtime API, giving up early if the user stops or mutes (or the
 /// control channel closes) before the handshake completes.
 async fn connect_or_stop(
     cfg: &SessionConfig,
     control: &mut UnboundedReceiver<Control>,
-) -> Result<Option<Ws>, tokio_tungstenite::tungstenite::Error> {
+    request: &mut Option<String>,
+) -> Result<Gate<Ws>, tokio_tungstenite::tungstenite::Error> {
     let conn = connect(cfg);
     tokio::pin!(conn);
     loop {
         tokio::select! {
-            res = &mut conn => return res.map(Some),
-            ctrl = control.recv() => match ctrl {
-                None | Some(Control::Stop) => return Ok(None),
-                Some(_) => {}
+            res = &mut conn => return res.map(Gate::Ready),
+            ctrl = control.recv() => match gate_control(ctrl, request) {
+                Some(Gate::Stop) => return Ok(Gate::Stop),
+                Some(Gate::Pause) => return Ok(Gate::Pause),
+                _ => {}
             }
         }
     }
 }
 
-/// Sleeps for `delay`, returning `false` immediately if `Control::Stop` arrives or the
-/// control channel closes.
-async fn sleep_or_stop(delay: Duration, control: &mut UnboundedReceiver<Control>) -> bool {
+/// Sleeps for `delay`, ending early if the user stops or mutes or the control channel
+/// closes.
+async fn sleep_or_stop(
+    delay: Duration,
+    control: &mut UnboundedReceiver<Control>,
+    request: &mut Option<String>,
+) -> Gate<()> {
     let sleep = tokio::time::sleep(delay);
     tokio::pin!(sleep);
     loop {
         tokio::select! {
-            _ = &mut sleep => return true,
-            ctrl = control.recv() => match ctrl {
-                None | Some(Control::Stop) => return false,
-                Some(_) => {}
+            _ = &mut sleep => return Gate::Ready(()),
+            ctrl = control.recv() => if let Some(gate) = gate_control(ctrl, request) {
+                return gate;
             }
         }
     }
@@ -501,14 +552,15 @@ pub(super) fn attempts_after_drop(attempt: u32, connected_for: Duration) -> u32 
     }
 }
 
+const BAD_KEY_CHARS: &str = "invalid key characters";
+
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(cfg: &SessionConfig) -> Result<Ws, tokio_tungstenite::tungstenite::Error> {
     let mut req = cfg.url.as_str().into_client_request()?;
-    let mut auth = HeaderValue::from_str(&format!("Bearer {}", cfg.api_key.0)).map_err(|_| {
-        tokio_tungstenite::tungstenite::Error::Utf8("invalid key characters".into())
-    })?;
+    let mut auth = HeaderValue::from_str(&format!("Bearer {}", cfg.api_key.0))
+        .map_err(|_| tokio_tungstenite::tungstenite::Error::Utf8(BAD_KEY_CHARS.into()))?;
     auth.set_sensitive(true);
     req.headers_mut().insert("Authorization", auth);
     let (ws, _) = tokio::time::timeout(
@@ -560,7 +612,7 @@ async fn connection(
     usage: &mut Usage,
     started: Instant,
     announce: Option<&'static str>,
-    request: Option<String>,
+    request: &mut Option<String>,
 ) -> ConnEnd {
     let mut pending: HashMap<String, PendingConfirm> = HashMap::new();
     let end = connection_inner(
@@ -600,7 +652,8 @@ async fn connection_inner(
     usage: &mut Usage,
     started: Instant,
     announce: Option<&'static str>,
-    request: Option<String>,
+    // Taken only once the session is up, so a connection that fails first keeps it.
+    first_request: &mut Option<String>,
     pending: &mut HashMap<String, PendingConfirm>,
 ) -> ConnEnd {
     let (mut tx, mut rx) = ws.split();
@@ -649,7 +702,6 @@ async fn connection_inner(
     // Set when the model called `pause_listening`; the pause starts once its goodbye ends.
     let mut pause_at: Option<Instant> = None;
     let mut announce_reconnect = announce;
-    let mut first_request = request;
     let mut asked = 0u32;
 
     macro_rules! set_state {
@@ -763,6 +815,17 @@ async fn connection_inner(
                     }
                     ServerEvent::Error { error } => {
                         let code = error.code.clone().unwrap_or_default();
+                        if error.event_id.as_deref() == Some(p::RESPONSE_CREATE_ID) {
+                            // Our reply request was refused, so no `response.done` will clear
+                            // it. Busy with another reply: ask again once that one ends.
+                            // Anything else: nothing is running, so don't wait for it.
+                            if code == "conversation_already_has_active_response" {
+                                response_active = true;
+                                need_followup = true;
+                            } else {
+                                response_active = false;
+                            }
+                        }
                         if BENIGN_CODES.contains(&code.as_str()) {
                             debug!("benign realtime error: {code}");
                         } else if FATAL_CODES.contains(&code.as_str()) {
@@ -770,8 +833,9 @@ async fn connection_inner(
                         } else {
                             // The session is still open and billing: keep it live and
                             // say what happened beside it.
-                            warn!("realtime error {code}: {}", error.message);
-                            set_notice!(clip(&error.message));
+                            let message = redact_secrets(&error.message);
+                            warn!("realtime error {code}: {message}");
+                            set_notice!(clip(&message));
                         }
                     }
                     ServerEvent::SpeechStarted => {
@@ -1021,6 +1085,6 @@ fn fatal_message(code: &str, message: &str) -> String {
         "insufficient_quota" | "billing_hard_limit_reached" => {
             "Your OpenAI account is out of quota. Check billing on platform.openai.com.".into()
         }
-        _ => clip(message),
+        _ => clip(&redact_secrets(message)),
     }
 }

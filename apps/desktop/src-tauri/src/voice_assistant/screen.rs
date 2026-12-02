@@ -73,7 +73,7 @@ pub fn screen_change_note(prev: &ScreenContext, next: &ScreenContext) -> Option<
     let tab = next
         .mission_tab
         .as_deref()
-        .filter(|t| next.view == "mission" && ["needs", "all"].contains(t));
+        .filter(|t| next.view == "mission" && super::tools::MISSION_TABS.contains(t));
     if tab.is_some() && (prev.view != next.view || prev.mission_tab != next.mission_tab) {
         moved.push(format!("chose the {} tab", tab.unwrap_or_default()));
     }

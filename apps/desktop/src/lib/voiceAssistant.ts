@@ -156,7 +156,22 @@ export const PHASE_LABEL: Record<Exclude<VaPhase, "off">, string> = {
   error: "Something went wrong",
 };
 
-export const VA_MODEL_DEFAULT = "gpt-realtime";
+export const VA_MODEL_DEFAULT = "gpt-realtime-2.1-mini";
+export const VA_MODEL_BEST = "gpt-realtime-2.1";
+/** The two models offered in Settings; any other id can be typed under Advanced. */
+export const VA_MODEL_CHOICES = [
+  {
+    value: VA_MODEL_DEFAULT,
+    label: "Cheaper (default)",
+    description: "About a third of the cost. Handles everyday requests well.",
+  },
+  {
+    value: VA_MODEL_BEST,
+    label: "Best quality",
+    description:
+      "OpenAI's strongest voice model. Better with names and numbers, noisy rooms and multi-step requests. About 3× the cost.",
+  },
+] as const;
 export const VA_DEFAULT_VOICES = [
   "marin",
   "cedar",

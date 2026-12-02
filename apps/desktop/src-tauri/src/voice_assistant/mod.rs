@@ -87,6 +87,15 @@ impl VoiceAssistant {
         self.control.lock().is_some()
     }
 
+    /// Ends a running session when the settings no longer allow it: the assistant was
+    /// turned off, or its account changed or is gone (it would keep billing a key the
+    /// user just took away from it).
+    pub fn stop_unless_allowed(&self, enabled: bool, account_changed: bool) {
+        if !enabled || account_changed {
+            self.send(Control::Stop);
+        }
+    }
+
     /// A session is running with its microphone open (not paused).
     pub fn holds_mic(&self) -> bool {
         self.active() && !self.paused.load(Ordering::Relaxed)
@@ -251,7 +260,7 @@ fn build_config(
     let model = if valid_model(&s.model) {
         s.model
     } else {
-        "gpt-realtime".into()
+        cost::DEFAULT_MODEL.into()
     };
     let voice = if protocol::VOICES.contains(&s.voice.as_str()) {
         s.voice
