@@ -5,6 +5,12 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.0.4 — 2026-12-02
+
+- Omarchy's local models: on Omarchy 4.6 or later, Kvistcode finds the models you set up with `omarchy models` and offers them first when you add a local model account. You type no address or key. A model that isn't running is started when an agent needs it, which can take a minute the first time. Agents drive it like any other local model, and nothing goes to a cloud provider.
+- Installing Cursor from Kvistcode works on Linux: its own install script now runs in the install window, where you can see the command and answer what it asks.
+- The provider choice in Add account wraps onto two rows instead of running off the side of the window, so "Local" is always visible.
+
 ## v1.0.3 — 2026-12-02
 
 - Talk to Kvistcode: pick the voice model in Settings → Voice. **Cheaper (default)** costs about a third as much and handles everyday requests well; **Best quality** is OpenAI's strongest voice model, better with names and numbers, noisy rooms and multi-step requests. OpenAI retired the old model, so if you used it you are moved to Best quality, which costs the same. The cost estimate now uses the prices of the model you picked.

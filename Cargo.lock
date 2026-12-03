@@ -2650,7 +2650,7 @@ dependencies = [
 
 [[package]]
 name = "kvistcode-core"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "kvistcode-desktop"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2725,7 +2725,7 @@ dependencies = [
 
 [[package]]
 name = "kvistcode-remote"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "axum",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "kvistcode-server"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
