@@ -120,6 +120,8 @@ pub enum LocalKind {
     Lmstudio,
     /// Any OpenAI-compatible server (llama.cpp, vLLM, ...), by URL.
     Custom,
+    /// A model Omarchy runs (`omarchy models`); `base_url` is its endpoint.
+    Omarchy,
 }
 
 /// A local model server. `base_url` is the server root for Ollama / LM Studio

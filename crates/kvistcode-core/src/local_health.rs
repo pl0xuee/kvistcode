@@ -130,11 +130,23 @@ pub fn diagnose(
     loaded: &[LoadedModel],
 ) -> Vec<HealthIssue> {
     let mut out = Vec::new();
+    // A stopped Omarchy model is fine: Kvistcode starts it when an agent needs it.
+    if probe.kind == LocalKind::Omarchy && !probe.running && !probe.models.is_empty() {
+        let start = format!("omarchy models start {}", probe.models[0].id);
+        out.push(HealthIssue {
+            severity: "info".into(),
+            code: "starts_when_used".into(),
+            message: "The model isn't running. Kvistcode starts it when an agent needs it.".into(),
+            fix: Some(format!("To start it now, run `{start}` in a terminal.")),
+        });
+        return out;
+    }
     if !probe.running {
         let fix = match probe.kind {
             LocalKind::Ollama => "Open the Ollama app, or run `ollama serve` in a terminal. If Ollama is on another machine, start it there with OLLAMA_HOST=0.0.0.0 so it accepts connections from the network.",
             LocalKind::Lmstudio => "In LM Studio open the Developer tab and turn the server on. For another machine, also turn on \"Serve on local network\".",
             LocalKind::Custom => "Check the address (it should end in /v1) and that the server is running. A server on another machine must listen on 0.0.0.0, not only on 127.0.0.1.",
+            LocalKind::Omarchy => "Kvistcode starts it when an agent needs it. To start it yourself, run `omarchy models start` in a terminal.",
         };
         out.push(issue(
             "error",
@@ -194,6 +206,7 @@ pub fn diagnose(
                     LocalKind::Ollama => "Kvistcode starts its agents on a larger-window copy automatically. For other tools, start Ollama with OLLAMA_CONTEXT_LENGTH=65536.",
                     LocalKind::Lmstudio => "Reload the model with a larger context: `lms load <model> --context-length 65536`.",
                     LocalKind::Custom => "Restart the server with a larger context (llama.cpp: -c 65536, vLLM: --max-model-len).",
+                    LocalKind::Omarchy => "Omarchy sets each model's window. Run `omarchy models update` to get its current settings.",
                 }),
             ));
         }
@@ -259,6 +272,7 @@ fn flavor_of(server: &LocalServer, key: Option<&str>) -> (String, Option<String>
             ("Ollama".into(), v)
         }
         LocalKind::Lmstudio => ("LM Studio".into(), None),
+        LocalKind::Omarchy => ("Omarchy".into(), None),
         LocalKind::Custom => {
             let r = root(server);
             if get_json(&format!("{r}/props"), key)
@@ -279,6 +293,8 @@ fn flavor_of(server: &LocalServer, key: Option<&str>) -> (String, Option<String>
 /// Everything the health panel shows. Never fails: an unreachable server is a
 /// `running: false` result with an error issue.
 pub fn health(server: &LocalServer, key: Option<&str>) -> LocalHealth {
+    let key = crate::omarchy::key_for(server, key);
+    let key = key.as_deref();
     let p = probe(server, key);
     let (mut flavor, mut version, mut loaded) = (server.kind.label().to_string(), None, Vec::new());
     if p.running {
@@ -292,7 +308,7 @@ pub fn health(server: &LocalServer, key: Option<&str>) -> LocalHealth {
             LocalKind::Lmstudio => get_json(&format!("{}/api/v0/models", root(server)), key)
                 .map(|v| parse_lmstudio_loaded(&v))
                 .unwrap_or_default(),
-            LocalKind::Custom => Vec::new(),
+            LocalKind::Custom | LocalKind::Omarchy => Vec::new(),
         };
     }
     let issues = diagnose(&p, version.as_deref(), &loaded);
@@ -333,6 +349,10 @@ pub fn speed_test(
     key: Option<&str>,
     model: &str,
 ) -> anyhow::Result<SpeedResult> {
+    let key = crate::omarchy::key_for(server, key);
+    let key = key.as_deref();
+    // Starting a stopped Omarchy model isn't part of the measurement.
+    crate::omarchy::ensure_running(server, key)?;
     let started = Instant::now();
     let prompt = "Write a four line poem about compilers.";
     let long = Duration::from_secs(300); // a cold start loads the whole model first
@@ -411,6 +431,9 @@ pub fn unload(server: &LocalServer, key: Option<&str>, model: &str) -> anyhow::R
             Ok(())
         }
         LocalKind::Custom => bail!("This kind of server can't unload a model from here"),
+        LocalKind::Omarchy => {
+            bail!("Stop Omarchy models with `omarchy models stop` in a terminal")
+        }
     }
 }
 

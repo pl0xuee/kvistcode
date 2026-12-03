@@ -17,7 +17,7 @@ use crate::commands::CmdResult;
 static PULLS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Probes the default Ollama and LM Studio addresses.
+/// Probes the default Ollama and LM Studio addresses, and Omarchy's models.
 #[tauri::command]
 pub async fn detect_local_servers() -> CmdResult<Vec<LocalProbe>> {
     tauri::async_runtime::spawn_blocking(local::detect)

@@ -6,6 +6,7 @@ export const LOCAL_KIND_LABEL: Record<LocalKind, string> = {
   ollama: "Ollama",
   lmstudio: "LM Studio",
   custom: "Custom server",
+  omarchy: "Omarchy",
 };
 
 export const OLLAMA_URL = "http://127.0.0.1:11434";

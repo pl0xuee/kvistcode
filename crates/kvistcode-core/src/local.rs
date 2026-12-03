@@ -36,6 +36,7 @@ impl LocalKind {
             LocalKind::Ollama => "Ollama",
             LocalKind::Lmstudio => "LM Studio",
             LocalKind::Custom => "Local server",
+            LocalKind::Omarchy => "Omarchy",
         }
     }
 
@@ -43,7 +44,7 @@ impl LocalKind {
         match self {
             LocalKind::Ollama => Some(OLLAMA_URL),
             LocalKind::Lmstudio => Some(LMSTUDIO_URL),
-            LocalKind::Custom => None,
+            LocalKind::Custom | LocalKind::Omarchy => None,
         }
     }
 }
@@ -70,9 +71,13 @@ pub fn normalize_url(raw: &str) -> anyhow::Result<String> {
 
 /// Validates and normalizes a server definition (the URL is rewritten in place).
 pub fn validate(server: &LocalServer) -> anyhow::Result<LocalServer> {
+    let base_url = normalize_url(&server.base_url)?;
+    if server.kind == LocalKind::Omarchy && !is_loopback(&base_url) {
+        bail!("An Omarchy model runs on this computer: its address must be 127.0.0.1");
+    }
     Ok(LocalServer {
         kind: server.kind,
-        base_url: normalize_url(&server.base_url)?,
+        base_url,
     })
 }
 
@@ -201,7 +206,7 @@ pub fn check_target(base_url: &str, local_only: bool) -> anyhow::Result<()> {
 pub fn openai_base(server: &LocalServer) -> String {
     let base = server.base_url.trim_end_matches('/');
     match server.kind {
-        LocalKind::Custom => base.to_string(),
+        LocalKind::Custom | LocalKind::Omarchy => base.to_string(),
         _ if base.ends_with("/v1") => base.to_string(),
         _ => format!("{base}/v1"),
     }
@@ -452,12 +457,18 @@ fn lmstudio_models(root: &str, key: Option<&str>) -> anyhow::Result<Vec<LocalMod
 /// Asks the server which models it has. Never fails: an unreachable server is a
 /// `running: false` result with a hint in `error`.
 pub fn probe(server: &LocalServer, api_key: Option<&str>) -> LocalProbe {
+    if server.kind == LocalKind::Omarchy {
+        return crate::omarchy::probe(server, api_key);
+    }
     let remote = !is_loopback(&server.base_url);
     let result = match server.kind {
         LocalKind::Ollama => ollama_models(root(server)),
         LocalKind::Lmstudio => lmstudio_models(root(server), api_key),
-        LocalKind::Custom => get_json(&format!("{}/models", openai_base(server)), api_key)
-            .map(|v| parse_openai_models(&v)),
+        LocalKind::Custom | LocalKind::Omarchy => {
+            // (Omarchy returned above.)
+            get_json(&format!("{}/models", openai_base(server)), api_key)
+                .map(|v| parse_openai_models(&v))
+        }
     };
     match result {
         Ok(models) => LocalProbe {
@@ -489,12 +500,12 @@ fn unreachable_hint(kind: LocalKind, detail: &str) -> String {
     match kind {
         LocalKind::Ollama if refused => "Ollama isn't running. Start it, or install it from https://ollama.com/download".into(),
         LocalKind::Lmstudio if refused => "LM Studio's server isn't running. Open LM Studio and start the local server (https://lmstudio.ai)".into(),
-        LocalKind::Custom if refused => "Couldn't reach the server. Check the address and that it's running".into(),
+        LocalKind::Custom | LocalKind::Omarchy if refused => "Couldn't reach the server. Check the address and that it's running".into(),
         _ => format!("The server answered, but not as expected: {detail}"),
     }
 }
 
-/// Probes the default Ollama and LM Studio addresses in parallel.
+/// Probes the default Ollama and LM Studio addresses, and Omarchy's models, in parallel.
 pub fn detect() -> Vec<LocalProbe> {
     let servers = [LocalKind::Ollama, LocalKind::Lmstudio].map(|kind| LocalServer {
         kind,
@@ -505,7 +516,10 @@ pub fn detect() -> Vec<LocalProbe> {
             .iter()
             .map(|sv| s.spawn(|| probe(sv, None)))
             .collect();
-        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        let omarchy = s.spawn(crate::omarchy::detect);
+        let mut out: Vec<LocalProbe> = handles.into_iter().filter_map(|h| h.join().ok()).collect();
+        out.extend(omarchy.join().ok().flatten());
+        out
     })
 }
 

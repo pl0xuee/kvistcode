@@ -85,6 +85,8 @@ export function LocalModelPicker({
         )
       : null;
   const ollama = account.local?.kind === "ollama";
+  // A stopped Omarchy model still lists its model: Kvistcode starts it when the agent does.
+  const startsOnUse = account.local?.kind === "omarchy" && !!probe && !probe.running && probe.models.length > 0;
 
   return (
     <div className="mt-2 space-y-1.5">
@@ -102,7 +104,7 @@ export function LocalModelPicker({
         <p className="flex h-9 items-center gap-2 text-small text-muted">
           <Spinner className="h-3.5 w-3.5" /> Asking {account.name} for its models…
         </p>
-      ) : !probe?.running ? (
+      ) : !probe || (!probe.running && !startsOnUse) ? (
         <div className="flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/[0.07] px-3 py-2 text-caption text-warn">
           <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">{probe?.error ?? "The model server isn't running."}</span>
@@ -132,6 +134,11 @@ export function LocalModelPicker({
               ),
             }))}
           />
+          {startsOnUse && (
+            <p className="text-meta text-muted">
+              Not running yet. It starts when the agent does, which can take a minute.
+            </p>
+          )}
           {selected && (
             <p className="text-meta text-muted tabular">
               {selected.contextLength

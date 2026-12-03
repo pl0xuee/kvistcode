@@ -44,6 +44,8 @@ pub fn condense(
     }
     let url = format!("{}/chat/completions", openai_base(server));
     check_target(&url, false)?;
+    let key = crate::omarchy::key_for(server, key);
+    let key = key.as_deref();
     let body = json!({
         "model": model,
         "stream": false,

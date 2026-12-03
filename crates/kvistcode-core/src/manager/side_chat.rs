@@ -115,14 +115,19 @@ impl Core {
             )?;
             let acct = account.clone();
             let (has_key, acct_env, acct_env_remove) = tokio::task::spawn_blocking(move || {
-                (
-                    accounts::get_api_key(&acct.id).is_some(),
+                // A stopped Omarchy model is started first.
+                if let Some(server) = &acct.local {
+                    let key = accounts::get_api_key(&acct.id);
+                    crate::omarchy::ensure_running(server, key.as_deref())?;
+                }
+                anyhow::Ok((
+                    accounts::has_key(&acct),
                     accounts::account_env(&acct),
                     accounts::env_to_remove(&acct),
-                )
+                ))
             })
             .await
-            .map_err(|e| anyhow!("reading the account's credentials: {e}"))?;
+            .map_err(|e| anyhow!("reading the account's credentials: {e}"))??;
             if agent.provider == Provider::Local {
                 let server = account
                     .local

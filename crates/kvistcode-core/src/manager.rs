@@ -1620,10 +1620,12 @@ impl Core {
             let account_id = account.id.clone();
             let probe = tokio::task::spawn_blocking(move || {
                 let key = accounts::get_api_key(&account_id);
-                local::probe(&server, key.as_deref())
+                // An Omarchy model that is set up but stopped is started first.
+                crate::omarchy::ensure_running(&server, key.as_deref())?;
+                anyhow::Ok(local::probe(&server, key.as_deref()))
             })
             .await
-            .map_err(|e| anyhow!("{e}"))?;
+            .map_err(|e| anyhow!("{e}"))??;
             if !probe.running {
                 bail!(probe
                     .error
@@ -1694,7 +1696,7 @@ impl Core {
             let acct = account.clone();
             let (has_key, acct_env, acct_env_remove) = tokio::task::spawn_blocking(move || {
                 (
-                    accounts::get_api_key(&acct.id).is_some(),
+                    accounts::has_key(&acct),
                     accounts::account_env(&acct),
                     accounts::env_to_remove(&acct),
                 )
@@ -3602,6 +3604,7 @@ impl Core {
         let account = self.account(&account_id).ok()?;
         let server = account.local?;
         let transcript = transcript.to_string();
+        // Not worth starting a stopped Omarchy model for: it fails and the plain transcript goes.
         tokio::task::spawn_blocking(move || {
             let key = accounts::get_api_key(&account_id);
             crate::local_assist::condense(&server, key.as_deref(), &model, &transcript).ok()

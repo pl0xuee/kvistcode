@@ -11,6 +11,7 @@ import { searchItems } from "./mock-search";
 import { mockBackgroundTasks } from "./mock-background";
 import { mockWorkflowProgress, mockWorkflowStart } from "./mock-workflow";
 import { pluralize } from "./format";
+import { LOCAL_KIND_LABEL } from "./local";
 import { TURN_ONLY_PREFIX, tasksSentence } from "./background";
 import { validateAlertUrl } from "./alertTargets";
 import { sameAccelerator } from "../components/settings/acceleratorLabels";
@@ -1329,6 +1330,25 @@ const mockOllamaModels: LocalModel[] = [
 const mockPulls = new Map<string, boolean>();
 
 function mockProbe(kind: LocalKind, baseUrl: string): LocalProbe {
+  // An Omarchy model that is set up but stopped: Kvistcode starts it when an agent needs it.
+  if (kind === "omarchy")
+    return {
+      kind,
+      baseUrl,
+      running: false,
+      models: [
+        {
+          id: "inkling-2-mini-llamacpp",
+          sizeBytes: null,
+          parameters: null,
+          quantization: null,
+          contextLength: 131072,
+          tools: null,
+        },
+      ],
+      error: "Inkling 2 Mini is set up in Omarchy but not running. Kvistcode starts it when an agent needs it.",
+      remote: false,
+    };
   const loopback = /^https?:\/\/(localhost|127\.|\[::1\])/i.test(baseUrl);
   const running = kind === "ollama" || (kind === "custom" && !baseUrl.includes("down"));
   const models: LocalModel[] =
@@ -1462,7 +1482,7 @@ function mockHealth(kind: LocalKind, baseUrl: string): LocalHealth {
     running: probe.running,
     remote: probe.remote,
     version: probe.running && kind === "ollama" ? "0.13.4" : null,
-    flavor: kind === "ollama" ? "Ollama" : kind === "lmstudio" ? "LM Studio" : "llama.cpp",
+    flavor: kind === "ollama" ? "Ollama" : kind === "lmstudio" ? "LM Studio" : kind === "omarchy" ? "Omarchy" : "llama.cpp",
     loaded,
     models: probe.models,
     issues,
@@ -2806,7 +2826,7 @@ export const mockApi: KvistcodeApi = {
       acc.status = {
         loggedIn: probe.running,
         label: probe.running
-          ? `${req.local.kind === "ollama" ? "Ollama" : req.local.kind === "lmstudio" ? "LM Studio" : "Local server"} · ${probe.models.length} models`
+          ? `${LOCAL_KIND_LABEL[req.local.kind]} · ${probe.models.length} models`
           : null,
         email: null,
         plan: null,
@@ -2887,7 +2907,11 @@ export const mockApi: KvistcodeApi = {
 
   async detectLocalServers() {
     await sleep(500);
-    return [mockProbe("ollama", "http://127.0.0.1:11434"), mockProbe("lmstudio", "http://127.0.0.1:1234")];
+    const found = [mockProbe("ollama", "http://127.0.0.1:11434"), mockProbe("lmstudio", "http://127.0.0.1:1234")];
+    // ?omarchy in the address shows the dialog as it is on an Omarchy machine.
+    if (typeof location !== "undefined" && location.search.includes("omarchy"))
+      found.push(mockProbe("omarchy", "http://127.0.0.1:11435/v1"));
+    return found;
   },
 
   async probeLocalServer(kind, baseUrl) {

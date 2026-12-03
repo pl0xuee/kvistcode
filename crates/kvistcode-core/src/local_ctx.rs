@@ -269,6 +269,8 @@ pub fn prepare(
     requested: Option<i64>,
     hw: &Hardware,
 ) -> anyhow::Result<Prepared> {
+    let key = crate::omarchy::key_for(server, key);
+    let key = key.as_deref();
     let mut out = Prepared {
         model: model.map(str::to_string),
         ..Prepared::default()
@@ -325,7 +327,7 @@ pub fn prepare(
                 }
             }
         }
-        LocalKind::Custom => {
+        LocalKind::Custom | LocalKind::Omarchy => {
             let props = get_json(&format!("{}/props", root(server)), key).ok();
             out.context = props.as_ref().and_then(parse_props_context);
             if out.context.is_none() {

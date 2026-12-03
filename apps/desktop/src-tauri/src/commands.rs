@@ -1088,6 +1088,28 @@ pub async fn install_provider(
 ) -> CmdResult<String> {
     info!(provider = provider.as_str(), "installing provider");
     let data_dir = shell.data_dir.clone();
+    // Cursor has no npm package: its own install script runs in the terminal, where
+    // the person sees the command first and can answer anything it asks.
+    if provider == Provider::Cursor
+        && cfg!(unix)
+        && kvistcode_core::providers::find_cli(provider).is_none()
+    {
+        let spec = SpawnSpec {
+            program: "bash".into(),
+            args: vec![
+                "-c".into(),
+                kvistcode_core::providers::install_command(provider, &data_dir).into(),
+            ],
+            env_remove: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+        };
+        return terminals
+            .spawn(core.inner().clone(), spec, move |code| {
+                after_install(app, code)
+            })
+            .map_err(err);
+    }
     Ok(terminals.spawn_task(
         core.inner().clone(),
         move |log| async move { toolchain::install(provider, &data_dir, log).await },

@@ -22,6 +22,7 @@ pub mod local_prefs;
 pub mod model;
 pub mod newproject;
 pub mod nobrowser;
+pub mod omarchy;
 pub mod output_filter;
 pub mod project_config;
 pub mod providers;

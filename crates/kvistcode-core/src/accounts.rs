@@ -115,7 +115,7 @@ pub fn account_env(account: &Account) -> Vec<(String, String)> {
     }
     if account.provider == Provider::Local {
         // The optional bearer token for the model server (never OpenAI's).
-        if let Some(key) = get_api_key(&account.id) {
+        if let Some(key) = local_key(account) {
             env.push((crate::local::KEY_ENV.into(), key));
         }
     } else if account.auth_kind == AuthKind::ApiKey {
@@ -497,7 +497,27 @@ fn strip_ansi(s: &str) -> String {
     out
 }
 
-/// A local model account is "signed in" when its server answers.
+/// The bearer token for a local account's server: the stored one, else Omarchy's
+/// own for an Omarchy model.
+pub fn local_key(account: &Account) -> Option<String> {
+    let stored = get_api_key(&account.id);
+    match &account.local {
+        Some(server) => crate::omarchy::key_for(server, stored.as_deref()),
+        None => stored,
+    }
+}
+
+/// Whether the agent will be launched with a key for its provider.
+pub fn has_key(account: &Account) -> bool {
+    if account.provider == Provider::Local {
+        local_key(account).is_some()
+    } else {
+        get_api_key(&account.id).is_some()
+    }
+}
+
+/// A local model account is "signed in" when its server answers (or, for
+/// Omarchy, when the model is set up).
 async fn check_local(account: &Account, mut status: AccountStatus) -> AccountStatus {
     let Some(server) = account.local.clone() else {
         status.error = Some("This account has no model server configured".into());
@@ -517,6 +537,11 @@ async fn check_local(account: &Account, mut status: AccountStatus) -> AccountSta
                 n,
                 if n == 1 { "model" } else { "models" }
             ));
+        }
+        // Kvistcode starts a stopped Omarchy model when an agent needs it.
+        Some(p) if p.kind == crate::model::LocalKind::Omarchy && !p.models.is_empty() => {
+            status.logged_in = true;
+            status.label = Some("Omarchy · starts when used".into());
         }
         Some(p) => status.error = p.error,
         None => status.error = Some("Couldn't check the model server".into()),

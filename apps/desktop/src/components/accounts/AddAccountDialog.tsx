@@ -144,7 +144,8 @@ export function AddAccountDialog({
               <Label>Provider</Label>
               <Segmented
                 aria-label="Provider"
-                className="w-full"
+                // Eight providers don't fit one row: wrap rather than scroll the dialog sideways.
+                className="w-full flex-wrap"
                 value={provider}
                 onChange={(p) => {
                   setProvider(p);

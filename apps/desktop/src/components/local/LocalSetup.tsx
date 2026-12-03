@@ -22,11 +22,12 @@ import { PullModelDialog } from "./PullModelDialog";
 
 const KINDS: LocalKind[] = ["ollama", "lmstudio", "custom"];
 
-const DEFAULT_URL: Record<LocalKind, string> = { ollama: OLLAMA_URL, lmstudio: LMSTUDIO_URL, custom: "" };
+const DEFAULT_URL: Record<LocalKind, string> = { ollama: OLLAMA_URL, lmstudio: LMSTUDIO_URL, custom: "", omarchy: "" };
 
 /**
- * "Add local model server": detects Ollama and LM Studio on this computer, or takes
- * the address of any OpenAI-compatible server. Reports the chosen server upward.
+ * "Add local model server": detects Ollama, LM Studio and Omarchy's models on this
+ * computer, or takes the address of any OpenAI-compatible server. Reports the chosen
+ * server upward.
  */
 export function LocalSetup({
   onChange,
@@ -44,12 +45,15 @@ export function LocalSetup({
     error: null,
   });
   const [pulling, setPulling] = useState(false);
+  // Until the user picks a server, an Omarchy model that is set up is picked for them.
+  const picked = useRef(false);
 
   const detect = useCallback(async () => {
     setDetected(null);
     try {
       const probes = await api.detectLocalServers();
       setDetected(Object.fromEntries(probes.map((p) => [p.kind, p])));
+      if (!picked.current && probes.some((p) => p.kind === "omarchy")) setKind("omarchy");
     } catch {
       setDetected({});
     }
@@ -64,7 +68,15 @@ export function LocalSetup({
       ? customUrl
         ? { kind, baseUrl: customUrl }
         : null
-      : { kind, baseUrl: detected?.[kind]?.baseUrl ?? DEFAULT_URL[kind] };
+      : kind === "omarchy"
+        ? detected?.omarchy
+          ? { kind, baseUrl: detected.omarchy.baseUrl }
+          : null
+        : { kind, baseUrl: detected?.[kind]?.baseUrl ?? DEFAULT_URL[kind] };
+  // Omarchy is offered only when it has a model set up.
+  const kinds: LocalKind[] = detected?.omarchy ? ["omarchy", ...KINDS] : KINDS;
+  // A stopped Omarchy model is fine: Kvistcode starts it when an agent needs it.
+  const startsOnUse = kind === "omarchy" && !!detected?.omarchy && !detected.omarchy.running;
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -93,12 +105,12 @@ export function LocalSetup({
       <div>
         <Label>Model server</Label>
         <div
-          className="grid gap-2 sm:grid-cols-3"
+          className={cn("grid gap-2", kinds.length > 3 ? "sm:grid-cols-2" : "sm:grid-cols-3")}
           role="radiogroup"
           aria-label="Model server"
           onKeyDown={onRadioGroupKeyDown}
         >
-          {KINDS.map((k) => {
+          {kinds.map((k) => {
             const p = k === "custom" ? null : detected?.[k];
             const active = kind === k;
             return (
@@ -108,7 +120,10 @@ export function LocalSetup({
                 role="radio"
                 aria-checked={active}
                 tabIndex={active ? 0 : -1}
-                onClick={() => setKind(k)}
+                onClick={() => {
+                  picked.current = true;
+                  setKind(k);
+                }}
                 className={cn(
                   "flex items-start gap-2.5 rounded-xl border p-3 text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.98] [&_svg]:mt-0.5 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0",
                   active
@@ -122,6 +137,8 @@ export function LocalSetup({
                   <span className={cn("flex items-center gap-1.5 text-meta", p?.running ? "text-ok" : "text-muted")}>
                     {k === "custom" ? (
                       "Any address"
+                    ) : k === "omarchy" && p && !p.running ? (
+                      "Starts when used"
                     ) : detected === null ? (
                       <>
                         <Spinner className="h-3 w-3" /> Looking…
@@ -213,21 +230,27 @@ export function LocalSetup({
           <span className="flex items-center gap-2 text-muted">
             <Spinner className="h-3.5 w-3.5" /> Checking {LOCAL_KIND_LABEL[kind]}…
           </span>
-        ) : probe?.running ? (
+        ) : probe?.running || startsOnUse ? (
           <div className="space-y-1.5">
-            <p className="flex items-center gap-1.5 text-ok">
-              <span className="h-1.5 w-1.5 rounded-full bg-ok" />
-              {serverStatusText(true, probe.models.length)}
-              <span className="font-mono text-micro text-steel">{probe.baseUrl}</span>
-            </p>
-            {probe.models.slice(0, 4).map((m) => (
+            {probe?.running ? (
+              <p className="flex items-center gap-1.5 text-ok">
+                <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                {serverStatusText(true, probe.models.length)}
+                <span className="font-mono text-micro text-steel">{probe.baseUrl}</span>
+              </p>
+            ) : (
+              <p className="text-muted">{probe?.error}</p>
+            )}
+            {(probe?.models ?? []).slice(0, 4).map((m) => (
               <p key={m.id} className="truncate text-muted">
                 <span className="font-mono text-fg/90">{m.id}</span>
                 {describeModel(m) && <span className="text-steel"> · {describeModel(m)}</span>}
               </p>
             ))}
-            {probe.models.length > 4 && <p className="text-steel">and {probe.models.length - 4} more</p>}
-            {probe.models.length === 0 && (
+            {(probe?.models.length ?? 0) > 4 && (
+              <p className="text-steel">and {(probe?.models.length ?? 0) - 4} more</p>
+            )}
+            {probe?.models.length === 0 && (
               <p className="text-warn">
                 No models yet.{kind === "ollama" ? " Get one below." : " Download one in the app."}
               </p>

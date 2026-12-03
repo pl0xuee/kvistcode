@@ -32,7 +32,7 @@ export interface Account {
   local?: LocalServer | null;
 }
 
-export type LocalKind = "ollama" | "lmstudio" | "custom";
+export type LocalKind = "ollama" | "lmstudio" | "custom" | "omarchy";
 
 /** baseUrl is the server root for Ollama / LM Studio, the OpenAI-compatible base for custom. */
 export interface LocalServer {
