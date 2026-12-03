@@ -238,6 +238,22 @@ pub fn detect() -> Option<LocalProbe> {
     ))
 }
 
+/// What to tell the user when `omarchy-models start` fails: all of what it said
+/// (the reason comes first, then hints such as which apps use the most memory).
+fn start_error(name: &str, stderr: &str) -> String {
+    let said: Vec<&str> = stderr
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .map(|l| l.strip_prefix("Error: ").unwrap_or(l))
+        .collect();
+    if said.is_empty() {
+        format!("Omarchy couldn't start {name}")
+    } else {
+        format!("Omarchy couldn't start {name}. {}", said.join(" "))
+    }
+}
+
 /// Starts the Omarchy model behind `server` if it isn't running, and waits until
 /// it answers. Does nothing for other kinds of server.
 pub fn ensure_running(server: &LocalServer, api_key: Option<&str>) -> anyhow::Result<()> {
@@ -264,22 +280,7 @@ pub fn ensure_running(server: &LocalServer, api_key: Option<&str>) -> anyhow::Re
         .output()
         .map_err(|e| anyhow!("Couldn't start {}: {e}", m.name))?;
     if !out.status.success() {
-        let said = String::from_utf8_lossy(&out.stderr);
-        let said = said
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("")
-            .trim();
-        bail!(
-            "Omarchy couldn't start {}{}",
-            m.name,
-            if said.is_empty() {
-                String::new()
-            } else {
-                format!(": {said}")
-            }
-        );
+        bail!(start_error(&m.name, &String::from_utf8_lossy(&out.stderr)));
     }
     let started = Instant::now();
     let mut checked = Instant::now();
@@ -389,6 +390,19 @@ mod tests {
             base_url: "https://example.com/v1".into(),
         };
         assert_eq!(key_for(&remote, None), None);
+    }
+
+    #[test]
+    fn a_failed_start_says_why_not_just_the_last_line() {
+        let e = start_error(
+            "Inkling 2 Mini",
+            "Error: Not enough free memory right now: the model needs 22 GiB RAM.\nLargest memory users: blender (5.5 GiB)\n",
+        );
+        assert_eq!(
+            e,
+            "Omarchy couldn't start Inkling 2 Mini. Not enough free memory right now: the model needs 22 GiB RAM. Largest memory users: blender (5.5 GiB)"
+        );
+        assert_eq!(start_error("X", "\n"), "Omarchy couldn't start X");
     }
 
     #[test]
