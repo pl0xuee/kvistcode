@@ -1224,8 +1224,9 @@ impl Core {
         if let Some(n) = crate::token_saver::helper_note(&after, true) {
             let ctx = self.ctx(&agent.id);
             let note = format!("[Note from Kvistcode, the app you are running in]\n{n}");
+            // After anything already waiting (it may hold an older helper note), so this one wins.
             ctx.set_preamble(match ctx.take_preamble() {
-                Some(pre) => format!("{note}\n\n---\n\n{pre}"),
+                Some(pre) => format!("{pre}\n\n---\n\n{note}"),
                 None => note,
             });
         }

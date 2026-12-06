@@ -152,7 +152,7 @@ pub fn helper_note(live: &LiveSubagents, changed: bool) -> Option<String> {
         });
     }
     Some(format!(
-        "Helper agents: when you start one with the Agent tool, give it {} (the user's helper setting in Kvistcode). Kvistcode changes any other value, and a changed launch must be sent again.",
+        "Helper agents: when you start a general-purpose one with the Agent tool, give it {} (the user's helper setting in Kvistcode). Kvistcode changes any other value it names, and a changed launch must be sent again. A helper type with its own model (like Explore) can leave these out.",
         held.join(" and ")
     ))
 }
