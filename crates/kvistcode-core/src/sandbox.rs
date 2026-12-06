@@ -1177,7 +1177,7 @@ mod protected_tests {
         assert!(got.contains(&claude.join("hooks")));
         assert!(!got.contains(&claude.join("plugins")), "only what exists");
         assert!(
-            got.contains(&cwd.join(".git/hooks")),
+            got.contains(&cwd.join(".git").join("hooks")),
             "created when missing"
         );
         assert!(
@@ -1204,7 +1204,7 @@ mod protected_tests {
             args.iter().position(|a| *a == s).unwrap()
         };
         assert!(pos(&claude.join("hooks")) > pos(&claude));
-        assert!(pos(&cwd.join(".git/hooks")) > pos(&cwd));
+        assert!(pos(&cwd.join(".git").join("hooks")) > pos(&cwd));
         std::fs::remove_dir_all(&base).unwrap();
     }
 }
