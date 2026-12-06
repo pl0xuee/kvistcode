@@ -133,6 +133,30 @@ pub fn live_subagents_path(data_dir: &Path, agent_id: &str) -> std::path::PathBu
     data_dir.join("subagents").join(format!("{safe}.json"))
 }
 
+/// Tells a Claude agent which model and effort to give its helpers. Without it Claude names its
+/// own model, the hook changes the launch, and auto mode refuses a launch a hook changed, so
+/// every helper started twice. None when nothing is held (`changed`: say so anyway, because an
+/// earlier note named values that no longer apply).
+pub fn helper_note(live: &LiveSubagents, changed: bool) -> Option<String> {
+    let pick = |v: &Option<String>, ok: &[&str]| v.clone().filter(|v| ok.contains(&v.as_str()));
+    let held: Vec<String> = [
+        ("model", pick(&live.model, &SUBAGENT_MODELS)),
+        ("effort", pick(&live.effort, &SUBAGENT_EFFORTS)),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.map(|v| format!("{k} \"{v}\"")))
+    .collect();
+    if held.is_empty() {
+        return changed.then(|| {
+            "Helper agents: the user no longer holds them to a model or effort; choose these yourself when you start one.".to_string()
+        });
+    }
+    Some(format!(
+        "Helper agents: when you start one with the Agent tool, give it {} (the user's helper setting in Kvistcode). Kvistcode changes any other value, and a changed launch must be sent again.",
+        held.join(" and ")
+    ))
+}
+
 /// The helper model and effort for an agent: its own pick (`same`: its own model, `auto`: Claude
 /// decides), else the "Helper agents use" / "Helper effort" settings.
 pub fn subagents_for(
@@ -984,5 +1008,40 @@ mod auto_compact_tests {
         assert!(!env.iter().any(|(k, _)| k == "CLAUDE_CODE_SUBAGENT_MODEL"));
         extend_env_with(&mut env, Provider::Claude, &s, Path::new("/data"), false);
         assert!(env.iter().any(|(k, _)| k == "CLAUDE_CODE_SUBAGENT_MODEL"));
+    }
+}
+
+#[cfg(test)]
+mod helper_note_tests {
+    use super::*;
+
+    fn held(model: Option<&str>, effort: Option<&str>) -> LiveSubagents {
+        LiveSubagents {
+            model: model.map(str::to_string),
+            effort: effort.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn names_what_the_hook_holds_so_no_launch_is_changed() {
+        let n = helper_note(&held(Some("sonnet"), Some("medium")), false).unwrap();
+        assert!(n.contains("model \"sonnet\" and effort \"medium\""), "{n}");
+        let n = helper_note(&held(None, Some("low")), false).unwrap();
+        assert!(n.contains("effort \"low\"") && !n.contains("model"), "{n}");
+        let n = helper_note(&held(Some("haiku"), None), false).unwrap();
+        assert!(
+            n.contains("model \"haiku\"") && !n.contains("effort \""),
+            "{n}"
+        );
+    }
+
+    #[test]
+    fn says_nothing_when_nothing_is_held_unless_it_changed() {
+        assert_eq!(helper_note(&held(None, None), false), None);
+        // Values the hook ignores are not held either.
+        assert_eq!(helper_note(&held(Some("opus"), Some("huge")), false), None);
+        assert!(helper_note(&held(None, None), true)
+            .unwrap()
+            .contains("choose these yourself"));
     }
 }

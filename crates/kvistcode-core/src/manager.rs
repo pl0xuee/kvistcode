@@ -1204,7 +1204,30 @@ impl Core {
             .map(|r| r.agent.clone())
             .collect();
         for a in &claude {
-            self.write_live_subagents(a);
+            self.change_live_subagents(a);
+        }
+    }
+
+    /// Rewrites `agent`'s helper choice after a change. A running agent was told the old one
+    /// (`token_saver::helper_note`), so its next prompt carries the new one.
+    fn change_live_subagents(&self, agent: &Agent) {
+        let path = crate::token_saver::live_subagents_path(&self.inner.data_dir, &agent.id);
+        let before = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<crate::token_saver::LiveSubagents>(&b).ok());
+        let Some((after, _)) = self.write_live_subagents(agent) else {
+            return;
+        };
+        if before.is_none_or(|b| b == after) || !self.inner.live.lock().contains_key(&agent.id) {
+            return;
+        }
+        if let Some(n) = crate::token_saver::helper_note(&after, true) {
+            let ctx = self.ctx(&agent.id);
+            let note = format!("[Note from Kvistcode, the app you are running in]\n{n}");
+            ctx.set_preamble(match ctx.take_preamble() {
+                Some(pre) => format!("{note}\n\n---\n\n{pre}"),
+                None => note,
+            });
         }
     }
 
@@ -1257,7 +1280,7 @@ impl Core {
             a.subagent_model = model;
             a.subagent_effort = effort;
         })?;
-        self.write_live_subagents(&agent);
+        self.change_live_subagents(&agent);
         Ok(agent)
     }
 
@@ -1801,9 +1824,33 @@ impl Core {
         let report_guide = problem_reports
             .then(|| crate::report_guide::ensure(&self.inner.data_dir))
             .flatten();
-        let guidance =
+        // A Claude agent is told its helpers' model and effort, so it names them and the hook
+        // has nothing to change (auto mode refuses a launch a hook changed).
+        let held =
+            (agent.provider == Provider::Claude && exe.is_some()).then(|| match &live_subagents {
+                Some((l, _)) => l.clone(),
+                None => crate::token_saver::subagents_for(
+                    None,
+                    None,
+                    &self.inner.settings.lock().token_saver,
+                ),
+            });
+        let helper_note = held
+            .as_ref()
+            .and_then(|h| crate::token_saver::helper_note(h, false));
+        let mut guidance =
             crate::guidance::guidance(response_style, &language, report_guide.as_deref());
-        let guide_tag = crate::guidance::tag(response_style, &language, report_guide.is_some());
+        let mut guide_tag = crate::guidance::tag(response_style, &language, report_guide.is_some());
+        if let Some(n) = &helper_note {
+            guidance.push_str(&format!("\n\n{n}"));
+            let h = held.as_ref().map(|h| (h.model.clone(), h.effort.clone()));
+            let (m, e) = h.unwrap_or_default();
+            guide_tag.push_str(&format!(
+                ":helpers:{}/{}",
+                m.unwrap_or_default(),
+                e.unwrap_or_default()
+            ));
+        }
         let started = match agent.provider {
             Provider::Codex | Provider::Local => CodexDriver::start(
                 ctx.clone(),
@@ -1913,12 +1960,15 @@ impl Core {
         // note goes ahead of its next prompt instead, once per version and style (the session
         // keeps it from then on).
         if !driver.guided() && agent.guide_tag != guide_tag {
-            let note = crate::guidance::note(
+            let mut note = crate::guidance::note(
                 response_style,
                 &language,
                 report_guide.as_deref(),
                 !agent.guide_tag.is_empty(),
             );
+            if let Some(n) = &helper_note {
+                note.push_str(&format!("\n\n{n}"));
+            }
             ctx.set_preamble(match ctx.take_preamble() {
                 Some(pre) => format!("{note}\n\n---\n\n{pre}"),
                 None => note,
