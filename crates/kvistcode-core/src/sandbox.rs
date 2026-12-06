@@ -397,7 +397,76 @@ pub fn collect_mounts(
         }
     }
 
+    // Read-only over the writable binds (bound later, so they win): the provider files that
+    // name commands to run (hooks, MCP servers, plugins) and the repo's git hooks. Otherwise a
+    // sandboxed agent could plant a command there that runs, unsandboxed, the next time the
+    // user's own CLI, another agent, or Kvistcode's commit uses them.
+    readonly.extend(protected_paths(provider, &writable, cwd));
+
     (dedup_paths(writable, cwd), dedup_paths(readonly, cwd))
+}
+
+/// Files that run commands, relative to a provider's config folder: (path, contents to create
+/// it with when missing, or None to protect it only when it exists). A missing file can't be
+/// bound, and the agent could then create it, so the main settings file is created empty.
+fn command_files(provider: Provider) -> &'static [(&'static str, Option<&'static str>)] {
+    match provider {
+        Provider::Claude => &[
+            ("settings.json", Some("{}\n")),
+            ("hooks", None),
+            ("plugins", None),
+            ("agents", None),
+            ("commands", None),
+            ("skills", None),
+        ],
+        Provider::Codex | Provider::Local => &[("config.toml", Some("")), ("hooks.json", None)],
+        Provider::Gemini => &[("settings.json", Some("{}\n")), ("extensions", None)],
+        Provider::Grok => &[("settings.json", None), ("user-settings.json", None)],
+        Provider::Opencode => &[
+            ("opencode.json", None),
+            ("opencode.jsonc", None),
+            ("plugin", None),
+            ("agent", None),
+            ("command", None),
+        ],
+        Provider::Cursor => &[
+            ("mcp.json", None),
+            ("hooks.json", None),
+            ("cli-config.json", None),
+        ],
+        Provider::Custom => &[],
+    }
+}
+
+/// The paths [`collect_mounts`] keeps read-only inside writable ones (see [`command_files`]).
+fn protected_paths(provider: Provider, writable: &[PathBuf], cwd: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for root in writable.iter().filter(|w| w.is_dir()) {
+        for (rel, create) in command_files(provider) {
+            let p = root.join(rel);
+            if !p.exists() {
+                // Never through a symlink: a link the agent planted earlier could point anywhere.
+                let Some(text) = create.filter(|_| p.symlink_metadata().is_err()) else {
+                    continue;
+                };
+                if std::fs::write(&p, text).is_err() {
+                    continue;
+                }
+            }
+            out.push(p);
+        }
+    }
+    // Only the hooks: the agent still commits. Kvistcode's own git ignores a `core.hooksPath`
+    // the repo sets (git.rs), so this is the folder it runs hooks from. A worktree's `.git` is
+    // a file and its git folder isn't mounted at all.
+    let git = cwd.join(".git");
+    if git.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        let hooks = git.join("hooks");
+        if hooks.symlink_metadata().is_ok() || std::fs::create_dir(&hooks).is_ok() {
+            out.push(hooks);
+        }
+    }
+    out
 }
 
 fn is_standard_system_path(path: &Path) -> bool {
@@ -1081,5 +1150,61 @@ mod tests {
         for ok in ["/opt/sdk", "/tmp/work", "C:\\Users\\dev"] {
             assert!(!is_root_path(Path::new(ok)), "unexpected root: {ok}");
         }
+    }
+}
+
+#[cfg(test)]
+mod protected_tests {
+    use super::*;
+
+    #[test]
+    fn command_files_and_git_stay_read_only_inside_writable_binds() {
+        let base = std::env::temp_dir().join(format!("kv-protect-{}", uuid::Uuid::new_v4()));
+        let claude = base.join(".claude");
+        let cwd = base.join("proj");
+        std::fs::create_dir_all(claude.join("hooks")).unwrap();
+        std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        let claude_json = base.join(".claude.json");
+        std::fs::write(&claude_json, "{}").unwrap();
+
+        let got = protected_paths(Provider::Claude, &[claude.clone(), claude_json], &cwd);
+        // The missing settings file is created (empty) so it can be bound and not planted.
+        assert_eq!(
+            std::fs::read_to_string(claude.join("settings.json")).unwrap(),
+            "{}\n"
+        );
+        assert!(got.contains(&claude.join("settings.json")));
+        assert!(got.contains(&claude.join("hooks")));
+        assert!(!got.contains(&claude.join("plugins")), "only what exists");
+        assert!(
+            got.contains(&cwd.join(".git/hooks")),
+            "created when missing"
+        );
+        assert!(
+            !got.contains(&cwd.join(".git")),
+            "the agent can still commit"
+        );
+
+        // And they come after the writable binds, so bwrap applies them last.
+        let args = bwrap_wrap_args(
+            Path::new("/usr/bin/true"),
+            &[],
+            &WrapOptions {
+                cwd: &cwd,
+                allow_network: false,
+                docker_image: None,
+                env: &[],
+                env_remove: &[],
+                writable_dirs: std::slice::from_ref(&claude),
+                readonly_dirs: &got,
+            },
+        );
+        let pos = |p: &Path| {
+            let s = p.to_string_lossy();
+            args.iter().position(|a| *a == s).unwrap()
+        };
+        assert!(pos(&claude.join("hooks")) > pos(&claude));
+        assert!(pos(&cwd.join(".git/hooks")) > pos(&cwd));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -123,13 +123,18 @@ pub fn key() -> Option<String> {
 pub fn key_for(server: &LocalServer, given: Option<&str>) -> Option<String> {
     match given.map(str::trim).filter(|k| !k.is_empty()) {
         Some(k) => Some(k.to_string()),
-        // Omarchy's key is for its own servers on this computer, never another host.
-        None if server.kind == LocalKind::Omarchy
-            && crate::local::is_loopback(&server.base_url) =>
-        {
-            key()
-        }
+        // Omarchy's key is for its own servers on this computer, never another host. Only a
+        // loopback IP or `localhost` itself: `*.localhost` goes to DNS on some systems.
+        None if server.kind == LocalKind::Omarchy && strictly_local(&server.base_url) => key(),
         None => None,
+    }
+}
+
+/// A loopback IP literal or exactly `localhost` (see [`key_for`]).
+fn strictly_local(base_url: &str) -> bool {
+    crate::local::is_loopback(base_url) && {
+        let host = crate::local::url_host(base_url);
+        host == "localhost" || host.parse::<std::net::IpAddr>().is_ok()
     }
 }
 
@@ -390,6 +395,16 @@ mod tests {
             base_url: "https://example.com/v1".into(),
         };
         assert_eq!(key_for(&remote, None), None);
+        // `*.localhost` may be answered by DNS, so it doesn't count.
+        assert!(!strictly_local("http://evil.localhost:11435/v1"));
+        for ok in [
+            "http://127.0.0.1:11435/v1",
+            "http://localhost:11435/v1",
+            "http://[::1]:11435/v1",
+        ] {
+            assert!(strictly_local(ok), "{ok}");
+        }
+        assert!(!strictly_local("http://192.168.1.5:11435/v1"));
     }
 
     #[test]

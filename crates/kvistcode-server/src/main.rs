@@ -378,11 +378,17 @@ async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
         }
     }
     println!();
-    match link {
+    // Under systemd stdout goes to the journal, which others may read: the link (an owner
+    // token for whoever uses it first) is only shown on a terminal.
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+    match link.filter(|_| terminal) {
         Some((url, expires_at)) => print!(
             "{}",
             banner::pairing(&url, expires_at, args.data_dir.as_deref())
         ),
+        None if !terminal => {
+            println!("To pair a phone, run `kvistcode-server --pair` and open the link it shows.")
+        }
         None => {
             println!("No pairing link yet. Run `kvistcode-server --pair` in a moment to get one.")
         }

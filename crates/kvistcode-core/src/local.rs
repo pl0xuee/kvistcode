@@ -82,7 +82,7 @@ pub fn validate(server: &LocalServer) -> anyhow::Result<LocalServer> {
 }
 
 /// The host of an http(s) URL, lowercased, without brackets, port or userinfo.
-fn url_host(base_url: &str) -> String {
+pub(crate) fn url_host(base_url: &str) -> String {
     let rest = base_url
         .strip_prefix("http://")
         .or_else(|| base_url.strip_prefix("https://"))

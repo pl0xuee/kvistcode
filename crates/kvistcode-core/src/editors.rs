@@ -324,17 +324,11 @@ pub fn open_in_editor(
 }
 
 fn spawn_gui_editor(program: &str, args: &[String], cwd: &Path) -> Result<()> {
-    let mut cmd = if cfg!(windows)
-        && (program.ends_with(".cmd") || program.ends_with(".CMD") || program.ends_with(".bat"))
-    {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(program).args(args);
-        c
-    } else {
-        let mut c = Command::new(program);
-        c.args(args);
-        c
-    };
+    // A `.cmd` editor (VS Code, Cursor, ...) is started directly, never through `cmd /C`: Rust
+    // then escapes its arguments for cmd.exe and refuses ones it can't, so a file named
+    // `x&calc` in an agent's link can't run a command.
+    let mut cmd = Command::new(program);
+    cmd.args(args);
     crate::childenv::sanitize_std_command(&mut cmd);
     cmd.current_dir(cwd)
         .stdin(Stdio::null())
@@ -409,6 +403,16 @@ fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
     }
     #[cfg(windows)]
     {
+        // Windows Terminal splits its command line at `;` and cmd.exe runs `&`, `|`, ... as
+        // commands, and the path comes from an agent's link: refuse anything they would read.
+        let cwd_text = cwd.to_string_lossy();
+        if std::iter::once(program)
+            .chain(args.iter().map(String::as_str))
+            .chain(std::iter::once(cwd_text.as_ref()))
+            .any(|a| !terminal_safe(a))
+        {
+            bail!("This path has characters Kvistcode can't pass to a terminal safely");
+        }
         let mut cmd = if let Ok(wt) = which::which("wt") {
             let mut c = Command::new(wt);
             c.args(["-d", &cwd.to_string_lossy(), program]).args(args);
@@ -434,6 +438,17 @@ fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
     }
 }
 
+/// Whether `arg` holds nothing Windows Terminal or cmd.exe would read as syntax.
+#[cfg(any(windows, test))]
+fn terminal_safe(arg: &str) -> bool {
+    !arg.chars().any(|c| {
+        matches!(
+            c,
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | ';' | '\n' | '\r'
+        )
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -442,6 +457,23 @@ fn shell_quote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_paths_refuse_shell_syntax() {
+        assert!(terminal_safe(r"C:\proj\src\main.rs"));
+        assert!(terminal_safe(r"C:\My Projects\a (copy).rs"));
+        for bad in [
+            r"C:\p\x&calc",
+            "a|b",
+            "a;new-tab calc",
+            "%PATH%",
+            "a^b",
+            "a\"b",
+            "a>b",
+        ] {
+            assert!(!terminal_safe(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn launch_args_formats_line_and_column_per_editor() {

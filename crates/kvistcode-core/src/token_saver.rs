@@ -1027,7 +1027,10 @@ mod helper_note_tests {
         let n = helper_note(&held(Some("sonnet"), Some("medium")), false).unwrap();
         assert!(n.contains("model \"sonnet\" and effort \"medium\""), "{n}");
         let n = helper_note(&held(None, Some("low")), false).unwrap();
-        assert!(n.contains("effort \"low\"") && !n.contains("model"), "{n}");
+        assert!(
+            n.contains("effort \"low\"") && !n.contains("model \""),
+            "{n}"
+        );
         let n = helper_note(&held(Some("haiku"), None), false).unwrap();
         assert!(
             n.contains("model \"haiku\"") && !n.contains("effort \""),

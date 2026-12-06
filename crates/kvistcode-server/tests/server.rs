@@ -63,7 +63,7 @@ fn free_port() -> u16 {
 struct Server {
     child: Child,
     port: u16,
-    /// The pairing link printed at startup.
+    /// A pairing link from `--pair`.
     link: String,
 }
 
@@ -80,19 +80,39 @@ impl Server {
         let stdout = child.stdout.take().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let mut printed_link = false;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if line.contains("#pair=") {
-                    let _ = tx.send(line.trim().to_string());
+                printed_link |= line.contains("#pair=");
+                if line.contains("Press Ctrl+C") {
+                    let _ = tx.send(printed_link);
                 }
             }
         });
-        match rx.recv_timeout(Duration::from_secs(60)) {
-            Ok(link) => Server { child, port, link },
+        let printed_link = match rx.recv_timeout(Duration::from_secs(60)) {
+            Ok(printed) => printed,
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("the server never printed a pairing link");
+                panic!("the server never finished starting");
             }
+        };
+        // Its output isn't a terminal (as under systemd, where it goes to the journal), so the
+        // link, a one-time owner token, isn't printed; `--pair` gives one.
+        assert!(
+            !printed_link,
+            "a pairing link went to a non-terminal stdout"
+        );
+        let out = pair_command(scratch);
+        let text = String::from_utf8_lossy(&out.stdout);
+        let Some(link) = text.lines().find(|l| l.contains("#pair=")) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("--pair gave no link: {out:?}");
+        };
+        Server {
+            child,
+            port,
+            link: link.trim().to_string(),
         }
     }
 
