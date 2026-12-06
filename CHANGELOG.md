@@ -5,6 +5,14 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.0.5 — 2026-12-05
+
+- Helper agents start once. Claude named its own model when it started a helper, Kvistcode switched it to your helper setting, and auto mode refuses a call that was changed after Claude wrote it, so every helper failed once and was started again. Claude agents are now told your helper model and effort up front, and are told again with your next message if you change it while they run. Explore and other built-in helper types keep their own model.
+- Security: an agent in a sandbox can no longer leave behind commands that run outside it later. Its provider's hook, MCP and plugin settings and the project's git hooks are read-only inside the sandbox.
+- Security (Windows): clicking a file link in an agent's reply can no longer run a command hidden in the file's name when it opens in VS Code, Cursor or Windsurf.
+- Security: Omarchy's model key is only sent to `localhost` or a loopback address on this computer.
+- Headless server: the pairing link is no longer written to the system log. When the server runs as a service, get a link with `kvistcode-server --pair`, as the installer already does.
+
 ## v1.0.4 — 2026-12-02
 
 - Omarchy's local models: on Omarchy 4.6 or later, Kvistcode finds the models you set up with `omarchy models` and offers them first when you add a local model account. You type no address or key. A model that isn't running is started when an agent needs it, which can take a minute the first time. Agents drive it like any other local model, and nothing goes to a cloud provider.
