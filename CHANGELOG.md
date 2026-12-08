@@ -5,6 +5,13 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.0.6 — 2026-12-07
+
+- Phone app: fixed the "agent is working" indicator repeatedly disappearing and coming back. Sub-agent timers now adjust for clock differences between your phone and computer, finished helpers no longer re-trigger the indicator, brief turn transitions keep background work steady while refreshing, and live events are applied before state snapshots.
+- Phone app: "Stop & send" now stops the turn and runs your message next instead of pausing it in the queue; pinch-zooming no longer lifts the message box; bottom safe-area spacing above the composer is fixed; long button pairs no longer overflow on narrow phones; approval sheets stay open on retry; tapping a file in Review opens collapsed diffs; and diffs with `-- ` / `++ ` lines no longer split into extra files.
+- Security: tightened sandboxing so `~/.claude.json`, `~/.claude/settings.local.json`, missing hook/plugin folders, `.git` directory replacement, `/btw` side questions, and Docker Windows/colon paths are all covered; switching out of Full access to "Ask first" now stays on "Ask first" after restarting or spawning helpers; and Codex no longer drops sandbox policy changes across `/compact` or failed turns.
+- Desktop fixes: the dictation shortcut (`Cmd/Ctrl+Shift+D`) now works from Home and outside a focused message box; Minimal look's Home button returns to the start screen; Cursor no longer spins on "Setting up…" or breaks "Install everything"; Omarchy accounts no longer warn that they aren't running; Voice confirmation `Enter`/`Esc` works over diff reviews and voice sessions no longer get stuck on Thinking; custom Ollama downloads show progress and cancel; Mission Control protects plan approvals from single-key shortcuts; Command Palette confirms before shutting down a busy agent; and Preview stops polling while the window is in the background.
+
 ## v1.0.5 — 2026-12-05
 
 - Helper agents start once. Claude named its own model when it started a helper, Kvistcode switched it to your helper setting, and auto mode refuses a call that was changed after Claude wrote it, so every helper failed once and was started again. Claude agents are now told your helper model and effort up front, and are told again with your next message if you change it while they run. Explore and other built-in helper types keep their own model.
