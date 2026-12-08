@@ -1,5 +1,5 @@
 import { Play, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
@@ -11,16 +11,27 @@ import { openTerminal } from "@/store/workspace";
 export function ScriptsTab({ agent }: { agent: Agent }) {
   const [scripts, setScripts] = useState<ProjectScript[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const reqId = useRef(0);
 
   const load = useCallback(() => {
+    const id = ++reqId.current;
     setScripts(null);
     setError(null);
     api
       .workspaceScripts(agent.id)
-      .then(setScripts)
-      .catch((e: unknown) => setError(errorMessage(e)));
+      .then((res) => {
+        if (reqId.current === id) setScripts(res);
+      })
+      .catch((e: unknown) => {
+        if (reqId.current === id) setError(errorMessage(e));
+      });
   }, [agent.id]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => {
+      reqId.current += 1;
+    };
+  }, [load]);
 
   const run = (s: ProjectScript) =>
     openTerminal(agent.id, { scriptId: s.id, title: `${s.source} ${s.name}` }).catch((e: unknown) =>

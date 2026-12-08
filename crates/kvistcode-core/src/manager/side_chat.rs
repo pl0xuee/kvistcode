@@ -145,11 +145,41 @@ impl Core {
             (program, args, acct_env, acct_env_remove)
         };
 
+        let sandbox_cfg = {
+            let s = self.inner.settings.lock();
+            crate::sandbox::config_for_project(&s.project_sandboxes, &agent.project_path)
+        };
+        let launch_sandbox = sandbox_cfg
+            .filter(|cfg| cfg.mode != crate::sandbox::SandboxMode::Off)
+            .map(|cfg| {
+                let (writable_dirs, readonly_dirs) = crate::sandbox::collect_mounts(
+                    &cfg,
+                    agent.provider,
+                    account,
+                    &self.inner.data_dir,
+                    &program,
+                    cwd,
+                );
+                crate::sandbox::LaunchSandbox {
+                    config: cfg,
+                    writable_dirs,
+                    readonly_dirs,
+                }
+            });
+        let wrapped = crate::sandbox::maybe_wrap_command(
+            launch_sandbox.as_ref(),
+            &program,
+            &args,
+            cwd,
+            &env,
+            &env_remove,
+        )?;
+
         let prompt = build_side_prompt(context, &entry.question);
         let label = format!("btw:{}", &entry.id[..8.min(entry.id.len())]);
         let (peer, rx) = Peer::spawn(SpawnOptions {
-            program: &program,
-            args: &args,
+            program: &wrapped.program,
+            args: &wrapped.args,
             cwd,
             env: &env,
             env_remove: &env_remove,

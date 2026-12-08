@@ -57,7 +57,10 @@ function pickLiveTarget(): DictationTarget | undefined {
   const cands: Candidate[] = targets.map((t) => {
     const el = t.el?.() ?? null;
     const scope = el ? el.closest("[data-dictation-scope], [role=dialog]") : null;
-    const visible = !!el && el.isConnected && !el.closest("[role=dialog]") && (el as HTMLElement).offsetParent !== null;
+    // `DictateButton` wraps its button in `<span className="contents">`, which has no CSS box
+    // (`offsetParent === null`), so check the rendered button child's box when present.
+    const box = (el && getComputedStyle(el).display === "contents" ? el.firstElementChild : el) as HTMLElement | null;
+    const visible = !!box && box.isConnected && !box.closest("[role=dialog]") && box.offsetParent !== null;
     return { id: t.id, el, scope, visible };
   });
   const id = pickTarget(cands, document.activeElement, topDialog);

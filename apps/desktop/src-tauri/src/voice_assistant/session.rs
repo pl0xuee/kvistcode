@@ -770,7 +770,13 @@ async fn connection_inner(
                     return ConnEnd::Paused;
                 }
                 Some(Control::Resume) => {}
-                Some(Control::Request(text)) => { ask!(text); }
+                Some(Control::Request(text)) => {
+                    if state == VaState::Connecting {
+                        *first_request = Some(text);
+                    } else {
+                        ask!(text);
+                    }
+                }
                 // Context only: no reply is asked for, so nothing is said aloud.
                 Some(Control::Screen(note)) => { send!(p::system_note(&note)); }
                 Some(Control::Confirm { id, accept }) => {
@@ -1015,7 +1021,12 @@ async fn connection_inner(
                 let out_level = speaker.level();
                 ui.emit(VaEvent::Level { input: in_level, output: out_level });
                 in_level = 0.0;
-                if state == VaState::Speaking && !response_active && speaker.queued() == 0 && out_level == 0.0 {
+                if (state == VaState::Speaking
+                    || (state == VaState::Thinking && calls_in_flight == 0 && !need_followup))
+                    && !response_active
+                    && speaker.queued() == 0
+                    && out_level == 0.0
+                {
                     set_state!(VaState::Listening);
                 }
                 if last_usage_emit.elapsed() >= Duration::from_secs(1) {

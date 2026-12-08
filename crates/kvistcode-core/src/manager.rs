@@ -1967,7 +1967,17 @@ impl Core {
                 report_guide.as_deref(),
                 !agent.guide_tag.is_empty(),
             );
-            if let Some(n) = &helper_note {
+            let resume_helper_note = helper_note.clone().or_else(|| {
+                (agent.provider == Provider::Claude && agent.guide_tag.contains(":helpers:"))
+                    .then(|| {
+                        crate::token_saver::helper_note(
+                            &crate::token_saver::LiveSubagents::default(),
+                            true,
+                        )
+                    })
+                    .flatten()
+            });
+            if let Some(n) = &resume_helper_note {
                 note.push_str(&format!("\n\n{n}"));
             }
             ctx.set_preamble(match ctx.take_preamble() {
@@ -2192,9 +2202,9 @@ impl Core {
         }
     }
 
-    /// Keeps "Full access" in step with the mode menu: picking Codex's Full access makes the
-    /// agent a full-access one; picking any other mode drops it (so a restart doesn't bring
-    /// it back). Plan mode leaves it, since leaving the plan returns to where it was.
+    /// Keeps `permission_mode` in step with the mode menu: picking Full access makes the
+    /// agent a full-access one; picking an asking/sandboxed mode drops it to `"ask"` (not
+    /// `"auto"`), so restarts and helpers don't escalate permissions. Plan mode leaves it as is.
     fn note_mode_choice(&self, agent_id: &str, option_id: &str, value: &str) {
         let Ok(agent) = self.agent(agent_id) else {
             return;
@@ -2205,16 +2215,31 @@ impl Core {
         if !is_mode || value.eq_ignore_ascii_case("plan") {
             return;
         }
-        let full = match agent.provider {
-            Provider::Codex | Provider::Local => value == crate::codex::FULL_ACCESS,
+        let next_mode = match agent.provider {
+            Provider::Codex | Provider::Local => match value {
+                v if v == crate::codex::FULL_ACCESS => "full",
+                "on-request" => "auto",
+                _ => "ask",
+            },
             // Antigravity's full access is its accept-edits mode, picked while full.
-            Provider::Gemini => full_access(&agent) && is_gemini_edit_mode(value),
+            Provider::Gemini => {
+                if full_access(&agent) && is_gemini_edit_mode(value) {
+                    "full"
+                } else if matches!(
+                    value.to_ascii_lowercase().as_str(),
+                    "auto" | "yolo" | "bypasspermissions"
+                ) {
+                    "auto"
+                } else {
+                    "ask"
+                }
+            }
             // Claude and Grok have no separate full mode: their own choice is kept as is.
             _ => return,
         };
-        if full != full_access(&agent) {
+        if agent.permission_mode.as_deref() != Some(next_mode) {
             let _ = self.update_agent(agent_id, |a| {
-                a.permission_mode = Some(if full { "full" } else { "auto" }.to_string());
+                a.permission_mode = Some(next_mode.to_string());
             });
         }
     }
@@ -2694,6 +2719,49 @@ impl Core {
     ) -> Result<()> {
         self.send_prompt_inner(agent_id, text, attachments, PromptFrom::User)
             .await
+    }
+
+    /// Stops any active turn and runs this message next (atomically setting
+    /// `advance_on_cancel` before cancelling so the message doesn't stall in a paused queue).
+    pub async fn interrupt_and_send(
+        &self,
+        agent_id: &str,
+        text: &str,
+        mut attachments: Vec<Attachment>,
+    ) -> Result<()> {
+        let text = text.trim();
+        if text.is_empty() && attachments.is_empty() {
+            bail!("Nothing to send");
+        }
+        if self.is_shutting_down() {
+            bail!(SHUTTING_DOWN);
+        }
+        self.prepare_attachments(&mut attachments)?;
+        let agent = self.agent(agent_id)?;
+        self.inner.auto_fix_used.lock().remove(agent_id);
+        let ctx = self.ctx(agent_id);
+        let running = self.live_driver(agent_id).is_some();
+        let first_message = !self.inner.db.has_user_message(agent_id)?;
+        if first_message && !text.is_empty() {
+            self.suggest_title(agent_id, &title_from_prompt(text));
+        }
+        match ctx.submit_interrupt_prompt(text, attachments) {
+            (Some(prompt), _) => {
+                self.update_agent(agent_id, |a| {
+                    a.unread = false;
+                    a.last_activity_at = now_ms();
+                    if !running {
+                        a.status = AgentStatus::Starting;
+                    }
+                })?;
+                self.run_prompt(&agent.id, prompt, None);
+            }
+            (None, true) => {
+                self.cancel_turn(agent_id).await?;
+            }
+            (None, false) => {}
+        }
+        Ok(())
     }
 
     /// Like `send_prompt`, but while a turn is running the message goes into that turn

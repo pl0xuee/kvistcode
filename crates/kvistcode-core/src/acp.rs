@@ -980,12 +980,17 @@ impl AcpDriver {
             .lock()
             .remove(request_id)
             .ok_or_else(|| anyhow!("This approval is no longer pending."))?;
-        self.peer
+        if let Err(e) = self
+            .peer
             .respond(
-                rpc_id,
+                rpc_id.clone(),
                 json!({ "outcome": { "outcome": "selected", "optionId": option_id } }),
             )
-            .await?;
+            .await
+        {
+            self.perms.lock().insert(request_id.to_string(), rpc_id);
+            return Err(e);
+        }
         self.ctx.permission_resolved(request_id, option_id);
         Ok(())
     }

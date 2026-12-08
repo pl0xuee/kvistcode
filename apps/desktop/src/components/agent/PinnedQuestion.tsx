@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, Check, ChevronsDownUp, MessageCircleQuestion, Plug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIdentity } from "@/hooks/useIdentity";
+import { useSingleKeys } from "@/hooks/useSingleKeys";
 import { shouldIgnoreApprovalKey } from "@/lib/approvalKeys";
 import { quickKeyIndex } from "@/lib/pinned";
 import {
@@ -151,7 +152,8 @@ export function QuestionSection({
   const reveal = () => useUi.getState().revealItem(agent.id, item.id);
   const longHeadline = headline.length > LONG_HEADLINE;
   const groups = shape.mode === "stepper" ? shape.groups : [];
-  const hint = focused && !compact;
+  const singleKeys = useSingleKeys();
+  const hint = focused && !compact && singleKeys;
 
   return (
     <div role="group" aria-label={`Question from ${identity.short}: ${headline}`} data-question-dock>

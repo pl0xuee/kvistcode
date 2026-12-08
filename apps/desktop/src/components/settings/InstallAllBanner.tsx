@@ -7,7 +7,8 @@ import { providerReady } from "./ProviderCard";
 
 /** Prominent one-click installer, shown only while something is missing. */
 export function InstallAllBanner({ providers, className }: { providers: ProviderInfo[]; className?: string }) {
-  const missing = providers.filter((p) => !providerReady(p));
+  // Cursor uses an interactive shell installer and is installed individually from its card.
+  const missing = providers.filter((p) => p.provider !== "cursor" && !providerReady(p));
   if (missing.length === 0) return null;
   const names = missing.map((p) => p.displayName);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

@@ -350,6 +350,8 @@ async function connect(ref: TokenRef, quiet = false) {
 
 function disconnect() {
   generation++;
+  resyncInFlight = null;
+  resyncAgain = false;
   eventQueue.length = 0;
   connection?.stop();
   connection = null;
@@ -561,8 +563,10 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
         continue;
       }
       // Only the very first attempt is "connecting"; after any failure we stay
-      // "reconnecting" so the banner's debounce isn't reset by each retry.
-      setConnection(everOpened || attempt > 0 ? "reconnecting" : "connecting");
+      // "reconnecting" (or "limited" while rate-limited) so the banner doesn't flicker.
+      if (getState().connection !== "limited") {
+        setConnection(everOpened || attempt > 0 ? "reconnecting" : "connecting");
+      }
       controller = new AbortController();
       let opened = false;
       try {
@@ -599,7 +603,11 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
             void resync();
           } else if (e.serverMessage) {
             setConnection("reconnecting", e.message);
+          } else {
+            setConnection("reconnecting", null);
           }
+        } else {
+          setConnection("reconnecting", null);
         }
       } finally {
         controller = null;
@@ -667,18 +675,21 @@ const gapRefetches = new Map<string, number[]>();
 const lru: string[] = [];
 const TIMELINE_CACHE = 12;
 
-let resyncing = false;
+let resyncInFlight: number | null = null;
 let resyncAgain = false;
 
 /** Refetch state and the timelines that are on screen or needed by the inbox. */
 export async function resync() {
-  if (resyncing) {
+  const gen = generation;
+  if (resyncInFlight === gen) {
     resyncAgain = true;
     return;
   }
-  resyncing = true;
+  resyncInFlight = gen;
+  resyncAgain = false;
   try {
     await refreshState();
+    if (gen !== generation) return;
     // Events may have been missed (lost stream, `resync`, polling), and item
     // changes don't necessarily touch the agent's timestamps, so every cached
     // timeline is stale. The open one refetches its tail now (cheap: 200 items,
@@ -693,10 +704,12 @@ export async function resync() {
     if (route.name === "agent") ensureTimeline(route.agentId);
     void loadPermissions();
   } finally {
-    resyncing = false;
-    if (resyncAgain) {
-      resyncAgain = false;
-      void resync();
+    if (resyncInFlight === gen) {
+      resyncInFlight = null;
+      if (resyncAgain && gen === generation) {
+        resyncAgain = false;
+        void resync();
+      }
     }
   }
 }
@@ -730,14 +743,21 @@ export async function refreshState() {
         "Kvistcode sent a response this app couldn't read.",
       );
     }
+    // Drain any rAF-queued SSE events before merging `stateJournal` so a freshly
+    // received `agent_updated` can't be overwritten by an older snapshot for a frame.
+    if (eventQueue.length) flushEvents();
     const agents: Record<string, Agent> = {};
     for (const a of snap.agents)
       if (a && typeof a.id === "string") agents[a.id] = a;
     for (const [id, a] of stateJournal.updated) {
       const snapA = agents[id];
-      if (!snapA || agentRecency(a) >= agentRecency(snapA)) agents[id] = a;
+      if (!snapA || agentRecency(a) > agentRecency(snapA)) agents[id] = a;
     }
     for (const id of stateJournal.removed) delete agents[id];
+    const serverClockOffset =
+      typeof snap.serverNow === "number" && Number.isFinite(snap.serverNow)
+        ? Math.round(snap.serverNow - Date.now())
+        : getState().serverClockOffset;
 
     const accounts = Object.fromEntries(
       snap.accounts.filter((a) => a && a.id).map((a) => [a.id, a]),
@@ -776,6 +796,7 @@ export async function refreshState() {
         helperModel: typeof snap.helperModel === "string" ? snap.helperModel : snap.helperModel === null ? null : undefined,
         helperEffort: typeof snap.helperEffort === "string" ? snap.helperEffort : null,
         timelines,
+        serverClockOffset,
         stateStatus: "ready",
         stateError: null,
       };
@@ -869,6 +890,8 @@ export async function loadTimeline(agentId: string) {
     const snapshot = raw.filter(
       (i) => i && typeof i.id === "string" && typeof i.kind === "string",
     );
+    // Flush any rAF-queued timeline events into `itemBuffers` before merging.
+    if (eventQueue.length) flushEvents();
     const merged = mergeSnapshot(snapshot, itemBuffers.get(agentId) ?? []);
     const { gap } = merged;
     // Keep older pages already loaded (the tail refetch doesn't include them).
@@ -1596,11 +1619,11 @@ export async function sendPrompt(
   text: string,
   attachments: Attachment[] = [],
   retryOf?: string,
-  /** While the agent works: "deliver" into the running turn, "queue" behind it; omitted follows the desktop's setting. */
-  mode?: "deliver" | "queue",
-) {
+  /** While the agent works: "deliver" into the running turn, "queue" behind it, or "interrupt" to stop and run next; omitted follows the desktop's setting. */
+  mode?: "deliver" | "queue" | "interrupt",
+): Promise<boolean> {
   const body = text.trim();
-  if (!body && !attachments.length) return;
+  if (!body && !attachments.length) return false;
   const t = getState().timelines[agentId];
   const afterSeq = t?.items.length ? t.items[t.items.length - 1].seq : -1;
   const id = retryOf ?? `p${++promptSeq}`;
@@ -1639,14 +1662,19 @@ export async function sendPrompt(
       attachments,
       key,
       onProgress,
-      sendMode === undefined ? undefined : sendMode === "deliver",
+      sendMode === undefined || sendMode === "interrupt" ? undefined : sendMode === "deliver",
+      sendMode === "interrupt",
     );
     patchPending(agentId, id, { sent: true, progress: null });
     // Sent from outside the conversation (Needs you): nothing shows it, and once the conversation
     // loads only its newest page could settle it, so it is done here.
-    if (!getState().timelines[agentId]) return discardPrompt(agentId, id);
+    if (!getState().timelines[agentId]) {
+      discardPrompt(agentId, id);
+      return true;
+    }
     // It may already be in the queue (agent busy) or the timeline.
     reconcile(agentId, getState().timelines[agentId]?.items ?? []);
+    return true;
   } catch (e) {
     patchPending(agentId, id, { failed: true, progress: null });
     if (!handleAuthError(e))
@@ -1666,6 +1694,7 @@ export async function sendPrompt(
           },
         },
       });
+    return false;
   }
 }
 
@@ -2084,7 +2113,7 @@ export async function denyWithReason(
   return denyThenSend(
     reason,
     () => respondToPermission(agentId, requestId, denyOptionId),
-    (text) => sendPrompt(agentId, text),
+    (text) => sendPrompt(agentId, text).then(() => undefined),
   );
 }
 

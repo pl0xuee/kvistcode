@@ -282,9 +282,9 @@ function ComposerImpl({
   // approval card (keyboard approvals), so keep focus off the textarea.
   const focusedForTick = useRef(focusTick);
   useEffect(() => {
-    if (resumable || !focused) return;
     const explicit = focusTick !== focusedForTick.current;
     focusedForTick.current = focusTick;
+    if (resumable || !focused) return;
     if (blocked && !explicit) return;
     ref.current?.focus();
   }, [agent.id, focusTick, resumable, focused]);
@@ -492,7 +492,7 @@ function ComposerImpl({
       announcePromptSent(agent.id, startsTurn, true);
       update(restoreDraft(textRef.current, typed));
       setPastes([...held, ...pastesRef.current]);
-      attach.setAttachments(images);
+      attach.merge(images);
       toast.error("Couldn't send prompt", { description: errorMessage(e) });
     } finally {
       setSending(false);
@@ -520,7 +520,7 @@ function ComposerImpl({
     } catch (e) {
       update(restoreDraft(textRef.current, typed));
       setPastes([...held, ...pastesRef.current]);
-      attach.setAttachments(images);
+      attach.merge(images);
       toast.error("Couldn't start a helper", { description: errorMessage(e) });
     } finally {
       setSending(false);
@@ -562,8 +562,8 @@ function ComposerImpl({
   const rightOptions = minimal ? inlineOptions.filter((o) => o.category !== "mode") : [];
   /** Minimal, while working with nothing typed: the round accent button stops the turn. */
   const stopIsMain = minimal && !canSend && !blocked;
-  /** The agent takes messages into a running turn (so the menu may offer it). */
-  const agentTakesMidTurn = !!agent.steerable && !agent.queuePaused;
+  /** Whether the split-button dropdown has at least one alternative action to offer. */
+  const hasBusyAlternatives = primary !== "queue" || canDeliver || helperAllowed;
 
   /** Non-interrupting read-only side question (`/btw <question>`). Never stops or queues behind the main turn. */
   const askSide = async (question: string) => {
@@ -1040,43 +1040,45 @@ function ComposerImpl({
                           (primary === "deliver" ? "Send" : primary === "helper" ? "Helper" : "Queue")}
                       </Button>
                     </Tooltip>
-                    <DropdownMenu>
-                      <Tooltip content="More ways to send" side="top">
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            size="icon-sm"
-                            variant={canSend ? "primary" : "secondary"}
-                            aria-label="More ways to send"
-                            className="w-6 rounded-l-none rounded-r-lg border-l border-l-black/20 minimal:w-7 minimal:rounded-r-full"
-                          >
-                            <ChevronDown className="!h-3.5 !w-3.5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                      </Tooltip>
-                      <DropdownMenuContent align="end" side="top">
-                        {primary !== "deliver" && agentTakesMidTurn && (
-                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("deliverMenu")}>
-                            <ArrowUp /> Send into the running turn
-                            <span className="ml-auto pl-4 text-micro text-steel">read at its next step</span>
-                          </DropdownMenuItem>
-                        )}
-                        {primary !== "queue" && (
-                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("queueMenu")}>
-                            <ListPlus /> Queue until the turn ends
-                            <span className="ml-auto pl-4 text-micro text-steel">nothing interrupted</span>
-                          </DropdownMenuItem>
-                        )}
-                        {primary !== "helper" && helperAllowed && (
-                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("helperMenu")}>
-                            <GitFork /> Start a helper now
-                            <span className="ml-auto pl-4 text-micro text-steel">{modKey}⏎</span>
-                          </DropdownMenuItem>
-                        )}
-                        {!canSend && (
-                          <div className="px-2.5 pb-1.5 pt-0.5 text-meta text-steel">Type a message first.</div>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    {hasBusyAlternatives && (
+                      <DropdownMenu>
+                        <Tooltip content="More ways to send" side="top">
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              size="icon-sm"
+                              variant={canSend ? "primary" : "secondary"}
+                              aria-label="More ways to send"
+                              className="w-6 rounded-l-none rounded-r-lg border-l border-l-black/20 minimal:w-7 minimal:rounded-r-full"
+                            >
+                              <ChevronDown className="!h-3.5 !w-3.5" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                        </Tooltip>
+                        <DropdownMenuContent align="end" side="top">
+                          {primary !== "deliver" && canDeliver && (
+                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("deliverMenu")}>
+                              <ArrowUp /> Send into the running turn
+                              <span className="ml-auto pl-4 text-micro text-steel">read at its next step</span>
+                            </DropdownMenuItem>
+                          )}
+                          {primary !== "queue" && (
+                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("queueMenu")}>
+                              <ListPlus /> Queue until the turn ends
+                              <span className="ml-auto pl-4 text-micro text-steel">nothing interrupted</span>
+                            </DropdownMenuItem>
+                          )}
+                          {primary !== "helper" && helperAllowed && (
+                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("helperMenu")}>
+                              <GitFork /> Start a helper now
+                              <span className="ml-auto pl-4 text-micro text-steel">{modKey}⏎</span>
+                            </DropdownMenuItem>
+                          )}
+                          {!canSend && (
+                            <div className="px-2.5 pb-1.5 pt-0.5 text-meta text-steel">Type a message first.</div>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </div>
                 ) : (
                   <Tooltip

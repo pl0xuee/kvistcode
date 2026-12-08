@@ -121,8 +121,8 @@ function WakeStatusRow({ assistantOn }: { assistantOn: boolean }) {
                 aria-valuemax={100}
               >
                 <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-150"
-                  style={{ width: `${pct}%` }}
+                  className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-150"
+                  style={{ transform: `scaleX(${pct / 100})` }}
                 />
               </div>
               <span className="tabular w-9 text-right text-meta text-steel">{pct}%</span>

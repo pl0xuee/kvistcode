@@ -138,6 +138,8 @@ interface UiStore {
   revealTarget: { agentId: string; itemId: string; tick: number } | null;
 
   setView: (v: View) => void;
+  /** Return to the Home / start screen (clearing any open agent or tile grid). */
+  goHome: () => void;
   /** Open Mission Control on a tab. */
   openMission: (tab: MissionTab) => void;
   openAgent: (id: string) => void;
@@ -425,6 +427,7 @@ export const useUi = create<UiStore>((set) => ({
     // Arriving from elsewhere re-picks the tab; clicking Mission Control while on it keeps yours.
     set((s) => ({ view, missionTab: view === "mission" && s.view !== "mission" ? null : s.missionTab }));
   },
+  goHome: () => set({ view: "agents", selectedAgentId: null, tileGroup: null }),
   openMission: (missionTab) => set({ view: "mission", missionTab }),
   // Opening one of the agents already shown together just moves focus; anything else leaves the grid.
   openAgent: (id) =>

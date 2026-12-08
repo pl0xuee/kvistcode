@@ -13,7 +13,7 @@ import {
 } from "@/lib/dictation";
 import { formatBytes } from "@/lib/format";
 import type { VoiceModel } from "@/lib/types";
-import { cn, isMac, modKey } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./ui/dialog";
 import { Tooltip } from "./ui/tooltip";
@@ -153,8 +153,14 @@ function IdleDictate({
           type="button"
           onClick={() => void toggleDictation(id)}
           disabled={phase !== "idle"}
-          aria-label={round ? `Dictate, on-device (${modKey}+Shift+D)` : "Dictate a message"}
-          aria-keyshortcuts={isMac ? "Meta+Shift+D" : "Control+Shift+D"}
+          aria-label={
+            round
+              ? dictKeys
+                ? `Dictate, on-device (${dictKeys.join("+")})`
+                : "Dictate, on-device"
+              : "Dictate a message"
+          }
+          aria-keyshortcuts={dictKeys ? dictKeys.join("+") : undefined}
           className={cn(
             "inline-flex items-center gap-1 text-meta text-muted transition-colors hover:bg-raised hover:text-fg disabled:opacity-45",
             round
@@ -176,12 +182,18 @@ export function VoiceSetupDialog() {
   const open = useDictation((s) => s.setupOpen);
   const setOpen = useDictation((s) => s.setSetupOpen);
   const [model, setModel] = useState<VoiceModel | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setStatusError(null);
     void api
       .voiceStatus()
-      .then((s) => setModel(s.models.find((m) => m.id === s.model) ?? s.models.find((m) => m.isDefault) ?? null));
+      .then((s) => setModel(s.models.find((m) => m.id === s.model) ?? s.models.find((m) => m.isDefault) ?? null))
+      .catch((e) => {
+        setStatusError(errorMessage(e));
+        toast.error("Couldn't check speech models", { description: errorMessage(e) });
+      });
   }, [open]);
 
   const dl = useVoiceModelDownload(() => {
@@ -212,6 +224,11 @@ export function VoiceSetupDialog() {
             computer and is never saved.
           </p>
           <p>You can pick a different model, a language or a microphone in Settings.</p>
+          {statusError && (
+            <p role="alert" className="rounded-lg border border-err/30 bg-err/10 px-3 py-2 text-meta text-err">
+              {statusError}
+            </p>
+          )}
           {downloading && (
             <div className="space-y-1.5" role="status" aria-live="polite">
               <div className="h-1.5 overflow-hidden rounded-full bg-raised">

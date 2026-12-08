@@ -218,11 +218,12 @@ export const Composer = memo(function Composer({
     });
     if (!ok) return;
     const photos = attachments;
-    onChange("");
-    setAttachments([]);
-    storage.remove(draftKey(agent.id));
-    await cancelTurn(agent.id);
-    void sendPrompt(agent.id, text, photos, undefined, "queue");
+    const sent = await sendPrompt(agent.id, text, photos, undefined, "interrupt");
+    if (sent) {
+      onChange("");
+      setAttachments([]);
+      storage.remove(draftKey(agent.id));
+    }
   };
 
   const editQueued = useCallback(
@@ -253,13 +254,17 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     const el = root.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const set = () => document.documentElement.style.setProperty("--composer-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    const set = () => {
+      document.documentElement.style.setProperty("--composer-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+      document.documentElement.style.setProperty("--composer-safe", "0px");
+    };
     const ro = new ResizeObserver(set);
     ro.observe(el);
     set();
     return () => {
       ro.disconnect();
       document.documentElement.style.setProperty("--composer-h", "0px");
+      document.documentElement.style.removeProperty("--composer-safe");
     };
   }, []);
 

@@ -48,9 +48,18 @@ export interface ToolStatus {
   label: string;
 }
 
+/** Providers whose CLI Kvistcode installs and updates under its own data folder (Cursor uses its own installer). */
+export function isManagedProvider(provider: ProviderInfo["provider"]): boolean {
+  return provider !== "cursor" && provider !== "local" && provider !== "custom";
+}
+
 export function toolStatus(p: ProviderInfo): ToolStatus {
   if (!p.installed && !p.managed) return { kind: "missing", label: "Not installed" };
-  if (!p.managed) return { kind: "setup", label: "Setting up…" };
+  if (!p.managed) {
+    return isManagedProvider(p.provider)
+      ? { kind: "setup", label: "Setting up…" }
+      : { kind: "uptodate", label: "Installed" };
+  }
   if (p.updateAvailable) {
     return { kind: "update", label: p.latestVersion ? `Update available → ${p.latestVersion}` : "Update available" };
   }

@@ -58,7 +58,7 @@ export function ConnectionPill({ className }: { className?: string }) {
 }
 
 /** Explains a lost connection once it has lasted long enough to matter. */
-function ConnectionBanner() {
+export function ConnectionBanner() {
   const connection = useStore((s) => s.connection);
   const note = useStore((s) => s.connectionNote);
   const ready = useStore((s) => s.stateStatus === "ready");

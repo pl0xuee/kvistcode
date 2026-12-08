@@ -12,6 +12,7 @@ import { formatBytes } from "@/lib/format";
 import type { Settings, VoiceInputDevice, VoiceSettings, VoiceStatus } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
 import { saveSettingsPatch } from "./settingsErrors";
+import { useApp } from "@/store/app";
 import { Kbd } from "@/components/ui/kbd";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 
@@ -45,22 +46,25 @@ export function VoiceSection({ settings }: { settings: Settings }) {
 
   const dl = useVoiceModelDownload(() => void refresh());
 
-  const update = (patch: Partial<VoiceSettings>) =>
-    saveSettingsPatch({ voice: { ...voice, ...patch } }, (message) =>
+  const update = (patch: Partial<VoiceSettings>) => {
+    const fresh = useApp.getState().settings?.voice ?? voice;
+    return saveSettingsPatch({ voice: { ...fresh, ...patch } }, (message) =>
       toast.error("Couldn't save dictation settings", { description: message }),
     ).then((ok) => {
       if (ok) void refresh();
     });
+  };
 
   const models = status?.models ?? [];
   const current = models.find((m) => m.id === voice.model);
   const multilingual = current?.multilingual ?? false;
 
   const chooseModel = (id: string) => {
+    const fresh = useApp.getState().settings?.voice ?? voice;
     const m = models.find((x) => x.id === id);
     // English-only models can't take another language.
     const language =
-      m && !m.multilingual && voice.language !== "auto" && voice.language !== "en" ? "auto" : voice.language;
+      m && !m.multilingual && fresh.language !== "auto" && fresh.language !== "en" ? "auto" : fresh.language;
     void update({ model: id, language });
   };
 
@@ -193,8 +197,8 @@ export function VoiceSection({ settings }: { settings: Settings }) {
                     aria-valuemax={100}
                   >
                     <div
-                      className="h-full rounded-full bg-accent transition-[width] duration-150"
-                      style={{ width: `${pct}%` }}
+                      className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-150"
+                      style={{ transform: `scaleX(${pct / 100})` }}
                     />
                   </div>
                   <span className="tabular w-9 text-right text-meta text-steel">{pct}%</span>

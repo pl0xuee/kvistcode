@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
 import { useHighlight } from "@/hooks/useHighlight";
@@ -170,9 +171,13 @@ export function FilesTab({ agent }: { agent: Agent }) {
     });
   }, []);
 
+  const [pendingSelect, setPendingSelect] = useState<string | null>(null);
   const selectFile = useCallback(
     (path: string) => {
-      if (dirty && !window.confirm("Discard unsaved edits to this file?")) return;
+      if (dirty) {
+        setPendingSelect(path);
+        return;
+      }
       setSelectedFile(agent.id, path, null);
     },
     [agent.id, dirty, setSelectedFile],
@@ -418,6 +423,19 @@ export function FilesTab({ agent }: { agent: Agent }) {
           </>
         )}
       </div>
+      <ConfirmDialog
+        open={pendingSelect !== null}
+        onOpenChange={(o) => !o && setPendingSelect(null)}
+        title="Discard unsaved edits?"
+        description="You have unsaved edits in this file. Switching files discards them."
+        confirmLabel="Discard"
+        danger
+        onConfirm={() => {
+          const next = pendingSelect;
+          setPendingSelect(null);
+          if (next) setSelectedFile(agent.id, next, null);
+        }}
+      />
     </div>
   );
 }

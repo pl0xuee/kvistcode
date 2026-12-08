@@ -639,7 +639,6 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             <span
               ref={addRef}
               aria-hidden
-              inert
               className="pointer-events-none absolute right-0 top-0 h-px w-px overflow-hidden opacity-0"
             >
               <AddAgents agent={agent} showLabel={false} />

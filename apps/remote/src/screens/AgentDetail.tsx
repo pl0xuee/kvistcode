@@ -448,7 +448,7 @@ function AgentView({
       {jump && (
         <div
           className="pointer-events-none sticky z-20 flex justify-center"
-          style={{ bottom: "calc(var(--composer-h, 0px) + var(--kb, 0px) + max(8px, var(--safe-bottom)))" }}
+          style={{ bottom: "calc(var(--composer-h, 0px) + var(--kb, 0px) + max(8px, var(--composer-safe, var(--safe-bottom-kb))))" }}
         >
           <button
             type="button"

@@ -54,7 +54,13 @@ export function HelperSettings({ settings }: { settings: Settings }) {
         model: null,
       });
     const acc = accounts.find((a) => a.id === v.slice(4));
-    if (acc) setDefaults({ provider: acc.provider, accountId: acc.id, customAgentId: null, model: d.model });
+    if (acc)
+      setDefaults({
+        provider: acc.provider,
+        accountId: acc.id,
+        customAgentId: null,
+        model: acc.provider === d.provider ? d.model : null,
+      });
   };
   const commitModel = () => {
     const next = model.trim() || null;

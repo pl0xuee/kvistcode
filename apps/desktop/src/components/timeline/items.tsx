@@ -117,7 +117,7 @@ export const UserBubble = memo(function UserBubble({
           <AttachmentStrip attachments={item.attachments} size={88} className="mb-1.5 justify-end" />
         )}
         {item.text && (
-          <div className="tl-user-text rounded-2xl rounded-br-md border border-line/70 bg-raised/60 text-[14.5px] leading-[1.55] text-fg minimal:m-raised minimal:rounded-[14px] minimal:rounded-br-md minimal:leading-[23px]">
+          <div className="tl-user-text rounded-2xl rounded-br-md border border-line/70 bg-raised/60 text-[14.5px] leading-[23px] text-fg minimal:m-raised minimal:rounded-[14px] minimal:rounded-br-md minimal:leading-[23px]">
             <div
               dir="auto"
               className={cn(
@@ -602,7 +602,7 @@ export function TerminalOutput({
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
         className={cn(
-          "selectable px-3.5 py-2.5 font-mono text-caption leading-[1.6] text-fg/85",
+          "selectable px-3.5 py-2.5 font-mono text-caption leading-[19px] text-fg/85",
           compact ? "overflow-y-auto whitespace-pre-wrap break-words [overflow-wrap:anywhere]" : "overflow-auto",
           tail && "overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,#000_1.6rem)]",
         )}

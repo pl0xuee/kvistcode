@@ -8,16 +8,18 @@ import { Kbd } from "@/components/ui/kbd";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { api } from "@/lib/api";
 import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
 import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_CHOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
-import { cn, errorMessage, isMac, modKey } from "@/lib/utils";
+import { cn, errorMessage, isMac } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
 import { acceleratorCaps, sameAccelerator } from "./acceleratorLabels";
 import { HotkeyRecorder } from "./HotkeyRecorder";
 import { saveSettingsPatch } from "./settingsErrors";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
+import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { WakePhraseGroup } from "./WakePhraseSettings";
 
 export const VA_PRIVACY_NOTICE =
@@ -30,6 +32,7 @@ const MISSING = "__none__";
 
 export function VoiceAssistantSection({ settings }: { settings: Settings }) {
   const va = settings.voiceAssistant;
+  const vaKeys = useShortcutCaps("voice");
   const accounts = useApp((s) => s.accounts);
   const setView = useUi((s) => s.setView);
   const [voices, setVoices] = useState<string[]>(VA_DEFAULT_VOICES);
@@ -38,6 +41,12 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
   const [model, setModel] = useState(va.model);
   // Follow the saved model when it changes elsewhere (the picker, another window).
   useEffect(() => setModel(va.model), [va.model]);
+  const commitModel = () => {
+    const next = model.trim() || VA_MODEL_DEFAULT;
+    setModel(next);
+    if (next !== va.model) void update({ model: next });
+  };
+  useCommitOnUnmount(commitModel);
   const choice = VA_MODEL_CHOICES.find((c) => c.value === va.model);
   const [advanced, setAdvanced] = useState(false);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
@@ -105,12 +114,18 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
         description={
           <>
             Talk to Kvistcode hands-free: ask what your agents are doing, start one, send a message or open a view.
-            Start it from the title bar or with{" "}
-            <span className="inline-flex gap-0.5 align-middle">
-              <Kbd>{modKey}</Kbd>
-              <Kbd>⇧</Kbd>
-              <Kbd>A</Kbd>
-            </span>
+            Start it from the title bar
+            {vaKeys && vaKeys.length > 0 && (
+              <>
+                {" "}
+                or with{" "}
+                <span className="inline-flex gap-0.5 align-middle">
+                  {vaKeys.map((k) => (
+                    <Kbd key={k}>{k}</Kbd>
+                  ))}
+                </span>
+              </>
+            )}
             . It can never approve permissions, delete or archive agents, commit, push or change settings.
           </>
         }
@@ -313,10 +328,12 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
                     value={model}
                     spellCheck={false}
                     onChange={(e) => setModel(e.target.value)}
-                    onBlur={() => {
-                      const next = model.trim() || VA_MODEL_DEFAULT;
-                      setModel(next);
-                      if (next !== va.model) void update({ model: next });
+                    onBlur={commitModel}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitModel();
+                      }
                     }}
                   />
                 </SettingRow>

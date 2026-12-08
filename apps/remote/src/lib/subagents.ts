@@ -65,23 +65,37 @@ export function hasBackgroundSubagent(items: TimelineItem[] | undefined): boolea
   return !!items && items.some((it) => isLauncher(it) && isBackgroundLaunch(it));
 }
 
+/** Matches a Claude Code background helper launch whose transcript `GET /api/background` judges directly. */
+export function isHelperTaskLaunch(it: ToolCallItem): boolean {
+  if (!isLauncher(it) || it.subagent?.workflow) return false;
+  const out = (it.output ?? "").trimStart();
+  return /^async agent launched successfully\b/i.test(out) && /\bagentId:\s*[\w-]+/.test(out) && /output_file:\s*\S+\.output\b/.test(out);
+}
+
 /**
  * Sub-agents known to be finished whatever the clock says: those that called SubagentHandback
- * (by launcher toolCallId), and background ones the agent stopped with TaskStop (by the id their
- * launch reported).
+ * (by launcher toolCallId, unless resumed by a later SendMessage), and background ones the agent
+ * stopped with TaskStop / manage_subagents.
  */
 function finishedSignals(items: readonly TimelineItem[]): {
-  handedBack: Set<string>;
+  handedBack: Map<string, number>;
+  lastChildIdx: Map<string, number>;
+  resumed: Map<string, [number, number]>;
   stopped: Set<string>;
   killedAllBefore: number;
 } {
-  const handedBack = new Set<string>();
+  const handedBack = new Map<string, number>();
+  const lastChildIdx = new Map<string, number>();
+  const resumed = new Map<string, [number, number]>();
   const stopped = new Set<string>();
   let killedAllBefore = -1;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (it.kind !== "tool_call") continue;
-    if (it.parentToolCallId && /^SubagentHandback\b/i.test(it.title)) handedBack.add(it.parentToolCallId);
+    if (it.parentToolCallId) {
+      if (/^SubagentHandback\b/i.test(it.title)) handedBack.set(it.parentToolCallId, i);
+      lastChildIdx.set(it.parentToolCallId, i);
+    }
     if (it.status === "completed") {
       const out = it.output ?? "";
       if (/^TaskStop\b/.test(it.title)) {
@@ -90,10 +104,13 @@ function finishedSignals(items: readonly TimelineItem[]): {
       } else if (/^manage_subagents\b/i.test(it.title)) {
         if (/\bkill_all\b|killed all/i.test(out)) killedAllBefore = i;
         for (const m of out.matchAll(/"?conversationId"?\s*[:=]\s*"?([\w-]+)"?/gi)) stopped.add(m[1]);
+      } else if (/^SendMessage\b/.test(it.title)) {
+        const id = /"resumedAgentId"\s*:\s*"([\w-]+)"/.exec(out)?.[1];
+        if (id) resumed.set(id, [i, it.ts]);
       }
     }
   }
-  return { handedBack, stopped, killedAllBefore };
+  return { handedBack, lastChildIdx, resumed, stopped, killedAllBefore };
 }
 
 /** The id a background launch reported ("agentId: …" or Antigravity "conversationId"), which stop/kill tools name. */
@@ -162,7 +179,7 @@ export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, c
       if (unfinished(it.status)) openChildTs.set(it.parentToolCallId, Math.max(it.ts, openChildTs.get(it.parentToolCallId) ?? 0));
     }
   }
-  const { handedBack, stopped, killedAllBefore } = finishedSignals(items);
+  const { handedBack, lastChildIdx, resumed, stopped, killedAllBefore } = finishedSignals(items);
   const runs: SubagentRun[] = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -170,18 +187,24 @@ export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, c
     const bg = isBackgroundLaunch(it);
     const open = unfinished(it.status) || (bg && it.status === "completed" && i > turnStartIdx);
     let running = open && busy;
+    const id = bg ? launchId(it) : undefined;
+    const resume = id !== undefined ? resumed.get(id) : undefined;
+    const handback = handedBack.get(it.toolCallId);
+    const reported =
+      handback !== undefined && lastChildIdx.get(it.toolCallId) === handback && !(resume && resume[0] > handback);
     if (bg && clock && it.status === "completed") {
-      const lastTs = lastChildTs.get(it.toolCallId);
+      const lastTs = Math.max(lastChildTs.get(it.toolCallId) ?? 0, resume?.[1] ?? 0) || undefined;
       const openTs = openChildTs.get(it.toolCallId);
       running =
         clock.live &&
         (running ||
           (openTs !== undefined && (busy || clock.now - openTs < SUBAGENT_STALE_CHILD_MS)) ||
           (lastTs !== undefined && clock.now - lastTs < SUBAGENT_ACTIVE_WINDOW_MS) ||
-          clock.now - it.ts < SUBAGENT_LAUNCH_GRACE_MS);
+          clock.now - it.ts < SUBAGENT_LAUNCH_GRACE_MS ||
+          // Sub-agents here report when done, so one that hasn't is only quiet.
+          (handedBack.size > 0 && clock.now - Math.max(lastTs ?? 0, it.ts) < SUBAGENT_STALE_CHILD_MS));
     }
-    const id = bg ? launchId(it) : undefined;
-    if (handedBack.has(it.toolCallId) || (id !== undefined && stopped.has(id)) || (bg && i < killedAllBefore)) running = false;
+    if (reported || (id !== undefined && stopped.has(id)) || (bg && i < killedAllBefore)) running = false;
     if (!running && i <= turnStartIdx) continue;
     if (!running && unfinished(it.status)) continue; // stale: open call of an idle agent
     runs.push({ itemId: it.id, toolCallId: it.toolCallId, state: running ? "running" : it.status === "failed" ? "failed" : "done", background: bg, workflow: !!it.subagent?.workflow });
@@ -191,22 +214,24 @@ export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, c
 
 export const runningCount = (runs: readonly SubagentRun[]) => runs.reduce((n, r) => n + (r.state === "running" && !r.workflow ? 1 : 0), 0);
 
-const bucket = () => Math.floor(Date.now() / SUBAGENT_TICK_MS) * SUBAGENT_TICK_MS;
+const bucket = (offset = 0) => Math.floor((Date.now() + offset) / SUBAGENT_TICK_MS) * SUBAGENT_TICK_MS;
 
 /**
  * A clock that ticks every SUBAGENT_TICK_MS while `live` and a time-based rule can still change
  * something (`expiry`, from clockExpiry): an idle agent with an old background launcher in its
- * history doesn't wake the timeline up forever.
+ * history doesn't wake the timeline up forever. Adjusted by `serverClockOffset` so phone-vs-computer
+ * clock skew never causes sub-agent status to flicker.
  */
 export function useSubagentNow(live: boolean, expiry: number): number {
-  const [now, setNow] = useState(bucket);
+  const offset = useStore((s) => s.serverClockOffset);
+  const [now, setNow] = useState(() => bucket(offset));
   const enabled = live && expiry > now;
   useEffect(() => {
+    setNow(bucket(offset));
     if (!enabled) return;
-    setNow(bucket());
-    const id = setInterval(() => setNow(bucket()), SUBAGENT_TICK_MS);
+    const id = setInterval(() => setNow(bucket(offset)), SUBAGENT_TICK_MS);
     return () => clearInterval(id);
-  }, [enabled]);
+  }, [enabled, offset]);
   return now;
 }
 
@@ -430,17 +455,24 @@ export function useHeld<T>(value: T, empty: T, ms: number): T {
 }
 
 /**
- * How many background sub-agents of an idle agent may still be running (workflow runs are counted by
- * the desktop app, not here). A number, so streamed text re-renders nothing.
+ * How many background sub-agents of an idle agent may still be running (workflow runs and
+ * transcript-judged Claude helpers are counted by `GET /api/background`, not re-guessed here
+ * once `backgroundSynced` is true). A number, so streamed text re-renders nothing.
  */
 export function useBackgroundSubagentCount(agentId: string | null | undefined): number {
   const expiry = useStore((s) => (agentId ? clockExpiry(s.timelines[agentId]?.items) : 0));
   const live = useStore((s) => (agentId && s.agents[agentId]?.status === "idle" ? true : false));
+  const synced = useStore((s) => s.backgroundSynced);
   const now = useSubagentNow(live, expiry);
   return useStore((s) => {
     const items = agentId ? s.timelines[agentId]?.items : undefined;
     if (!agentId || !live || !items) return 0;
-    return subagentRuns(items, false, { now, live }).filter((r) => r.state === "running" && r.background && !r.workflow).length;
+    const judged = synced
+      ? new Set(items.filter((it): it is ToolCallItem => it.kind === "tool_call" && isHelperTaskLaunch(it)).map((it) => it.toolCallId))
+      : undefined;
+    return subagentRuns(items, false, { now, live }).filter(
+      (r) => r.state === "running" && r.background && !r.workflow && !judged?.has(r.toolCallId),
+    ).length;
   });
 }
 

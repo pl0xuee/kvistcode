@@ -26,6 +26,7 @@ export const LiveStatus = memo(function LiveStatus({
   open,
   onToggle,
   inherited,
+  backgroundLabel,
 }: {
   agent: Pick<Agent, "status" | "configOptions" | "model">;
   /** The agent's short name ("Claude"), for "Starting Claude". */
@@ -41,6 +42,8 @@ export const LiveStatus = memo(function LiveStatus({
   onToggle: () => void;
   /** What its sub-agents inherit (with the helper model); worked out from `agent` when not given. */
   inherited?: InheritedConfig;
+  /** Background commands/helpers/monitors still running after an idle turn ended. */
+  backgroundLabel?: string | null;
 }) {
   const [tick, setTick] = useState(0);
   const mounted = useRef(Date.now());
@@ -59,7 +62,10 @@ export const LiveStatus = memo(function LiveStatus({
   }, []);
   void tick;
   const now = Date.now();
-  const step = liveStep(items, { starting: agent.status === "starting", name, subagents, verb: Math.floor((now - mounted.current) / VERB_MS), offset: offset.current });
+  const step =
+    backgroundLabel && subagents === 0 && agent.status === "idle"
+      ? { kind: "subagents" as const, text: backgroundLabel }
+      : liveStep(items, { starting: agent.status === "starting", name, subagents, verb: Math.floor((now - mounted.current) / VERB_MS), offset: offset.current });
   // Without a prompt in view (older messages not loaded) count from when the line appeared.
   const elapsed = now - (since || mounted.current);
   const expandable = subagents > 0 && running.length > 0;

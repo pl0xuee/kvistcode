@@ -35,14 +35,26 @@ export function LocalModelPicker({
   const [pulling, setPulling] = useState(false);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const reqId = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      reqId.current += 1;
+    };
+  }, []);
 
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     setLoading(true);
     try {
       const p = await api.probeLocalAccount(account.id);
+      if (!mounted.current || reqId.current !== id) return;
       setProbe(p);
       onChangeRef.current(pickLocalModel(p.models, recallLocalModel(account.id)));
     } catch (e) {
+      if (!mounted.current || reqId.current !== id) return;
       setProbe({
         kind: account.local?.kind ?? "custom",
         baseUrl: account.local?.baseUrl ?? "",
@@ -53,7 +65,7 @@ export function LocalModelPicker({
       });
       onChangeRef.current("");
     } finally {
-      setLoading(false);
+      if (mounted.current && reqId.current === id) setLoading(false);
     }
   }, [account.id, account.local?.kind, account.local?.baseUrl]);
   useEffect(() => {

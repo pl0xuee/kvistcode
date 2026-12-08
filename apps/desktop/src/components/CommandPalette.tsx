@@ -57,7 +57,6 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   archiveAgent,
-  attempt,
   cancelTurn,
   checkForUpdates,
   copyDiagnostics,
@@ -101,6 +100,8 @@ import { ProviderGlyph } from "./ProviderGlyph";
 import { StatusDot } from "./StatusDot";
 import { reasonLabel, useTriageQueue } from "./triage/useTriage";
 import { PERMISSION_LABEL } from "./home/PermissionModeChip";
+import { ConfirmDialog } from "./ui/alert-dialog";
+import { canCompact as canCompactAgent, compactContext } from "./agent/compact";
 import { Kbd } from "./ui/kbd";
 import { Spinner } from "./ui/misc";
 import { useReturnFocus } from "./ui/returnFocus";
@@ -122,26 +123,42 @@ function IconBox({ children }: { children: ReactNode }) {
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
+  const [confirmShutdown, setConfirmShutdown] = useState<Agent | null>(null);
   const focus = useReturnFocus();
   return (
-    <D.Root open={open} onOpenChange={setOpen}>
-      <D.Portal>
-        <D.Overlay className="anim-fade fixed inset-0 z-[70] bg-[var(--scrim)]" />
-        <D.Content
-          aria-describedby={undefined}
-          onOpenAutoFocus={focus.onOpenAutoFocus}
-          onCloseAutoFocus={focus.onCloseAutoFocus}
-          onEscapeKeyDown={(e) => {
-            // A field that handles Escape itself (naming a new agent) goes back one step.
-            if (e.target instanceof Element && e.target.closest("[data-own-escape]")) e.preventDefault();
-          }}
-          className="anim-pop fixed left-1/2 top-[12vh] z-[70] w-[min(640px,calc(100vw-16px))] max-sm:top-2 -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_32px_100px_-12px_rgba(0,0,0,0.75)] edge-strong focus:outline-none"
-        >
-          <D.Title className="sr-only">Command palette</D.Title>
-          {open && <Palette onClose={() => setOpen(false)} />}
-        </D.Content>
-      </D.Portal>
-    </D.Root>
+    <>
+      <D.Root open={open} onOpenChange={setOpen}>
+        <D.Portal>
+          <D.Overlay className="anim-fade fixed inset-0 z-[70] bg-[var(--scrim)]" />
+          <D.Content
+            aria-describedby={undefined}
+            onOpenAutoFocus={focus.onOpenAutoFocus}
+            onCloseAutoFocus={focus.onCloseAutoFocus}
+            onEscapeKeyDown={(e) => {
+              // A field that handles Escape itself (naming a new agent) goes back one step.
+              if (e.target instanceof Element && e.target.closest("[data-own-escape]")) e.preventDefault();
+            }}
+            className="anim-pop fixed left-1/2 top-[12vh] z-[70] w-[min(640px,calc(100vw-16px))] max-sm:top-2 -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_32px_100px_-12px_rgba(0,0,0,0.75)] edge-strong focus:outline-none"
+          >
+            <D.Title className="sr-only">Command palette</D.Title>
+            {open && <Palette onClose={() => setOpen(false)} onConfirmShutdown={setConfirmShutdown} />}
+          </D.Content>
+        </D.Portal>
+      </D.Root>
+      <ConfirmDialog
+        open={confirmShutdown !== null}
+        onOpenChange={(o) => !o && setConfirmShutdown(null)}
+        title="Shut down this agent?"
+        description="This ends the agent's process while it is working. The session is saved: Resume brings it back with its full history. To only end the current turn, use Stop this turn instead."
+        confirmLabel="Shut down"
+        danger
+        onConfirm={async () => {
+          const target = confirmShutdown;
+          setConfirmShutdown(null);
+          if (target) await stopAgent(target);
+        }}
+      />
+    </>
   );
 }
 
@@ -184,7 +201,13 @@ function paletteFilter(value: string, search: string, keywords?: string[]): numb
   return terms.every((t) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(t)}`, "u").test(hay)) ? 1 : 0;
 }
 
-function Palette({ onClose }: { onClose: () => void }) {
+function Palette({
+  onClose,
+  onConfirmShutdown,
+}: {
+  onClose: () => void;
+  onConfirmShutdown: (agent: Agent) => void;
+}) {
   // The keys on the right of each action are the user's own bindings.
   const shortcutMap = useShortcutMap();
   const caps = (id: ShortcutId) => {
@@ -311,7 +334,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const busy =
     current && (current.status === "working" || current.status === "starting" || current.status === "needs_permission");
   const resumable = current && (current.status === "interrupted" || current.status === "stopped");
-  const canCompact = current?.availableCommands.some((c) => c.name === "compact") ?? false;
+  const canCompact = current ? canCompactAgent(current) : false;
 
   return (
     <Command
@@ -608,9 +631,7 @@ function Palette({ onClose }: { onClose: () => void }) {
                     icon={<Minimize2 />}
                     label="Compact context"
                     keywords={["compact", "context", "summarize", "/compact"]}
-                    onSelect={() =>
-                      run(() => void attempt("Couldn't compact", () => api.sendPrompt(current.id, "/compact")))
-                    }
+                    onSelect={() => run(() => void compactContext(current))}
                   />
                 )}
                 <PaletteAction
@@ -657,9 +678,14 @@ function Palette({ onClose }: { onClose: () => void }) {
                 {current.running && (
                   <PaletteAction
                     icon={<Power />}
-                    label="Shut down agent"
+                    label={busy ? "Shut down agent…" : "Shut down agent"}
                     keywords={["shut down", "kill", "process", "stop agent"]}
-                    onSelect={() => run(() => void stopAgent(current))}
+                    onSelect={() =>
+                      run(() => {
+                        if (busy) onConfirmShutdown(current);
+                        else void stopAgent(current);
+                      })
+                    }
                   />
                 )}
                 <PaletteAction

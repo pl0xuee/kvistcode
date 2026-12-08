@@ -81,6 +81,7 @@ export function Sheet({
         <div
           className="flex shrink-0 touch-none flex-col items-center px-5 pt-2.5 pb-2"
           onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button, a, input")) return;
             dragStart.current = e.clientY;
             (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
           }}

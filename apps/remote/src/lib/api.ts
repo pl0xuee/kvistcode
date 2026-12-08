@@ -271,6 +271,8 @@ export const api = {
     onProgress?: (f: number) => void,
     /** While the agent works: true hands it to the running turn, false queues it behind the turn. Omitted: the desktop's setting. */
     deliver?: boolean,
+    /** Stop any active turn and run this prompt next instead of pausing the queue. */
+    interrupt = false,
   ) =>
     requestIdempotent(
       b,
@@ -280,6 +282,7 @@ export const api = {
         text,
         ...(attachments.length ? { attachments } : {}),
         ...(deliver === undefined ? {} : { deliver }),
+        ...(interrupt ? { interrupt: true } : {}),
       },
       key,
       onProgress,

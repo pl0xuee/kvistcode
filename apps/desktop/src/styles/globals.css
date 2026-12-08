@@ -628,7 +628,7 @@
     color: var(--text-1);
     font-family: var(--font-sans);
     font-size: 13.5px;
-    line-height: 1.5;
+    line-height: 20px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -832,7 +832,7 @@
   .prose-kvistcode h4 {
     font-weight: 600;
     letter-spacing: -0.015em;
-    line-height: 1.3;
+    line-height: 22px;
     margin-top: 1.1em;
   }
   .prose-kvistcode h1 {
@@ -1208,7 +1208,9 @@ html[data-window="blurred"] ::after {
 /* Tiled conversations: the ambient motion (pulses, shimmers, blinking caret) belongs to the tile you are
    working in, or the one under the pointer. The others keep their spinner and rest on a still frame of each,
    so eight streaming tiles don't mean dozens of compositor layers animating at once. */
-[data-tile="idle"]:not(:hover) .animate-breathe {
+[data-tile="idle"]:not(:hover) .animate-breathe,
+[data-tile="idle"]:not(:hover) .tl-step[data-state="running"] > button::before,
+[data-tile="idle"]:not(:hover) .tl-group[data-state="running"]::before {
   animation: none;
   opacity: 0.8;
 }

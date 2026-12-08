@@ -34,6 +34,8 @@ export function installBackgroundTracker(): () => void {
   let unsupported: unknown = null;
   let idleIds = new Set<string>();
   let seenAgents: unknown = null;
+  /** Last known background work for agents currently mid-turn (restored when idle until `/api/background` replies). */
+  const lastKnown = new Map<string, BackgroundWork>();
 
   const clear = () => {
     if (timer) clearTimeout(timer);
@@ -81,7 +83,9 @@ export function installBackgroundTracker(): () => void {
             o.monitors === v.monitors
           );
         });
-      if (!same) setState({ background: after });
+      if (!same || !s.backgroundSynced) {
+        setState({ ...(same ? {} : { background: after }), backgroundSynced: true });
+      }
       const route = getRoute();
       for (const id of finishedAgents(before, after, s.agents)) {
         if (route.name === "agent" && route.agentId === id) continue; // the header already changed in front of them
@@ -115,14 +119,40 @@ export function installBackgroundTracker(): () => void {
       if (!idleIds.has(a.id)) gained = true;
     }
     idleIds = idle;
-    // Agents that started a new turn (or went away) drop out at once, without waiting for the server.
-    let pruned: Record<string, BackgroundWork> | null = null;
+    // Agents that started a new turn drop out of `s.background` at once (so nothing polls while
+    // they work), yet remember their last background work so returning to idle doesn't blink
+    // "Idle" while the fresh `GET /api/background` request is in flight.
+    let nextBg: Record<string, BackgroundWork> | null = null;
     for (const id of Object.keys(s.background)) {
       if (idle.has(id)) continue;
-      pruned ??= { ...s.background };
-      delete pruned[id];
+      const a = s.agents[id];
+      if (a && !a.archived && (a.status === "working" || a.status === "starting" || a.status === "needs_permission")) {
+        lastKnown.set(id, s.background[id]);
+      } else {
+        lastKnown.delete(id);
+      }
+      nextBg ??= { ...s.background };
+      delete nextBg[id];
     }
-    if (pruned) setState({ background: pruned });
+    for (const id of idle) {
+      const a = s.agents[id];
+      if (!a || a.archived) continue;
+      const prev = lastKnown.get(id);
+      if (prev) {
+        lastKnown.delete(id);
+        if (!s.background[id]) {
+          nextBg ??= { ...s.background };
+          nextBg[id] = prev;
+        }
+      }
+    }
+    for (const id of [...lastKnown.keys()]) {
+      const a = s.agents[id];
+      if (!a || a.archived || a.status === "stopped" || a.status === "error" || a.status === "interrupted") {
+        lastKnown.delete(id);
+      }
+    }
+    if (nextBg) setState({ background: nextBg });
     if (gained) void read();
   });
 

@@ -4,8 +4,9 @@ import { DictateButton } from "@/components/DictateButton";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
+import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { isLive } from "@/lib/voiceAssistant";
-import { cn, isMac, modKey } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
 import { toggleVoiceAssistant, useVa } from "@/store/voiceAssistant";
@@ -63,7 +64,8 @@ function VoiceAssistantComposerButton() {
   const icon = (
     <AudioLines className={cn("h-3.5 w-3.5", live && "animate-pulse motion-reduce:animate-none")} aria-hidden />
   );
-  const shortcut = [modKey, "⇧", "A"];
+  const shortcut = useShortcutCaps("voice");
+  const shortcutLabel = shortcut?.join("+") ?? "";
   const label = paused
     ? "Unmute voice assistant"
     : live
@@ -78,10 +80,14 @@ function VoiceAssistantComposerButton() {
             <button
               type="button"
               className={cls}
-              aria-label={`Talk to Kvistcode, GPT voice (${modKey}+Shift+A). Needs setup`}
+              aria-label={
+                shortcutLabel
+                  ? `Talk to Kvistcode, GPT voice (${shortcutLabel}). Needs setup`
+                  : "Talk to Kvistcode, GPT voice. Needs setup"
+              }
               aria-haspopup="dialog"
               aria-expanded={help}
-              aria-keyshortcuts={isMac ? "Meta+Shift+A" : "Control+Shift+A"}
+              aria-keyshortcuts={shortcutLabel || undefined}
             >
               {icon}
             </button>
@@ -120,10 +126,12 @@ function VoiceAssistantComposerButton() {
             ? "Unmute voice assistant"
             : live
               ? "End voice assistant"
-              : `Talk to Kvistcode, GPT voice (${modKey}+Shift+A)`
+              : shortcutLabel
+                ? `Talk to Kvistcode, GPT voice (${shortcutLabel})`
+                : "Talk to Kvistcode, GPT voice"
         }
         aria-pressed={live}
-        aria-keyshortcuts={isMac ? "Meta+Shift+A" : "Control+Shift+A"}
+        aria-keyshortcuts={shortcutLabel || undefined}
       >
         {icon}
       </button>

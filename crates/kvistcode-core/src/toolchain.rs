@@ -1413,7 +1413,9 @@ pub async fn install_missing(data_dir: &Path, log: Log) -> anyhow::Result<()> {
     let mut failed = Vec::new();
     let mut any = false;
     for provider in Provider::ALL {
-        if !needs_install(provider, data_dir) {
+        // Cursor uses an interactive shell installer (run individually via `install_provider`),
+        // not the unattended npm toolchain installer.
+        if provider == Provider::Cursor || !needs_install(provider, data_dir) {
             continue;
         }
         any = true;

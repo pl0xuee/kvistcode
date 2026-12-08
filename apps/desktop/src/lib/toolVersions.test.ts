@@ -66,6 +66,10 @@ describe("toolStatus / toolSource", () => {
     expect(toolSource(none)).toBe("none");
     expect(toolStatus(none)).toEqual({ kind: "missing", label: "Not installed" });
   });
+  it("Cursor uses system install without spinning Setting up", () => {
+    const cursor = with_(grok, { provider: "cursor", displayName: "Cursor", managed: false, installed: true });
+    expect(toolStatus(cursor)).toEqual({ kind: "uptodate", label: "Installed" });
+  });
 });
 
 describe("canInstall", () => {

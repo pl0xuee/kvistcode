@@ -63,6 +63,7 @@ export function NewAgentDialog() {
 /** One-line state of an account: its plan/label, or why it can't be used yet. */
 function accountStateText(a: Account): string {
   if (a.status?.loggedIn) return a.status.label ?? "Signed in";
+  if (a.local?.kind === "omarchy") return "Starts when used";
   return a.provider === "local" ? "Not running" : "Not signed in";
 }
 
@@ -199,8 +200,8 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The New project dialog is on top: its keys are not this dialog's.
-      if (newProjectOpen) return;
+      // Another dialog (New project, Pull model, etc.) is stacked on top: its keys are not this dialog's.
+      if (newProjectOpen || document.querySelectorAll('[role="dialog"][data-state="open"]').length > 1) return;
       // ⌘/Ctrl+Enter launches from any field (never mid-IME composition).
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (e.key === "Enter" && mod && !e.altKey) {
@@ -463,7 +464,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
                 aria-label="Provider"
                 value={choice}
                 onChange={chooseProvider}
-                className="max-w-full overflow-x-auto"
+                className="max-w-full flex-wrap"
                 options={[
                   ...PROVIDER_ORDER.map((p) => ({
                     value: p as string,

@@ -48,7 +48,7 @@ export interface PendingPrompt {
   /** Last timeline seq when sent; the server's echo must be newer. */
   afterSeq: number;
   /** How it was sent while the agent worked (see `SendMode`); a retry sends it the same way. */
-  mode?: "deliver" | "queue";
+  mode?: "deliver" | "queue" | "interrupt";
 }
 
 export type ToastTone = "info" | "ok" | "warn" | "err";
@@ -114,6 +114,10 @@ export interface State {
   prs: Record<string, PrSnapshot>;
   /** Workflow runs still going behind an agent's finished turn, by agent id (see lib/backgroundWork). */
   background: Record<string, BackgroundWork>;
+  /** True once `GET /api/background` has succeeded on this connection (so judged helpers aren't re-guessed). */
+  backgroundSynced: boolean;
+  /** Estimated `computerNow - phoneNow` (ms), from `/api/state`'s `serverNow`. */
+  serverClockOffset: number;
   timelines: Record<string, Timeline>;
 
   connection: Connection;
@@ -161,6 +165,8 @@ export const initialState: State = {
   usageUnsupported: false,
   prs: {},
   background: {},
+  backgroundSynced: false,
+  serverClockOffset: 0,
   timelines: {},
   connection: "connecting",
   connectionNote: null,

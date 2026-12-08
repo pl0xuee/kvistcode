@@ -171,6 +171,7 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
   const round = minimal && count === 1;
   return (
     <div
+      data-dictation-scope=""
       className={
         minimal
           ? "m-composer"
@@ -347,8 +348,19 @@ function AgentPicker({
                   >
                     <AccountAvatar account={a} size={18} />
                     <span className="min-w-0 flex-1 truncate">{a.name}</span>
-                    <span className={cn("truncate text-micro", a.status?.loggedIn ? "text-steel" : "text-warn")}>
-                      {a.status?.loggedIn ? (a.status.label ?? "Signed in") : "Not signed in"}
+                    <span
+                      className={cn(
+                        "truncate text-micro",
+                        a.status?.loggedIn || a.local?.kind === "omarchy" ? "text-steel" : "text-warn",
+                      )}
+                    >
+                      {a.status?.loggedIn
+                        ? (a.status.label ?? "Signed in")
+                        : a.local?.kind === "omarchy"
+                          ? "Starts when used"
+                          : a.provider === "local"
+                            ? "Not running"
+                            : "Not signed in"}
                     </span>
                     {target.accountId === a.id && target.provider === p && <Check className="!text-accent" />}
                   </DropdownMenuItem>

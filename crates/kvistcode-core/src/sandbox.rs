@@ -343,7 +343,8 @@ pub fn collect_mounts(
         }
     } else if let Some(home) = crate::providers::home_dir() {
         let rels: &[&str] = match provider {
-            Provider::Claude => &[".claude", ".claude.json"],
+            // `.claude.json` holds MCP server commands, so it is mounted read-only below.
+            Provider::Claude => &[".claude"],
             Provider::Codex | Provider::Local => &[".codex"],
             Provider::Grok => &[".grok"],
             Provider::Gemini => &[".gemini"],
@@ -362,11 +363,44 @@ pub fn collect_mounts(
                 writable.push(candidate);
             }
         }
+        if provider == Provider::Claude {
+            let claude_json = home.join(".claude.json");
+            if claude_json.exists() && !is_root_path(&claude_json) {
+                readonly.push(claude_json);
+            }
+        }
     }
 
-    // Kvistcode-managed tools, private Node runtime, and image attachments (read-only).
-    // Only bind existing directories so Docker never auto-creates root-owned host folders.
-    for sub in ["tools", "node", "attachments"] {
+    // Bind `.git` itself as a mountpoint when present so a sandboxed agent can commit
+    // inside it yet cannot `mv .git .git-bak` around the read-only `.git/hooks` overlay.
+    let git_dir = cwd.join(".git");
+    if git_dir.symlink_metadata().is_ok_and(|m| m.is_dir()) && !is_root_path(&git_dir) {
+        writable.push(git_dir);
+    }
+
+    // Ensure runtime read-only data folders exist before mounting so later attachments or
+    // live sub-agent settings are visible inside the sandbox.
+    for ensure in match provider {
+        Provider::Claude => &["subagents"][..],
+        Provider::Codex | Provider::Local => &["attachments"][..],
+        _ => &[][..],
+    } {
+        let p = data_dir.join(ensure);
+        if !p.exists() && p.symlink_metadata().is_err() && !is_root_path(&p) {
+            let _ = std::fs::create_dir_all(&p);
+        }
+    }
+
+    // Kvistcode-managed tools, private Node runtime, image attachments, live helper config,
+    // and helper merge patches (read-only). Only bind existing directories so Docker never
+    // auto-creates root-owned host folders.
+    for sub in [
+        "tools",
+        "node",
+        "attachments",
+        "subagents",
+        "helper-patches",
+    ] {
         let p = data_dir.join(sub);
         if p.exists() && !is_root_path(&p) {
             readonly.push(p);
@@ -383,6 +417,21 @@ pub fn collect_mounts(
         && !is_root_path(program)
     {
         readonly.push(program.to_path_buf());
+    }
+
+    // Bind Kvistcode's own executable read-only when outside system paths so Claude hooks
+    // (`output-filter`, `helper-model`) can invoke it inside the sandbox.
+    if provider == Provider::Claude {
+        if let Ok(exe) = std::env::current_exe() {
+            if exe.is_absolute()
+                && !is_standard_system_path(&exe)
+                && !exe.starts_with(cwd)
+                && !readonly.iter().any(|r| exe.starts_with(r))
+                && !is_root_path(&exe)
+            {
+                readonly.push(exe);
+            }
+        }
     }
 
     // User-configured extra read-only paths.
@@ -406,33 +455,51 @@ pub fn collect_mounts(
     (dedup_paths(writable, cwd), dedup_paths(readonly, cwd))
 }
 
-/// Files that run commands, relative to a provider's config folder: (path, contents to create
-/// it with when missing, or None to protect it only when it exists). A missing file can't be
-/// bound, and the agent could then create it, so the main settings file is created empty.
-fn command_files(provider: Provider) -> &'static [(&'static str, Option<&'static str>)] {
+/// How to create a missing command-carrying path before binding it read-only so a
+/// sandboxed agent cannot plant it inside its writable config folder.
+#[derive(Clone, Copy)]
+enum Placeholder {
+    File(&'static str),
+    Dir,
+}
+
+/// Files and directories that can run commands, relative to a provider's config folder.
+/// Missing entries are created empty before mounting read-only so the agent cannot plant them.
+fn command_files(provider: Provider) -> &'static [(&'static str, Placeholder)] {
     match provider {
         Provider::Claude => &[
-            ("settings.json", Some("{}\n")),
-            ("hooks", None),
-            ("plugins", None),
-            ("agents", None),
-            ("commands", None),
-            ("skills", None),
+            ("settings.json", Placeholder::File("{}\n")),
+            ("settings.local.json", Placeholder::File("{}\n")),
+            (".claude.json", Placeholder::File("{}\n")),
+            ("hooks", Placeholder::Dir),
+            ("plugins", Placeholder::Dir),
+            ("agents", Placeholder::Dir),
+            ("commands", Placeholder::Dir),
+            ("skills", Placeholder::Dir),
         ],
-        Provider::Codex | Provider::Local => &[("config.toml", Some("")), ("hooks.json", None)],
-        Provider::Gemini => &[("settings.json", Some("{}\n")), ("extensions", None)],
-        Provider::Grok => &[("settings.json", None), ("user-settings.json", None)],
+        Provider::Codex | Provider::Local => &[
+            ("config.toml", Placeholder::File("")),
+            ("hooks.json", Placeholder::File("{}\n")),
+        ],
+        Provider::Gemini => &[
+            ("settings.json", Placeholder::File("{}\n")),
+            ("extensions", Placeholder::Dir),
+        ],
+        Provider::Grok => &[
+            ("settings.json", Placeholder::File("{}\n")),
+            ("user-settings.json", Placeholder::File("{}\n")),
+        ],
         Provider::Opencode => &[
-            ("opencode.json", None),
-            ("opencode.jsonc", None),
-            ("plugin", None),
-            ("agent", None),
-            ("command", None),
+            ("opencode.json", Placeholder::File("{}\n")),
+            ("opencode.jsonc", Placeholder::File("{}\n")),
+            ("plugin", Placeholder::Dir),
+            ("agent", Placeholder::Dir),
+            ("command", Placeholder::Dir),
         ],
         Provider::Cursor => &[
-            ("mcp.json", None),
-            ("hooks.json", None),
-            ("cli-config.json", None),
+            ("mcp.json", Placeholder::File("{}\n")),
+            ("hooks.json", Placeholder::File("{}\n")),
+            ("cli-config.json", Placeholder::File("{}\n")),
         ],
         Provider::Custom => &[],
     }
@@ -442,18 +509,23 @@ fn command_files(provider: Provider) -> &'static [(&'static str, Option<&'static
 fn protected_paths(provider: Provider, writable: &[PathBuf], cwd: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for root in writable.iter().filter(|w| w.is_dir()) {
-        for (rel, create) in command_files(provider) {
+        for (rel, placeholder) in command_files(provider) {
             let p = root.join(rel);
-            if !p.exists() {
-                // Never through a symlink: a link the agent planted earlier could point anywhere.
-                let Some(text) = create.filter(|_| p.symlink_metadata().is_err()) else {
-                    continue;
-                };
-                if std::fs::write(&p, text).is_err() {
+            if let Ok(meta) = p.symlink_metadata() {
+                // Never trust a dangling symlink (bwrap --ro-bind-try would skip it).
+                if meta.file_type().is_symlink() && !p.exists() {
                     continue;
                 }
+                out.push(p);
+                continue;
             }
-            out.push(p);
+            let created = match placeholder {
+                Placeholder::File(text) => std::fs::write(&p, text).is_ok(),
+                Placeholder::Dir => std::fs::create_dir(&p).is_ok(),
+            };
+            if created {
+                out.push(p);
+            }
         }
     }
     // Only the hooks: the agent still commits. Kvistcode's own git ignores a `core.hooksPath`
@@ -462,8 +534,20 @@ fn protected_paths(provider: Provider, writable: &[PathBuf], cwd: &Path) -> Vec<
     let git = cwd.join(".git");
     if git.symlink_metadata().is_ok_and(|m| m.is_dir()) {
         let hooks = git.join("hooks");
-        if hooks.symlink_metadata().is_ok() || std::fs::create_dir(&hooks).is_ok() {
-            out.push(hooks);
+        match hooks.symlink_metadata() {
+            Ok(meta) if !meta.file_type().is_symlink() => out.push(hooks),
+            Ok(_) => {
+                // Replace a symlinked hooks path if possible? Never follow it; only bind
+                // real targets if they exist.
+                if hooks.exists() {
+                    out.push(hooks);
+                }
+            }
+            Err(_) => {
+                if std::fs::create_dir(&hooks).is_ok() {
+                    out.push(hooks);
+                }
+            }
         }
     }
     out
@@ -557,6 +641,44 @@ pub fn bwrap_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>) 
     out
 }
 
+/// Converts a host path to a Linux container mount target (mapping Windows `C:\foo` to `/mnt/c/foo`).
+fn docker_container_path(host: &str) -> String {
+    let bytes = host.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        let drive = (bytes[0] as char).to_ascii_lowercase();
+        let rest = host[2..].replace('\\', "/");
+        if rest.starts_with('/') {
+            format!("/mnt/{drive}{rest}")
+        } else {
+            format!("/mnt/{drive}/{rest}")
+        }
+    } else {
+        host.to_string()
+    }
+}
+
+fn push_docker_bind(out: &mut Vec<String>, host: &str, readonly: bool) {
+    let target = docker_container_path(host);
+    // Paths with `:` (including Windows drive letters) break `-v src:dst:mode` parsing.
+    if host.contains(':') || host.contains('\\') {
+        if host.contains(',') || target.contains(',') {
+            return;
+        }
+        out.push("--mount".into());
+        if readonly {
+            out.push(format!("type=bind,source={host},target={target},readonly"));
+        } else {
+            out.push(format!("type=bind,source={host},target={target}"));
+        }
+    } else {
+        out.push("-v".into());
+        out.push(format!(
+            "{host}:{target}:{}",
+            if readonly { "ro" } else { "rw" }
+        ));
+    }
+}
+
 /// Builds the argument vector passed to `docker` (`docker run ...`).
 ///
 /// Pure function for straightforward unit testing. Never mounts `/` and only forwards
@@ -564,6 +686,7 @@ pub fn bwrap_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>) 
 /// unresolved `keychain:` placeholders).
 pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>) -> Vec<String> {
     let cwd_s = opts.cwd.to_string_lossy().into_owned();
+    let cwd_target = docker_container_path(&cwd_s);
     let image = opts
         .docker_image
         .map(str::trim)
@@ -576,12 +699,11 @@ pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>)
         "-i".into(),
         "--init".into(),
         "--workdir".into(),
-        cwd_s.clone(),
-        "-v".into(),
-        format!("{cwd_s}:{cwd_s}:rw"),
-        "--tmpfs".into(),
-        "/tmp:rw,nosuid,nodev".into(),
+        cwd_target,
     ];
+    push_docker_bind(&mut out, &cwd_s, false);
+    out.push("--tmpfs".into());
+    out.push("/tmp:rw,nosuid,nodev".into());
 
     if !opts.allow_network {
         out.push("--network".into());
@@ -594,16 +716,14 @@ pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>)
     for dir in opts.writable_dirs {
         if !dir.as_os_str().is_empty() && !is_root_path(dir) && mounted.insert(dir.clone()) {
             let s = dir.to_string_lossy();
-            out.push("-v".into());
-            out.push(format!("{s}:{s}:rw"));
+            push_docker_bind(&mut out, &s, false);
         }
     }
 
     for dir in opts.readonly_dirs {
         if !dir.as_os_str().is_empty() && !is_root_path(dir) && mounted.insert(dir.clone()) {
             let s = dir.to_string_lossy();
-            out.push("-v".into());
-            out.push(format!("{s}:{s}:ro"));
+            push_docker_bind(&mut out, &s, true);
         }
     }
 
@@ -1174,8 +1294,12 @@ mod protected_tests {
             "{}\n"
         );
         assert!(got.contains(&claude.join("settings.json")));
+        assert!(got.contains(&claude.join("settings.local.json")));
         assert!(got.contains(&claude.join("hooks")));
-        assert!(!got.contains(&claude.join("plugins")), "only what exists");
+        assert!(
+            got.contains(&claude.join("plugins")),
+            "missing command folders are created empty and bound read-only"
+        );
         assert!(
             got.contains(&cwd.join(".git").join("hooks")),
             "created when missing"
@@ -1206,5 +1330,35 @@ mod protected_tests {
         assert!(pos(&claude.join("hooks")) > pos(&claude));
         assert!(pos(&cwd.join(".git").join("hooks")) > pos(&cwd));
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn docker_wrap_args_uses_mount_for_windows_and_colon_paths() {
+        let cwd = Path::new(r"C:\Users\alice\proj");
+        let opts = WrapOptions {
+            cwd,
+            allow_network: false,
+            docker_image: None,
+            env: &[],
+            env_remove: &[],
+            writable_dirs: &[PathBuf::from(r"C:\Users\alice\.codex")],
+            readonly_dirs: &[PathBuf::from("/opt/dir:with:colon")],
+        };
+        let args = docker_wrap_args(Path::new("codex"), &[], &opts);
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--workdir", "/mnt/c/Users/alice/proj"]));
+        assert!(args.windows(2).any(|w| {
+            w == [
+                "--mount",
+                r"type=bind,source=C:\Users\alice\proj,target=/mnt/c/Users/alice/proj",
+            ]
+        }));
+        assert!(args.windows(2).any(|w| {
+            w == [
+                "--mount",
+                "type=bind,source=/opt/dir:with:colon,target=/opt/dir:with:colon,readonly",
+            ]
+        }));
     }
 }

@@ -30,13 +30,16 @@ const ITEMS: RailItem[] = [...RAIL_TOP, ...RAIL_BOTTOM];
 /** The rail's screens as one row of icons. */
 function ScreenNav() {
   const view = useUi((s) => s.view);
+  const selectedAgentId = useUi((s) => s.selectedAgentId);
+  const tileGroup = useUi((s) => s.tileGroup);
   const setView = useUi((s) => s.setView);
+  const goHome = useUi((s) => s.goHome);
   // The same count as the Needs you tab and the window title.
   const needs = useTriageCount();
   return (
     <nav aria-label="Primary" className="flex shrink-0 items-center justify-between border-t border-line/60 px-3 pb-2.5 pt-2">
       {ITEMS.map((item) => {
-        const active = view === item.view;
+        const active = item.view === "agents" ? view === "agents" && !selectedAgentId && !tileGroup : view === item.view;
         const Icon = item.icon;
         const waiting = item.view === "mission" && needs > 0 ? `${needs} need${needs === 1 ? "s" : ""} you` : null;
         // Here the first item is the way back to the start screen (the agents are listed above).
@@ -52,7 +55,7 @@ function ScreenNav() {
               type="button"
               aria-label={waiting ? `${name}, ${waiting}` : name}
               aria-current={active ? "page" : undefined}
-              onClick={() => setView(item.view)}
+              onClick={() => (item.view === "agents" ? goHome() : setView(item.view))}
               className={cn(
                 "relative flex h-8 w-9 items-center justify-center rounded-[10px] transition-[color,background-color,transform] duration-150 active:scale-95",
                 active ? "text-fg" : "text-steel hover:bg-raised/60 hover:text-fg",

@@ -51,7 +51,7 @@ export function ToolsSection({ settings }: { settings: Settings }) {
     <>
       <SectionHeader
         title="Agent tools"
-        description="Kvistcode installs and updates its own copies of Claude Code, Codex, Grok and Antigravity CLI, so signing in and running agents never depend on what is installed on this computer."
+        description="Kvistcode installs and updates its own copies of Claude Code, Codex, Grok, OpenCode and Antigravity CLI, and detects Cursor, so running agents never depends on manual setup."
       />
       <SettingGroup className="mb-5">
         <SettingRow
@@ -86,8 +86,8 @@ export function ToolsSection({ settings }: { settings: Settings }) {
           ))}
       </div>
       <p className="mt-4 text-caption text-steel">
-        Claude Code, Codex and Grok updates come from the npm registry. Antigravity CLI updates itself through Google.
-        Kvistcode was tested with the versions shown as Tested and can go back to them at any time.
+        Claude Code, Codex, Grok and OpenCode updates come from the npm registry. Antigravity CLI and Cursor update
+        themselves. Kvistcode was tested with the versions shown as Tested and can go back to them at any time.
       </p>
     </>
   );
@@ -122,7 +122,7 @@ function ToolCard({ info }: { info: ProviderInfo }) {
           {versions.length > 0 && (
             <p className="selectable mt-2 text-caption text-muted tabular">{versions.join(" · ")}</p>
           )}
-          {source === "system" && (
+          {source === "system" && status.kind === "setup" && (
             <p className="mt-1.5 text-caption text-muted">Kvistcode will install its own copy shortly.</p>
           )}
         </div>

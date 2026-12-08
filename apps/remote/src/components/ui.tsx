@@ -40,15 +40,15 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        "press relative inline-flex min-w-0 shrink-0 items-center justify-center font-medium whitespace-nowrap select-none disabled:opacity-45",
+        "press relative inline-flex min-w-0 shrink-0 items-center justify-center overflow-hidden font-medium whitespace-nowrap select-none disabled:opacity-45",
         VARIANTS[variant],
         SIZES[size],
         className,
       )}
       {...rest}
     >
-      {loading ? <Spinner size={size === "sm" ? 14 : 16} /> : icon ? <Icon name={icon} size={size === "sm" ? 16 : 18} /> : null}
-      {children}
+      {loading ? <Spinner size={size === "sm" ? 14 : 16} className="shrink-0" /> : icon ? <Icon name={icon} size={size === "sm" ? 16 : 18} className="shrink-0" /> : null}
+      {children !== undefined && children !== null && <span className="min-w-0 truncate">{children}</span>}
     </button>
   );
 });

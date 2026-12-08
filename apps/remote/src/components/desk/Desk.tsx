@@ -5,7 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AccountDot, ProviderBadge, StatusDot, StatusText } from "@/components/Identity";
 import { AppMark, Icon, type IconName } from "@/components/Icon";
-import { ConnectionPill } from "@/components/TopBar";
+import { ConnectionBanner, ConnectionPill } from "@/components/TopBar";
 import { ConversationSearch } from "@/components/ConversationSearch";
 import { backgroundActive, backgroundOf, statusWith } from "@/lib/background";
 import { holdLabel } from "@/lib/budgetHold";
@@ -429,6 +429,7 @@ export function DeskLayout({ children }: { children: ReactNode }) {
       </aside>
       <DeskFrame />
       <div data-pane className="desk-pane">
+        <ConnectionBanner />
         {children}
       </div>
     </>

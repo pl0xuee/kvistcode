@@ -69,6 +69,7 @@ export function Review({ agentId }: { agentId: string }) {
     scrolled.current = true;
     requestAnimationFrame(() => document.getElementById(`diff-${focusIdx}`)?.scrollIntoView({ block: "start" }));
   }, [focusIdx]);
+  const [openSignals, setOpenSignals] = useState<Record<number, number>>({});
   const blocked = agent ? commitBlocked(agent) : null;
   const totals = useMemo(
     () => (diff ? diff.files.reduce((t, f) => ({ add: t.add + (f.additions || 0), del: t.del + (f.deletions || 0) }), { add: 0, del: 0 }) : null),
@@ -124,26 +125,46 @@ export function Review({ agentId }: { agentId: string }) {
             {diff.files.map((f, i) => {
               const badge = STATUS_BADGE[f.status] ?? { letter: "?", color: "var(--steel)" };
               const idx = files.findIndex((p) => p.path === f.path);
-              return (
-                <li key={f.path} className={cn(i > 0 && "border-t border-line/70")}>
-                  <a href={idx >= 0 ? `#diff-${idx}` : undefined} onClick={(e) => {
-                    e.preventDefault();
-                    document.getElementById(`diff-${idx}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-                  }} className="press-row flex min-h-11 items-center gap-3 px-3.5 py-2">
-                    <span
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[12px] font-bold"
-                      style={{ color: badge.color, background: `color-mix(in srgb, ${badge.color} 14%, transparent)` }}
-                      aria-label={f.status}
-                    >
-                      {badge.letter}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg" title={f.path}>
-                      {shortPath(f.path, 3)}
-                    </span>
+              const content = (
+                <>
+                  <span
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[12px] font-bold"
+                    style={{ color: badge.color, background: `color-mix(in srgb, ${badge.color} 14%, transparent)` }}
+                    aria-label={f.status}
+                  >
+                    {badge.letter}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg" title={f.path}>
+                    {shortPath(f.path, 3)}
+                  </span>
+                  {idx < 0 ? (
+                    <span className="shrink-0 text-[11.5px] text-steel">No diff shown</span>
+                  ) : (
                     <span className="shrink-0 font-mono text-[12px] tabular">
                       <span className="text-ok">+{f.additions}</span> <span className="text-err">−{f.deletions}</span>
                     </span>
-                  </a>
+                  )}
+                </>
+              );
+              return (
+                <li key={f.path} className={cn(i > 0 && "border-t border-line/70")}>
+                  {idx >= 0 ? (
+                    <a
+                      href={`#diff-${idx}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setOpenSignals((s) => ({ ...s, [idx]: (s[idx] ?? 0) + 1 }));
+                        requestAnimationFrame(() =>
+                          document.getElementById(`diff-${idx}`)?.scrollIntoView({ block: "start", behavior: "smooth" }),
+                        );
+                      }}
+                      className="press-row flex min-h-11 items-center gap-3 px-3.5 py-2"
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <div className="flex min-h-11 items-center gap-3 px-3.5 py-2 opacity-80">{content}</div>
+                  )}
                 </li>
               );
             })}
@@ -152,7 +173,13 @@ export function Review({ agentId }: { agentId: string }) {
 
         <section aria-label="Patch" className="space-y-2">
           {files.map((f, i) => (
-            <FileBlock key={`${f.path}-${i}`} id={`diff-${i}`} file={f} defaultOpen={files.length <= 4 || i === focusIdx} />
+            <FileBlock
+              key={`${f.path}-${i}`}
+              id={`diff-${i}`}
+              file={f}
+              defaultOpen={files.length <= 4 || i === focusIdx}
+              openSignal={openSignals[i] ?? 0}
+            />
           ))}
           {diff.truncated && (
             <p className="flex items-start gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 text-[13px] text-muted">

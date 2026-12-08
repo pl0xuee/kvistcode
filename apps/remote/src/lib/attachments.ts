@@ -126,7 +126,8 @@ export async function prepareImage(file: File): Promise<Attachment> {
     if (!plan.reencode) {
       const parsed = fromDataUrl(await readAsDataUrl(file));
       if (!parsed) throw new Error(`Couldn't read ${label}.`);
-      return { name: file.name || `${baseName}.${extensionFor(parsed.mimeType)}`, mimeType: parsed.mimeType, data: parsed.data };
+      const mimeType = parsed.mimeType.startsWith("image/") ? parsed.mimeType : plan.mimeType;
+      return { name: file.name || `${baseName}.${extensionFor(mimeType)}`, mimeType, data: parsed.data };
     }
     // Decode straight to the target size where supported (no full-size bitmap
     // in memory for a 12 MP photo); otherwise scale the probed <img>.

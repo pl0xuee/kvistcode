@@ -129,6 +129,24 @@ describe("the background tracker", () => {
     expect(Object.keys(getState().background)).toEqual(["a1"]);
     expect(pushToast).not.toHaveBeenCalled();
   });
+
+  it("restores the last known background work without an idle blink across brief working turns", async () => {
+    request.mockResolvedValueOnce({ agents: running });
+    load({ a1: agent("a1") });
+    await flush();
+    expect(Object.keys(getState().background)).toEqual(["a1"]);
+    // Starts working: dropped from state.background so nothing polls while working.
+    load({ a1: agent("a1", { status: "working" }) });
+    expect(getState().background).toEqual({});
+    // Returns to idle while `/api/background` is still pending: restored immediately (no Idle blink).
+    let resolveNext!: (v: unknown) => void;
+    request.mockReturnValueOnce(new Promise((r) => (resolveNext = r)));
+    load({ a1: agent("a1", { status: "idle" }) });
+    expect(Object.keys(getState().background)).toEqual(["a1"]);
+    resolveNext({ agents: running });
+    await flush();
+    expect(Object.keys(getState().background)).toEqual(["a1"]);
+  });
 });
 
 describe("finishedAgents", () => {

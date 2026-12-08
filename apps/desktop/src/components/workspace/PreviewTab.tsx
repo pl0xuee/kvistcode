@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/misc";
 import { Tooltip } from "@/components/ui/tooltip";
+import { setVisibleInterval } from "@/hooks/useVisibleInterval";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
 import { effectiveLoopbackUrl, parseLoopbackUrl, urlPort } from "@/lib/ports";
@@ -143,14 +144,17 @@ export function PreviewTab({
   urlRef.current = url;
 
   // Is anything listening? Checked before the iframe loads so a dead server gets a real message
-  // instead of the browser's error page; re-checked quietly while it is down.
+  // instead of the browser's error page; re-checked quietly while it is down (never while blurred).
   useEffect(() => {
     if (port === null) return;
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopPoll: (() => void) | undefined;
+    let inFlight = false;
     setLoaded(false);
     setProbe("probing");
     const check = (first: boolean) => {
+      if (inFlight) return;
+      inFlight = true;
       api
         .probeLoopback([port])
         .then((fams) => {
@@ -162,21 +166,26 @@ export function PreviewTab({
           if (eff) {
             // Load the family that answers (e.g. a server bound only to ::1): show it in the field.
             if (eff !== cur) patchPreview(agent.id, { url: eff });
+            stopPoll?.();
+            stopPoll = undefined;
             setProbe("up");
           } else {
             setProbe("down");
-            timer = setTimeout(() => check(false), 3000);
+            if (!stopPoll) stopPoll = setVisibleInterval(() => check(false), 3000);
           }
         })
         .catch(() => {
           // Can't probe: try loading anyway.
           if (!cancelled && first) setProbe("up");
+        })
+        .finally(() => {
+          inFlight = false;
         });
     };
     check(true);
     return () => {
       cancelled = true;
-      if (timer) clearTimeout(timer);
+      stopPoll?.();
     };
   }, [port, reload, agent.id, frameUrl]);
 

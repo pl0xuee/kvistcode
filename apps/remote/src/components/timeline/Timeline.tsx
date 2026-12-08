@@ -1,7 +1,9 @@
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { openGroupKeys } from "@/lib/activity";
+import { tasksRunning, tasksSentence } from "@/lib/background";
 import { discardPrompt, loadOlder, sendPrompt } from "@/lib/controller";
-import { useInheritedConfig, runningSubagents, useHeld, useSubagentState, WAITING_HOLD_MS, type InheritedConfig } from "@/lib/subagents";
+import { useBackground } from "@/lib/selectors";
+import { isHelperTaskLaunch, useInheritedConfig, runningSubagents, useHeld, useSubagentState, WAITING_HOLD_MS, type InheritedConfig } from "@/lib/subagents";
 import { useStore } from "@/lib/store";
 import { Spinner } from "../Icon";
 import { agentIdentity, isBusy } from "@/lib/meta";
@@ -9,7 +11,7 @@ import { messageRole, type MessageRole } from "@/lib/collapse";
 import { buildRows, estimateRow, finalAnswerIds, isPictureOnly, latestAnswer, messageRowText, rowKeyForItem, sameRow, withoutResumeNotice, type Row } from "@/lib/rows";
 import type { PendingPrompt } from "@/lib/store";
 import { turnStart, waitingStatus } from "@/lib/thinking";
-import type { Agent, Attachment, TimelineItem } from "@/lib/types";
+import type { Agent, Attachment, TimelineItem, ToolCallItem } from "@/lib/types";
 import { VirtualList } from "../VirtualList";
 import { ActivityGroup } from "./ActivityGroup";
 import { AgentMessage, NoticeRow, PlanCard, ThoughtRow, ToolGroup, UserBubble } from "./Items";
@@ -123,10 +125,25 @@ export const Timeline = memo(function Timeline({
 }) {
   const items = useMemo(() => withoutResumeNotice(allItems, agent.status), [allItems, agent.status]);
   // Sub-agents still running (background ones keep running after their launch call completed).
-  const { running: runningNow, runs, bgRunning } = useSubagentState(agent, items);
+  const { running: runningRaw, runs, bgRunning } = useSubagentState(agent, items);
+  const bg = useBackground(agent);
+  const bgSynced = useStore((s) => s.backgroundSynced);
+  // When idle and `/api/background` is active, exclude helpers already judged by `/api/background`
+  // so finished helpers don't resurrect into "Waiting on N sub-agents".
+  const runningNow = useMemo(() => {
+    if (!bgSynced || agent.status !== "idle" || runningRaw === 0) return runningRaw;
+    const judged = new Set(
+      items
+        .filter((it): it is ToolCallItem => it.kind === "tool_call" && isHelperTaskLaunch(it))
+        .map((it) => it.toolCallId),
+    );
+    return runs.reduce((n, r) => n + (r.state === "running" && !r.workflow && !judged.has(r.toolCallId) ? 1 : 0), 0);
+  }, [bgSynced, agent.status, runningRaw, items, runs]);
   // Sticky: the count can dip to 0 for a moment between a background sub-agent's turns.
   const subagents = useHeld(runningNow, 0, WAITING_HOLD_MS);
-  const waiting = subagents > 0 && waitingStatus(agent.status);
+  const bgTasksLabel = agent.status === "idle" && tasksRunning(bg) > 0 ? tasksSentence(bg) : null;
+  const waiting =
+    (subagents > 0 && (waitingStatus(agent.status) || agent.status === "needs_permission")) || !!bgTasksLabel;
   const agentLive = agent.running && agent.status !== "interrupted";
 
   // Folding depends only on what the items are (see `groupActivity`), never on what is on screen or on
@@ -267,6 +284,7 @@ export const Timeline = memo(function Timeline({
             open={subsOpenFor === agent.id}
             onToggle={toggleSubs}
             inherited={inherited}
+            backgroundLabel={bgTasksLabel}
           />
         )}
       </div>

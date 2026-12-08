@@ -166,6 +166,8 @@ export function parseUnified(unified: string, fallbackPath: string): ParsedDiff[
   let cur: ParsedDiff | null = null;
   let oldNo = 0;
   let newNo = 0;
+  let oldRem = 0;
+  let newRem = 0;
   const lines = unified.split(/\r?\n/);
   const start = (path: string): ParsedDiff => {
     const d: ParsedDiff = { path, lines: [], additions: 0, deletions: 0, status: "modified", truncated: false };
@@ -176,12 +178,13 @@ export function parseUnified(unified: string, fallbackPath: string): ParsedDiff[
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.startsWith("diff --git ")) {
+    const inHunk = oldRem > 0 || newRem > 0;
+    if (!inHunk && line.startsWith("diff --git ")) {
       const m = / b\/(.+)$/.exec(line);
       cur = start(m ? m[1] : fallbackPath);
       continue;
     }
-    if (line.startsWith("--- ") && lines[i + 1]?.startsWith("+++ ")) {
+    if (!inHunk && line.startsWith("--- ") && lines[i + 1]?.startsWith("+++ ")) {
       const from = cleanPath(line.slice(4));
       const to = cleanPath(lines[i + 1].slice(4));
       const path = to === "/dev/null" ? from : to;
@@ -192,24 +195,32 @@ export function parseUnified(unified: string, fallbackPath: string): ParsedDiff[
       i++;
       continue;
     }
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
+    const hunk = !inHunk ? /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/.exec(line) : null;
     if (hunk) {
       cur ??= start(fallbackPath);
       oldNo = Number(hunk[1]);
-      newNo = Number(hunk[2]);
-      cur.lines.push({ type: "hunk", text: hunk[3].trim(), oldNo: null, newNo: null });
+      oldRem = hunk[2] !== undefined ? Number(hunk[2]) : 1;
+      newNo = Number(hunk[3]);
+      newRem = hunk[4] !== undefined ? Number(hunk[4]) : 1;
+      cur.lines.push({ type: "hunk", text: hunk[5].trim(), oldNo: null, newNo: null });
       continue;
     }
     if (!cur) continue; // preamble (index lines, etc.)
     if (line.startsWith("+")) {
       cur.additions++;
+      if (newRem > 0) newRem--;
       cur.lines.push({ type: "add", text: line.slice(1), oldNo: null, newNo: newNo++ });
     } else if (line.startsWith("-")) {
       cur.deletions++;
+      if (oldRem > 0) oldRem--;
       cur.lines.push({ type: "del", text: line.slice(1), oldNo: oldNo++, newNo: null });
     } else if (line.startsWith(" ")) {
+      if (oldRem > 0) oldRem--;
+      if (newRem > 0) newRem--;
       cur.lines.push({ type: "ctx", text: line.slice(1), oldNo: oldNo++, newNo: newNo++ });
     } else if (line === "" && i < lines.length - 1) {
+      if (oldRem > 0) oldRem--;
+      if (newRem > 0) newRem--;
       cur.lines.push({ type: "ctx", text: "", oldNo: oldNo++, newNo: newNo++ });
     }
     // "\ No newline at end of file", "index …", mode lines: ignored

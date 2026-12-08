@@ -22,6 +22,7 @@ import { keepsOwnEnter } from "@/components/mission/keys";
 import { RecoveryActions, needsRecovery } from "@/components/mission/RecoveryActions";
 import { archiveAgent, findOption, respondPermission, attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { isPlanApproval } from "@/lib/planApproval";
 import { approvalActionFor, createArm, shouldIgnoreApprovalKey, singleKeyShortcutsOn } from "@/lib/approvalKeys";
 import type { NeedsReason } from "@/lib/agents";
 import { backgroundActive } from "@/lib/background";
@@ -120,7 +121,7 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
             ? ["allow_always"]
             : ["reject_once", "reject_always"],
       );
-    if (!item || !opt) return false;
+    if (!item || !opt || isPlanApproval(item)) return false;
     void run(() => respondPermission(current.agent.id, item, opt));
     return true;
   };
@@ -131,8 +132,14 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
       if (!current) return;
       const action = approvalActionFor(e);
       if (action) {
-        // Questions are answered in their card (or in the agent): A / D do nothing there.
-        if (shouldIgnoreApprovalKey(e) || current.reason !== "permission" || questionAgents.has(current.agent.id))
+        // Questions and plan approvals are answered in their card/buttons (not single-key shortcuts).
+        const item = collectPending(useApp.getState()).find((p) => p.agent.id === current.agent.id)?.item;
+        if (
+          shouldIgnoreApprovalKey(e) ||
+          current.reason !== "permission" ||
+          questionAgents.has(current.agent.id) ||
+          (item && isPlanApproval(item))
+        )
           return;
         e.preventDefault();
         if (action === "deny_reason") useUi.getState().openAgent(current.agent.id);

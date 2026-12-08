@@ -49,16 +49,20 @@ type Sheets = null | "options" | "reason" | "plan" | "question" | "chip-plan" | 
 export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agent; onSwitchAccount: () => void }) {
   const pending = useStore((s) => permissionIndex(s.permissions).get(agent.id));
   const resolving = useStore((s) => s.resolving);
+  // All server-pending requests (including ones currently in flight, so open sheets stay mounted on retry).
+  const serverNeed = useMemo(() => dockNeed(pending), [pending]);
   const need = useMemo(() => dockNeed(pending?.filter((p) => !resolving[p.requestId])), [pending, resolving]);
   // Held at a limit: it waits for you like a request does, and nothing else is wrong with it.
   const hold = need ? null : (agent.budgetHold ?? null);
   const block = need || hold ? null : dockBlock(agent);
   const [sheet, setSheet] = useState<Sheets>(null);
-  // The sheet for a request closes by itself once that request is gone.
-  const needId = need?.item.requestId ?? null;
+  // The sheet for a request closes by itself once the server actually removes that request
+  // (not merely when `resolving` starts, so a failed submit keeps the user's typed text).
+  const serverNeedId = serverNeed?.item.requestId ?? null;
   useEffect(() => {
     setSheet((cur) => (cur === "options" || cur === "reason" || cur === "plan" || cur === "question" ? null : cur));
-  }, [needId]);
+  }, [serverNeedId]);
+  const sheetNeed = need ?? serverNeed;
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-safe">
@@ -66,20 +70,20 @@ export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agen
       {hold && <BudgetHoldCard agent={agent} hold={hold} />}
       {block && <BlockedCard agent={agent} block={block} onSwitchAccount={onSwitchAccount} />}
       <Chips agent={agent} sheet={sheet} onSheet={setSheet} />
-      {need && need.kind !== "question" && (
+      {sheetNeed && sheetNeed.kind !== "question" && (
         <>
           <OptionsSheet
-            entry={sheet === "options" ? { agent, item: need.item as PermissionItem } : null}
+            entry={sheet === "options" ? { agent, item: sheetNeed.item as PermissionItem } : null}
             onClose={() => setSheet(null)}
             onDenyWithReason={() => setSheet("reason")}
           />
-          <DenyReasonSheet item={sheet === "reason" ? (need.item as PermissionItem) : null} onClose={() => setSheet(null)} />
+          <DenyReasonSheet item={sheet === "reason" ? (sheetNeed.item as PermissionItem) : null} onClose={() => setSheet(null)} />
         </>
       )}
-      {need?.kind === "plan" && <PlanSheet item={sheet === "plan" ? (need.item as PermissionItem) : null} onClose={() => setSheet(null)} />}
-      {need?.kind === "question" && (
+      {sheetNeed?.kind === "plan" && <PlanSheet item={sheet === "plan" ? (sheetNeed.item as PermissionItem) : null} onClose={() => setSheet(null)} />}
+      {sheetNeed?.kind === "question" && (
         <QuestionSheet
-          item={sheet === "question" ? (need.item as QuestionItem) : null}
+          item={sheet === "question" ? (sheetNeed.item as QuestionItem) : null}
           onClose={() => setSheet(null)}
           title={agent.title}
         />

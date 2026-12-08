@@ -255,7 +255,8 @@ export function preflight(p: {
 }): PreflightIssue[] {
   const out: PreflightIssue[] = [];
   if (p.provider !== "custom") {
-    if (p.account?.status && !p.account.status.loggedIn) {
+    // Omarchy local models start on demand when an agent launches, so being idle isn't a problem.
+    if (p.account?.status && !p.account.status.loggedIn && p.account.local?.kind !== "omarchy") {
       out.push({
         id: "signed_out",
         text:

@@ -179,8 +179,8 @@ export function PullModelDialog({
                   <div className="mt-2" role="status" aria-live="polite">
                     <div className="h-1.5 overflow-hidden rounded-full bg-raised">
                       <div
-                        className="h-full rounded-full bg-accent transition-[width] duration-300"
-                        style={{ width: `${pct ?? 6}%` }}
+                        className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-300"
+                        style={{ transform: `scaleX(${(pct ?? 6) / 100})` }}
                       />
                     </div>
                     <p className="mt-1 flex items-center gap-1.5 text-meta text-muted tabular">
@@ -219,6 +219,29 @@ export function PullModelDialog({
                 <Download /> Get
               </Button>
             </form>
+            {active && !ranked.some((r) => r.model.name === active.model) && (() => {
+              const pct = active.progress ? pullPercent(active.progress) : null;
+              return (
+                <div className="mt-2.5 rounded-xl border border-accent/40 bg-accent/[0.05] px-3 py-2.5" role="status" aria-live="polite">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate font-mono text-small font-medium text-fg">{active.model}</span>
+                    <Button size="sm" variant="ghost" onClick={cancel} aria-label={`Cancel download of ${active.model}`}>
+                      <X /> Cancel
+                    </Button>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">
+                    <div
+                      className="h-full w-full origin-left rounded-full bg-accent transition-transform duration-300"
+                      style={{ transform: `scaleX(${(pct ?? 6) / 100})` }}
+                    />
+                  </div>
+                  <p className="mt-1 flex items-center gap-1.5 text-meta text-muted tabular">
+                    {pct == null && <Spinner className="h-3 w-3" />}
+                    {active.progress ? pullText(active.progress) : "Starting…"}
+                  </p>
+                </div>
+              );
+            })()}
             <p className="mt-1.5 text-meta text-steel">
               Browse{" "}
               <button

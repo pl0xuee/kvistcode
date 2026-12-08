@@ -80,6 +80,10 @@ export function useAttachments(initial: Attachment[] = [], agentId?: string) {
   const addFromClipboard = useCallback(async () => {
     try {
       const { attachments: read, problems } = await api.readClipboardImages(agentId);
+      if (agentId && currentAgent.current !== agentId) {
+        setDraftAttachments(agentId, mergeAttachments(getDraftAttachments(agentId), read).next);
+        return;
+      }
       reportProblems(problems, merge(read), "images");
     } catch {
       /* no native clipboard support: the paste simply does nothing */

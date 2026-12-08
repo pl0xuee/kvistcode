@@ -25,7 +25,9 @@ export function trackKeyboard() {
   let last = -1;
   const update = () => {
     raf = 0;
-    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    // Pinch-zoom shrinks `vv.height` without opening a keyboard: ignore while zoomed in.
+    const zoomed = (vv.scale ?? 1) > 1.05;
+    const kb = zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
     if (kb !== last) {
       last = kb;
       const root = document.documentElement.style;

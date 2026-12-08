@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import { parseFileDiff, type ParsedDiff } from "@/lib/diff";
 import { shortPath } from "@/lib/format";
@@ -8,9 +8,23 @@ import { hw } from "@/lib/host";
 
 const COLLAPSED_LINES = 14;
 
-export function FileBlock({ file, defaultOpen, id }: { file: ParsedDiff; defaultOpen: boolean; id?: string }) {
+export function FileBlock({
+  file,
+  defaultOpen,
+  openSignal = 0,
+  id,
+}: {
+  file: ParsedDiff;
+  defaultOpen: boolean;
+  /** Incrementing this opens a collapsed block (e.g., tapping a file in the summary list). */
+  openSignal?: number;
+  id?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (openSignal > 0) setOpen(true);
+  }, [openSignal]);
   const long = file.lines.length > COLLAPSED_LINES;
   const lines = expanded || !long ? file.lines : file.lines.slice(0, COLLAPSED_LINES);
   return (

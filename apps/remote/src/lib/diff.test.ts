@@ -40,4 +40,14 @@ describe("diff", () => {
   it("marks new files from full text", () => {
     expect(parseFileDiff({ path: "n", oldText: null, newText: "1\n2\n", unified: null })[0]).toMatchObject({ status: "added", additions: 2 });
   });
+  it("does not split a hunk when deleted '-- ' is followed by added '++ '", () => {
+    const u = parseUnified(
+      "diff --git a/query.sql b/query.sql\n--- a/query.sql\n+++ b/query.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new marker\n SELECT 1;\n",
+      "fallback",
+    );
+    expect(u).toHaveLength(1);
+    expect(u[0].path).toBe("query.sql");
+    expect(u[0].deletions).toBe(1);
+    expect(u[0].additions).toBe(1);
+  });
 });

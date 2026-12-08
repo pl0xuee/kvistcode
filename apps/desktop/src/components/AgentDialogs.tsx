@@ -135,7 +135,7 @@ function HandoffDialog({ agent, onClose }: { agent: Agent | null; onClose: () =>
               aria-label="Agent"
               value={choice}
               onChange={chooseAgent}
-              className="w-full max-w-full overflow-x-auto"
+              className="w-full max-w-full flex-wrap"
               options={[
                 ...PROVIDER_ORDER.map((p) => ({
                   value: p as string,

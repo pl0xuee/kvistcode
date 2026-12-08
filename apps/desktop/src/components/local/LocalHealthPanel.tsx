@@ -102,7 +102,7 @@ export function LocalHealthPanel({ account }: { account: Account }) {
       >
         <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} />
         Server details
-        {health && !open ? null : health && health.issues.some((i) => i.severity !== "info") ? (
+        {health && !open && health.issues.some((i) => i.severity !== "info") ? (
           <span className="ml-1 h-1.5 w-1.5 rounded-full bg-warn" aria-label="has problems" />
         ) : null}
       </button>
@@ -311,13 +311,17 @@ export function LocalHealthPanel({ account }: { account: Account }) {
                     <Switch
                       aria-label="Use this server to condense handoff briefs"
                       checked={assistOn}
-                      onCheckedChange={(on) =>
+                      onCheckedChange={(on) => {
+                        const validAssist =
+                          prefs.assistModel && health.models.some((m) => m.id === prefs.assistModel)
+                            ? prefs.assistModel
+                            : (health.models[0]?.id ?? null);
                         savePrefs({
                           ...prefs,
                           assistAccountId: on ? account.id : null,
-                          assistModel: on ? (prefs.assistModel ?? health.models[0]?.id ?? null) : null,
-                        })
-                      }
+                          assistModel: on ? validAssist : null,
+                        });
+                      }}
                     />
                     Condense handoff briefs with a local model
                   </label>

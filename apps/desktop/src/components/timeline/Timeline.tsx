@@ -628,6 +628,8 @@ export function Timeline({
   }, [findTarget, findQuery, virtualizer]);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const listRef = useRef(list);
+  listRef.current = list;
   useEffect(() => {
     if (!focused) return;
     const onKey = (e: KeyboardEvent) => {
@@ -651,9 +653,10 @@ export function Timeline({
         const el = scrollRef.current;
         if (!el) return;
         const rowsNow = rowsRef.current;
+        const curList = listRef.current;
         const userRows: number[] = [];
         rowsNow.forEach((idx, r) => {
-          if (list[idx]?.kind === "user_message") userRows.push(r);
+          if (curList[idx]?.kind === "user_message") userRows.push(r);
         });
         const top = el.scrollTop + 24;
         const atTop = virtualizer.getVirtualItems().find((v) => v.end > top);
@@ -672,7 +675,7 @@ export function Timeline({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focused, list, virtualizer]);
+  }, [focused, virtualizer]);
   useEffect(() => {
     if (!flashId) return;
     const t = setTimeout(() => setFlashId(null), 1600);

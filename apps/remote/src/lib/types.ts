@@ -152,6 +152,8 @@ export interface Session {
 }
 
 export interface StateSnapshot {
+  /** Computer's unix ms clock when the snapshot was built (for skew-free sub-agent timers). */
+  serverNow?: number;
   agents: Agent[];
   accounts: RemoteAccount[];
   customAgents?: RemoteCustomAgent[];

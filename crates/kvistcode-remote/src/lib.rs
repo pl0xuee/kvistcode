@@ -1337,6 +1337,14 @@ impl Remote {
     /// Refused while the server is off: the link (shown only once) would have no address,
     /// leaving a share nobody can open.
     pub fn create_share(&self, agent_id: &str, hours: Option<u32>) -> anyhow::Result<ShareLink> {
+        let wants_tailscale = self
+            .core()
+            .settings()
+            .map(|s| s.remote.tailscale)
+            .unwrap_or(false);
+        if wants_tailscale && self.tailscale_url().is_none() {
+            anyhow::bail!("Wait for Tailscale to finish connecting before creating a share link.");
+        }
         let Some(base) = self.base_url() else {
             anyhow::bail!("Turn on remote access to create share links.");
         };
@@ -2545,6 +2553,7 @@ async fn state(
     // Today against the daily limits (kept in memory by the core; nothing is asked of a provider).
     let budget = (scope == Scope::Owner).then(|| core.budget_status());
     let mut out = json!({
+        "serverNow": now_ms(),
         "agents": agents,
         "accounts": accounts,
         "projectLayout": layout,
@@ -2647,6 +2656,9 @@ struct PromptBody {
     /// Unset follows Settings → "when an agent is busy": queue only if that says so.
     #[serde(default)]
     deliver: Option<bool>,
+    /// Stop any active turn and run this prompt next instead of pausing the queue.
+    #[serde(default)]
+    interrupt: bool,
 }
 
 /// The request's Idempotency-Key, scoped to its route.
@@ -2818,7 +2830,10 @@ async fn prompt(
                 .map(|s| s.busy_send != BusySend::Queue)
                 .unwrap_or(true),
         };
-        if deliver {
+        if body.interrupt {
+            core.interrupt_and_send(&id, &body.text, body.attachments)
+                .await?;
+        } else if deliver {
             core.deliver_prompt(&id, &body.text, body.attachments)
                 .await?;
         } else {

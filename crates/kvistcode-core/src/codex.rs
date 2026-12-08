@@ -609,12 +609,11 @@ impl CodexDriver {
             "approvalPolicy": wire_policy(&choice),
         });
         // Switching into or out of Full access changes the thread's sandbox from this turn on.
+        // Only apply on `turn/start` (not `/compact`) and only commit `full_sandbox` after success.
         let full = choice == FULL_ACCESS;
-        if self
-            .full_sandbox
-            .swap(full, std::sync::atomic::Ordering::SeqCst)
-            != full
-        {
+        let sandbox_changed =
+            !compact && self.full_sandbox.load(std::sync::atomic::Ordering::SeqCst) != full;
+        if sandbox_changed {
             params["sandboxPolicy"] = if full {
                 json!({ "type": "dangerFullAccess" })
             } else {
@@ -640,6 +639,10 @@ impl CodexDriver {
         };
         match started {
             Ok(v) => {
+                if sandbox_changed {
+                    self.full_sandbox
+                        .store(full, std::sync::atomic::Ordering::SeqCst);
+                }
                 let id = v["turn"]["id"].as_str().map(str::to_string);
                 let finished = id.is_some() && *self.completed_turn.lock() == id;
                 if !finished {
@@ -842,7 +845,16 @@ impl CodexDriver {
             .lock()
             .remove(request_id)
             .ok_or_else(|| anyhow!("This approval is no longer pending."))?;
-        self.peer.respond(rpc_id, kind.response(option_id)).await?;
+        if let Err(e) = self
+            .peer
+            .respond(rpc_id.clone(), kind.response(option_id))
+            .await
+        {
+            self.perms
+                .lock()
+                .insert(request_id.to_string(), (rpc_id, kind));
+            return Err(e);
+        }
         self.ctx.permission_resolved(request_id, option_id);
         Ok(())
     }

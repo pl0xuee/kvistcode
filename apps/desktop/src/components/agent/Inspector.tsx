@@ -593,7 +593,9 @@ const FileRow = memo(function FileRow({ file: f, cwd }: { file: AgentDerived["fi
           content={
             <span className="flex flex-col">
               <span className="font-mono text-micro">{f.path}</span>
-              <span className="text-steel">Click to show in folder</span>
+              <span className="text-steel">
+                {preferred ? `Click to open in ${preferred.name}` : "Click to show in folder"}
+              </span>
             </span>
           }
         >

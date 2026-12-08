@@ -313,7 +313,7 @@ function PermissionPanel({
 /** The approval buttons, pinned above the footer so they never scroll away or sit under a long diff. */
 function PermissionActions({ agentId, item }: { agentId: string; item: Permission }) {
   const [busy, setBusy] = useState(false);
-  const letterKeys = useSingleKeys();
+  const letterKeys = useSingleKeys() && !isPlanApproval(item);
   const options = useMemo(
     () => [...item.options].sort((a, b) => OPTION_ORDER[a.kind] - OPTION_ORDER[b.kind]),
     [item.options],

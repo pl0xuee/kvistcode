@@ -4,10 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AssistantBilling } from "@/components/usage/BillingSummary";
 import { inTerminal } from "@/hooks/useGlobalShortcuts";
+import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { describeScreen } from "@/lib/describeScreen";
 import { tileIdsFor } from "@/lib/helpers";
 import { formatCost, formatElapsed, isLive, PHASE_LABEL } from "@/lib/voiceAssistant";
-import { cn, isEditableTarget, modKey } from "@/lib/utils";
+import { cn, isEditableTarget } from "@/lib/utils";
 import {
   answerVaConfirm,
   connectVoiceAssistant,
@@ -57,6 +58,7 @@ function PanelBody() {
   const tone = confirming ? TONE.listening : TONE[phase];
   const ring = confirming ? 55 : 22;
 
+  const voiceShortcut = useShortcutCaps("voice")?.join("+");
   const firstConfirm = confirms[0]?.id ?? null;
 
   // Enter confirms and Esc cancels the pending action; otherwise Esc ends the session
@@ -70,20 +72,29 @@ function PanelBody() {
       if (inTerminal(t)) return;
       const emptyField = (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.value === "";
       if (isEditableTarget(t) && !(firstConfirm && emptyField)) return;
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      // When a confirmation card is elevated above a modal (e.g. ReviewSheet), Enter/Esc answer it
+      // before the underlying dialog sees Escape.
+      if (
+        !firstConfirm &&
+        document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')
+      )
+        return;
       if (e.key === "Enter") {
         // A focused button or link handles Enter itself.
         if (!firstConfirm || (e.target instanceof Element && e.target.closest("button, a, [role='button']"))) return;
         e.preventDefault();
+        e.stopPropagation();
         answerVaConfirm(firstConfirm, true);
         return;
       }
       e.preventDefault();
-      if (firstConfirm) answerVaConfirm(firstConfirm, false);
-      else void escapeVoiceAssistant();
+      if (firstConfirm) {
+        e.stopPropagation();
+        answerVaConfirm(firstConfirm, false);
+      } else void escapeVoiceAssistant();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [firstConfirm]);
 
   useEffect(() => {
@@ -319,8 +330,8 @@ function PanelBody() {
         )}
         {paused && (
           <p className="border-t border-line px-4 py-2.5 text-caption leading-[18px] text-steel">
-            Press Unmute or {modKey}+Shift+A to listen again. Kvistcode can't hear you while paused, so waking by voice
-            isn't possible yet.
+            Press Unmute{voiceShortcut ? ` or ${voiceShortcut}` : ""} to listen again. Kvistcode can't hear you while
+            paused, so waking by voice isn't possible yet.
           </p>
         )}
         {live && captions.length === 0 && phase === "listening" && (

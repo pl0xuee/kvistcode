@@ -184,7 +184,7 @@ async fn antigravity_full_access_uses_accept_edits_and_answers_for_the_user() {
         .unwrap();
     assert_eq!(
         core.agent(&agent.id).unwrap().permission_mode.as_deref(),
-        Some("auto")
+        Some("ask")
     );
     core.shutdown().await;
 }

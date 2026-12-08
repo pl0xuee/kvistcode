@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { inTerminal } from "@/hooks/useGlobalShortcuts";
 import { useIdentity } from "@/hooks/useIdentity";
+import { singleKeyShortcutsOn } from "@/lib/approvalKeys";
 import { api } from "@/lib/api";
 import {
   EMPTY_DRAFT,
@@ -209,7 +210,7 @@ export const QuestionCard = memo(function QuestionCard({
       if (t && !inCard && t.closest("button, a, [role=menuitem]")) return;
       if (e.key === " " && t?.closest("button, a, [role=checkbox], [role=radio]")) return;
       if (!g) return;
-      if (/^[1-9]$/.test(e.key)) {
+      if (/^[1-9]$/.test(e.key) && singleKeyShortcutsOn()) {
         const i = Number(e.key) - 1;
         if (g.field.kind === "boolean") {
           if (i < 2) {

@@ -780,6 +780,9 @@ impl AgentCtx {
     }
 
     pub fn append_tool_output(&self, ext_id: &str, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
         let mut st = self.st.lock();
         let Some(id) = st.ext.get(ext_id).cloned() else {
             return;
@@ -788,15 +791,28 @@ impl AgentCtx {
         if st.unsent.contains(&id) {
             self.emit_item_locked(&mut st, &id);
         }
-        let old_len = match st.items.get_mut(&id).map(|i| &mut i.body) {
+        let (old_len, appended) = match st.items.get_mut(&id).map(|i| &mut i.body) {
             Some(ItemBody::ToolCall { output, .. }) if output.len() < MAX_OUTPUT => {
                 let n = output.len();
-                output.push_str(delta);
-                n
+                let room = MAX_OUTPUT - n;
+                let appended = if delta.len() > room {
+                    let mut cut = room;
+                    while cut > 0 && !delta.is_char_boundary(cut) {
+                        cut -= 1;
+                    }
+                    let mut s = String::with_capacity(cut + 24);
+                    s.push_str(&delta[..cut]);
+                    s.push_str("\n… (output truncated)");
+                    s
+                } else {
+                    delta.to_string()
+                };
+                output.push_str(&appended);
+                (n, appended)
             }
             _ => return,
         };
-        self.emit_output_delta_locked(&mut st, &id, old_len, delta);
+        self.emit_output_delta_locked(&mut st, &id, old_len, &appended);
     }
 
     /// Whether `tool_call_body` would find something, without cloning the body.
@@ -1203,6 +1219,39 @@ impl AgentCtx {
 
     /// Records the user's prompt. Returns the prompt to send now, or None if a turn
     /// is already running (the prompt is queued and sent when the turn ends).
+    /// Submits a prompt to run right away: if a turn is active, places it at the front of
+    /// the queue and marks `advance_on_cancel = true` so cancelling the active turn runs it
+    /// next (returns `(None, true)`); otherwise starts it immediately (`(Some(prompt), false)`).
+    pub fn submit_interrupt_prompt(
+        &self,
+        text: &str,
+        attachments: Vec<Attachment>,
+    ) -> (Option<Prompt>, bool) {
+        let mut prompt = Prompt {
+            text: text.to_string(),
+            attachments,
+            token: 0,
+        };
+        let result = {
+            let mut st = self.st.lock();
+            st.queue_paused = false;
+            if st.turn_active {
+                st.queue
+                    .push_front((uuid::Uuid::new_v4().to_string(), prompt));
+                st.advance_on_cancel = true;
+                (None, true)
+            } else {
+                st.turn_active = true;
+                prompt.token = Self::next_token_locked(&mut st);
+                st.next_automatic = false;
+                self.record_prompt_locked(&mut st, &prompt);
+                (Some(prompt), false)
+            }
+        };
+        self.publish_queue();
+        result
+    }
+
     pub fn submit_prompt(&self, text: &str, attachments: Vec<Attachment>) -> Option<Prompt> {
         self.submit_prompt_as(text, attachments, false, true, true)
     }
@@ -3144,5 +3193,38 @@ mod tests {
             .turn_finished(TurnOutcome::Cancelled)
             .expect("the cancel moves on to the message");
         assert_eq!(next.text, "second");
+    }
+
+    #[test]
+    fn submit_interrupt_prompt_advances_after_cancel_instead_of_pausing_queue() {
+        let ctx = ctx();
+        let first = ctx.submit_prompt("first", vec![]).unwrap();
+        assert!(ctx.begin_turn(first.token));
+        assert!(matches!(
+            ctx.submit_interrupt_prompt("urgent", vec![]),
+            (None, true)
+        ));
+        let next = ctx
+            .turn_finished(TurnOutcome::Cancelled)
+            .expect("interrupt prompt runs immediately after cancel");
+        assert_eq!(next.text, "urgent");
+        assert!(!ctx.st.lock().queue_paused);
+    }
+
+    #[test]
+    fn append_tool_output_caps_oversized_single_delta() {
+        let ctx = ctx();
+        ctx.tool_call("t1", |b| {
+            if let ItemBody::ToolCall { title, .. } = b {
+                *title = "Run cmd".into();
+            }
+        });
+        let huge = "x".repeat(MAX_OUTPUT * 2);
+        ctx.append_tool_output("t1", &huge);
+        let Some(ItemBody::ToolCall { output, .. }) = ctx.tool_call_body("t1") else {
+            panic!("expected tool call");
+        };
+        assert!(output.len() <= MAX_OUTPUT + 64, "len={}", output.len());
+        assert!(output.ends_with("output truncated)"));
     }
 }
