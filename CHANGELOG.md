@@ -5,6 +5,16 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Headless server: sign in from the server's terminal with `kvistcode-server --sign-in claude`, `--sign-in codex` or `--sign-in gemini`. It installs the tool first if needed, works without a browser on the server (you open the printed link wherever you are and paste the code back), and tells the running server to check the account again.
+- Headless server: tools you installed yourself in `~/.local/bin` (such as Claude Code from its official installer) are found even when the service starts with a bare PATH, or when you install them after the server started. The installer also writes that PATH into the service.
+- Headless server: when an agent needs a tool that isn't installed yet, the server installs it right away instead of up to six hours later, and the error says so instead of pointing to a settings page the web app doesn't have.
+- Accounts say why they're signed out, show "Not set up" for tools that were never installed, and have a "Check again" button. The server also re-checks signed-out accounts every 10 minutes and after an agent finishes a turn, so a sign-in done over SSH shows up by itself.
+- Phone and web app: delete agents (with a second confirmation when that would lose unsaved work), archive or delete from a row's menu without opening the agent, and archive or delete all of a project's agents from its heading.
+- Phone and web app: New agent has a folder browser for the server's folders, your recent folders, and offers to create a folder that doesn't exist yet. The agent's header has a visible Review button, and the message box puts the agent's mode first, like the desktop app.
+- Docs: running the server as its own unprivileged user, including how to use `systemctl --user` and read its logs from an admin account.
+
 ## v1.0.6 — 2026-12-07
 
 - Phone app: fixed the "agent is working" indicator repeatedly disappearing and coming back. Sub-agent timers now adjust for clock differences between your phone and computer, finished helpers no longer re-trigger the indicator, brief turn transitions keep background work steady while refreshing, and live events are applied before state snapshots.

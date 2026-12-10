@@ -26,8 +26,26 @@ TEST_ATTR = re.compile(r"#\[(?:tokio::)?test\b")
 
 
 def balanced_end(text: str, open_i: int) -> int:
+    # Braces inside string and char literals don't count (test data like `b"{not json"`
+    # would otherwise run the body on into the next tests).
     depth = 0
-    for i in range(open_i, len(text)):
+    in_str = False
+    i = open_i - 1
+    while i + 1 < len(text):
+        i += 1
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+            continue
+        if c == "'" and re.match(r"'(\\.|[^\\'])'", text[i : i + 4]):
+            i = text.index("'", i + 2)
+            continue
         if text[i] == "{":
             depth += 1
         elif text[i] == "}":

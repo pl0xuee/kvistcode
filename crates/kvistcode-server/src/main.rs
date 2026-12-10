@@ -46,6 +46,11 @@ fn main() {
         return;
     }
     kvistcode_core::providers::set_headless(true);
+    // The core reads the variable (it can't see these flags): no account probes after turns.
+    // Sound here: no other thread exists yet.
+    if args.no_tool_updates {
+        std::env::set_var("KVISTCODE_NO_TOOL_UPDATES", "1");
+    }
     let data_dir = match args.data_dir.clone().or_else(default_data_dir) {
         Some(d) => d,
         None => fail("couldn't find a data folder; pass --data-dir"),
