@@ -12,6 +12,7 @@
  *   &hang=1                         state/items never load (skeletons)
  *   &fail=state,items,permission,prompt,cancel,resume,stop,config,account,create,stream,session-401,session-429,session-down
  *   &fail=merge|partial|noupstream  ship result variants: merge conflict / commit with skipped + left-over files / merged with no upstream
+ *   &fail=delete|unsaved  deleting fails / worktree agents have unsaved work (asks "Delete anyway?")
  *   &fail=secrets  the commit would add secret-looking files (.env.production, deploy/server.key)
  *   &fail=secretscheck  as secrets, but the look-ahead check times out once: the commit's 422 must bring the list up
  *   &toast=permission|done|error    fire an attention event after connecting

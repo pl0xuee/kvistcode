@@ -14,6 +14,7 @@ import { choiceName, onOff, visibleOptions } from "@/lib/config";
 import { plainConfigOptions } from "@shared/permissionModes";
 import { cancelTurn, resumeAgent, setArchived, setConfigOption, stopAgent, switchAccount } from "@/lib/controller";
 import { isBusy, isResumable, safeColor } from "@/lib/meta";
+import { confirmDeleteAgent } from "@/lib/removeAgents";
 import { choiceHint, optionNote, switchNeedsNote } from "@/lib/modelGuide";
 import { accountProblem } from "@/lib/newAgent";
 import { useStore } from "@/lib/store";
@@ -365,6 +366,9 @@ export function AgentActions({
         )}
         <Button variant="secondary" icon="archive" onClick={run(() => setArchived(agent.id, !agent.archived))}>
           {agent.archived ? "Unarchive" : "Archive"}
+        </Button>
+        <Button variant="danger" icon="trash" loading={!!busy[`delete:${agent.id}`]} onClick={run(() => confirmDeleteAgent(agent))}>
+          Delete
         </Button>
       </div>
       {running && (

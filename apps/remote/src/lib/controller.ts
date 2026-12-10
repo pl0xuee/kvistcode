@@ -75,7 +75,7 @@ import type {
   StateSnapshot,
   TimelineItem,
 } from "./types";
-import { forgetHost, setHeadless } from "@/lib/host";
+import { forgetHost, hw, setHeadless } from "@/lib/host";
 
 let backend: Backend | null = null;
 /** The live connection, for actions kept in their own modules (`phoneActions`). */
@@ -1872,6 +1872,55 @@ export async function setArchived(
         archived ? "Couldn't archive the agent" : "Couldn't restore the agent",
         e,
       );
+  }
+}
+
+export type DeleteResult =
+  | { outcome: "deleted" }
+  | { outcome: "unsaved"; message: string }
+  | { outcome: "failed"; error: unknown };
+
+/**
+ * Deletes the agent and its worktree. "unsaved": nothing was deleted because the worktree holds
+ * work found nowhere else (ask, then call again with `force`). Failures are toasted unless `quiet`.
+ */
+export async function deleteAgent(
+  agentId: string,
+  force = false,
+  quiet = false,
+): Promise<DeleteResult> {
+  const key = `delete:${agentId}`;
+  if (getState().busy[key]) return { outcome: "failed", error: new Error("Already deleting this agent.") };
+  setState((s) => ({ busy: { ...s.busy, [key]: true } }));
+  const gone = (): DeleteResult => {
+    const route = getRoute();
+    if ((route.name === "agent" || route.name === "review") && route.agentId === agentId)
+      navigate({ name: "fleet" }, { replace: true });
+    // At once; the server's own agent_removed follows and finds nothing left to do.
+    handleEvent({ type: "agent_removed", agentId });
+    return { outcome: "deleted" };
+  };
+  try {
+    await api.deleteAgent(requireBackend(), agentId, force);
+    return gone();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409)
+      return { outcome: "unsaved", message: e.serverMessage ?? e.message };
+    // Already deleted (on the computer, say): what was asked for.
+    if (e instanceof ApiError && e.status === 404 && e.serverMessage !== null) return gone();
+    // An older Kvistcode has no such route (a bare 404; a gone agent's 404 says so).
+    const error =
+      e instanceof ApiError && e.status === 404 && e.serverMessage === null
+        ? new Error(hw("Update Kvistcode on your computer to delete agents from here."))
+        : e;
+    if (!handleAuthError(e) && !quiet) toastError("Couldn't delete the agent", error);
+    return { outcome: "failed", error };
+  } finally {
+    setState((s) => {
+      const busy = { ...s.busy };
+      delete busy[key];
+      return { busy };
+    });
   }
 }
 

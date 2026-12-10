@@ -7,6 +7,7 @@ import { AccountDot, ProviderBadge, StatusDot, StatusText } from "@/components/I
 import { AppMark, Icon, type IconName } from "@/components/Icon";
 import { ConnectionBanner, ConnectionPill } from "@/components/TopBar";
 import { ConversationSearch } from "@/components/ConversationSearch";
+import { AgentRowMenu, ProjectMenu } from "@/components/AgentMenu";
 import { backgroundActive, backgroundOf, statusWith } from "@/lib/background";
 import { holdLabel } from "@/lib/budgetHold";
 import { cn } from "@/lib/cn";
@@ -201,7 +202,9 @@ export function DeskRail() {
 
   const row = (a: Agent, showProject: boolean) => (
     <li key={a.id}>
-      <DeskAgentRow agent={a} now={now} reason={triage.reasons.get(a.id) ?? null} showProject={showProject} />
+      <AgentRowMenu agent={a} buttonClassName="top-1.5 right-1.5 h-6 w-6 desk-raised">
+        <DeskAgentRow agent={a} now={now} reason={triage.reasons.get(a.id) ?? null} showProject={showProject} />
+      </AgentRowMenu>
     </li>
   );
 
@@ -283,12 +286,12 @@ export function DeskRail() {
                 const open = !folded.has(p.path) || !!q;
                 return (
                   <section key={p.path || "none"} aria-label={p.name} className="mb-1">
-                    <h2>
+                    <h2 className="group/proj relative">
                       <button
                         type="button"
                         onClick={() => toggleFold(p.path)}
                         aria-expanded={open}
-                        className="flex h-8 w-full items-center gap-1.5 rounded-md px-1 text-left hover:bg-card"
+                        className="flex h-8 w-full items-center gap-1.5 rounded-md pr-7 pl-1 text-left hover:bg-card"
                       >
                         <Icon name="chevronDown" size={13} className={cn("shrink-0 text-steel transition-transform", !open && "-rotate-90")} />
                         <Icon name="folder" size={14} className="shrink-0 text-muted" />
@@ -301,6 +304,11 @@ export function DeskRail() {
                           </span>
                         )}
                       </button>
+                      <ProjectMenu
+                        name={p.name}
+                        agents={p.agents}
+                        className="absolute top-1 right-1 h-6 w-6 hover:bg-raised pointer-fine:opacity-0 pointer-fine:group-hover/proj:opacity-100 pointer-fine:group-focus-within/proj:opacity-100"
+                      />
                     </h2>
                     {open && <ul className="mb-1 ml-[11px] space-y-0.5 border-l border-line/80 pl-1.5">{p.agents.map((a) => row(a, false))}</ul>}
                   </section>

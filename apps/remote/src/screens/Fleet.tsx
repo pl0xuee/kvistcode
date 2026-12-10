@@ -21,6 +21,7 @@ import { arrange, sectionFoldKey, sectionSummary } from "@/lib/projectLayout";
 import { groupByProject, needsYouLabel, projectSummary, type NeedsReason, type ProjectGroup, type TriageEntry } from "@/lib/triage";
 import { useStore } from "@/lib/store";
 import type { Agent, ProjectSection as LayoutSection } from "@/lib/types";
+import { AgentRowMenu, ProjectMenu } from "@/components/AgentMenu";
 import { ConversationSearch } from "@/components/ConversationSearch";
 import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
@@ -189,7 +190,9 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               <ul className="overflow-hidden rounded-2xl border border-line bg-panel edge">
                 {archived.map((a, i) => (
                   <li key={a.id} className={cn(i > 0 && "border-t border-line/70")}>
-                    <AgentRow agent={a} now={now} reason={null} />
+                    <AgentRowMenu agent={a} buttonClassName={ROW_MENU}>
+                      <AgentRow agent={a} now={now} reason={null} />
+                    </AgentRowMenu>
                   </li>
                 ))}
               </ul>
@@ -372,12 +375,12 @@ const ProjectSection = memo(function ProjectSection({
   const id = `project-${project.path || "none"}`;
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="mb-1.5">
+      <h2 id={id} className="mb-1.5 flex items-center">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="press-row -mx-1 flex min-h-12 w-[calc(100%+0.5rem)] items-center gap-2 rounded-xl px-1 text-left"
+          className="press-row -mx-1 flex min-h-12 min-w-0 flex-1 items-center gap-2 rounded-xl px-1 text-left"
         >
           <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1">
@@ -391,12 +394,15 @@ const ProjectSection = memo(function ProjectSection({
             </span>
           )}
         </button>
+        <ProjectMenu name={project.name} agents={project.agents} className="-mr-2 h-11 w-11" />
       </h2>
       {open && (
         <ul className="lifted overflow-hidden rounded-2xl border border-line">
           {project.agents.map((a, i) => (
             <li key={a.id} className={cn(i > 0 && "border-t border-line/70")}>
-              <AgentRow agent={a} now={now} reason={reasons.get(a.id) ?? null} />
+              <AgentRowMenu agent={a} buttonClassName={ROW_MENU}>
+                <AgentRow agent={a} now={now} reason={reasons.get(a.id) ?? null} />
+              </AgentRowMenu>
             </li>
           ))}
         </ul>
@@ -404,6 +410,9 @@ const ProjectSection = memo(function ProjectSection({
     </section>
   );
 });
+
+/** The row's ⋯ (hover or keyboard focus; on touch, long-press the row), over the time. */
+const ROW_MENU = "top-2 right-2 h-8 w-8 bg-raised";
 
 const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; now: number; reason: string | null }) {
   const account = useStore((s) => accountOf(s.accounts, agent));

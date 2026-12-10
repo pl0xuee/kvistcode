@@ -1645,6 +1645,7 @@ impl Remote {
             .route("/api/agents/{id}/stop", post(stop))
             .route("/api/agents/{id}/config", post(config))
             .route("/api/agents/{id}/account", post(switch_account))
+            .route("/api/agents/{id}", delete(delete_agent))
             .route("/api/agents/{id}/archive", post(archive))
             .route("/api/agents/{id}/read", post(mark_read))
             .route("/api/agents/{id}/acknowledge", post(acknowledge))
@@ -3022,6 +3023,41 @@ async fn archive(
     owner(&c.auth(&peer, &headers)?)?;
     c.remote.core().archive_agent(&id, body.archived)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct DeleteQuery {
+    /// Discard the worktree's unsaved work ("Delete anyway").
+    #[serde(default)]
+    force: bool,
+}
+
+/// Deletes the agent and, as on the desktop, its worktree. Work that would be lost is
+/// refused with 409 until asked again with `?force=true`.
+async fn delete_agent(
+    State(c): State<Ctx>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<DeleteQuery>,
+) -> Result<StatusCode, ApiError> {
+    owner(&c.auth(&peer, &headers)?)?;
+    c.remote
+        .core()
+        .delete_agent(&id, true, q.force)
+        .await
+        .map_err(delete_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A refusal to lose unsaved work is a conflict the phone asks about, not a failure.
+fn delete_error(e: anyhow::Error) -> ApiError {
+    let e = ApiError::from(e);
+    if e.1.starts_with(kvistcode_core::UNSAVED_WORK_ERROR) {
+        ApiError(StatusCode::CONFLICT, e.1)
+    } else {
+        e
+    }
 }
 
 /// Patch text sent to the phone at most (the file list is always complete).
@@ -4967,6 +5003,147 @@ mod tests {
         assert!(e.1.contains("[REDACTED]"), "{}", e.1);
         let e: ApiError = anyhow::anyhow!("Agent x not found").into();
         assert_eq!(e.0, StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn a_delete_that_would_lose_work_is_a_conflict() {
+        let e = delete_error(anyhow::anyhow!(
+            "{}: 2 uncommitted files. Delete anyway to discard them.",
+            kvistcode_core::UNSAVED_WORK_ERROR
+        ));
+        assert_eq!(e.0, StatusCode::CONFLICT);
+        assert!(e.1.contains("2 uncommitted files"), "{}", e.1);
+        assert_eq!(
+            delete_error(anyhow::anyhow!("Agent not found")).0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    /// `DELETE /api/agents/{id}`: owners only, 404 for an unknown agent, and connected
+    /// clients hear that it went.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn owners_delete_agents_and_share_links_cannot() {
+        let mock = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kvistcode-core/tests/mock_acp.py"
+        );
+        std::env::set_var("KVISTCODE_GROK_COMMAND", format!("python3 {mock}"));
+        let dir = temp_dir();
+        let project = dir.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let forward = Arc::new(Forward(Mutex::new(None)));
+        let core = Core::open(dir.join("core"), forward.clone()).unwrap();
+        let remote = Remote::new(
+            core.clone(),
+            "0.0.0".into(),
+            dir.join("data"),
+            tokio::runtime::Handle::current(),
+        );
+        *forward.0.lock() = Some(remote.clone());
+        for _ in 0..5 {
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            remote
+                .apply(&RemoteSettings {
+                    enabled: true,
+                    lan: false,
+                    port,
+                    ..Default::default()
+                })
+                .await;
+            if remote.status().running {
+                break;
+            }
+        }
+        assert!(remote.status().running, "{:?}", remote.status().error);
+        let base = remote.status().url.unwrap();
+        let owner = remote.add_device("Pixel").unwrap();
+        let account = core
+            .accounts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.provider == Provider::Grok)
+            .unwrap();
+        let agent = core
+            .create_agent(CreateAgentRequest {
+                provider: Provider::Grok,
+                account_id: account.id,
+                project_path: project.to_string_lossy().into_owned(),
+                prompt: "hello".into(),
+                title: None,
+                worktree: false,
+                model: None,
+                group_id: None,
+                custom_agent_id: None,
+                permission_mode: None,
+                attachments: vec![],
+                config_choices: Default::default(),
+            })
+            .await
+            .unwrap();
+        let url = format!("{base}/api/agents/{}", agent.id);
+
+        // A read-only link can't delete, not even the agent it shows.
+        let share = remote.create_share(&agent.id, Some(1)).unwrap();
+        let viewer = share
+            .url
+            .as_deref()
+            .and_then(|u| u.rsplit("#token=").next())
+            .unwrap()
+            .to_string();
+        let (code, _) = call("DELETE", url.clone(), Some(viewer), None).await;
+        assert_eq!(code, 403);
+        assert!(core.agent(&agent.id).is_ok());
+        let (code, _) = call("DELETE", url.clone(), None, None).await;
+        assert_eq!(code, 401);
+
+        let (code, _) = call(
+            "DELETE",
+            format!("{base}/api/agents/no-such-agent"),
+            Some(owner.clone()),
+            None,
+        )
+        .await;
+        assert_eq!(code, 404);
+
+        // Listening for sure (not after a guessed delay): a rename comes through first.
+        let mut events = open_stream(format!("{base}/api/events"), &owner);
+        let mut listening = false;
+        for i in 0..100 {
+            core.rename_agent(&agent.id, &format!("Renamed {i}"))
+                .unwrap();
+            if let Ok(Some(_)) =
+                tokio::time::timeout(Duration::from_millis(200), events.recv()).await
+            {
+                listening = true;
+                break;
+            }
+        }
+        assert!(listening, "the event stream never connected");
+        let (code, body) = call("DELETE", url.clone(), Some(owner.clone()), None).await;
+        assert_eq!(code, 204, "{body}");
+        assert!(core.agent(&agent.id).is_err());
+        let heard = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(line) = events.recv().await {
+                if line.contains("agent_removed") && line.contains(&agent.id) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert!(matches!(heard, Ok(true)), "no agent_removed event");
+        let (code, _) = call("DELETE", url, Some(owner), None).await;
+        assert_eq!(code, 404, "already gone");
+
+        remote.shutdown().await;
+        core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

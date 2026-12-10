@@ -314,6 +314,20 @@ export class MockBackend implements Backend {
       if (this.s.fail.has("create")) throw new ApiError(400, `Folder not found: ${(body as CreateAgentRequest)?.projectPath ?? ""}`);
       return this.create(body as CreateAgentRequest);
     }
+    const del = /^\/api\/agents\/([^/?]+)(?:\?(.*))?$/.exec(path);
+    if (del && method === "DELETE") {
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      const agent = this.agents.get(decodeURIComponent(del[1]));
+      if (!agent) throw new ApiError(404, "Agent not found");
+      if (this.s.fail.has("delete")) throw new ApiError(500, "delete failed (simulated)");
+      // &fail=unsaved: worktree agents hold unsaved work until deleted with force.
+      if (this.s.fail.has("unsaved") && agent.worktree && new URLSearchParams(del[2] ?? "").get("force") !== "true")
+        throw new ApiError(409, "Unsaved work: 2 uncommitted changes in the worktree. Delete anyway to discard them.");
+      this.agents.delete(agent.id);
+      this.items.delete(agent.id);
+      this.emit({ type: "agent_removed", agentId: agent.id });
+      return;
+    }
     const whole = /^\/api\/agents\/([^/]+)\/queue(\/resume)?$/.exec(path);
     if (whole) {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");

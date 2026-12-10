@@ -321,6 +321,9 @@ export const api = {
     b.request("POST", agentPath(agentId, "/archive"), {
       archived,
     }) as Promise<void>,
+  /** Deletes the agent and its worktree. 409 when that would lose unsaved work, until `force`. Older servers: 405. */
+  deleteAgent: (b: Backend, agentId: string, force = false) =>
+    b.request("DELETE", agentPath(agentId, force ? "?force=true" : "")) as Promise<void>,
   markRead: (b: Backend, agentId: string) =>
     b.request("POST", agentPath(agentId, "/read")) as Promise<void>,
   /** "Done" in Needs you: dismisses an error / usage limit / finished agent until it does something new. Older servers: 404. */
