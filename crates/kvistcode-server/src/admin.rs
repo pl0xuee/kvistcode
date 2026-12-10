@@ -4,16 +4,18 @@
 //! has to ask it. The simplest safe channel is a Unix socket in the data folder: no network
 //! port, nothing for a browser or another machine to reach, and only the folder's owner can
 //! open it (the folder is `0700`, the socket `0600`). Connect, write one command line
-//! (`pair`, `unpair-all` or `update`), read one JSON line back, done. `pair` answers
-//! `{"url": ..., "expiresAt": ...}`, `unpair-all` answers `{"ok": true}`, `update` answers
-//! `{"installed": "<version>" | null}` once it is downloaded and installed, and any can
-//! answer `{"error": ...}`.
+//! (`pair`, `unpair-all`, `update` or `check-accounts`), read one JSON line back, done.
+//! `pair` answers `{"url": ..., "expiresAt": ...}`, `unpair-all` answers `{"ok": true}`,
+//! `update` answers `{"installed": "<version>" | null}` once it is downloaded and installed,
+//! `check-accounts` answers `{"accounts": [{"provider", "name", "signedIn", "reason"}]}` once
+//! every account was checked again, and any can answer `{"error": ...}`.
 
 use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kvistcode_core::{Core, Provider};
 use kvistcode_remote::Remote;
 
 #[cfg(unix)]
@@ -31,6 +33,8 @@ pub enum Command {
     UnpairAll,
     /// Install the latest version and restart once idle.
     Update,
+    /// Check every account's sign-in again (after `--sign-in`).
+    CheckAccounts,
 }
 
 #[cfg(unix)]
@@ -40,6 +44,7 @@ impl Command {
             Command::Pair => "pair",
             Command::UnpairAll => "unpair-all",
             Command::Update => "update",
+            Command::CheckAccounts => "check-accounts",
         }
     }
 }
@@ -51,10 +56,22 @@ pub struct PairingLink {
     pub expires_at: i64,
 }
 
+/// One account as the running server sees it after `check-accounts`.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub struct AccountCheck {
+    pub provider: Option<Provider>,
+    pub name: String,
+    pub signed_in: bool,
+    /// Why it isn't signed in, when the tool said.
+    pub reason: Option<String>,
+}
+
+/// `core` is `None` when the server was started with --no-tool-updates (no sign-in checks).
 #[cfg(unix)]
 pub fn serve(
     data_dir: &Path,
     remote: Arc<Remote>,
+    core: Option<Core>,
     updater: Option<Arc<crate::update::Updater>>,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     use std::os::unix::fs::PermissionsExt;
@@ -73,6 +90,7 @@ pub fn serve(
                 break;
             };
             let remote = remote.clone();
+            let core = core.clone();
             let updater = updater.clone();
             tokio::spawn(async move {
                 let (read, mut write) = stream.into_split();
@@ -120,6 +138,37 @@ pub fn serve(
                             }
                         }
                     },
+                    "check-accounts" => match core {
+                        None => serde_json::json!({
+                            "error": "This server was started with --no-tool-updates, which turns sign-in checks off."
+                        }),
+                        Some(core) => {
+                            crate::check_accounts(&core, true).await;
+                            let accounts: Vec<_> = core
+                                .accounts()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|a| {
+                                    let signed_in = a.status.as_ref().is_some_and(|s| s.logged_in);
+                                    let reason = a
+                                        .status
+                                        .as_ref()
+                                        .and_then(|s| s.error.as_deref())
+                                        .filter(|_| !signed_in)
+                                        .map(|e| {
+                                            kvistcode_core::redact::redact_secrets(e).into_owned()
+                                        });
+                                    serde_json::json!({
+                                        "provider": a.provider,
+                                        "name": a.name,
+                                        "signedIn": signed_in,
+                                        "reason": reason,
+                                    })
+                                })
+                                .collect();
+                            serde_json::json!({ "accounts": accounts })
+                        }
+                    },
                     _ => serde_json::json!({ "error": "unknown request" }),
                 };
                 let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
@@ -130,7 +179,11 @@ pub fn serve(
 
 /// Not available off Unix: the server runs, but a new link needs a restart.
 #[cfg(not(unix))]
-pub fn serve(_: &Path, _: Arc<Remote>) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+pub fn serve(
+    _: &Path,
+    _: Arc<Remote>,
+    _: Option<Core>,
+) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     anyhow::bail!("`--pair` isn't supported on this system")
 }
 
@@ -148,11 +201,11 @@ fn ask(data_dir: &Path, command: Command) -> Result<serde_json::Value, String> {
             data_dir.display()
         )
     })?;
-    // An update downloads first.
-    let wait = if command == Command::Update {
-        15 * 60
-    } else {
-        5
+    // An update downloads first; account checks run the tools.
+    let wait = match command {
+        Command::Update => 15 * 60,
+        Command::CheckAccounts => crate::CHECK_WAIT.as_secs() + 15,
+        Command::Pair | Command::UnpairAll => 5,
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(wait)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -203,6 +256,37 @@ pub fn update(data_dir: &Path) -> Result<Option<String>, Option<String>> {
     }
     let v = ask(data_dir, Command::Update).map_err(Some)?;
     Ok(v["installed"].as_str().map(str::to_string))
+}
+
+/// Asks the server running on `data_dir` to check every account's sign-in again, and
+/// returns what it found. `Err(None)`: no server is running there.
+#[cfg(unix)]
+pub fn check_accounts(data_dir: &Path) -> Result<Vec<AccountCheck>, Option<String>> {
+    if std::os::unix::net::UnixStream::connect(socket_path(data_dir)).is_err() {
+        return Err(None);
+    }
+    let v = ask(data_dir, Command::CheckAccounts).map_err(Some)?;
+    let Some(accounts) = v["accounts"].as_array() else {
+        return Err(Some(
+            "the server sent an answer that isn't understood".into(),
+        ));
+    };
+    Ok(accounts
+        .iter()
+        .map(|a| AccountCheck {
+            provider: a["provider"].as_str().and_then(Provider::parse),
+            name: a["name"].as_str().unwrap_or_default().to_string(),
+            signed_in: a["signedIn"].as_bool().unwrap_or(false),
+            reason: a["reason"].as_str().map(str::to_string),
+        })
+        .collect())
+}
+
+#[cfg(not(unix))]
+pub fn check_accounts(_: &Path) -> Result<Vec<AccountCheck>, Option<String>> {
+    Err(Some(
+        "a running server can't be asked on this system; restart it to pick up the sign-in".into(),
+    ))
 }
 
 #[cfg(not(unix))]

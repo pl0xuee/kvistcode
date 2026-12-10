@@ -8,6 +8,7 @@ mod args;
 mod banner;
 mod lock;
 mod maintenance;
+mod signin;
 #[cfg(unix)]
 mod update;
 
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kvistcode_core::{Core, EventSink, KvistcodeEvent};
+use kvistcode_core::{Account, Core, EventSink, KvistcodeEvent};
 use kvistcode_remote::Remote;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tracing::{info, warn};
@@ -23,6 +24,10 @@ use tracing::{info, warn};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Total time allowed for a clean shutdown before the process exits anyway.
 const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(20);
+/// How often accounts that aren't signed in are checked again (a sign-in over SSH).
+const RECHECK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// How long [`check_accounts`] waits for the tools to answer.
+const CHECK_WAIT: Duration = Duration::from_secs(45);
 
 fn main() {
     let args = match args::parse(std::env::args().skip(1)) {
@@ -72,6 +77,16 @@ fn main() {
 
     if let Err(e) = private_dir(&data_dir) {
         fail(&e);
+    }
+    // No lock and no database: the server is usually running on this folder meanwhile.
+    if let Some(provider) = args.sign_in {
+        // PATH as the server sets it up (before any thread exists, see below).
+        if !args.no_tool_updates {
+            kvistcode_core::providers::augment_path_cached(Some(&data_dir));
+        }
+        kvistcode_core::toolchain::add_managed_paths(&data_dir);
+        kvistcode_core::providers::set_data_dir(&data_dir);
+        std::process::exit(signin::run(provider, &data_dir, !args.no_tool_updates));
     }
     let _lock = match lock::DataDirLock::take(&data_dir) {
         Ok(l) => l,
@@ -199,10 +214,15 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         handle.clone(),
     );
     remote.set_headless(true);
+    // Wakes the tool maintenance when an agent needs a tool that isn't installed yet.
+    // (--no-tool-updates installs nothing.)
+    let install_now = (!args.no_tool_updates).then(|| Arc::new(tokio::sync::Notify::new()));
 
     // Core events to connected browsers, merged like the desktop does for its window.
     let pump = {
         let remote = remote.clone();
+        let install_now = install_now.clone();
+        let dir = data_dir.clone();
         tokio::spawn(async move {
             while let Some(first) = rx.recv().await {
                 let mut batch = vec![first];
@@ -210,6 +230,11 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
                     match rx.try_recv() {
                         Ok(event) => batch.push(event),
                         Err(_) => break,
+                    }
+                }
+                if let Some(wake) = &install_now {
+                    if batch.iter().any(|e| maintenance::should_wake(e, &dir)) {
+                        wake.notify_one();
                     }
                 }
                 let streaming = batch.iter().any(|e| {
@@ -254,20 +279,19 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     if args.no_tool_updates {
         info!("--no-tool-updates: not installing tools or checking sign-ins");
     } else {
+        // Every account at startup, then the ones that aren't signed in now and then, so a
+        // sign-in done over SSH shows up. (Those don't run the usage checks.)
         let core = core.clone();
         background.push(tokio::spawn(async move {
-            for account in core.accounts().unwrap_or_default() {
-                let core = core.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = core.check_account(&account.id).await {
-                        warn!(account = %account.id, "account check failed: {e:#}");
-                    }
-                });
+            check_accounts(&core, true).await;
+            loop {
+                tokio::time::sleep(RECHECK_EVERY).await;
+                check_accounts(&core, false).await;
             }
         }));
     }
-    if !args.no_tool_updates {
-        background.push(maintenance::spawn(core.clone(), data_dir.clone()));
+    if let Some(wake) = install_now {
+        background.push(maintenance::spawn(core.clone(), data_dir.clone(), wake));
         let (core, dir) = (core.clone(), data_dir.clone());
         background.push(tokio::spawn(async move {
             maintenance::refresh(&core, &dir).await
@@ -300,10 +324,11 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     let restart = updater.as_ref().map(|u| u.restart.clone());
     #[cfg(not(unix))]
     let restart: Option<Arc<tokio::sync::Notify>> = None;
+    let checks = (!args.no_tool_updates).then(|| core.clone());
     #[cfg(unix)]
-    let served = admin::serve(&data_dir, remote.clone(), updater);
+    let served = admin::serve(&data_dir, remote.clone(), checks, updater);
     #[cfg(not(unix))]
-    let served = admin::serve(&data_dir, remote.clone());
+    let served = admin::serve(&data_dir, remote.clone(), checks);
     match served {
         Ok(task) => background.push(task),
         Err(e) => warn!("`kvistcode-server --pair` won't work: {e:#}"),
@@ -348,6 +373,36 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     // Anything still alive (a stuck handshake): end its whole process tree.
     let _ = tokio::task::spawn_blocking(kvistcode_core::kill_all_children).await;
     Ok(restarting)
+}
+
+/// Checks the sign-in of every account (`all`) or of those [`needs_recheck`], each in its own
+/// task, and returns once they are done or after [`CHECK_WAIT`].
+async fn check_accounts(core: &Core, all: bool) {
+    let checks: Vec<_> = core
+        .accounts()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| all || needs_recheck(a))
+        .map(|account| {
+            let core = core.clone();
+            tokio::spawn(async move {
+                if let Err(e) = core.check_account(&account.id).await {
+                    warn!(account = %account.id, "account check failed: {e:#}");
+                }
+            })
+        })
+        .collect();
+    let _ = tokio::time::timeout(CHECK_WAIT, async {
+        for check in checks {
+            let _ = check.await;
+        }
+    })
+    .await;
+}
+
+/// Not signed in, or never checked: cheap to ask again (signed-in ones would also fetch usage).
+fn needs_recheck(account: &Account) -> bool {
+    account.status.as_ref().is_none_or(|s| !s.logged_in)
 }
 
 async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
@@ -494,4 +549,31 @@ fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::Worker
         .with(fmt::layer().with_ansi(false).with_writer(file_writer))
         .try_init();
     Some(guard)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(status: serde_json::Value) -> Account {
+        serde_json::from_value(serde_json::json!({
+            "id": "acc", "provider": "gemini", "name": "Gemini", "color": "#000",
+            "authKind": "default", "isSystem": true, "configDir": null, "createdAt": 0,
+            "status": status,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn only_accounts_that_arent_signed_in_are_checked_again() {
+        let status = |logged_in: bool| {
+            serde_json::json!({
+                "loggedIn": logged_in, "label": null, "email": null, "plan": null,
+                "checkedAt": 0, "error": null,
+            })
+        };
+        assert!(needs_recheck(&account(serde_json::Value::Null)));
+        assert!(needs_recheck(&account(status(false))));
+        assert!(!needs_recheck(&account(status(true))));
+    }
 }

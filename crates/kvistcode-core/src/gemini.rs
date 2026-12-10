@@ -181,6 +181,29 @@ pub fn google_sign_in(dir: &Path) -> (bool, Option<String>) {
     )
 }
 
+/// The system account's Gemini folder as agents get it (see
+/// `providers::launch_spec_for_account`) and the sign-in uses it: `KVISTCODE_GEMINI_PROFILE`
+/// when set, otherwise `~/.gemini`.
+pub fn default_profile() -> PathBuf {
+    std::env::var_os("KVISTCODE_GEMINI_PROFILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| providers::home_dir().unwrap_or_default().join(".gemini"))
+}
+
+/// Arguments that point the Antigravity CLI at the Gemini folder `profile`.
+pub fn profile_args(profile: &Path) -> Vec<String> {
+    acp_args(profile).split_off(1)
+}
+
+/// Records a finished Google sign-in for the Gemini folder `profile`: the marker
+/// [`google_sign_in`] looks for (what the desktop's sign-in writes too).
+pub fn mark_signed_in(profile: &Path) -> std::io::Result<()> {
+    let dir = profile.join("antigravity-cli");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("kvistcode-authenticated"), "")
+}
+
 const USAGE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// What a background `/usage` check found.
@@ -210,6 +233,30 @@ pub async fn check_usage(account: &Account) -> UsageCheck {
     if account.provider != Provider::Gemini || account.auth_kind == AuthKind::ApiKey {
         return UsageCheck::Unavailable;
     }
+    let env = crate::accounts::account_env(account);
+    let env_remove = crate::accounts::env_to_remove(account);
+    // Dedicated accounts stay strictly isolated to their own profile directory;
+    // never fall back to the default system profile, which would leak another account's quota.
+    let profile = config_dir(account).filter(|_| !account.is_system);
+    let check = usage_in(profile.as_deref(), &env, &env_remove).await;
+    if matches!(check, UsageCheck::NeedsSignIn) {
+        tracing::debug!(account = %account.id, "gemini usage check: not signed in");
+    }
+    check
+}
+
+/// [`check_usage`] for the system account's Gemini folder `profile` (see [`default_profile`]),
+/// pointing the CLI at it the way agents run: `kvistcode-server --sign-in gemini` checks with
+/// it that a sign-in took.
+pub async fn check_profile_usage(profile: &Path) -> UsageCheck {
+    usage_in(Some(profile), &[], &[]).await
+}
+
+async fn usage_in(
+    profile: Option<&Path>,
+    env: &[(String, String)],
+    env_remove: &[String],
+) -> UsageCheck {
     let (program, base_args) = if let Ok(cmd) = std::env::var("KVISTCODE_GEMINI_USAGE_COMMAND") {
         let mut parts = cmd.split_whitespace().map(str::to_string);
         let Some(prog) = parts.next() else {
@@ -225,8 +272,6 @@ pub async fn check_usage(account: &Account) -> UsageCheck {
             None => return UsageCheck::Unavailable,
         }
     };
-    let env = crate::accounts::account_env(account);
-    let env_remove = crate::accounts::env_to_remove(account);
     let args = if base_args.is_empty() {
         let mut args = vec![
             "--print".into(),
@@ -234,26 +279,15 @@ pub async fn check_usage(account: &Account) -> UsageCheck {
             "--output-format".into(),
             "json".into(),
         ];
-        // Dedicated accounts stay strictly isolated to their own profile directory;
-        // never fall back to the default system profile, which would leak another account's quota.
-        if let Some(dir) = config_dir(account).filter(|_| !account.is_system) {
-            args.extend([
-                "--app_data_dir".into(),
-                "antigravity-cli".into(),
-                "--gemini-dir".into(),
-                dir.to_string_lossy().into_owned(),
-            ]);
+        if let Some(dir) = profile {
+            args.extend(profile_args(dir));
         }
         args
     } else {
         base_args
     };
-    let cmd = usage_command(&program, &args, &env, &env_remove);
-    let check = run_usage_command(cmd, USAGE_TIMEOUT).await;
-    if matches!(check, UsageCheck::NeedsSignIn) {
-        tracing::debug!(account = %account.id, "gemini usage check: not signed in");
-    }
-    check
+    let cmd = usage_command(&program, &args, env, env_remove);
+    run_usage_command(cmd, USAGE_TIMEOUT).await
 }
 
 /// The `/usage` command: the account's environment, no way to open a browser.
@@ -811,6 +845,25 @@ mod tests {
         std::fs::write(dir.join("antigravity-cli/kvistcode-authenticated"), "").unwrap();
         assert_eq!(google_sign_in(&dir), (true, None));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mark_signed_in_writes_the_marker_google_sign_in_reads() {
+        let dir = crate::testutil::scratch("gemini-mark").join(".gemini");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!google_sign_in(&dir).0);
+        mark_signed_in(&dir).unwrap();
+        assert!(google_sign_in(&dir).0);
+        assert_eq!(
+            profile_args(&dir),
+            vec![
+                "--app_data_dir".to_string(),
+                "antigravity-cli".into(),
+                "--gemini-dir".into(),
+                dir.to_string_lossy().into_owned(),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]

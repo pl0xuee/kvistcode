@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use kvistcode_core::Provider;
+
 pub const HELP: &str = "\
 kvistcode-server: Kvistcode without a window.
 
@@ -26,6 +28,9 @@ OPTIONS
                         this data folder, and exit.
     --unpair-all        Sign out every browser and phone paired with the server
                         running on this data folder, and exit. Pair again with --pair.
+    --sign-in <tool>    Sign this machine's user in to claude, codex or gemini, right
+                        here in the terminal (installs Kvistcode's own copy first if
+                        it's missing), and exit. A running server picks it up at once.
     --update            Update to the latest version now. A running server installs it
                         and restarts once no agent is working; otherwise the file is
                         replaced and you start it again.
@@ -47,6 +52,7 @@ pub struct Args {
     pub pair: bool,
     pub unpair_all: bool,
     pub update: bool,
+    pub sign_in: Option<Provider>,
     pub no_auto_update: bool,
     pub no_tool_updates: bool,
     pub help: bool,
@@ -85,6 +91,19 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--pair" => out.pair = true,
             "--unpair-all" => out.unpair_all = true,
             "--update" => out.update = true,
+            "--sign-in" => {
+                let v = value("--sign-in")?;
+                out.sign_in = Some(match v.to_ascii_lowercase().as_str() {
+                    "claude" => Provider::Claude,
+                    "codex" => Provider::Codex,
+                    "gemini" => Provider::Gemini,
+                    _ => {
+                        return Err(format!(
+                            "--sign-in takes claude, codex or gemini, not '{v}'"
+                        ))
+                    }
+                });
+            }
             "--no-auto-update" => out.no_auto_update = true,
             "--no-tool-updates" => out.no_tool_updates = true,
             "-h" | "--help" => out.help = true,
@@ -95,13 +114,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     if std::env::var_os("KVISTCODE_NO_TOOL_UPDATES").is_some_and(|v| v == "1") {
         out.no_tool_updates = true;
     }
-    if [out.pair, out.unpair_all, out.update]
+    if [out.pair, out.unpair_all, out.update, out.sign_in.is_some()]
         .iter()
         .filter(|x| **x)
         .count()
         > 1
     {
-        return Err("--pair, --unpair-all and --update can't be combined; pick one".into());
+        return Err(
+            "--pair, --unpair-all, --update and --sign-in can't be combined; pick one".into(),
+        );
     }
     if out.lan && out.tailscale {
         return Err("--lan and --tailscale can't be combined; pick one".into());
@@ -137,5 +158,26 @@ mod tests {
         assert!(p(&["--nope"]).is_err());
         assert!(p(&["--pair", "--unpair-all"]).is_err());
         assert!(p(&["--update", "--pair"]).is_err());
+    }
+
+    #[test]
+    fn parses_sign_in() {
+        assert_eq!(
+            p(&["--sign-in", "claude"]).unwrap().sign_in,
+            Some(Provider::Claude)
+        );
+        assert_eq!(
+            p(&["--sign-in=Codex"]).unwrap().sign_in,
+            Some(Provider::Codex)
+        );
+        let a = p(&["--data-dir", "/x", "--sign-in", "gemini"]).unwrap();
+        assert_eq!(a.sign_in, Some(Provider::Gemini));
+        assert_eq!(a.data_dir, Some(PathBuf::from("/x")));
+        assert_eq!(p(&["--lan"]).unwrap().sign_in, None);
+        assert!(p(&["--sign-in"]).is_err());
+        assert!(p(&["--sign-in", "grok"]).is_err());
+        assert!(p(&["--sign-in", "claude", "--pair"]).is_err());
+        assert!(p(&["--unpair-all", "--sign-in", "codex"]).is_err());
+        assert!(p(&["--sign-in", "gemini", "--update"]).is_err());
     }
 }

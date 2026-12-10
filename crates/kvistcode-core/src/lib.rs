@@ -47,7 +47,7 @@ mod codex;
 mod config_memory;
 mod db;
 pub mod files;
-mod gemini;
+pub mod gemini;
 mod git;
 pub mod guidance;
 mod helpers;
