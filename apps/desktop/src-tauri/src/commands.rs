@@ -40,6 +40,7 @@ fn err(e: anyhow::Error) -> String {
 // The commands the headless server serves too are plain functions in
 // `kvistcode_remote::commands::<area>`; these wrappers only adapt them to Tauri.
 use kvistcode_remote::commands as shared;
+use kvistcode_remote::commands::settings::Editor;
 pub use kvistcode_remote::commands::AppState;
 
 // ---- state -------------------------------------------------------------------
@@ -389,7 +390,7 @@ pub async fn ask_side_question(
 /// for new agents. Returns the saved settings.
 #[tauri::command]
 pub async fn apply_token_saver(core: State<'_, Core>) -> CmdResult<Settings> {
-    core.apply_token_saver().map_err(err)
+    shared::settings::apply_token_saver(&core).map_err(err)
 }
 
 /// What the shell-output tidy-up has saved so far (characters before and after).
@@ -397,7 +398,7 @@ pub async fn apply_token_saver(core: State<'_, Core>) -> CmdResult<Settings> {
 pub async fn output_filter_stats(
     core: State<'_, Core>,
 ) -> CmdResult<kvistcode_core::output_filter::Saved> {
-    Ok(core.output_filter_stats())
+    Ok(shared::settings::output_filter_stats(&core))
 }
 
 #[tauri::command]
@@ -1239,27 +1240,9 @@ pub async fn terminal_kill(
 
 // ---- settings & attention ------------------------------------------------------
 
-/// Checks the fields Kvistcode acts on blindly. Only changed values are checked, so a
-/// value saved before validation existed doesn't block unrelated changes.
+/// Checks the fields Kvistcode acts on blindly (see `shared::settings::validate_settings`),
+/// and the voice assistant's shortcut. Only changed values are checked.
 fn validate_settings(previous: Option<&Settings>, settings: &Settings) -> CmdResult<()> {
-    let quiet = &settings.quiet_hours;
-    let quiet_changed = previous.is_none_or(|p| {
-        p.quiet_hours.enabled != quiet.enabled
-            || p.quiet_hours.start != quiet.start
-            || p.quiet_hours.end != quiet.end
-    });
-    if quiet_changed {
-        crate::attention::validate_quiet_hours(quiet)?;
-    }
-    let url = settings
-        .ntfy_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|u| !u.is_empty());
-    let url_changed = previous.is_none_or(|p| p.ntfy_url.as_deref().map(str::trim) != url);
-    if let (Some(url), true) = (url, url_changed) {
-        crate::attention::validate_ntfy_url(url).map_err(|e| format!("Phone push URL: {e}"))?;
-    }
     let va_hotkey = settings.voice_assistant.hotkey.trim();
     let va_hotkey_changed = previous.is_none_or(|p| {
         p.voice_assistant.hotkey.trim() != va_hotkey
@@ -1268,46 +1251,10 @@ fn validate_settings(previous: Option<&Settings>, settings: &Settings) -> CmdRes
     if va_hotkey_changed {
         crate::hotkey::validate_voice_assistant_hotkey(&settings.global_hotkey, va_hotkey)?;
     }
-    validate_alert_targets(previous, settings)
+    shared::settings::validate_settings(previous, settings)
 }
 
-/// Alert targets (Slack, Discord, webhooks): sane counts and ids, and a valid URL for
-/// every target that is new or whose URL or kind changed.
-fn validate_alert_targets(previous: Option<&Settings>, settings: &Settings) -> CmdResult<()> {
-    let targets = &settings.alert_targets;
-    if targets.len() > kvistcode_core::model::MAX_ALERT_TARGETS {
-        return Err(format!(
-            "Alerts: at most {} targets",
-            kvistcode_core::model::MAX_ALERT_TARGETS
-        ));
-    }
-    let mut seen = std::collections::HashSet::new();
-    for t in targets {
-        if t.id.trim().is_empty() || !seen.insert(t.id.as_str()) {
-            return Err("Alerts: every target needs its own id".into());
-        }
-        if t.name.chars().count() > 60 {
-            return Err("Alerts: a target's name can be at most 60 characters".into());
-        }
-        let unchanged = previous.is_some_and(|p| {
-            p.alert_targets
-                .iter()
-                .any(|o| o.id == t.id && o.url == t.url && o.kind == t.kind)
-        });
-        if !unchanged {
-            crate::webhooks::validate_url(t.kind, &t.url).map_err(|e| format!("Alerts: {e}"))?;
-        }
-    }
-    Ok(())
-}
-
-/// The settings as saved, and their revision (newer than any `settings_changed` before it).
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedSettings {
-    pub settings: Settings,
-    pub revision: u64,
-}
+pub use shared::settings::SavedSettings;
 
 #[tauri::command]
 pub async fn update_settings(
@@ -1316,11 +1263,11 @@ pub async fn update_settings(
     settings: Settings,
     base_rev: Option<u64>,
 ) -> CmdResult<SavedSettings> {
-    let previous = core.settings().ok();
-    // The window's copy may be older than the backend's (the phone or the backend changed
-    // something meanwhile): what it changed goes on top of that, rather than over it.
-    // `base_rev` is the revision its copy was made from; without one its values all win.
-    let settings = core.merged_settings(&settings, base_rev).map_err(err)?;
+    // The window's copy may be older than the backend's: what it changed goes on top of
+    // what changed since `base_rev` (see `shared::settings::merged_settings`).
+    let (previous, settings) =
+        shared::settings::merged_settings(&core, &settings, base_rev, Editor::Desktop)
+            .map_err(err)?;
     validate_settings(previous.as_ref(), &settings)?;
     // Shortcuts are registered before saving, so one that can't be had is refused rather
     // than saved. No-op when unchanged; unregisters changed slots first so swapping them
@@ -1355,23 +1302,15 @@ pub async fn update_settings(
             new.trim()
         ));
     }
-    // The backend maintains recent projects (create_agent); a UI holding an older copy
-    // of the settings must not roll that list back. Done under the settings lock so
-    // a project remembered concurrently isn't lost either.
-    // Merged again under the settings lock, so a write that landed since isn't lost either.
-    let (saved, revision) = core
-        .save_edited_settings(settings.clone(), base_rev, |current, next| {
-            next.recent_projects = current.recent_projects.clone();
-            // Likewise remembered composer choices and repo worktree-hook trust, which
-            // the UI only edits through dedicated backend commands.
-            next.config_defaults = current.config_defaults.clone();
-            next.trusted_worktree_hooks = current.trusted_worktree_hooks.clone();
-        })
-        .map_err(|e| {
-            // Not saved: the shortcuts registered for it go back too.
-            let _ = crate::hotkey::apply_both(&app, &old_global, &old_va);
-            err(e)
-        })?;
+    // Merged again under the settings lock, so a write that landed since isn't lost either;
+    // what only the backend changes (recent projects…) keeps its stored value.
+    let (saved, revision) =
+        shared::settings::save_settings(&core, settings.clone(), base_rev, Editor::Desktop)
+            .map_err(|e| {
+                // Not saved: the shortcuts registered for it go back too.
+                let _ = crate::hotkey::apply_both(&app, &old_global, &old_va);
+                err(e)
+            })?;
     if saved.global_hotkey != settings.global_hotkey
         || saved.voice_assistant.hotkey != settings.voice_assistant.hotkey
     {
@@ -1463,21 +1402,7 @@ pub async fn test_alert_target(
     url: Option<String>,
     target_id: Option<String>,
 ) -> CmdResult<()> {
-    let typed = url.filter(|u| !u.trim().is_empty());
-    let url = match typed {
-        Some(u) => u,
-        None => core
-            .settings()
-            .map_err(err)?
-            .alert_targets
-            .into_iter()
-            .find(|t| Some(&t.id) == target_id.as_ref())
-            .map(|t| t.url)
-            .ok_or_else(|| "Enter the webhook URL first".to_string())?,
-    };
-    tauri::async_runtime::spawn_blocking(move || crate::webhooks::send_test(kind, &url))
-        .await
-        .map_err(|e| e.to_string())?
+    shared::settings::test_alert_target(&core, kind, url, target_id).await
 }
 
 /// Opens a web link in the browser, opens a folder in the file manager, or reveals a
@@ -1798,15 +1723,13 @@ pub async fn list_files(
 
 #[tauri::command]
 pub async fn remote_status(remote: State<'_, Arc<Remote>>) -> CmdResult<RemoteStatus> {
-    remote.refresh().await;
-    Ok(remote.status())
+    Ok(shared::settings::remote_status(&remote).await)
 }
 
 /// Unpairs every phone/tablet.
 #[tauri::command]
 pub async fn remote_rotate_token(remote: State<'_, Arc<Remote>>) -> CmdResult<RemoteStatus> {
-    remote.unpair_all();
-    Ok(remote.status())
+    Ok(shared::settings::remote_rotate_token(&remote))
 }
 
 /// Unpairs one phone/tablet and ends its live connections.
@@ -1815,8 +1738,7 @@ pub async fn remote_revoke_device(
     remote: State<'_, Arc<Remote>>,
     id: String,
 ) -> CmdResult<RemoteStatus> {
-    remote.revoke_device(&id);
-    Ok(remote.status())
+    Ok(shared::settings::remote_revoke_device(&remote, &id))
 }
 
 /// Read-only live link to one agent, for teammates.
@@ -1826,12 +1748,12 @@ pub async fn create_share_link(
     agent_id: String,
     hours: Option<u32>,
 ) -> CmdResult<ShareLink> {
-    remote.create_share(&agent_id, hours).map_err(err)
+    shared::settings::create_share_link(&remote, &agent_id, hours).map_err(err)
 }
 
 #[tauri::command]
 pub async fn revoke_share_link(remote: State<'_, Arc<Remote>>, id: String) -> CmdResult<()> {
-    remote.revoke_share(&id);
+    shared::settings::revoke_share_link(&remote, &id);
     Ok(())
 }
 
@@ -2059,9 +1981,9 @@ pub async fn detect_editors() -> CmdResult<Vec<kvistcode_core::editors::EditorIn
 /// Detects available OS/container sandbox backends (Bubblewrap on Linux, Docker cross-platform).
 #[tauri::command]
 pub async fn detect_sandbox_backends() -> CmdResult<kvistcode_core::sandbox::SandboxCapabilities> {
-    tauri::async_runtime::spawn_blocking(kvistcode_core::sandbox::detect_sandbox_backends)
+    shared::settings::detect_sandbox_backends()
         .await
-        .map_err(|e| e.to_string())
+        .map_err(err)
 }
 
 /// Opens a folder or file (optionally at `line`/`column`) in a detected code editor.

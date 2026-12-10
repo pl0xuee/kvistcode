@@ -38,6 +38,8 @@ qrcode = "0.15"
 if-addrs = "0.15"
 base64 = "0.23"
 ureq = "3"
+# Alert webhook and ntfy URLs (validation).
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

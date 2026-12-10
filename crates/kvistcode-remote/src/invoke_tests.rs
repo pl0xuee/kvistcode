@@ -147,7 +147,7 @@ async fn invoke_serves_only_the_allowlist() {
 
     // Anything not in the table is refused, whether it exists in the desktop app or not.
     for command in [
-        "update_settings",
+        "set_window_title",
         "terminal_spawn",
         "nope",
         "test_full_only_x",
@@ -162,7 +162,7 @@ async fn invoke_serves_only_the_allowlist() {
     assert_eq!(code, 200);
     assert_eq!(body["level"], "phone");
     assert_eq!(body["commands"]["send_prompt"], "phone");
-    assert!(body["commands"].get("update_settings").is_none());
+    assert!(body["commands"].get("set_window_title").is_none());
 
     // No token, a wrong token: refused before anything runs.
     assert_eq!(s.post("/api/invoke/get_state", "", "").await.0, 401);

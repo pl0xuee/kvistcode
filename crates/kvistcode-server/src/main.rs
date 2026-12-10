@@ -280,6 +280,12 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         remote.shutdown().await;
         anyhow::bail!("{error}");
     }
+    // The loopback MCP server agents and tools on this machine can use (Settings → Projects,
+    // opt-in), as in the desktop app.
+    let local_mcp =
+        kvistcode_remote::local_mcp_server::LocalMcpServer::new(core.clone(), data_dir.clone());
+    local_mcp.apply(&settings.local_mcp).await;
+    remote.set_local_mcp(local_mcp.clone());
 
     let mut background = vec![pump];
     {
@@ -368,6 +374,7 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         #[cfg(unix)]
         let _ = std::fs::remove_file(admin::socket_path(&data_dir));
         remote.shutdown().await;
+        local_mcp.shutdown().await;
         info!("shutting down agents");
         if tokio::time::timeout(Duration::from_secs(10), core.shutdown())
             .await

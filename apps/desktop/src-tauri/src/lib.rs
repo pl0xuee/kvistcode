@@ -12,7 +12,7 @@ mod events;
 mod github_work;
 mod hotkey;
 mod local;
-mod local_mcp_server;
+use kvistcode_remote::local_mcp_server;
 use kvistcode_remote::log_writer;
 mod login_item;
 mod notify;
@@ -28,7 +28,7 @@ mod triggers;
 mod updater;
 mod voice_assistant;
 mod wake;
-mod webhooks;
+use kvistcode_remote::webhooks;
 mod window;
 mod workspace;
 

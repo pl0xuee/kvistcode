@@ -58,7 +58,7 @@ struct Running {
     addr: SocketAddr,
     port: u16,
     shutdown: Option<oneshot::Sender<()>>,
-    task: Option<tauri::async_runtime::JoinHandle<()>>,
+    task: Option<tokio::task::JoinHandle<()>>,
 }
 
 pub struct LocalMcpServer {
@@ -273,7 +273,7 @@ impl LocalMcpServer {
             .with_state(state);
 
         let conns = self.active_conns.clone();
-        let task = tauri::async_runtime::spawn(serve(listener, router, rx, conns));
+        let task = tokio::spawn(serve(listener, router, rx, conns));
         *self.running.lock() = Some(Running {
             addr: actual,
             port: actual.port(),

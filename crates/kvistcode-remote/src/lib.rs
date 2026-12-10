@@ -24,6 +24,7 @@
 //! - Traffic is plain HTTP; the UI explains that it is not encrypted on the local
 //!   network and recommends a VPN such as Tailscale away from home.
 
+pub mod alerts;
 pub mod coalesce;
 pub mod commands;
 mod desktop_ui;
@@ -34,6 +35,7 @@ pub mod github;
 mod invoke;
 #[cfg(test)]
 mod invoke_tests;
+pub mod local_mcp_server;
 pub mod log_writer;
 pub mod ops;
 mod phone;
@@ -41,6 +43,7 @@ pub mod pr_status;
 mod tailscale;
 pub mod triggers;
 mod view;
+pub mod webhooks;
 
 pub use invoke::DeviceLevel;
 pub use tailscale::{TailscaleState, TailscaleStatus};
@@ -528,6 +531,9 @@ pub struct Remote {
     headless: std::sync::atomic::AtomicBool,
     /// The headless server's self-update, offered to the web app (`None` in the desktop app).
     updater: Mutex<Option<Arc<dyn ServerUpdate>>>,
+    /// The headless server's local MCP server, for its settings and status commands (`None`
+    /// in the desktop app, whose shell owns its own).
+    local_mcp: Mutex<Option<Arc<local_mcp_server::LocalMcpServer>>>,
     /// Set at app exit: later `apply` calls (e.g. the startup one) do nothing.
     shutting_down: std::sync::atomic::AtomicBool,
     error: Mutex<Option<String>>,
@@ -894,6 +900,7 @@ impl Remote {
             apply_lock: tokio::sync::Mutex::new(()),
             headless: std::sync::atomic::AtomicBool::new(false),
             updater: Mutex::new(None),
+            local_mcp: Mutex::new(None),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             error: Mutex::new(None),
             tokens_problem: Mutex::new(loaded.problem),
@@ -1278,6 +1285,16 @@ impl Remote {
     /// Offers the headless server's self-update to the web app (`/api/server-update`).
     pub fn set_updater(&self, updater: Arc<dyn ServerUpdate>) {
         *self.updater.lock() = Some(updater);
+    }
+
+    /// Hands the headless server's local MCP server to the web app's settings commands.
+    pub fn set_local_mcp(&self, server: Arc<local_mcp_server::LocalMcpServer>) {
+        *self.local_mcp.lock() = Some(server);
+    }
+
+    /// The headless server's local MCP server (`None` in the desktop app).
+    pub fn local_mcp(&self) -> Option<Arc<local_mcp_server::LocalMcpServer>> {
+        self.local_mcp.lock().clone()
     }
 
     /// The address clients use, once the server runs (the Tailscale URL when that is on).

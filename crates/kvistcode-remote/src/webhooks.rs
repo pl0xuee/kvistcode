@@ -161,7 +161,7 @@ pub fn validate_url(kind: AlertKind, raw: &str) -> Result<(), String> {
     if raw.len() > MAX_URL_LEN {
         return Err("that URL is too long".into());
     }
-    let url = tauri::Url::parse(raw).map_err(|_| "that isn't a valid URL".to_string())?;
+    let url = url::Url::parse(raw).map_err(|_| "that isn't a valid URL".to_string())?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err("don't put a user name or password in the URL".into());
     }
@@ -222,7 +222,7 @@ fn is_loopback(host: &str) -> bool {
 
 /// `https://hooks.slack.com/…` for logs and messages: the path and query hold the secret.
 pub fn mask_url(raw: &str) -> String {
-    match tauri::Url::parse(raw.trim()) {
+    match url::Url::parse(raw.trim()) {
         Ok(url) => format!(
             "{}://{}/…",
             url.scheme(),
@@ -235,7 +235,7 @@ pub fn mask_url(raw: &str) -> String {
 /// `message` with the URL (or its secret path and query) blanked out.
 fn scrub(message: &str, raw: &str) -> String {
     let mut out = message.replace(raw.trim(), &mask_url(raw));
-    if let Ok(url) = tauri::Url::parse(raw.trim()) {
+    if let Ok(url) = url::Url::parse(raw.trim()) {
         let query_values: Vec<String> = url.query_pairs().map(|(_, v)| v.into_owned()).collect();
         let pieces = std::iter::once(url.path().trim_matches('/'))
             .chain(url.path().split('/'))
