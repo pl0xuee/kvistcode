@@ -986,12 +986,33 @@ mod tests {
         std::thread::spawn(move || {
             if let Ok((mut conn, _)) = listener.accept() {
                 let _ = conn.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-                let mut buf = vec![0u8; 16 * 1024];
-                let n = conn.read(&mut buf).unwrap_or(0);
+                // The whole request (headers, then Content-Length bytes of body) before
+                // answering: closing with unread data resets the connection on Windows,
+                // and the sender sees "connection aborted" instead of the 200.
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    if let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                        let body = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length:"))
+                            .and_then(|v| v.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if got.len() >= end + 4 + body {
+                            break;
+                        }
+                    }
+                    match conn.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => got.extend_from_slice(&buf[..n]),
+                    }
+                }
                 let _ = conn.write_all(
                     b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 );
-                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
+                let _ = conn.shutdown(std::net::Shutdown::Write);
+                let _ = tx.send(String::from_utf8_lossy(&got).into_owned());
             }
         });
         (url, rx)
