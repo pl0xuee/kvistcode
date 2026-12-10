@@ -58,7 +58,8 @@ describe("serverInvoke", () => {
     expect(init.credentials).toBe("omit");
     expect(init.cache).toBe("no-store");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer tok-owner-123");
-    expect(JSON.parse(init.body as string)).toEqual({ agentId: "a1", text: "hi" });
+    // A prompt also carries its idempotency key (./idempotency.ts).
+    expect(JSON.parse(init.body as string)).toEqual({ agentId: "a1", text: "hi", idempotencyKey: expect.any(String) });
   });
 
   it("sends an empty object when there are no arguments, and resolves null for an empty body", async () => {

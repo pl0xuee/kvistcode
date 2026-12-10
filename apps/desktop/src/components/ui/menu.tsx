@@ -75,6 +75,7 @@ export function DropdownMenuCheckItem({
   onSelect,
   description,
   wrap = false,
+  disabled,
 }: {
   children: ReactNode;
   checked: boolean;
@@ -82,9 +83,11 @@ export function DropdownMenuCheckItem({
   description?: string | null;
   /** Show the whole description (short ones that must be read in full, like permission limits). */
   wrap?: boolean;
+  /** Shown but not pickable here (say why in `description`). */
+  disabled?: boolean;
 }) {
   return (
-    <DM.Item onSelect={onSelect} className={cn(itemClass, "h-auto min-h-8 py-1.5")}>
+    <DM.Item onSelect={onSelect} disabled={disabled} className={cn(itemClass, "h-auto min-h-8 py-1.5")}>
       <span className="flex w-4 shrink-0 justify-center">{checked && <Check className="!text-accent" />}</span>
       <span className="flex min-w-0 flex-col">
         <span>{children}</span>

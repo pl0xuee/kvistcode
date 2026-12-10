@@ -18,25 +18,25 @@ delete_agent	B	served	phone
 rename_agent	B	served	phone
 archive_agent	B	served	phone
 mark_read	B	served	phone
-cancel_limit_resume	B	not-yet	phone
-acknowledge_agent	B	not-yet	phone
-spawn_helper	B	not-yet	phone
-sync_helper	B	not-yet	phone
-ask_main_to_merge	B	not-yet	phone
-set_agent_config	B	not-yet	phone	an agent mode that skips permissions or the sandbox only from full devices
-set_agent_subagents	B	not-yet	phone
-config_defaults	B	not-yet	phone
-clear_config_defaults	B	not-yet	phone
-set_config_defaults	B	not-yet	phone	same rule as set_agent_config for modes
-handoff_agent	B	not-yet	phone
-fork_agent	B	not-yet	phone
-ask_side_question	B	not-yet	phone
-budget_status	B	not-yet	phone
-budget_resolve	B	not-yet	phone
-set_agent_auto_review	B	not-yet	phone
-run_auto_review	B	not-yet	phone
-dismiss_auto_review_finding	B	not-yet	phone
-send_auto_review_findings	B	not-yet	phone
+cancel_limit_resume	B	served	phone
+acknowledge_agent	B	served	phone
+spawn_helper	B	served	phone
+sync_helper	B	served	phone
+ask_main_to_merge	B	served	phone
+set_agent_config	B	served	phone	an agent mode that skips permissions or the sandbox only from full devices
+set_agent_subagents	B	served	phone
+config_defaults	B	served	phone
+clear_config_defaults	B	served	phone
+set_config_defaults	B	served	phone	same rule as set_agent_config for modes
+handoff_agent	B	served	phone
+fork_agent	B	served	phone
+ask_side_question	B	served	phone
+budget_status	B	served	phone
+budget_resolve	B	served	phone	answers the settings masked
+set_agent_auto_review	B	served	phone
+run_auto_review	B	served	phone
+dismiss_auto_review_finding	B	served	phone
+send_auto_review_findings	B	served	phone
 get_diff	B	not-yet	phone	git.rs
 turn_diff	B	not-yet	phone	git.rs
 list_checkpoints	B	not-yet	phone	git.rs
