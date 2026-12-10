@@ -25,6 +25,7 @@
 //!   network and recommends a VPN such as Tailscale away from home.
 
 pub mod coalesce;
+mod folders;
 pub mod gh_errors;
 pub mod git_review;
 pub mod github;
@@ -1671,6 +1672,7 @@ impl Remote {
             )
             .route("/api/server-update/check", post(server_update_check))
             .route("/api/permissions", get(permissions))
+            .route("/api/folders", get(folders::list).post(folders::create))
             .route("/api/events", get(events))
             .layer(DefaultBodyLimit::max(MAX_REMOTE_BODY))
             // Prompts may carry photos/screenshots from the phone.

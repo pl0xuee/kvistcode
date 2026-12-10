@@ -221,6 +221,28 @@ export interface BaseBranchStatus {
   behind: number;
 }
 
+/** A folder on the server, as GET/POST /api/folders sends it (only folders, never files). */
+export interface FolderEntry {
+  name: string;
+  path: string;
+  isGitRepo?: boolean;
+}
+
+/** GET /api/folders?path=… and POST /api/folders: one folder and the folders in it. */
+export interface FolderListing {
+  /** Absolute; resolved when it exists. */
+  path: string;
+  /** null at the top (`/`). */
+  parent: string | null;
+  /** The server user's home folder. */
+  home: string | null;
+  /** false: nothing there yet (the picker offers to create it). */
+  exists: boolean;
+  entries: FolderEntry[];
+  /** More folders than the server lists at once. */
+  truncated?: boolean;
+}
+
 /** POST /ship ("Commit & merge"). `error` set = the commit landed but the merge didn't. */
 export interface ShipResult {
   committed?: string | null;
@@ -390,6 +412,17 @@ export const api = {
     b.request("POST", agentPath(agentId, "/ship"), { message, ...opts }, { timeoutMs: GIT_TIMEOUT_MS }) as Promise<
       ShipResult | undefined
     >,
+  /** The folders in `path` on the server (its home folder when omitted). Owner only; older servers: 404. */
+  folders: (b: Backend, path?: string, hidden = false) => {
+    const q = new URLSearchParams();
+    if (path) q.set("path", path);
+    if (hidden) q.set("hidden", "1");
+    const qs = q.toString();
+    return b.request("GET", `/api/folders${qs ? `?${qs}` : ""}`) as Promise<FolderListing>;
+  },
+  /** Creates a folder (and missing parents) on the server. Owner only. */
+  createFolder: (b: Backend, path: string) =>
+    b.request("POST", "/api/folders", { path }) as Promise<FolderListing>,
   image: (b: Backend, agentId: string, path: string) =>
     b.request(
       "GET",

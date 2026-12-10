@@ -26,6 +26,12 @@ export function switchableAccounts(agent: Agent, accounts: Record<string, Remote
   return Object.values(accounts).filter((a) => a.provider === agent.provider);
 }
 
+/** How the agent may act (Auto, Ask first, …) first, then the rest in the provider's order, as on the desktop app. */
+export function modeFirst(options: ConfigOption[]): ConfigOption[] {
+  const mode = (o: ConfigOption) => o.category === "mode" || o.id === "mode";
+  return [...options.filter(mode), ...options.filter((o) => !mode(o))];
+}
+
 /** Which sides of a horizontal scroller have more to scroll to (for an edge fade). */
 export function useScrollEdges(active: boolean) {
   const ref = useRef<HTMLDivElement>(null);
@@ -62,7 +68,7 @@ export const SettingsChips = memo(function SettingsChips({
   /** In the message box's bottom row, as on the desktop app (headless server's wide layout). */
   inline?: boolean;
 }) {
-  const options = visibleOptions(plainConfigOptions(agent));
+  const options = modeFirst(visibleOptions(plainConfigOptions(agent)));
   const busy = useStore((s) => s.busy);
   const shown = options.length > 0;
   const { ref, edges } = useScrollEdges(shown && !inline);

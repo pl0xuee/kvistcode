@@ -124,6 +124,7 @@ const DetailHeader = memo(function DetailHeader({
               <PrChip agent={agent} inline />
               <span className="flex-1" />
               {otherNeedsYou > 0 && <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
+              {onDetails && <ReviewButton agentId={agent.id} wide />}
               {onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
             </>
           ) : (
@@ -143,6 +144,7 @@ const DetailHeader = memo(function DetailHeader({
           {!readOnly && otherNeedsYou > 0 && (
             <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />
           )}
+          {agent && onDetails && !readOnly && <ReviewButton agentId={agent.id} />}
           {agent && onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
         </>
       }
@@ -183,6 +185,21 @@ const DetailHeader = memo(function DetailHeader({
     </TopBar>
   );
 });
+
+/** "Review changes" from the header, as on the desktop app (also in the details sheet). Icon only on the narrowest phones. */
+function ReviewButton({ agentId, wide = false }: { agentId: string; wide?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label="Review changes"
+      onClick={() => navigate({ name: "review", agentId })}
+      className="press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-medium text-muted active:bg-raised active:text-fg"
+    >
+      <Icon name="file" size={wide ? 18 : 20} />
+      <span className={wide ? undefined : "hidden min-[400px]:inline"}>Review</span>
+    </button>
+  );
+}
 
 function ViewerBar() {
   const shared = useStore((s) => s.sharedView);

@@ -368,6 +368,9 @@ export const Composer = memo(function Composer({
               className="block max-h-[168px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14px] leading-[21px] text-fg outline-none placeholder:text-steel"
             />
             <div className="flex items-center gap-1 px-2 pb-2">
+              {/* The agent's settings (Auto first) lead, then attach and templates, as on the desktop app. */}
+              {tools}
+              {tools && <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />}
               <AttachButton picker={picker} compact />
               {templates.length > 0 && (
                 <button
@@ -379,8 +382,6 @@ export const Composer = memo(function Composer({
                   <Icon name="bookText" size={16} />
                 </button>
               )}
-              {tools && <span className="mx-1 h-4 w-px shrink-0 bg-line" aria-hidden />}
-              {tools}
               <span className="flex-1" />
               {busy && !canSend ? (
                 <button

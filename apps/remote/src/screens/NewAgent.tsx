@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AttachButton, AttachmentTray, usePhotoPicker } from "@/components/Attachments";
+import { FolderPicker } from "@/components/FolderPicker";
 import { AccountDot, ProviderBadge } from "@/components/Identity";
 import { Icon } from "@/components/Icon";
 import { TopBar } from "@/components/TopBar";
@@ -11,8 +12,9 @@ import { basename } from "@/lib/format";
 import { safeColor } from "@/lib/meta";
 import { mergeAttachments } from "@/lib/attachments";
 import { KEEP, saveWorkChoice, WORK_TYPES } from "@/lib/modelGuide";
-import { accountProblem, agentChoices, initialForm, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
+import { accountProblem, agentChoices, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
 import { draftKey } from "@/lib/drafts";
+import { createFolder, listFolder, recentFolders } from "@/lib/folders";
 import { storage } from "@/lib/storage";
 import { goBack, navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
@@ -36,6 +38,7 @@ export function NewAgent() {
   const claudeChoicesRemembered = useStore((s) => s.claudeChoicesRemembered);
   const stateStatus = useStore((s) => s.stateStatus);
   const stateError = useStore((s) => s.stateError);
+  const agents = useStore((s) => s.agents);
 
   const choices = useMemo(() => agentChoices(Object.values(accounts), Object.values(customAgents)), [accounts, customAgents]);
   const [form, setForm] = useState<NewAgentForm | null>(null);
@@ -44,6 +47,8 @@ export function NewAgent() {
   const [customPath, setCustomPath] = useState(false);
   const [allProjects, setAllProjects] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
+  const recent = useMemo(() => recentFolders(Object.values(agents)), [agents]);
 
   // Initialise once the state (accounts, projects) is available.
   useEffect(() => {
@@ -70,6 +75,38 @@ export function NewAgent() {
     setForm((f) => (f ? { ...f, ...patch } : f));
     setError(null);
     requestKey.current = null;
+  };
+  // A typed folder that isn't there yet: offer to create it (checked once typing pauses).
+  const typed = customPath ? (form?.projectPath.trim() ?? "") : "";
+  const [missing, setMissing] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    setMissing(null);
+    if (!looksLikePath(typed)) return;
+    let live = true;
+    const t = setTimeout(() => {
+      listFolder(typed)
+        .then((l) => live && !l.exists && setMissing(typed))
+        // Older servers can't tell; starting the agent still reports a missing folder.
+        .catch(() => {});
+    }, 600);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [typed]);
+  const create = async () => {
+    if (!missing || creating) return;
+    setCreating(true);
+    try {
+      const made = await createFolder(missing);
+      setMissing(null);
+      if (made.path !== missing) update({ projectPath: made.path });
+    } catch (e) {
+      setError({ message: errorMessage(e), field: "folder" });
+    } finally {
+      setCreating(false);
+    }
   };
   const picker = usePhotoPicker(form?.attachments ?? [], (list: Attachment[]) => {
     setForm((f) => (f ? { ...f, attachments: mergeAttachments(f.attachments, list).list } : f));
@@ -210,11 +247,49 @@ export function NewAgent() {
             <PathInput
               value={form.projectPath}
               onChange={(projectPath) => update({ projectPath })}
+              onBrowse={() => setBrowsing(true)}
               invalid={error?.field === "folder"}
               autoFocus={projects.length > 0}
             />
           )}
+          {customPath && missing !== null && missing === form.projectPath.trim() && (
+            <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-line bg-card px-3 py-2">
+              <span className="min-w-0 flex-1 text-[13px] leading-snug text-fg/90">This folder doesn't exist yet. Create it?</span>
+              <Button size="sm" variant="secondary" icon="plus" loading={creating} onClick={() => void create()}>
+                Create
+              </Button>
+            </div>
+          )}
+          {customPath && recent.length > 0 && (
+            <div className="scroll-x -mx-1 mt-2 flex gap-1.5 px-1 pb-0.5" role="group" aria-label="Recent folders">
+              {recent.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  title={p}
+                  aria-pressed={p === form.projectPath.trim()}
+                  onClick={() => update({ projectPath: p })}
+                  className={cn(
+                    "press inline-flex h-11 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] text-fg",
+                    p === form.projectPath.trim() ? "border-accent/60 bg-accent/[0.06]" : "border-line-strong bg-card",
+                  )}
+                >
+                  <Icon name="folder" size={14} className="shrink-0 text-steel" />
+                  <span className="truncate">{basename(p)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {error?.field === "folder" && <FieldError>{error.message}</FieldError>}
+          <FolderPicker
+            open={browsing}
+            start={form.projectPath}
+            onClose={() => setBrowsing(false)}
+            onPick={(projectPath) => {
+              setCustomPath(true);
+              update({ projectPath });
+            }}
+          />
           <Toggle
             className="mt-3"
             checked={form.worktree}
@@ -485,7 +560,19 @@ function RadioList({
   );
 }
 
-function PathInput({ value, onChange, invalid, autoFocus }: { value: string; onChange: (v: string) => void; invalid: boolean; autoFocus: boolean }) {
+function PathInput({
+  value,
+  onChange,
+  onBrowse,
+  invalid,
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onBrowse: () => void;
+  invalid: boolean;
+  autoFocus: boolean;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
@@ -495,22 +582,27 @@ function PathInput({ value, onChange, invalid, autoFocus }: { value: string; onC
       <label htmlFor="new-agent-path" className="sr-only">
         {hw("Folder path on your computer")}
       </label>
-      <input
-        id="new-agent-path"
-        ref={ref}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="/home/you/code/project"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        inputMode="url"
-        aria-invalid={invalid}
-        className={cn(
-          "block h-12 w-full rounded-xl border bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60",
-          invalid ? "border-err/60" : "border-line-strong",
-        )}
-      />
+      <div className="flex items-center gap-2">
+        <input
+          id="new-agent-path"
+          ref={ref}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="/home/you/code/project"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          inputMode="url"
+          aria-invalid={invalid}
+          className={cn(
+            "block h-12 w-full min-w-0 flex-1 rounded-xl border bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60",
+            invalid ? "border-err/60" : "border-line-strong",
+          )}
+        />
+        <Button variant="secondary" icon="folder" className="h-12" onClick={onBrowse}>
+          Browse
+        </Button>
+      </div>
       <p className="mt-1.5 px-1 text-[12.5px] text-steel">{hw("Full path of a folder on your computer.")}</p>
     </div>
   );

@@ -7,6 +7,7 @@ import { ApiError, type Backend, type HttpMethod, type RequestOptions, type Stre
 import type { Agent, Attachment, AttentionReason, CreateAgentRequest, QuestionAnswers, RemoteEvent, ResponseStyle, SearchGroup, SearchHit, SearchResults, Session, TimelineItem } from "@/lib/types";
 import { CHECKOUT_PNG, ORDERS_PNG } from "./images";
 import { mockDiff } from "./diff";
+import { mockFolders } from "./folders";
 import { mockPr } from "./pr";
 import { buildExtras } from "./scenarios";
 import { streamChunk, stressAgent, stressTimeline } from "./stress";
@@ -304,6 +305,11 @@ export class MockBackend implements Backend {
       const acc = accountsWithUsage(Date.now()).find((a) => a.id === decodeURIComponent(check[1]));
       if (!acc) throw new ApiError(404, "Account not found");
       return acc;
+    }
+    if (path === "/api/folders" || path.startsWith("/api/folders?")) {
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      if (this.s.old || this.s.fail.has("folders")) throw new ApiError(404, "Not found");
+      return mockFolders(method, path.split("?")[1] ?? "", body);
     }
     if (path === "/api/daily-budget" && method === "POST") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
