@@ -545,3 +545,118 @@ async fn downloads_stream_progress_on_a_channel() {
     assert_eq!(code, 200);
     s.stop().await;
 }
+
+/// Whether the event stream ends (within 10 s).
+async fn ends(rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> bool {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while rx.recv().await.is_some() {}
+    })
+    .await
+    .is_ok()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_output_and_install_logs_reach_full_devices_only() {
+    let s = Running::start().await;
+    let full = s.device(DeviceLevel::Full);
+    let phone = s.device(DeviceLevel::Phone);
+    let mut full_desktop = stream(format!("{}/api/events?ui=desktop", s.base), &full).await;
+    let mut phone_desktop = stream(format!("{}/api/events?ui=desktop", s.base), &phone).await;
+    let mut phone_app = stream(format!("{}/api/events", s.base), &phone).await;
+    s.remote.publish(&KvistcodeEvent::TerminalOutput {
+        terminal_id: "t9".into(),
+        data: "OPENAI_API_KEY=sk-live-from-the-shell".into(),
+    });
+    // How an install's log goes out (`accounts::tasks::publish`).
+    s.remote
+        .publish_full(r#"{"type":"terminal_output","terminalId":"task-9","data":"x"}"#.into());
+    s.remote.publish(&KvistcodeEvent::TerminalExit {
+        terminal_id: "t9".into(),
+        code: Some(0),
+    });
+    s.remote.publish(&KvistcodeEvent::AgentRemoved {
+        agent_id: "marker".into(),
+    });
+    let got = read_until(&mut full_desktop, "terminal_exit")
+        .await
+        .join("\n");
+    assert!(got.contains("sk-live-from-the-shell"), "{got}");
+    assert!(got.contains("task-9"), "{got}");
+    for rx in [&mut phone_desktop, &mut phone_app] {
+        let got = read_until(rx, "marker").await;
+        assert!(got.iter().all(|l| !l.contains("terminal_")), "{got:?}");
+    }
+
+    // Unpairing a device ends its desktop stream; another device's stays.
+    let id = s
+        .remote
+        .status()
+        .devices
+        .iter()
+        .find(|d| d.level == DeviceLevel::Phone)
+        .unwrap()
+        .id
+        .clone();
+    s.remote.revoke_device(&id);
+    assert!(
+        ends(&mut phone_desktop).await,
+        "a revoked device's stream ends"
+    );
+    s.remote.publish(&KvistcodeEvent::AgentRemoved {
+        agent_id: "still-here".into(),
+    });
+    read_until(&mut full_desktop, "still-here").await;
+    s.remote.unpair_all();
+    assert!(ends(&mut full_desktop).await, "unpairing ends every stream");
+    s.stop().await;
+}
+
+/// Starts `agent`'s preview of `target` as `token`'s device: its full address.
+async fn preview(s: &Running, token: &str, agent: &str, target: &str) -> String {
+    let (code, info) = s
+        .invoke(
+            "preview_proxy_start",
+            token,
+            json!({ "agentId": agent, "target": target }),
+        )
+        .await;
+    assert_eq!(code, 200, "{info}");
+    format!("{}{}", s.base, info["url"].as_str().unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn previews_end_with_their_devices_pairing_and_the_server() {
+    let s = Running::start().await;
+    let port = upstream(|_| http_reply("text/html", "<html><head></head><body>dev</body></html>"));
+    let target = format!("http://127.0.0.1:{port}/");
+    let (a, b) = (s.device(DeviceLevel::Full), s.device(DeviceLevel::Full));
+    let first = preview(&s, &a, "revoke-1", &target).await;
+    let second = preview(&s, &b, "revoke-2", &target).await;
+    // The same preview opened by another device: both know its address.
+    assert_eq!(preview(&s, &b, "revoke-1", &target).await, first);
+    assert_eq!(plain_get(first.clone(), None).await.0, 200);
+
+    let id = |s: &Running, n: usize| s.remote.status().devices[n].id.clone();
+    s.remote.revoke_device(&id(&s, 0));
+    assert_eq!(plain_get(first, None).await.0, 404, "the revoked device's");
+    assert_eq!(plain_get(second.clone(), None).await.0, 200, "another's");
+    let third = preview(&s, &b, "revoke-3", &target).await;
+    s.remote.unpair_all();
+    assert_eq!(plain_get(second, None).await.0, 404);
+    assert_eq!(plain_get(third, None).await.0, 404);
+
+    // Turning remote access off ends them too (the address isn't back when it's on again).
+    let c = s.device(DeviceLevel::Full);
+    let fourth = preview(&s, &c, "revoke-4", &target).await;
+    let settings = |enabled| crate::RemoteSettings {
+        enabled,
+        lan: false,
+        port: s.base.rsplit(':').next().unwrap().parse().unwrap(),
+        ..Default::default()
+    };
+    s.remote.apply(&settings(false)).await;
+    s.remote.apply(&settings(true)).await;
+    assert!(s.remote.status().running, "{:?}", s.remote.status().error);
+    assert_eq!(plain_get(fourth, None).await.0, 404);
+    s.stop().await;
+}

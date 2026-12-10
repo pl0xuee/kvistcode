@@ -55,6 +55,9 @@ impl Running {
             }
         }
         assert!(remote.status().running, "{:?}", remote.status().error);
+        // `/api/invoke` and the desktop stream are the headless server's (see
+        // `the_desktop_app_serves_only_the_phone_api`).
+        remote.set_headless(true);
         Running {
             remote,
             core,
@@ -362,6 +365,7 @@ async fn devices_paired_before_levels_load_as_phone_and_full_codes_pair_full() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_desktop_ui_is_only_for_the_headless_server() {
     let s = Running::start().await;
+    s.remote.set_headless(false);
     // The desktop app's own phone server never serves it.
     assert_eq!(
         send("GET", format!("{}/desktop/", s.base), "", "").await.0,
@@ -376,5 +380,27 @@ async fn the_desktop_ui_is_only_for_the_headless_server() {
             .0,
         404
     );
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_desktop_app_serves_only_the_phone_api() {
+    let s = Running::start().await;
+    s.remote.set_headless(false);
+    // Phones paired with the desktop app (and a full device, were there one) keep the phone
+    // app's API; the desktop web app's command API and stream are the headless server's.
+    for level in [DeviceLevel::Phone, DeviceLevel::Full] {
+        let token = s.device(level);
+        assert_eq!(s.get("/api/invoke", &token).await.0, 404);
+        assert_eq!(s.post("/api/invoke/get_state", &token, "").await.0, 404);
+        assert_eq!(s.invoke("mark_read", &token, json!({})).await.0, 404);
+        assert_eq!(s.get("/api/events?ui=desktop", &token).await.0, 404);
+        assert_eq!(s.get("/api/state", &token).await.0, 200);
+    }
+    // A wrong token is still refused as one.
+    assert_eq!(s.get("/api/invoke", &new_token()).await.0, 401);
+    s.remote.set_headless(true);
+    let token = s.device(DeviceLevel::Phone);
+    assert_eq!(s.get("/api/invoke", &token).await.0, 200);
     s.stop().await;
 }

@@ -259,6 +259,9 @@ struct Mounted {
     ctx: Arc<Ctx>,
     shutdown: watch::Sender<bool>,
     last_used: Mutex<Instant>,
+    /// The paired devices (their token hashes) that were given its address: it ends when any
+    /// of them is unpaired.
+    started_by: Mutex<Vec<String>>,
 }
 
 impl Mounted {
@@ -301,8 +304,13 @@ fn same_secret(a: &str, b: &str) -> bool {
 
 impl Mounts {
     /// Starts (or, for the same dev server, reuses) the agent's preview. Its `url` is a path on
-    /// the server's origin.
-    pub fn start(&self, agent_id: &str, raw_target: &str) -> Result<ProxyInfo, String> {
+    /// the server's origin. `device` is the asking device's token hash (see [`Self::stop_started_by`]).
+    pub fn start(
+        &self,
+        agent_id: &str,
+        raw_target: &str,
+        device: &str,
+    ) -> Result<ProxyInfo, String> {
         let target = parse_target(raw_target)?;
         let mut map = self.0.lock();
         map.retain(|_, m| {
@@ -315,6 +323,10 @@ impl Mounts {
         if let Some(m) = map.get(agent_id) {
             if m.ctx.target.host == target.host && m.ctx.target.port == target.port {
                 *m.last_used.lock() = Instant::now();
+                let mut started_by = m.started_by.lock();
+                if !started_by.iter().any(|d| d == device) {
+                    started_by.push(device.to_string());
+                }
                 return Ok(ProxyInfo {
                     url: format!("{MOUNT_ROOT}{}{}", m.cap, target.path),
                     token: m.ctx.token.clone(),
@@ -348,6 +360,7 @@ impl Mounts {
             cap,
             shutdown: tx,
             last_used: Mutex::new(Instant::now()),
+            started_by: Mutex::new(vec![device.to_string()]),
         });
         let info = mounted.info();
         map.insert(agent_id.to_string(), mounted);
@@ -370,6 +383,18 @@ impl Mounts {
         for (_, m) in self.0.lock().drain() {
             let _ = m.shutdown.send(true);
         }
+    }
+
+    /// Stops every preview a device that `gone` picks (by token hash) was given (that device
+    /// was unpaired, or the server stopped). Their open websockets end with them.
+    pub fn stop_started_by(&self, gone: impl Fn(&str) -> bool) {
+        self.0.lock().retain(|_, m| {
+            let keep = !m.started_by.lock().iter().any(|d| gone(d));
+            if !keep {
+                let _ = m.shutdown.send(true);
+            }
+            keep
+        });
     }
 
     /// The live preview whose address holds `cap`.

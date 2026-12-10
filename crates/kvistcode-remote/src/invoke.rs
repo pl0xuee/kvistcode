@@ -128,6 +128,16 @@ pub(crate) fn not_served() -> ApiError {
     )
 }
 
+/// Only the headless server serves the desktop web app; the desktop app's own phone server
+/// keeps to the phone app's API (a 404, like `/desktop/`).
+fn headless_only(c: &Ctx) -> Result<(), ApiError> {
+    if c.remote.headless.load(std::sync::atomic::Ordering::SeqCst) {
+        Ok(())
+    } else {
+        Err(not_served())
+    }
+}
+
 /// The paired device behind a request, refusing share links.
 fn device(c: &Ctx, peer: &SocketAddr, headers: &HeaderMap) -> Result<DeviceLevel, ApiError> {
     device_and_token(c, peer, headers).map(|(level, _)| level)
@@ -155,6 +165,7 @@ pub(crate) async fn list(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
+    headless_only(&c)?;
     let level = device(&c, &peer, &headers)?;
     let commands: serde_json::Map<String, Value> = served()
         .map(|(name, level)| (name.to_string(), json!(level)))
@@ -170,6 +181,7 @@ pub(crate) async fn invoke(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    headless_only(&c)?;
     let (level, token) = device_and_token(&c, &peer, &headers)?;
     let required = required_level(&command).ok_or_else(not_served)?;
     if required == Full && level != Full {

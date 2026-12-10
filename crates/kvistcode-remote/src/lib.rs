@@ -533,6 +533,10 @@ pub struct Remote {
     version: String,
     path: PathBuf,
     events: broadcast::Sender<Arc<Published>>,
+    /// Terminal output and install logs, for full devices' desktop web app streams only:
+    /// only those subscribe, so phone-level devices, share links and the phone app never see
+    /// them, and their floods never fill the shared ring (`events`).
+    full_events: broadcast::Sender<Arc<str>>,
     tokens: Mutex<Tokens>,
     running: Mutex<Option<Running>>,
     /// The settings the user wants running (enabled), kept so a server that stopped on a
@@ -913,6 +917,7 @@ impl Remote {
         let path = data_dir.join("remote.json");
         let loaded = load_tokens(&path);
         let (events, _) = broadcast::channel(1024);
+        let (full_events, _) = broadcast::channel(1024);
         let (generation, _) = watch::channel(0);
         let remote = Arc::new(Remote {
             core,
@@ -920,6 +925,7 @@ impl Remote {
             version,
             path,
             events,
+            full_events,
             tokens: Mutex::new(loaded.tokens),
             running: Mutex::new(None),
             wanted: Mutex::new(None),
@@ -994,6 +1000,14 @@ impl Remote {
         }));
     }
 
+    /// Sends a message only full devices' desktop web app streams get: what only a full device
+    /// may start (terminals, installs), whose output may carry secrets.
+    pub(crate) fn publish_full(&self, json: String) {
+        if self.full_events.receiver_count() > 0 {
+            let _ = self.full_events.send(json.into());
+        }
+    }
+
     /// Forwards agent events to connected remote clients.
     pub fn publish(&self, event: &KvistcodeEvent) {
         // Share links die with their agent: when it is deleted or archived.
@@ -1006,12 +1020,20 @@ impl Remote {
             KvistcodeEvent::ProvidersChanged { providers } => self.providers.set(providers.clone()),
             _ => {}
         }
+        if commands::streaming::full_only(event) {
+            if self.full_events.receiver_count() > 0 {
+                if let Some(json) = invoke::desktop_event(event) {
+                    self.publish_full(json);
+                }
+            }
+            return;
+        }
         if self.events.receiver_count() == 0 {
             return;
         }
         // The events only the desktop web app gets, claimed by their area in `commands`
-        // (settings with their secret values masked). Terminal, navigation and app update
-        // events stay with the desktop app's own window until an area claims them.
+        // (settings with their secret values masked). Navigation and app update events stay
+        // with the desktop app's own window until an area claims them.
         if let Some(json) = invoke::desktop_event(event) {
             let agent_id = match event {
                 KvistcodeEvent::SideChatUpdated { entry } => Some(entry.agent_id.clone()),
@@ -1476,6 +1498,7 @@ impl Remote {
 
     /// Unpairs every device (their tokens stop working and live streams end).
     pub fn unpair_all(&self) {
+        self.stop_previews(|_| true);
         {
             let mut tokens = self.tokens.lock();
             tokens.devices.clear();
@@ -1493,9 +1516,28 @@ impl Remote {
 
     /// Unpairs one device and ends its live streams.
     pub fn revoke_device(&self, id: &str) {
+        self.stop_previews(|d| d.id == id);
         self.tokens.lock().devices.retain(|d| d.id != id);
         self.save_tokens();
         self.bump_generation();
+    }
+
+    /// Ends the previews (`/preview/<cap>/`, and their open websockets) started by the paired
+    /// devices that `which` picks: their addresses need no token, so they must not outlive
+    /// the device's pairing or the server.
+    fn stop_previews(&self, which: impl Fn(&Device) -> bool) {
+        let hashes: Vec<String> = self
+            .tokens
+            .lock()
+            .devices
+            .iter()
+            .filter(|d| which(d))
+            .map(|d| d.token_hash.clone())
+            .collect();
+        if !hashes.is_empty() {
+            commands::streaming::previews()
+                .stop_started_by(|owner| hashes.iter().any(|h| h == owner));
+        }
     }
 
     /// A read-only link to one agent, valid for `hours` (1, 24 or 168; default 24).
@@ -1793,6 +1835,7 @@ impl Remote {
     /// Signals the server to stop and ends its live event streams.
     pub fn stop(&self) -> Option<tokio::task::JoinHandle<()>> {
         let mut running = self.running.lock().take()?;
+        self.stop_previews(|_| true);
         *self.pairing.lock() = None;
         *self.full_pairing.lock() = None;
         if let Some(tx) = running.shutdown.take() {
@@ -3749,6 +3792,9 @@ struct Stream_ {
     scope: Scope,
     /// A paired device's desktop web app (`?ui=desktop`): every event the window gets.
     desktop: bool,
+    /// A full device's desktop web app also gets terminal output and install logs
+    /// ([`Remote::publish_full`]); `None` for every other stream.
+    full: Option<broadcast::Receiver<Arc<str>>>,
     /// What a viewer sees paths relative to.
     roots: Vec<String>,
 }
@@ -3770,6 +3816,13 @@ impl Stream_ {
                         return None;
                     }
                 }
+                msg = recv_full(&mut self.full) => match msg {
+                    Ok(json) => return Some(json.to_string()),
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        return Some(r#"{"type":"resync"}"#.to_string());
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
                 msg = self.rx.recv() => match msg {
                     Ok(event) => {
                         let Scope::Viewer(id) = &self.scope else {
@@ -3819,6 +3872,16 @@ impl Stream_ {
     }
 }
 
+/// The next full-only message, for a stream that gets them; never for one that doesn't.
+async fn recv_full(
+    rx: &mut Option<broadcast::Receiver<Arc<str>>>,
+) -> Result<Arc<str>, broadcast::error::RecvError> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
 #[derive(Deserialize)]
 struct EventsQuery {
     /// `desktop`: the desktop web app's stream (every event the window gets).
@@ -3832,6 +3895,12 @@ async fn events(
     Query(query): Query<EventsQuery>,
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
+    let desktop = query.ui.as_deref() == Some("desktop");
+    // The desktop web app is the headless server's; the desktop app's own phone server only
+    // serves the phone app (like `/desktop/` and `/api/invoke`).
+    if desktop && !c.remote.headless.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(invoke::not_served());
+    }
     // Subscribe before authorizing: a revoke that lands in between bumps the
     // generation after this point, so the stream re-checks and ends.
     let mut generation = c.remote.generation.subscribe();
@@ -3861,6 +3930,10 @@ async fn events(
             .unwrap_or_default(),
         Scope::Owner => Vec::new(),
     };
+    let desktop = desktop && scope == Scope::Owner;
+    // A device's level never changes (pairing again makes a new device): read once.
+    let full = (desktop && c.remote.device_level(&token) == Some(DeviceLevel::Full))
+        .then(|| c.remote.full_events.subscribe());
     let state = Stream_ {
         _slot: slot,
         deadline: tokio::time::Instant::now() + lifetime,
@@ -3869,7 +3942,8 @@ async fn events(
         remote: c.remote.clone(),
         epoch: c.epoch,
         token,
-        desktop: scope == Scope::Owner && query.ui.as_deref() == Some("desktop"),
+        desktop,
+        full,
         scope,
         roots,
     };

@@ -527,7 +527,7 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "preview_proxy_start" => {
             let a: PreviewStartArgs = args(a)?;
             let info: ProxyInfo = previews()
-                .start(&a.agent_id, &a.target)
+                .start(&a.agent_id, &a.target, &crate::hash_token(call.token))
                 .map_err(|e| anyhow!(e))?;
             to_json(info)
         }
@@ -605,7 +605,8 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
 }
 
 /// The events of this area the desktop web app gets and the phone app doesn't, as sent:
-/// terminal output and exits (the workspace panel's shells, logins and installs).
+/// terminal output and exits (the workspace panel's shells, logins and installs), for full
+/// devices only (see [`full_only`]).
 pub(crate) fn desktop_event(event: &KvistcodeEvent) -> Option<String> {
     match event {
         KvistcodeEvent::TerminalOutput { .. } | KvistcodeEvent::TerminalExit { .. } => {
@@ -613,6 +614,16 @@ pub(crate) fn desktop_event(event: &KvistcodeEvent) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Of [`desktop_event`]'s events, those only full devices' desktop web app streams get
+/// ([`crate::Remote::publish_full`]): terminals are full-only, and a shell prints anything,
+/// secrets included (raw, never redacted).
+pub(crate) fn full_only(event: &KvistcodeEvent) -> bool {
+    matches!(
+        event,
+        KvistcodeEvent::TerminalOutput { .. } | KvistcodeEvent::TerminalExit { .. }
+    )
 }
 
 #[cfg(test)]

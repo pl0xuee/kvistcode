@@ -857,12 +857,15 @@ mod tests {
             let (code, _) = s.invoke(command, &share, json!({})).await;
             assert_eq!(code, 403, "{command}");
         }
-        // Not the headless server: the desktop app records with its own microphone.
+        // Not the headless server: the desktop app records with its own microphone (its phone
+        // server has no `/api/invoke` at all).
+        s.remote.set_headless(false);
         let phone = s.device(DeviceLevel::Phone);
         let (code, body) = s.invoke("voice_start", &phone, json!({})).await;
-        assert_eq!(code, 409, "{body}");
+        assert_eq!(code, 404, "{body}");
         let (code, _) = s.invoke("va_start", &phone, json!({})).await;
-        assert_eq!(code, 409);
+        assert_eq!(code, 404);
+        s.remote.set_headless(true);
         let (code, voices) = s.invoke("va_voices", &phone, json!({})).await;
         assert_eq!(code, 200);
         assert!(voices.as_array().is_some_and(|v| !v.is_empty()));
