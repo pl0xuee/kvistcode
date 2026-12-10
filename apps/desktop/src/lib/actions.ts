@@ -8,6 +8,7 @@ import { api } from "./api";
 import { capability } from "./capabilities";
 import { detailsText, splitDetails } from "./ghError";
 import { tileNeighbour } from "./helpers";
+import { isServerHost } from "./host";
 import { followProjectMove } from "./launchDefaults";
 import { PROVIDERS } from "./providers";
 import type {
@@ -87,6 +88,12 @@ export async function startLogin(account: Account) {
 
 /** `gh auth login` in the terminal window; afterwards git is connected to the sign-in. */
 export async function startGithubLogin() {
+  if (isServerHost()) {
+    // No terminal on the server: its device sign-in shows a code to enter on GitHub instead.
+    const { useGithubDeviceLogin } = await import("@/components/git/GithubDeviceLogin");
+    useGithubDeviceLogin.getState().setOpen(true);
+    return;
+  }
   try {
     const { terminalId, reused, command } = await api.githubLogin();
     useUi.getState().setTerminal({

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::AppHandle;
 use kvistcode_core::{
-    accounts, toolchain, Account, Agent, AgentStatus, AlertKind, Attachment, AttentionReason, Core,
+    accounts, toolchain, Account, Agent, AlertKind, Attachment, AttentionReason, Core,
     CreateAccountRequest, CreateAgentRequest, CustomAgent, KvistcodeEvent, McpServer,
     NavigateTarget, ProjectRefresh, Provider, ProviderInfo, Schedule, SearchResults, Settings,
     TimelineItem, UpdateInfo,
@@ -19,14 +19,14 @@ use tracing::{info, warn};
 use crate::attention::Attention;
 use crate::git_review::{self, AgentDiff, CommitSummary};
 use crate::github;
-use crate::github_work;
 use crate::local_mcp_server::{LocalMcpServer, LocalMcpStatus};
 use crate::pr_status::{self, PrCache, PrStatus};
 use crate::remote::{Remote, RemoteStatus, ShareLink};
 use crate::state::Shell;
 use crate::terminal::{SpawnSpec, Terminals};
 use crate::voice_assistant::VoiceAssistant;
-use kvistcode_remote::ops::{lock_idle_agent, ShipResult};
+use kvistcode_remote::github_work;
+use kvistcode_remote::ops::ShipResult;
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -656,23 +656,17 @@ pub async fn create_pr(
     base: Option<String>,
     draft: Option<bool>,
 ) -> CmdResult<String> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    git_review::create_pr(
-        &agent,
-        &title,
-        &body,
-        base.as_deref(),
-        draft.unwrap_or(false),
-    )
-    .await
-    .map_err(err)
+    shared::github::create_pr(&core, &agent_id, &title, &body, base.as_deref(), draft)
+        .await
+        .map_err(err)
 }
 
 /// Branches the agent's pull request could target (its own base first).
 #[tauri::command]
 pub async fn pr_base_branches(core: State<'_, Core>, agent_id: String) -> CmdResult<Vec<String>> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    github_work::base_branches(&agent).await.map_err(err)
+    shared::github::pr_base_branches(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Merges the agent's pull request on GitHub (`merge`, `squash` or `rebase`). `sha` is the head
@@ -685,14 +679,9 @@ pub async fn pr_merge(
     method: String,
     sha: String,
 ) -> CmdResult<String> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    let _guard = git_review::try_lock_agent(&agent.id).map_err(err)?;
-    let done = github_work::merge_pr(&cache, &agent, &method, &sha)
+    shared::github::pr_merge(&core, &cache, &agent_id, &method, &sha)
         .await
-        .map_err(err)?;
-    // Look again now: the next poll must not show the PR as still open.
-    cache.status(&agent, true).await;
-    Ok(done)
+        .map_err(err)
 }
 
 /// Takes the agent's draft pull request out of draft.
@@ -702,10 +691,9 @@ pub async fn pr_mark_ready(
     cache: State<'_, PrCache>,
     agent_id: String,
 ) -> CmdResult<()> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    github_work::mark_ready(&cache, &agent).await.map_err(err)?;
-    cache.status(&agent, true).await;
-    Ok(())
+    shared::github::pr_mark_ready(&core, &cache, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// The project's open issues. `search` (GitHub syntax) is for lists that were cut short.
@@ -714,7 +702,7 @@ pub async fn github_issues(
     path: String,
     search: Option<String>,
 ) -> CmdResult<github_work::IssueList> {
-    github_work::list_issues(&path, search.as_deref())
+    shared::github::github_issues(&path, search.as_deref())
         .await
         .map_err(err)
 }
@@ -722,7 +710,9 @@ pub async fn github_issues(
 /// The title and prompt for starting an agent on an issue (read fresh from GitHub).
 #[tauri::command]
 pub async fn github_issue_start(path: String, number: u64) -> CmdResult<github_work::IssueStart> {
-    github_work::start_issue(&path, number).await.map_err(err)
+    shared::github::github_issue_start(&path, number)
+        .await
+        .map_err(err)
 }
 
 // ---- GitHub ----------------------------------------------------------------------
@@ -730,7 +720,7 @@ pub async fn github_issue_start(path: String, number: u64) -> CmdResult<github_w
 /// Whether `gh` is installed and signed in, and whether git can use that sign-in.
 #[tauri::command]
 pub async fn github_status() -> CmdResult<github::GithubStatus> {
-    github::status().await.map_err(err)
+    shared::github::github_status().await.map_err(err)
 }
 
 /// Runs `gh auth login` (browser sign-in) in a terminal window. While one is already open,
@@ -776,17 +766,13 @@ fn login_command_line_plain(exe: &std::path::Path, args: &[&str]) -> String {
 /// Lets git use `gh`'s GitHub login for HTTPS pushes (`gh auth setup-git`).
 #[tauri::command]
 pub async fn github_setup_git() -> CmdResult<github::GithubStatus> {
-    github::setup_git().await.map_err(err)?;
-    github::status().await.map_err(err)
+    shared::github::github_setup_git().await.map_err(err)
 }
 
 /// What publishing `path` would start from: repository or not, commits, remotes, a name.
 #[tauri::command]
 pub async fn github_repo_info(path: String) -> CmdResult<github::RepoInfo> {
-    let path = kvistcode_core::providers::expand_home(&path);
-    github::repo_info(std::path::Path::new(&path))
-        .await
-        .map_err(err)
+    shared::github::github_repo_info(&path).await.map_err(err)
 }
 
 /// Creates a GitHub repository from the project folder (initialising git and making a
@@ -799,26 +785,7 @@ pub async fn github_publish(
     private: bool,
     description: String,
 ) -> CmdResult<github::PublishResult> {
-    let (_guard, agent) = lock_idle_agent(&core, &agent_id, "publishing").map_err(err)?;
-    // The project folder, not an agent's worktree: the remote belongs to the repository.
-    let project = kvistcode_core::providers::expand_home(&agent.project_path);
-    // Publishing may commit everything in that folder, so no other agent may be writing into it.
-    let busy_neighbour = core.agents().map_err(err)?.into_iter().any(|other| {
-        other.id != agent.id
-            && !other.worktree
-            && kvistcode_core::providers::expand_home(&other.cwd) == project
-            && matches!(
-                other.status,
-                AgentStatus::Working | AgentStatus::Starting | AgentStatus::NeedsPermission
-            )
-    });
-    if busy_neighbour {
-        return Err(
-            "Another agent is working in this project folder. Publishing would commit its unfinished changes; wait for it to finish or stop it first."
-                .to_string(),
-        );
-    }
-    github::publish(&project, &name, private, &description)
+    shared::github::github_publish(&core, &agent_id, &name, private, &description)
         .await
         .map_err(err)
 }
@@ -840,8 +807,9 @@ pub async fn pr_status(
     agent_id: String,
     force: Option<bool>,
 ) -> CmdResult<PrStatus> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    Ok(cache.status(&agent, force.unwrap_or(false)).await)
+    shared::github::pr_status(&core, &cache, &agent_id, force)
+        .await
+        .map_err(err)
 }
 
 /// The editable "Fix CI" prompt (failing checks + trimmed logs).
@@ -851,8 +819,7 @@ pub async fn pr_fix_ci_prompt(
     cache: State<'_, PrCache>,
     agent_id: String,
 ) -> CmdResult<pr_status::PrPrompt> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    pr_status::build_fix_ci_prompt(&cache, &agent)
+    shared::github::pr_fix_ci_prompt(&core, &cache, &agent_id)
         .await
         .map_err(err)
 }
@@ -865,8 +832,7 @@ pub async fn pr_review_prompt(
     agent_id: String,
     include_outside: Option<bool>,
 ) -> CmdResult<pr_status::PrPrompt> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    pr_status::build_review_prompt(&cache, &agent, include_outside.unwrap_or(false))
+    shared::github::pr_review_prompt(&core, &cache, &agent_id, include_outside)
         .await
         .map_err(err)
 }

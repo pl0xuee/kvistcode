@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { startGithubLogin } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
+import { isServerHost } from "@/lib/host";
 import type { Agent, GithubStatus, PublishResult, RepoInfo } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
 import { useUi } from "@/store/ui";
@@ -13,6 +14,8 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
 import { Input, Label } from "../ui/input";
 import { Spinner } from "../ui/misc";
 import { Switch } from "../ui/switch";
+import { NeedsCommand } from "../ui/Unavailable";
+import { useGithubDeviceLogin } from "./GithubDeviceLogin";
 
 /**
  * GitHub for one agent's work: sign in (and let git use the sign-in, which is what makes
@@ -100,6 +103,16 @@ function GithubBody({
       void refresh();
     }
   }, [terminal, refresh]);
+  // The served desktop UI signs in with a code instead (GithubDeviceLogin): look again when that closes.
+  const deviceLogin = useGithubDeviceLogin((s) => s.open);
+  const hadDeviceLogin = useRef(false);
+  useEffect(() => {
+    if (deviceLogin) hadDeviceLogin.current = true;
+    else if (hadDeviceLogin.current) {
+      hadDeviceLogin.current = false;
+      void refresh();
+    }
+  }, [deviceLogin, refresh]);
   // Looking again when the window regains focus (you may have signed in in the browser) runs several
   // gh/git processes, so not while something is running and not more than every few seconds.
   const busyRef = useRef<typeof busy>(null);
@@ -165,7 +178,7 @@ function GithubBody({
             <>
               <p className="text-small text-muted">
                 Kvistcode uses the GitHub CLI (<code className="font-mono">gh</code>) to talk to GitHub, and it isn't
-                installed.
+                installed{isServerHost() ? " on the server" : ""}.
               </p>
               <Button size="sm" variant="secondary" onClick={() => void openExternal("https://cli.github.com")}>
                 <ExternalLink /> Get the GitHub CLI
@@ -174,11 +187,15 @@ function GithubBody({
           ) : !status.loggedIn ? (
             <>
               <p className="text-small text-muted">
-                Opens your browser to sign in to GitHub. Kvistcode never sees your password.
+                {isServerHost()
+                  ? "Signs the server in to GitHub with a one-time code you enter on github.com. Kvistcode never sees your password."
+                  : "Opens your browser to sign in to GitHub. Kvistcode never sees your password."}
               </p>
-              <Button size="sm" variant="primary" onClick={() => void startGithubLogin()}>
-                <GithubGlyph className="h-3.5 w-3.5" /> Sign in to GitHub
-              </Button>
+              <NeedsCommand command="github_login">
+                <Button size="sm" variant="primary" onClick={() => void startGithubLogin()}>
+                  <GithubGlyph className="h-3.5 w-3.5" /> Sign in to GitHub
+                </Button>
+              </NeedsCommand>
             </>
           ) : !status.gitReady ? (
             <>
@@ -187,23 +204,25 @@ function GithubBody({
                 from here. This runs <code className="font-mono">gh auth setup-git</code>, which adds GitHub's
                 credential helper to your git config.
               </p>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run(
-                    "git",
-                    () => api.githubSetupGit(),
-                    (s) => {
-                      setStatus(s);
-                      toast.success("Git can now push to GitHub");
-                    },
-                  )
-                }
-              >
-                {busy === "git" && <Spinner className="h-3.5 w-3.5 text-current" />} Let git use this sign-in
-              </Button>
+              <NeedsCommand command="github_setup_git">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    void run(
+                      "git",
+                      () => api.githubSetupGit(),
+                      (s) => {
+                        setStatus(s);
+                        toast.success("Git can now push to GitHub");
+                      },
+                    )
+                  }
+                >
+                  {busy === "git" && <Spinner className="h-3.5 w-3.5 text-current" />} Let git use this sign-in
+                </Button>
+              </NeedsCommand>
             </>
           ) : (
             <p className="text-small text-muted">
@@ -274,24 +293,26 @@ function GithubBody({
         {error && <Problem>{error}</Problem>}
         {error && /credentials/i.test(error) && status.loggedIn && (
           // A helper that isn't GitHub's makes the status read "connected" while pushes still fail.
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy !== null}
-            onClick={() =>
-              void run(
-                "git",
-                () => api.githubSetupGit(),
-                (s) => {
-                  setStatus(s);
-                  setError(null);
-                  toast.success("Git now uses your GitHub sign-in");
-                },
-              )
-            }
-          >
-            {busy === "git" && <Spinner className="h-3.5 w-3.5 text-current" />} Let git use my GitHub sign-in
-          </Button>
+          <NeedsCommand command="github_setup_git">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() =>
+                void run(
+                  "git",
+                  () => api.githubSetupGit(),
+                  (s) => {
+                    setStatus(s);
+                    setError(null);
+                    toast.success("Git now uses your GitHub sign-in");
+                  },
+                )
+              }
+            >
+              {busy === "git" && <Spinner className="h-3.5 w-3.5 text-current" />} Let git use my GitHub sign-in
+            </Button>
+          </NeedsCommand>
         )}
       </DialogBody>
       <DialogFooter>

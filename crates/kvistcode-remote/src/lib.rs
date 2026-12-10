@@ -33,6 +33,7 @@ mod folders;
 pub mod gh_errors;
 pub mod git_review;
 pub mod github;
+pub mod github_work;
 mod invoke;
 #[cfg(test)]
 mod invoke_tests;

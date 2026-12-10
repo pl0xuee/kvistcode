@@ -23,6 +23,7 @@ import { installNavHistory } from "@/store/navHistory";
 import { api } from "@/lib/api";
 import { setSingleKeyShortcuts } from "@/lib/approvalKeys";
 import { applyDevLinks } from "@/lib/devlinks";
+import { isServerHost } from "@/lib/host";
 import { applyLook } from "@/lib/look";
 import { cacheThemeChoice, isLightTheme } from "@/lib/themes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
@@ -62,6 +63,10 @@ const NewAgentDialog = lazy(load.newAgent);
 const IssuesDialog = lazy(load.issues);
 const ReviewSheet = lazy(load.review);
 const ShareDialog = lazy(load.share);
+// The served desktop UI signs the server in to GitHub with a device code (no terminal there).
+const GithubDeviceLogin = lazy(() =>
+  import("@/components/git/GithubDeviceLogin").then((m) => ({ default: m.GithubDeviceLogin })),
+);
 
 const VIEWS: Record<View, ComponentType> = {
   agents: AgentsView,
@@ -224,6 +229,11 @@ export function App() {
               </>
             )}
             <LazyTerminal />
+            {isServerHost() && (
+              <Suspense fallback={null}>
+                <GithubDeviceLogin />
+              </Suspense>
+            )}
           </div>
           <Toaster
             theme={isLightTheme(theme) ? "light" : "dark"}
