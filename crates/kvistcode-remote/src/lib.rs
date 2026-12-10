@@ -979,6 +979,20 @@ impl Remote {
         self.generation.send_modify(|g| *g += 1);
     }
 
+    /// Sends a message that isn't a core event (e.g. a command's progress, as
+    /// `{"type": "channel", ...}`) to the desktop web app's streams only.
+    pub(crate) fn publish_desktop(&self, json: String) {
+        if self.events.receiver_count() == 0 {
+            return;
+        }
+        let _ = self.events.send(Arc::new(Published {
+            agent_id: None,
+            kind: PublishedKind::DesktopOnly,
+            json,
+            desktop_json: None,
+        }));
+    }
+
     /// Forwards agent events to connected remote clients.
     pub fn publish(&self, event: &KvistcodeEvent) {
         // Share links die with their agent: when it is deleted or archived.
@@ -2232,7 +2246,15 @@ async fn serve(
                 move |mut req: axum::extract::Request<hyper::body::Incoming>| {
                     req.extensions_mut().insert(ConnectInfo(peer));
                     req.extensions_mut().insert(permit.clone());
-                    router.clone().oneshot(req)
+                    let router = router.clone();
+                    async move {
+                        // A preview's pages (`/preview/<cap>/`, behind its own secret address)
+                        // never reach the routes or their auth: see `streaming::preview_proxy`.
+                        match commands::streaming::previews().handle(req).await {
+                            Ok(page) => Ok(page.map(axum::body::Body::new)),
+                            Err(req) => router.oneshot(req).await,
+                        }
+                    }
                 },
             );
             let Some((acceptor, base)) = https else {
@@ -2274,7 +2296,9 @@ where
     let conn = hyper::server::conn::http1::Builder::new()
         .timer(hyper_util::rt::TokioTimer::new())
         .header_read_timeout(HEADER_READ_TIMEOUT)
-        .serve_connection(hyper_util::rt::TokioIo::new(io), service);
+        .serve_connection(hyper_util::rt::TokioIo::new(io), service)
+        // A preview's websockets (dev servers' live reload) are tunnelled through.
+        .with_upgrades();
     tokio::pin!(conn);
     tokio::select! {
         _ = conn.as_mut() => {}

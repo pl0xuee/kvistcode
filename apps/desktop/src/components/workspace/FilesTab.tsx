@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 import { useHighlight } from "@/hooks/useHighlight";
 import { api } from "@/lib/api";
 import { resolveFileRefPath } from "@/lib/fileLinks";
@@ -258,9 +259,11 @@ export function FilesTab({ agent }: { agent: Agent }) {
                 {dirty && <span className="ml-1.5 text-warn">•</span>}
               </span>
               {doc && !doc.binary && !doc.truncated && !editing && (
-                <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>
-                  <Pencil className="!h-3 !w-3" /> Edit
-                </Button>
+                <NeedsCommand command="save_workspace_file">
+                  <Button size="xs" variant="ghost" onClick={() => setEditing(true)}>
+                    <Pencil className="!h-3 !w-3" /> Edit
+                  </Button>
+                </NeedsCommand>
               )}
               {editing && (
                 <>

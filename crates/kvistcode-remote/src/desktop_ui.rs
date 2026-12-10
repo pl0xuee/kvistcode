@@ -16,10 +16,10 @@ mod embedded {
 
 /// Scripts only from this server (the build emits module files, no inline script). Styles
 /// may be inline: React style props and the libraries' injected `<style>` need it, as in the
-/// desktop app's own CSP.
+/// desktop app's own CSP. Frames only from this server: the Preview tab's `/preview/<cap>/`.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
      img-src 'self' data: blob: https://cdn.agentclientprotocol.com; font-src 'self' data:; \
-     connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; frame-src 'none'; \
+     connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; frame-src 'self'; \
      manifest-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
 /// Runs first in the phone app's page on the headless server: a wide screen goes to the

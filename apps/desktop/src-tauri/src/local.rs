@@ -1,9 +1,5 @@
 //! Local model servers: detection, model lists and Ollama downloads.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
-
 use kvistcode_core::hardware::{self, Hardware};
 use kvistcode_core::local_health::{self, LocalHealth, SpeedResult};
 use kvistcode_core::local_prefs::{self, LocalPrefs};
@@ -12,10 +8,6 @@ use tauri::ipc::Channel;
 use tauri::State;
 
 use crate::commands::CmdResult;
-
-/// Downloads in flight, by the id the UI gave them.
-static PULLS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Probes the default Ollama and LM Studio addresses, and Omarchy's models.
 #[tauri::command]
@@ -65,41 +57,16 @@ pub async fn pull_local_model(
     pull_id: String,
     on_progress: Channel<PullProgress>,
 ) -> CmdResult<()> {
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut pulls = PULLS.lock().unwrap_or_else(|e| e.into_inner());
-        if pulls.contains_key(&pull_id) {
-            return Err("That download is already running".into());
-        }
-        pulls.insert(pull_id.clone(), cancel.clone());
-    }
-    let flag = cancel.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        local::pull_ollama(&base_url, &model, &flag, |p| {
-            let _ = on_progress.send(p);
-        })
+    kvistcode_remote::commands::streaming::pull_local_model(base_url, model, pull_id, move |p| {
+        let _ = on_progress.send(p);
     })
-    .await;
-    PULLS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&pull_id);
-    match result {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(e)) => Err(format!("{e:#}")),
-        Err(e) => Err(e.to_string()),
-    }
+    .await
+    .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
 pub fn cancel_local_pull(pull_id: String) {
-    if let Some(flag) = PULLS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&pull_id)
-    {
-        flag.store(true, Ordering::SeqCst);
-    }
+    kvistcode_remote::commands::streaming::cancel_local_pull(&pull_id);
 }
 
 /// The server and API key of a local account.

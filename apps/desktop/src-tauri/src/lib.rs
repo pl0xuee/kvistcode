@@ -19,7 +19,6 @@ mod preview_proxy;
 mod project_settings;
 mod sound;
 mod state;
-mod terminal;
 mod toolkit;
 mod tools;
 mod tray;
@@ -48,7 +47,9 @@ use kvistcode_remote::{git_review, github, pr_status};
 
 use crate::attention::Attention;
 use crate::state::Shell;
+// PTY terminals and the preview proxy live in kvistcode-remote, shared with the headless server.
 use crate::terminal::Terminals;
+use kvistcode_remote::commands::streaming::terminal;
 
 /// The tauri runtime: real windows in the app, the mock runtime in unit tests (so the
 /// IPC smoke test can drive every command without a display).
@@ -349,7 +350,8 @@ fn manage_state(
 ) {
     app.manage(core.clone());
     app.manage(Shell::new(data_dir.to_path_buf()));
-    app.manage(Terminals::default());
+    // The same terminals the phone server sees (one set per process).
+    app.manage(kvistcode_remote::commands::streaming::terminals().clone());
     app.manage(dictation::Dictation::default());
     app.manage(voice_assistant::VoiceAssistant::default());
     app.manage(wake::WakeWord::default());

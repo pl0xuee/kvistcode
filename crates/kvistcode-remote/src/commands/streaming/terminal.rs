@@ -1,5 +1,7 @@
-//! PTY terminals for provider login flows and installs. Output is streamed to the
-//! UI as `KvistcodeEvent::TerminalOutput`, exit as `KvistcodeEvent::TerminalExit`.
+//! PTY terminals: the workspace panel's shells and scripts, provider login flows and installs.
+//! Output is streamed to the UI as `KvistcodeEvent::TerminalOutput`, exit as
+//! `KvistcodeEvent::TerminalExit`. Shared by the desktop app and the headless server (one set
+//! for the process: `streaming::terminals()`).
 
 use std::collections::HashMap;
 use std::ffi::OsString;

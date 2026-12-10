@@ -20,7 +20,7 @@ import {
 import { Spinner } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
-import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
+import { NeedsCommand, NeedsFullAccessNote } from "@/components/ui/Unavailable";
 import { api } from "@/lib/api";
 import { monogram } from "@/lib/identity";
 import type { CustomAgent } from "@/lib/types";
@@ -636,7 +636,9 @@ function AgentDialog({ draft, agents, onClose }: { draft: Draft | null; agents: 
               />
             </div>
 
-            <TestPanel state={test} onRun={() => void runTest()} />
+            <NeedsCommand command="test_custom_agent" className="flex w-full">
+              <TestPanel state={test} onRun={() => void runTest()} />
+            </NeedsCommand>
           </DialogBody>
           <DialogFooter>
             <a

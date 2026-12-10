@@ -4,6 +4,7 @@
 // (origin, source window, token, shape: see lib/previewBridge.ts) and treated as plain data.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { host } from "@/lib/host";
 import {
   addEntry,
   parseAgentMessage,
@@ -33,13 +34,41 @@ function enqueue<T>(agentId: string, job: () => Promise<T>): Promise<T> {
   return next;
 }
 
-interface Session {
+export interface Session {
   key: string;
-  /** The proxy URL's origin (what `event.origin` must equal). */
+  /** What `event.origin` must equal: the proxy URL's origin, or "null" for a sandboxed preview. */
   origin: string;
+  /** Where the dev server's `/` is: the proxy's origin, or the server's origin plus `/preview/<secret>`. */
+  base: string;
+  /** The `targetOrigin` messages to the page are posted with. */
+  target: string;
   token: string;
   simulated: boolean;
 }
+
+/**
+ * The session for a started proxy. The desktop app's proxy listens on its own loopback port (`url`
+ * is absolute). Served by kvistcode-server (`mounted`), the page is at `/preview/<secret>/` on the
+ * server's own origin, sandboxed into an opaque origin: its messages come from "null", and only "*"
+ * reaches it (the iframe is sandboxed too, so nothing in it ever has the app's origin).
+ */
+export function previewSession(
+  info: { url: string; token: string; simulated?: boolean },
+  key: string,
+  mounted: boolean,
+  here: string = typeof location === "undefined" ? "http://localhost/" : location.href,
+): Session {
+  const u = new URL(info.url, here);
+  const simulated = !!info.simulated;
+  if (mounted) {
+    const base = `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+    return { key, origin: "null", base, target: "*", token: info.token, simulated };
+  }
+  return { key, origin: u.origin, base: u.origin, target: u.origin, token: info.token, simulated };
+}
+
+/** Served by kvistcode-server: the browser's own localhost isn't the server's, so pages always go through the proxy. */
+const MOUNTED = host === "server";
 
 export interface PageHandlers {
   picked: (info: PickedElement) => void;
@@ -81,7 +110,7 @@ export function usePreviewPage(opts: {
   // The proxy fronts one dev server (origin). Changing only the path reuses it.
   let targetKey = "";
   try {
-    if (url && enabled) {
+    if (url && (enabled || MOUNTED)) {
       const u = new URL(url);
       if (u.protocol === "http:") targetKey = u.origin;
     }
@@ -102,7 +131,7 @@ export function usePreviewPage(opts: {
       .then((info) => {
         token = info.token;
         if (cancelled) return;
-        setSession({ key: targetKey, origin: new URL(info.url).origin, token: info.token, simulated: !!info.simulated });
+        setSession(previewSession(info, targetKey, MOUNTED));
         setStarting(false);
       })
       .catch(() => {
@@ -123,11 +152,11 @@ export function usePreviewPage(opts: {
   }, [agentId, targetKey]);
 
   /** What the iframe should load: the real URL's path on the proxy origin (or the URL itself without tools). */
-  let frameSrc: string | null = url;
+  let frameSrc: string | null = MOUNTED ? null : url;
   if (url && session && targetKey === session.key) {
     try {
       const u = new URL(url);
-      frameSrc = `${session.origin}${u.pathname}${u.search}${u.hash}`;
+      frameSrc = `${session.base}${u.pathname}${u.search}${u.hash}`;
     } catch {
       frameSrc = url;
     }
@@ -149,7 +178,7 @@ export function usePreviewPage(opts: {
     const s = sessionRef.current;
     const win = iframeRef.current?.contentWindow;
     if (!s || !win) return false;
-    win.postMessage({ kvistcode: "preview-parent", token: s.token, ...msg }, s.origin);
+    win.postMessage({ kvistcode: "preview-parent", token: s.token, ...msg }, s.target);
     return true;
   }, []);
 
@@ -178,7 +207,7 @@ export function usePreviewPage(opts: {
       switch (ev.type) {
         case "hello":
           // A new document: hand over the token (only to the proxy origin), forget the old page's problems.
-          (e.source as Window).postMessage({ kvistcode: "preview-parent", token: session.token, cmd: "init" }, session.origin);
+          (e.source as Window).postMessage({ kvistcode: "preview-parent", token: session.token, cmd: "init" }, session.target);
           setEntries([]);
           setInspecting(false);
           break;
@@ -188,7 +217,7 @@ export function usePreviewPage(opts: {
           break;
         case "nav": {
           // Only the path, query and hash are taken from the page; the origin is always the dev server's.
-          const devUrl = devUrlFromPage(ev.url, session.origin, session.key);
+          const devUrl = devUrlFromPage(ev.url, session.base, session.key);
           if (devUrl) handlers.current.navigated(devUrl);
           setHistory((h) => (h.canBack === ev.canBack && h.canForward === ev.canForward ? h : { canBack: ev.canBack, canForward: ev.canForward }));
           break;
@@ -258,5 +287,5 @@ export function usePreviewPage(opts: {
   /** Back / forward inside the page (its own session history). */
   const navigate = useCallback((dir: "back" | "forward") => send({ cmd: "history", dir }), [send]);
 
-  return { iframeRef, frameSrc, frameReady, tools, simulated: !!session?.simulated, entries, clear, inspecting, inspect, screenshot, navigate, onFrameLoad, canBack: history.canBack, canForward: history.canForward };
+  return { iframeRef, frameSrc, proxyBase: session?.base ?? "", frameReady, tools, simulated: !!session?.simulated, entries, clear, inspecting, inspect, screenshot, navigate, onFrameLoad, canBack: history.canBack, canForward: history.canForward };
 }

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import type { Agent } from "@/lib/types";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 
 /** Pinned dock section for a worktree agent's setup progress, repo trust gate, or failure output. */
 export function WorktreeSetupRow({ agent }: { agent: Agent }) {
@@ -75,27 +76,31 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
           )}
 
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <Button
-              size="sm"
-              variant="warn"
-              disabled={busy}
-              onClick={() =>
-                void run("Couldn't approve worktree hooks", () => api.approveWorktreeHooks(agent.id, true))
-              }
-            >
-              {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Check />}
-              Trust &amp; run
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy}
-              onClick={() =>
-                void run("Couldn't run worktree hooks", () => api.approveWorktreeHooks(agent.id, false))
-              }
-            >
-              <Play /> Run once
-            </Button>
+            <NeedsCommand command="approve_worktree_hooks">
+              <Button
+                size="sm"
+                variant="warn"
+                disabled={busy}
+                onClick={() =>
+                  void run("Couldn't approve worktree hooks", () => api.approveWorktreeHooks(agent.id, true))
+                }
+              >
+                {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Check />}
+                Trust &amp; run
+              </Button>
+            </NeedsCommand>
+            <NeedsCommand command="approve_worktree_hooks">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() =>
+                  void run("Couldn't run worktree hooks", () => api.approveWorktreeHooks(agent.id, false))
+                }
+              >
+                <Play /> Run once
+              </Button>
+            </NeedsCommand>
             <Button
               size="sm"
               variant="ghost"
@@ -130,15 +135,17 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
               {showOutput ? "Hide output" : "Show output"}
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void run("Couldn't retry worktree setup", () => api.retryWorktreeSetup(agent.id))}
-          >
-            {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <RotateCcw />}
-            Retry
-          </Button>
+          <NeedsCommand command="retry_worktree_setup">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => void run("Couldn't retry worktree setup", () => api.retryWorktreeSetup(agent.id))}
+            >
+              {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : <RotateCcw />}
+              Retry
+            </Button>
+          </NeedsCommand>
           <Button
             size="sm"
             variant="ghost"
@@ -202,16 +209,18 @@ export function WorktreeSetupCard({ agent, onOpen }: { agent: Agent; onOpen: (id
           <div className="mt-1 truncate font-mono text-micro text-muted">{setup.setupCommand}</div>
         )}
         <div className="mt-2 flex gap-1.5">
-          <Button
-            size="xs"
-            variant="warn"
-            className="min-w-0 flex-1"
-            disabled={busy}
-            onClick={() => void run("Couldn't approve worktree hooks", () => api.approveWorktreeHooks(agent.id, true))}
-          >
-            <Check className="!h-3.5 !w-3.5" />
-            <span className="truncate">Trust &amp; run</span>
-          </Button>
+          <NeedsCommand command="approve_worktree_hooks" className="min-w-0 flex-1">
+            <Button
+              size="xs"
+              variant="warn"
+              className="min-w-0 flex-1"
+              disabled={busy}
+              onClick={() => void run("Couldn't approve worktree hooks", () => api.approveWorktreeHooks(agent.id, true))}
+            >
+              <Check className="!h-3.5 !w-3.5" />
+              <span className="truncate">Trust &amp; run</span>
+            </Button>
+          </NeedsCommand>
           <Button
             size="xs"
             variant="ghost"
@@ -239,16 +248,18 @@ export function WorktreeSetupCard({ agent, onOpen }: { agent: Agent; onOpen: (id
         </span>
       </div>
       <div className="mt-2 flex gap-1.5">
-        <Button
-          size="xs"
-          variant="secondary"
-          className="min-w-0 flex-1"
-          disabled={busy}
-          onClick={() => void run("Couldn't retry worktree setup", () => api.retryWorktreeSetup(agent.id))}
-        >
-          <RotateCcw className="!h-3.5 !w-3.5" />
-          <span className="truncate">Retry</span>
-        </Button>
+        <NeedsCommand command="retry_worktree_setup" className="min-w-0 flex-1">
+          <Button
+            size="xs"
+            variant="secondary"
+            className="min-w-0 flex-1"
+            disabled={busy}
+            onClick={() => void run("Couldn't retry worktree setup", () => api.retryWorktreeSetup(agent.id))}
+          >
+            <RotateCcw className="!h-3.5 !w-3.5" />
+            <span className="truncate">Retry</span>
+          </Button>
+        </NeedsCommand>
         <Button size="xs" variant="ghost" className="min-w-0 flex-1" onClick={() => onOpen(agent.id)}>
           <span className="truncate">Details</span>
         </Button>

@@ -637,7 +637,9 @@ pub async fn update_account_key(
 
 #[tauri::command]
 pub async fn test_mcp_server(core: State<'_, Core>, server: McpServer) -> CmdResult<String> {
-    core.test_mcp_server(server).await.map_err(err)
+    shared::streaming::test_mcp_server(&core, server)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -1657,7 +1659,9 @@ pub async fn run_schedule(core: State<'_, Core>, schedule_id: String) -> CmdResu
 /// Launches a custom agent definition and completes the ACP handshake.
 #[tauri::command]
 pub async fn test_custom_agent(core: State<'_, Core>, agent: CustomAgent) -> CmdResult<String> {
-    core.test_custom_agent(agent).await.map_err(err)
+    shared::streaming::test_custom_agent(&core, agent)
+        .await
+        .map_err(err)
 }
 
 /// The agents listed in the official ACP Registry (fetched now, never cached).
@@ -1889,10 +1893,8 @@ pub async fn get_worktree_hooks(
     core: State<'_, Core>,
     project_path: String,
 ) -> CmdResult<kvistcode_core::worktree_hooks::ResolvedWorktreeHooks> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.get_worktree_hooks(&project_path))
+    shared::streaming::get_worktree_hooks(&core, project_path)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
@@ -1903,13 +1905,9 @@ pub async fn set_worktree_hooks_trust(
     project_path: String,
     script_hash: Option<String>,
 ) -> CmdResult<kvistcode_core::worktree_hooks::ResolvedWorktreeHooks> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        core.set_worktree_hooks_trust(&project_path, script_hash)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(err)
+    shared::streaming::set_worktree_hooks_trust(&core, project_path, script_hash)
+        .await
+        .map_err(err)
 }
 
 /// Approves repo-defined worktree hooks for an agent waiting on trust and starts setup.
@@ -1919,7 +1917,7 @@ pub async fn approve_worktree_hooks(
     agent_id: String,
     trust_always: bool,
 ) -> CmdResult<Agent> {
-    core.approve_worktree_hooks(&agent_id, trust_always)
+    shared::streaming::approve_worktree_hooks(&core, &agent_id, trust_always)
         .await
         .map_err(err)
 }
@@ -1927,13 +1925,17 @@ pub async fn approve_worktree_hooks(
 /// Retries a failed worktree setup for an agent.
 #[tauri::command]
 pub async fn retry_worktree_setup(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
-    core.retry_worktree_setup(&agent_id).await.map_err(err)
+    shared::streaming::retry_worktree_setup(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Skips worktree setup commands for an agent and proceeds with starting it.
 #[tauri::command]
 pub async fn skip_worktree_hooks(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
-    core.skip_worktree_hooks(&agent_id).await.map_err(err)
+    shared::streaming::skip_worktree_hooks(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Detects installed code editors (VS Code, Cursor, Zed, JetBrains, Neovim, Helix, …).
@@ -2008,13 +2010,9 @@ pub async fn save_workspace_file(
     content: String,
     expected_stamp: Option<String>,
 ) -> CmdResult<kvistcode_core::files::WorkspaceFileSave> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        core.save_workspace_file(&agent_id, &path, &content, expected_stamp.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(err)
+    shared::streaming::save_workspace_file(&core, agent_id, path, content, expected_stamp)
+        .await
+        .map_err(err)
 }
 
 /// Sets or clears a per-agent automatic cross-provider review override.
