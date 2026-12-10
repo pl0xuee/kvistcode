@@ -1127,6 +1127,8 @@ mod tests {
             }
         });
         let (s, phone) = server().await;
+        // CI has no Codex CLI to hand the key to; the keychain copy is what the assistant reads.
+        kvistcode_core::accounts::skip_codex_login_for_tests();
         let account = s
             .core
             .create_account(CreateAccountRequest {
@@ -1234,6 +1236,8 @@ mod tests {
         });
 
         let (s, phone) = server().await;
+        // CI has no Codex CLI to hand the key to; the keychain copy is what the assistant reads.
+        kvistcode_core::accounts::skip_codex_login_for_tests();
         let account = s
             .core
             .create_account(CreateAccountRequest {

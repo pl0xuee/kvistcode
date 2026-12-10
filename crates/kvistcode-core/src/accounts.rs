@@ -187,8 +187,20 @@ pub fn login_command(provider: Provider, data_dir: &Path) -> Option<(String, Vec
 /// How long `codex login --with-api-key` may take before it's killed.
 const CODEX_LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+static SKIP_CODEX_LOGIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Keeps Codex API-key accounts' keys in the keychain only, without `codex login` (CI has no
+/// Codex CLI). For tests in other crates; never call it in the app.
+#[doc(hidden)]
+pub fn skip_codex_login_for_tests() {
+    SKIP_CODEX_LOGIN.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Codex stores API keys in CODEX_HOME rather than reading them from the environment.
 pub async fn codex_store_api_key(account: &Account, key: &str) -> anyhow::Result<()> {
+    if SKIP_CODEX_LOGIN.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
     let cli = providers::find_cli(Provider::Codex).context("Codex CLI is not installed")?;
     // Only CODEX_HOME: the key itself goes over stdin, never through the environment.
     let env: Vec<(String, String)> = account_env(account)
