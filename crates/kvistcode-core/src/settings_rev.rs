@@ -1,8 +1,13 @@
 //! Settings revisions: every write bumps a number (per process, not saved), and the last
 //! few copies are kept so a whole copy edited in the window from an older revision can be
 //! merged with what changed since, instead of overwriting it.
+//!
+//! A process counts on from the time it started (milliseconds), so a browser tab left open
+//! across a restart of kvistcode-server sees the new run's revisions as newer than the ones
+//! it has, and a copy it edited before the restart can be told apart from this run's.
 
 use std::collections::VecDeque;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
@@ -13,13 +18,23 @@ const KEPT: usize = 16;
 
 pub(crate) struct History {
     revision: u64,
+    /// This run's first revision: a base below it (or above `revision`) is from another run.
+    first: u64,
     recent: VecDeque<(u64, Value)>,
 }
 
 impl History {
     pub(crate) fn new(settings: &Settings) -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        Self::starting_at(settings, now)
+    }
+
+    fn starting_at(settings: &Settings, start: u64) -> Self {
         let mut h = History {
-            revision: 0,
+            revision: start,
+            first: start + 1,
             recent: VecDeque::with_capacity(KEPT),
         };
         h.record(settings);
@@ -54,13 +69,22 @@ impl History {
     /// what `edited` changed since `base` wins, everything else stays as `current` has it.
     /// With no base, or one too old to still be kept, `current` stands in for it, so every
     /// value `edited` holds wins (the plain overwrite of before revisions). Objects are
-    /// merged key by key; lists and other values are taken whole.
+    /// merged key by key; lists and other values are taken whole. A base from another run
+    /// (a tab left open while the server restarted) is refused: that copy may lack changes
+    /// made since, and saving it would undo them.
     pub(crate) fn merge(
         &self,
         current: &Settings,
         edited: &Settings,
         base: Option<u64>,
     ) -> anyhow::Result<Settings> {
+        if let Some(b) = base.filter(|b| *b != 0) {
+            if b < self.first || b > self.revision {
+                anyhow::bail!(
+                    "The settings changed since this copy was loaded (the server restarted). Reload and try again."
+                );
+            }
+        }
         if base == Some(self.revision) {
             return Ok(edited.clone());
         }
@@ -172,6 +196,7 @@ mod tests {
     fn without_its_base_the_edit_wins() {
         let s = Settings::default();
         let mut h = History::new(&s);
+        let first = h.revision();
         let mut current = s.clone();
         current.response_style = ResponseStyle::Detailed;
         for _ in 0..KEPT {
@@ -179,11 +204,33 @@ mod tests {
         }
         let mut edited = s.clone();
         edited.daily_budget_usd = Some(5.0);
-        // Revision 1 is gone, and no base at all is treated the same.
-        for base in [Some(1), None] {
+        // The first revision is gone, and no base at all is treated the same.
+        for base in [Some(first), None] {
             let merged = h.merge(&current, &edited, base).unwrap();
             assert_eq!(merged.response_style, s.response_style);
             assert_eq!(merged.daily_budget_usd, Some(5.0));
         }
+    }
+
+    #[test]
+    fn a_restarted_run_counts_on_and_refuses_the_old_runs_bases() {
+        let s = Settings::default();
+        // A run counts on from its start time, so the next run's numbers are higher.
+        assert!(History::new(&s).revision() > 1_600_000_000_000);
+        let mut old = History::starting_at(&s, 1_000);
+        for _ in 0..3 {
+            old.record(&s);
+        }
+        let stale = old.revision();
+        let new = History::starting_at(&s, 5_000);
+        assert!(new.revision() > stale);
+        let mut current = s.clone();
+        current.response_style = ResponseStyle::Detailed;
+        // A copy edited before the restart can't undo what changed since.
+        assert!(new.merge(&current, &s, Some(stale)).is_err());
+        assert!(new.merge(&current, &s, Some(new.revision() + 1)).is_err());
+        // This run's own revisions, and no base (0 is none), still save.
+        assert!(new.merge(&current, &s, Some(new.revision())).is_ok());
+        assert!(new.merge(&current, &s, Some(0)).is_ok());
     }
 }

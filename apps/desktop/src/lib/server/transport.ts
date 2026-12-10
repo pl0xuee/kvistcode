@@ -240,7 +240,7 @@ export function reconnectNow() {
   wake?.();
 }
 
-/** Resolves after `ms`, or sooner on `reconnectNow`; while the tab is hidden it waits until it is shown. */
+/** Resolves after `ms`, or sooner on `reconnectNow`, the network coming back or the tab being shown. */
 function pause(ms: number, onTimer: (t: ReturnType<typeof setTimeout>) => void): Promise<void> {
   return new Promise<void>((resolve) => {
     let done = false;
@@ -257,19 +257,27 @@ function pause(ms: number, onTimer: (t: ReturnType<typeof setTimeout>) => void):
     };
     wake = finish;
     if (typeof window !== "undefined") window.addEventListener("online", finish);
-    onTimer(
-      setTimeout(() => {
-        // No reconnect attempts while nobody looks: it resumes when the tab is shown again.
-        if (typeof document !== "undefined" && document.hidden) document.addEventListener("visibilitychange", onVisible);
-        else finish();
-      }, ms),
-    );
+    // A hidden tab waits longer between attempts; shown again, it tries at once.
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+    onTimer(setTimeout(finish, ms));
   });
 }
 
 /** No bytes for this long (the server sends a heartbeat every 20 s): the stream is dead, reconnect. */
 const STALL_MS = 45_000;
 const MAX_BACKOFF_MS = 15_000;
+/**
+ * A hidden tab keeps reconnecting (its sounds and notifications come over the stream), but backs off
+ * further: a server that stays down costs one attempt every two minutes, not a poll.
+ */
+const MAX_HIDDEN_BACKOFF_MS = 120_000;
+
+/** How long to wait before reconnect attempt `failures` (1 for the first). */
+export function reconnectDelay(failures: number, hidden: boolean, restarting: boolean): number {
+  if (hidden) return Math.min(MAX_HIDDEN_BACKOFF_MS, 1000 * 2 ** Math.min(failures, 7));
+  if (restarting) return 1000;
+  return Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures, 5));
+}
 
 const resyncListeners = new Set<() => void>();
 
@@ -396,9 +404,8 @@ export function serverEvents(deliver: (event: unknown) => void): () => void {
       if (stopped) return;
       failures++;
       if (connection !== "restarting") setConnection("offline");
-      const wait =
-        connection === "restarting" ? 1000 : Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures, 5));
-      await pause(wait, (t) => (retry = t));
+      const hidden = typeof document !== "undefined" && document.hidden;
+      await pause(reconnectDelay(failures, hidden, connection === "restarting"), (t) => (retry = t));
     }
   };
   void run();

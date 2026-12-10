@@ -312,6 +312,11 @@ export const useApp = create<AppStore>((set, get) => ({
   connectionLost: null,
 
   boot: async () => {
+    // A boot again (a resync after the event stream dropped) replaces what this page had: what
+    // it held before asking and the snapshot lacks was deleted meanwhile, its event missed.
+    const agentsBefore = new Set(Object.keys(get().agents));
+    const accountsBefore = new Set(get().accounts.map((a) => a.id));
+    const revBefore = Math.max(settingsRev, newerSettings?.revision ?? 0);
     try {
       const s = await api.getState();
       // Events may have arrived while getState was in flight: keep whichever copy is newer.
@@ -323,7 +328,12 @@ export const useApp = create<AppStore>((set, get) => ({
         agents[a.id] = cur && cur.updatedAt > a.updatedAt ? cur : a;
       }
       // Agents created while getState was in flight aren't in the snapshot: keep them.
-      for (const [id, a] of Object.entries(live)) if (!(id in agents) && !removed.has(id)) agents[id] = a;
+      const gone: string[] = [];
+      for (const [id, a] of Object.entries(live)) {
+        if (id in agents || removed.has(id)) continue;
+        if (agentsBefore.has(id)) gone.push(id);
+        else agents[id] = a;
+      }
       // Events may have arrived while getState was in flight: keep whichever copy is newer.
       const liveAccounts = new Map(get().accounts.map((a) => [a.id, a]));
       const accounts: Account[] = [];
@@ -343,7 +353,15 @@ export const useApp = create<AppStore>((set, get) => ({
         }
       }
       for (const [id, a] of liveAccounts) {
-        if (!seenAccounts.has(id) && a.provider !== "custom" && !removedAccounts.has(id)) accounts.push(a);
+        if (seenAccounts.has(id) || a.provider === "custom" || removedAccounts.has(id)) continue;
+        if (accountsBefore.has(id)) removedAccounts.add(id);
+        else accounts.push(a);
+      }
+      // Revisions only go up while the backend runs: a snapshot below what this page already had
+      // comes from a backend that started over (a crash, a restart), so the old numbers mean nothing.
+      if (s.settingsRevision < revBefore) {
+        settingsRev = 0;
+        newerSettings = null;
       }
       set({
         booted: true,
@@ -358,6 +376,8 @@ export const useApp = create<AppStore>((set, get) => ({
         // A settings_changed that arrived while getState was in flight may be newer.
         settings: heardSettings(s.settings, s.settingsRevision) ?? get().settings ?? s.settings,
       });
+      // Deleted while the page wasn't listening: forget them the way their agent_removed would.
+      if (gone.length) get().applyEvents(gone.map((agentId) => ({ type: "agent_removed", agentId })));
       // Divider positions saved for agents that were deleted in an earlier session.
       if (s.agents.length > 0) pruneTileWeights((id) => id in agents);
       // Agents with pending approvals are always loaded so Needs you can list them.

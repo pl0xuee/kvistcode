@@ -1,3 +1,4 @@
+import { isServerHost } from "@/lib/host";
 import type { ToolkitTab } from "@/lib/toolkit";
 import type { SettingsSection } from "@/store/ui";
 
@@ -112,11 +113,18 @@ export interface SettingsEntry {
   /** The Projects tab it is on. */
   tab?: ToolkitTab;
   keywords?: string[];
+  /** Only the desktop app shows it (in a browser tab the browser does this). */
+  desktopOnly?: boolean;
 }
 
 export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   { label: "Theme", page: "appearance", keywords: ["appearance", "dark", "light", "colors", "match system"] },
-  { label: "Interface scale", page: "appearance", keywords: ["zoom", "size", "bigger", "smaller", "text"] },
+  {
+    label: "Interface scale",
+    page: "appearance",
+    keywords: ["zoom", "size", "bigger", "smaller", "text"],
+    desktopOnly: true,
+  },
   { label: "Close to tray", page: "appearance", anchor: "window", keywords: ["window", "tray", "background"] },
   { label: "Launch at login", page: "appearance", anchor: "window", keywords: ["startup", "autostart", "boot"] },
   { label: "Updates", page: "appearance", anchor: "updates", keywords: ["version", "check for updates", "install"] },
@@ -225,12 +233,13 @@ const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * Entries matching a search: every word typed must start a word in the entry's name, page or
  * keywords. Matches in the name come first.
  */
-export function searchSettings(query: string, limit = 8): SettingsEntry[] {
+export function searchSettings(query: string, limit = 8, server = isServerHost()): SettingsEntry[] {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
   const res = terms.map((t) => new RegExp(`(^|[^a-z0-9])${escapeRe(t)}`));
   const scored: { e: SettingsEntry; score: number }[] = [];
   SETTINGS_INDEX.forEach((e, i) => {
+    if (server && e.desktopOnly) return;
     const label = e.label.toLowerCase();
     const text = [label, PAGE_LABEL[e.page].toLowerCase(), ...(e.keywords ?? [])].join(" · ");
     if (!res.every((r) => r.test(text))) return;
