@@ -11,12 +11,14 @@ import {
   toggleDictation,
   useDictation,
 } from "@/lib/dictation";
+import { capability } from "@/lib/capabilities";
 import { formatBytes } from "@/lib/format";
 import type { VoiceModel } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./ui/dialog";
 import { Tooltip } from "./ui/tooltip";
+import { Unavailable } from "./ui/Unavailable";
 
 const BAR_GAIN = [0.55, 0.9, 1, 0.75, 0.5];
 
@@ -53,8 +55,26 @@ export function DictateButton({
   const phase = useDictation((s) => s.phase);
   const mine = useDictation((s) => s.owner === id);
   const active = mine && phase !== "idle";
-  // Only the recording button needs the 20 Hz level/clock; idle buttons skip those re-renders.
+  const voice = capability("voice");
+  if (!voice.available) {
+    return (
+      <Unavailable reason={voice.reason}>
+        <span
+          aria-hidden
+          className={cn(
+            "inline-flex items-center gap-1 text-meta text-muted",
+            round ? "h-6 w-6 shrink-0 justify-center rounded-md" : "h-6 rounded-md px-1.5",
+            className,
+          )}
+        >
+          <Mic className="h-3.5 w-3.5" />
+          {!iconOnly && !round && <span>Dictate</span>}
+        </span>
+      </Unavailable>
+    );
+  }
   if (!dictationAvailable()) return null;
+  // Only the recording button needs the 20 Hz level/clock; idle buttons skip those re-renders.
   return (
     <span ref={anchor} className="contents">
       {active ? (

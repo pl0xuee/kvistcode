@@ -1,5 +1,6 @@
 import { AudioLines } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
+import { DesktopOnly } from "@/components/ui/Unavailable";
 import { isLive } from "@/lib/voiceAssistant";
 import { cn, isMac, modKey } from "@/lib/utils";
 import { useUi } from "@/store/ui";
@@ -33,6 +34,14 @@ function useTalk() {
  * talking to Kvistcode is a main way to use it. `compact` drops the words on narrow windows.
  */
 export function VoiceAssistantButton({ compact = false }: { compact?: boolean }) {
+  return (
+    <DesktopOnly capability="voice" side="bottom">
+      <VoiceAssistantPill compact={compact} />
+    </DesktopOnly>
+  );
+}
+
+function VoiceAssistantPill({ compact }: { compact: boolean }) {
   const { live, paused, label, status, press, ready } = useTalk();
   const text = live ? (compact ? null : status) : compact ? "Talk" : label;
   // While the wake phrase is being listened for, say so: the microphone is open.
@@ -90,6 +99,14 @@ export function VoiceAssistantButton({ compact = false }: { compact?: boolean })
 
 /** A big "Talk to Kvistcode" call to action for the home screen. */
 export function TalkHero() {
+  return (
+    <DesktopOnly capability="voice" className="flex min-w-0 flex-1">
+      <TalkHeroButton />
+    </DesktopOnly>
+  );
+}
+
+function TalkHeroButton() {
   const { live, paused, label, status, press, ready } = useTalk();
   return (
     <button

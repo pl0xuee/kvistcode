@@ -76,6 +76,9 @@ import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { checkForUpdates, copyDiagnostics, saveDiagnosticsFile } from "@/lib/actions";
+import { capability } from "@/lib/capabilities";
+import { isServerHost, openPhoneView } from "@/lib/host";
+import { DesktopOnly } from "@/components/ui/Unavailable";
 import { useGuardedInstall } from "@/components/settings/useGuardedInstall";
 import { ShortcutsEditor } from "@/components/settings/ShortcutsEditor";
 import { HotkeyRecorder } from "@/components/settings/HotkeyRecorder";
@@ -1263,6 +1266,7 @@ function NewAgents({ settings }: { settings: Settings }) {
 
 function PreferredEditorRow({ settings }: { settings: Settings }) {
   const { editors, loaded } = useEditors();
+  const editor = capability("openInEditor");
   const value = settings.preferredEditor ?? "__auto__";
   const options = [
     {
@@ -1275,22 +1279,26 @@ function PreferredEditorRow({ settings }: { settings: Settings }) {
     <SettingRow
       title="Preferred code editor"
       description={
-        !loaded
-          ? "Checking installed code editors…"
-          : editors.length === 0
-            ? "No supported code editor found on PATH (VS Code, Cursor, Zed, JetBrains, Neovim, Helix)."
-            : "Used by Open in editor and file:line links in timelines and diffs."
+        !editor.available
+          ? editor.reason
+          : !loaded
+            ? "Checking installed code editors…"
+            : editors.length === 0
+              ? "No supported code editor found on PATH (VS Code, Cursor, Zed, JetBrains, Neovim, Helix)."
+              : "Used by Open in editor and file:line links in timelines and diffs."
       }
       htmlFor="b-editor"
     >
-      <Select
-        id="b-editor"
-        aria-label="Preferred code editor"
-        value={options.some((o) => o.value === value) ? value : "__auto__"}
-        disabled={editors.length === 0}
-        onValueChange={(v) => void rememberPreferredEditor(v === "__auto__" ? null : v)}
-        options={options}
-      />
+      <DesktopOnly capability="openInEditor">
+        <Select
+          id="b-editor"
+          aria-label="Preferred code editor"
+          value={options.some((o) => o.value === value) ? value : "__auto__"}
+          disabled={editors.length === 0}
+          onValueChange={(v) => void rememberPreferredEditor(v === "__auto__" ? null : v)}
+          options={options}
+        />
+      </DesktopOnly>
     </SettingRow>
   );
 }
@@ -1405,12 +1413,13 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
   };
 
   const pct = progress?.total ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : null;
+  const updater = capability("updater");
 
   return (
     <>
       {guardedInstall.dialog}
       <SettingGroup title="Updates">
-        {update && (
+        {update && updater.available && (
           <div className="flex items-center gap-3 bg-accent/[0.06] px-4 py-3.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
               <Sparkles className="h-4 w-4" />
@@ -1457,22 +1466,32 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
         )}
         <SettingRow
           title={`Version ${version || "dev"}`}
-          description={update ? "A newer version is ready." : "Updates are signed and installed in place."}
+          description={
+            !updater.available
+              ? updater.reason
+              : update
+                ? "A newer version is ready."
+                : "Updates are signed and installed in place."
+          }
         >
-          <Button size="sm" variant="secondary" onClick={check} disabled={checking}>
-            <RefreshCw className={cn(checking && "animate-spin")} /> Check for updates
-          </Button>
+          <DesktopOnly capability="updater">
+            <Button size="sm" variant="secondary" onClick={check} disabled={checking}>
+              <RefreshCw className={cn(checking && "animate-spin")} /> Check for updates
+            </Button>
+          </DesktopOnly>
         </SettingRow>
         <SettingRow
           title="Automatically check for updates"
           description="Checks on launch and every few hours."
           htmlFor="auto-upd"
         >
-          <Switch
-            id="auto-upd"
-            checked={settings.autoCheckUpdates}
-            onCheckedChange={(v) => void save({ autoCheckUpdates: v })}
-          />
+          <DesktopOnly capability="updater">
+            <Switch
+              id="auto-upd"
+              checked={settings.autoCheckUpdates}
+              onCheckedChange={(v) => void save({ autoCheckUpdates: v })}
+            />
+          </DesktopOnly>
         </SettingRow>
       </SettingGroup>
     </>
@@ -1525,6 +1544,11 @@ function About() {
               Other ways to support <ExternalLink />
             </a>
           </Button>
+          {isServerHost() && (
+            <Button size="sm" variant="ghost" onClick={openPhoneView}>
+              <Smartphone /> Phone view
+            </Button>
+          )}
         </div>
       </div>
 

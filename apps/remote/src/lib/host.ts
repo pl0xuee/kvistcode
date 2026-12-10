@@ -7,6 +7,9 @@
 
 const KEY = "armada.headless";
 
+/** Which web app `/` opens on the headless server: "desktop" or "phone" (unset: by screen width). */
+export const WEB_UI_KEY = "kvistcode.webUi";
+
 function read(): boolean {
   try {
     return localStorage.getItem(KEY) === "1";

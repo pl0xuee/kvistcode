@@ -5,6 +5,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { api, isTauri, onVoiceLevel, onVoiceLimit } from "./api";
+import { capability } from "./capabilities";
 import { matchesShortcut } from "./shortcuts";
 import { errorMessage } from "./utils";
 
@@ -157,6 +158,11 @@ export function registerDictationTarget(target: DictationTarget): () => void {
 }
 
 export async function toggleDictation(targetId?: string): Promise<void> {
+  const voice = capability("voice");
+  if (!voice.available) {
+    toast.info(voice.reason);
+    return;
+  }
   const s = useDictation.getState();
   if (s.phase === "recording") return stopDictation();
   if (s.phase !== "idle") return;

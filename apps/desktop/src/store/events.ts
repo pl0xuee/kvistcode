@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 import { api, onKvistcodeEvent } from "@/lib/api";
+import { host } from "@/lib/host";
+import { onServerResync } from "@/lib/server/transport";
 import { tileNeighbour } from "@/lib/helpers";
 import { publishScheduleEvent } from "@/lib/scheduleEvents";
 import { TURN_ONLY_PREFIX } from "@/lib/background";
@@ -127,6 +129,23 @@ export function connectEvents(): () => void {
   };
   document.addEventListener("visibilitychange", onVisible);
 
+  // Served by kvistcode-server, events can be missed (a lagging or reconnected stream): fetch the
+  // state and the open timelines again. Never fires in the app or the mock.
+  const offResync =
+    host !== "server"
+      ? () => {}
+      : onServerResync(() => {
+          if (disposed) return;
+          flush();
+          void useApp
+            .getState()
+            .boot()
+            .then(() => {
+              const app = useApp.getState();
+              for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
+            });
+        });
+
   void onKvistcodeEvent((e) => {
     // Terminal output is latency-sensitive and doesn't touch the store.
     if (e.type === "terminal_output" || e.type === "terminal_exit") {
@@ -159,6 +178,7 @@ export function connectEvents(): () => void {
     document.removeEventListener("visibilitychange", onVisible);
     if (raf) cancelAnimationFrame(raf);
     if (fallback) clearTimeout(fallback);
+    offResync();
     unlisten?.();
   };
 }

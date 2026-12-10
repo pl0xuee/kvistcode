@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from "react";
 import { attempt } from "@/lib/actions";
 import { useGuardedInstall } from "./settings/useGuardedInstall";
 import { api } from "@/lib/api";
+import { capability } from "@/lib/capabilities";
 import { useApp } from "@/store/app";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./ui/dialog";
@@ -19,7 +20,7 @@ export function UpdatePill() {
   const [open, setOpen] = useState(false);
   const guarded = useGuardedInstall();
 
-  if (!update || (dismissed && !progress)) return null;
+  if (!update || (dismissed && !progress) || !capability("updater").available) return null;
 
   const installing = progress !== null;
   const ratio = progress?.total ? Math.min(1, progress.downloaded / progress.total) : null;

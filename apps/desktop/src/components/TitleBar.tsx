@@ -7,6 +7,7 @@ import { goBack, goForward, placeLabel, useNav } from "@/store/navHistory";
 import { useUi, type View } from "@/store/ui";
 import { modKey } from "@/lib/utils";
 import { windowAction } from "@/lib/window";
+import { capability } from "@/lib/capabilities";
 import { AccountAvatar } from "./AccountAvatar";
 import { AppMark } from "./AppMark";
 import { Button } from "./ui/button";
@@ -44,6 +45,9 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
   const view = useUi((s) => s.view);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
   const mac = platform === "macos";
+  // In a browser (served by kvistcode-server) the page has no window of its own to drag or close.
+  const windowed = capability("windowControls").available;
+  const drag = windowed ? { "data-tauri-drag-region": true } : {};
   const compact = useMediaQuery(COMPACT_TITLEBAR_QUERY);
   const narrow = useMediaQuery(NARROW_TITLEBAR_QUERY);
   const supportLabel = useMediaQuery(SUPPORT_LABEL_QUERY);
@@ -54,42 +58,39 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
   return (
     <>
       <header
-        data-tauri-drag-region
+        {...drag}
         className={cn(
           "m-flat texture relative z-30 grid h-10 shrink-0 items-center border-b border-line bg-panel edge",
           compact
             ? "grid-cols-[1fr_auto_1fr]"
             : "grid-cols-[1fr_minmax(0,380px)_1fr] max-[999px]:grid-cols-[auto_minmax(0,1fr)_auto]",
         )}
-        style={{ paddingLeft: mac ? 78 : 12 }}
+        style={{ paddingLeft: mac && windowed ? 78 : 12 }}
       >
         {/* Three columns, so the search box sits at the same x on every view whatever the sides hold. */}
-        <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
+        <div {...drag} className="flex min-w-0 items-center gap-2">
           <AppMark size={18} />
-          <span data-tauri-drag-region className="text-body font-semibold tracking-[-0.01em] text-fg">
+          <span {...drag} className="text-body font-semibold tracking-[-0.01em] text-fg">
             Kvistcode
           </span>
           {!minimal && (
             <>
-              <span
-                data-tauri-drag-region
-                className={cn("text-line-strong max-[1199px]:hidden", crowded && "max-[1319px]:hidden")}
-              >
+              <span {...drag} className={cn("text-line-strong max-[1199px]:hidden", crowded && "max-[1319px]:hidden")}>
                 /
               </span>
               <span
-                data-tauri-drag-region
+                {...drag}
                 className={cn("truncate text-small text-muted max-[1199px]:hidden", crowded && "max-[1319px]:hidden")}
               >
                 {VIEW_LABEL[view]}
               </span>
-              <span data-tauri-drag-region className="min-w-2 flex-1" />
+              <span {...drag} className="min-w-2 flex-1" />
               <NavButtons />
             </>
           )}
         </div>
 
-        <div data-tauri-drag-region className="@container flex min-w-0 justify-center px-4">
+        <div {...drag} className="@container flex min-w-0 justify-center px-4">
           {!minimal && compact ? (
             <Tooltip content="Search and commands" shortcut={[modKey, "K"]} side="bottom">
               <button
@@ -121,13 +122,13 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
           )}
         </div>
 
-        <div data-tauri-drag-region className="flex h-full items-center justify-end gap-3">
+        <div {...drag} className="flex h-full items-center justify-end gap-3">
           {!minimal && <VoiceAssistantButton compact={narrow} />}
           {!minimal && <SubagentsIndicator compact={narrow} />}
           {!minimal && <UpdatePill />}
           {!minimal && <SupportMenu compact={!supportLabel || crowded} />}
           {!minimal && accounts.length > 0 && <AccountsPopover accounts={accounts} stacked={compact} />}
-          {!mac && <WindowControls />}
+          {!mac && windowed && <WindowControls />}
         </div>
       </header>
       {connectionLost !== null && <ConnectionLostBanner error={connectionLost} />}

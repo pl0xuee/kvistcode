@@ -4,9 +4,13 @@
 // Outside Tauri (plain `npm run dev` in a browser) every call is routed to an
 // in-memory mock backend (./mock.ts) so the UI can be developed and reviewed
 // without the Rust side. The mock is code-split and never loaded inside Tauri.
+// Served by kvistcode-server (`npm run build:web`), the same calls go over HTTP
+// (./server/transport.ts); see ./host.ts.
 
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
+import { host } from "./host";
+import { NOT_AVAILABLE, serverEvents, serverInvoke } from "./server/transport";
 import type {
   ExternalSession,
   ImportExternalRequest,
@@ -114,6 +118,16 @@ export interface ListItemsOptions {
 const MOCK_ENABLED = import.meta.env.DEV || import.meta.env.VITE_KVISTCODE_MOCK === "1";
 
 export const isTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** One backend call: Tauri IPC in the app, HTTP when served by kvistcode-server. Both reject with a message string. */
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return host === "server" ? serverInvoke<T>(command, args) : tauriInvoke<T>(command, args);
+}
+
+/** Tauri window events; nothing arrives when served by kvistcode-server (voice and hotkeys are desktop-only). */
+function listen<T>(event: string, cb: EventCallback<T>): Promise<UnlistenFn> {
+  return host === "server" ? Promise.resolve(() => {}) : tauriListen<T>(event, cb);
+}
 
 const tauriApi = {
   // state
@@ -394,6 +408,8 @@ const tauriApi = {
   probeLocalAccount: (accountId: string) => invoke<LocalProbe>("probe_local_account", { accountId }),
   /** Downloads a model into Ollama; resolves when done, rejects on failure or cancel. */
   pullLocalModel: (baseUrl: string, model: string, pullId: string, onProgress: (p: PullProgress) => void) => {
+    // A Channel is Tauri IPC: it can't be built outside the app.
+    if (host === "server") return Promise.reject<void>(NOT_AVAILABLE);
     const channel = new Channel<PullProgress>();
     channel.onmessage = onProgress;
     return invoke<void>("pull_local_model", { baseUrl, model, pullId, onProgress: channel });
@@ -651,7 +667,7 @@ export interface PortFamilies {
   v6: boolean;
 }
 
-export const api: KvistcodeApi = isTauri() ? tauriApi : createMockProxy();
+export const api: KvistcodeApi = host === "mock" ? createMockProxy() : tauriApi;
 
 export function onKvistcodeEvent(cb: (e: KvistcodeEvent) => void): Promise<UnlistenFn> {
   // The core batches events: a payload is an array per dispatcher cycle (a single object is accepted too).
@@ -659,8 +675,15 @@ export function onKvistcodeEvent(cb: (e: KvistcodeEvent) => void): Promise<Unlis
     if (Array.isArray(payload)) for (const e of payload) cb(e);
     else cb(payload);
   };
-  if (!isTauri()) return loadMock().then((m) => m.subscribeMock(deliver));
-  return listen<KvistcodeEvent | KvistcodeEvent[]>(EVENT_CHANNEL, (e) => deliver(e.payload));
+  if (host === "server") {
+    try {
+      return Promise.resolve(serverEvents((e) => deliver(e as KvistcodeEvent)));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+  if (host === "mock") return loadMock().then((m) => m.subscribeMock(deliver));
+  return tauriListen<KvistcodeEvent | KvistcodeEvent[]>(EVENT_CHANNEL, (e) => deliver(e.payload));
 }
 
 /** Voice events: microphone level while recording, model download progress, the length limit. */

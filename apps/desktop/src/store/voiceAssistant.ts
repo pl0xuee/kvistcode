@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { api, onVaEvent } from "@/lib/api";
+import { capability } from "@/lib/capabilities";
 import { beginVa, initialVa, isLive, reduceVa, type VaEvent, type VaState } from "@/lib/voiceAssistant";
 import { errorMessage } from "@/lib/utils";
 import { useApp } from "./app";
@@ -216,6 +217,11 @@ export async function stopVoiceAssistant(): Promise<void> {
 /** Title-bar / composer / shortcut toggle: unmutes a paused session, stops one that is
  * active, starts one otherwise. */
 export function toggleVoiceAssistant(): void {
+  const voice = capability("voice");
+  if (!voice.available) {
+    toast.info(voice.reason);
+    return;
+  }
   if (useVa.getState().phase === "paused") {
     setVaMuted(false);
     return;

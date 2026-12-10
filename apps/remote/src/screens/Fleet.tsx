@@ -26,7 +26,7 @@ import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
 import { ServerUpdateRow } from "@/components/ServerUpdateRow";
 import { EmptyState, ErrorState } from "./States";
-import { hw, isHeadless } from "@/lib/host";
+import { hw, isHeadless, WEB_UI_KEY } from "@/lib/host";
 
 /** Fleet scroll position, restored when coming back from an agent. */
 let savedScroll = 0;
@@ -556,6 +556,13 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         </Row>
         <Row label="Access">{session?.scope === "owner" ? "Full control" : "Read-only"}</Row>
         {session?.version && !(isHeadless() && session.scope === "owner") && <Row label="Kvistcode version">{session.version}</Row>}
+        {isHeadless() && session?.scope === "owner" && (
+          <Row label="Layout">
+            <Button size="sm" variant="secondary" onClick={openDesktopView}>
+              Desktop view
+            </Button>
+          </Row>
+        )}
       </dl>
       {isHeadless() && session?.scope === "owner" && (
         <div className="border-t border-line/70">
@@ -591,6 +598,12 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       )}
     </Sheet>
   );
+}
+
+/** The headless server also serves the desktop app's own layout (at /desktop/); remembered for `/`. */
+function openDesktopView() {
+  storage.set(WEB_UI_KEY, "desktop");
+  location.assign("/desktop/");
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

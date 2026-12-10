@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
 import { Tooltip } from "@/components/ui/tooltip";
 import { isTauri } from "@/lib/api";
+import { host } from "@/lib/host";
 import { basename, errorMessage } from "@/lib/utils";
 
 const AUDIO_EXTENSIONS = ["wav", "ogg", "mp3", "flac"];
@@ -12,7 +13,10 @@ const AUDIO_EXTENSIONS = ["wav", "ogg", "mp3", "flac"];
 /** Native audio file picker; prompts for a path in the browser mock. */
 async function pickAudioFile(): Promise<string | null> {
   if (!isTauri()) {
-    const v = window.prompt("Sound file (browser mock)", "/home/sam/Music/chime.wav");
+    const v =
+      host === "server"
+        ? window.prompt("Sound file on the server (full path)", "")
+        : window.prompt("Sound file (browser mock)", "/home/sam/Music/chime.wav");
     return v?.trim() || null;
   }
   const { open } = await import("@tauri-apps/plugin-dialog");

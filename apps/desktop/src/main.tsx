@@ -4,6 +4,8 @@ import "./styles/globals.css";
 import { App } from "./App";
 import { Button } from "./components/ui/button";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
+import { ServerGate } from "./components/server/ServerGate";
+import { host } from "./lib/host";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -23,7 +25,14 @@ createRoot(document.getElementById("root")!).render(
         </div>
       )}
     >
-      <App />
+      {host === "server" ? (
+        // Served by kvistcode-server: pair this browser first.
+        <ServerGate>
+          <App />
+        </ServerGate>
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>
   </StrictMode>,
 );

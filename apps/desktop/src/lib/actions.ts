@@ -5,6 +5,7 @@ import { useCompanions } from "@/store/companions";
 import { useUi } from "@/store/ui";
 import { copyText } from "@/components/CopyButton";
 import { api } from "./api";
+import { capability } from "./capabilities";
 import { detailsText, splitDetails } from "./ghError";
 import { tileNeighbour } from "./helpers";
 import { followProjectMove } from "./launchDefaults";
@@ -310,6 +311,11 @@ export async function installMissing() {
 
 /** Manual update check. Shows the banner when an update exists, a toast otherwise. */
 export async function checkForUpdates(): Promise<void> {
+  const updater = capability("updater");
+  if (!updater.available) {
+    toast.info(updater.reason);
+    return;
+  }
   const id = toast.loading("Checking for updates…");
   try {
     const u = await api.checkForUpdate();
@@ -326,7 +332,7 @@ export async function checkForUpdates(): Promise<void> {
 
 export async function installUpdate(): Promise<void> {
   const u = useApp.getState().update;
-  if (!u) return;
+  if (!u || !capability("updater").available) return;
   if (!u.canInstall) {
     await attempt("Couldn't open the download page", () => api.openPath(u.url));
     return;
