@@ -38,8 +38,9 @@ ws.onmessage = (e) => {
     pending.get(m.id)(m);
     pending.delete(m.id);
   } else if (m.method === "Page.javascriptDialogOpening") {
-    console.log(`dialog: ${m.params.type} "${m.params.message}"`);
-    send("Page.handleJavaScriptDialog", { accept: true, promptText: project });
+    // Folders are chosen in the server's folder browser; a window prompt is a bug.
+    problems.push(`window ${m.params.type}: "${m.params.message}"`);
+    send("Page.handleJavaScriptDialog", { accept: false });
   } else if (m.method === "Runtime.exceptionThrown") {
     problems.push(`exception: ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
   } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
@@ -90,6 +91,22 @@ async function typeInto(selector, text) {
   await sleep(100);
 }
 const bodyHas = (text) => js(`document.body.innerText.includes(${JSON.stringify(text)})`);
+// The server's folder browser (components/server/FolderBrowser.tsx), opened by "Browse…".
+const BROWSER = "[...document.querySelectorAll('[role=dialog]')].find(d => d.innerText.includes('Choose a folder'))";
+async function chooseFolder(path, field) {
+  await waitFor("the server's folder browser", `!!${BROWSER}?.querySelector('nav[aria-label="Folder path"] [aria-current=location]')`);
+  // The last breadcrumb turns into a path field.
+  await js(`${BROWSER}.querySelector('nav[aria-label="Folder path"] [aria-current=location]').click()`);
+  await waitFor("the path field", `!!${BROWSER}?.querySelector('input[aria-label="Folder path"]')`);
+  await typeInto("input[aria-label='Folder path']", path);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await waitFor("the folder to open", `!${BROWSER}.querySelector('input[aria-label="Folder path"]')`);
+  await clickLabel("Use this folder");
+  await waitFor("the folder browser to close", `!${BROWSER}`);
+  await waitFor("the folder in the field", `document.querySelector(${JSON.stringify(field)}).value === ${JSON.stringify(path)}`);
+  check(await js(dialogOpen), "the folder browser closes on its own, the dialog behind it stays");
+}
 // Whether the schedule dialog's "Run without asking" option is disabled (undefined: not found).
 const skipAskingDisabled = `[...document.querySelectorAll('[role=dialog] [aria-label="Permission mode for runs"] [role=radio]')]
   .find(e => e.innerText.trim() === 'Run without asking')?.disabled`;
@@ -128,7 +145,10 @@ await waitFor("the server's page", `location.origin === ${JSON.stringify(origin)
 await js("localStorage.setItem('kvistcode.tour.v1', '1')");
 step(`open ${fullLink.replace(/#pair=.*/, "#pair=…")} (full access)`);
 await send("Page.navigate", { url: fullLink });
-await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+if (await bodyHas("Skip setup")) await clickLabel("Skip setup");
+await waitFor("the desktop UI","location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await bodyHas("Quick tour")) {
   await clickLabel("Skip tour");
   await waitFor("the tour to close", "!document.body.innerText.includes('Quick tour')");
@@ -168,8 +188,8 @@ await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 await typeInto("#sch-name", "Nightly dependency audit");
 await typeInto("#sch-project", "");
-await clickLabel("Browse…"); // pickFolder: a prompt on this host, answered with the project dir
-await waitFor("the folder", `document.querySelector('#sch-project').value === ${JSON.stringify(project)}`);
+await clickLabel("Browse…");
+await chooseFolder(project, "#sch-project");
 await typeInto("[role=dialog] textarea", "Check for outdated dependencies and list them.");
 const autoDisabled = await js(skipAskingDisabled);
 check(autoDisabled === false, "full access: \"Run without asking\" can be chosen");
@@ -188,7 +208,8 @@ await clickLabel("New trigger");
 await waitFor("the trigger dialog", dialogOpen);
 await typeInto("#trg-name", "Deploy hook");
 await js(`[...document.querySelectorAll('[role=dialog] [aria-label="Event source"] [role=radio]')].find(e => e.innerText.trim() === 'Webhook').click()`);
-await typeInto("#trg-project", project);
+await clickLabel("Browse…");
+await chooseFolder(project, "#trg-project");
 await typeInto("[role=dialog] textarea", "A deploy finished; check the logs.");
 await clickLabel("Create trigger");
 await waitFor("the trigger to be saved", `${dialogClosed} && document.body.innerText.includes('Deploy hook')`);

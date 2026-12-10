@@ -197,8 +197,11 @@ fn is_slice_of(diff: &str, patch: &str) -> bool {
             let end = section[1..]
                 .find("\ndiff --git ")
                 .map_or(section.len(), |e| e + 2);
-            // The header must be whole lines of it, the hunks pieces of the rest.
-            let body = &section[head.len()..end];
+            // The header must be whole lines of it, the hunks pieces of the rest. A header
+            // that runs on into the next file's section isn't one.
+            let Some(body) = section.get(head.len()..end) else {
+                return false;
+            };
             (body.is_empty() || body.starts_with('\n')) && hunks.iter().all(|h| within(body, h))
         })
 }
@@ -374,6 +377,22 @@ mod tests {
             &diff,
             "diff --git a/c b/c\nnew file mode 100644\n--- /dev/null\n+++ b/c\n@@ -0,0 +1 @@\n+x\n"
         ));
+    }
+
+    #[test]
+    fn a_header_running_into_the_next_file_is_refused_not_a_panic() {
+        // The first file has no hunks (a binary file), so a made-up patch can carry its
+        // whole section plus the next file's header as one "header".
+        let img = "diff --git a/img.png b/img.png\nnew file mode 100644\nindex 0000000..abc\n\
+                   Binary files /dev/null and b/img.png differ\n";
+        let b = "diff --git a/b.txt b/b.txt\nindex 1..2 100644\n--- a/b.txt\n+++ b/b.txt\n";
+        let h = "@@ -1 +1 @@\n-bee\n+BEE\n";
+        let diff = format!("{img}{b}{h}");
+        assert!(is_slice_of(&diff, img), "the binary file alone is fine");
+        assert!(is_slice_of(&diff, &format!("{b}{h}")));
+        assert!(!is_slice_of(&diff, &format!("{img}{b}")));
+        assert!(!is_slice_of(&diff, &format!("{img}{b}{h}")));
+        assert!(!is_slice_of(&diff, &format!("{img}diff --git a/b.txt")));
     }
 
     #[test]

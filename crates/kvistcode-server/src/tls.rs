@@ -12,7 +12,7 @@
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use kvistcode_remote::tls::{fingerprint, Certificate, CertificateSource};
+use kvistcode_remote::tls::{fingerprint, usable, Certificate, CertificateSource};
 use serde::{Deserialize, Serialize};
 
 const DAY: i64 = 24 * 60 * 60;
@@ -94,7 +94,8 @@ impl Store {
         Ok(made)
     }
 
-    /// The stored certificate, if its three files are there and agree with each other.
+    /// The stored certificate, if its three files are there and agree with each other: the
+    /// details name this certificate, and the key is its own (else HTTPS couldn't start).
     fn load(&self) -> Option<Made> {
         use rustls_pki_types::pem::PemObject;
         use rustls_pki_types::{CertificateDer, PrivatePkcs8KeyDer};
@@ -103,7 +104,8 @@ impl Store {
         let cert = CertificateDer::from_pem_file(self.dir.join("cert.pem")).ok()?;
         let key = PrivatePkcs8KeyDer::from_pem_file(self.dir.join("key.pem")).ok()?;
         let fingerprint = fingerprint(&cert);
-        (fingerprint == meta.fingerprint).then(|| Made {
+        let agree = fingerprint == meta.fingerprint && usable(&cert, key.secret_pkcs8_der());
+        agree.then(|| Made {
             cert_der: cert.to_vec(),
             key_der: key.secret_pkcs8_der().to_vec(),
             names: meta.names,
@@ -129,8 +131,9 @@ impl Store {
             fingerprint: made.fingerprint.clone(),
         })
         .map_err(|e| e.to_string())?;
-        // The key first: a crash in between leaves files that don't agree, and the next start
-        // makes a new certificate.
+        // The key first: a crash in between leaves files that don't agree (`load` checks the
+        // key against the certificate, and the certificate against the details), and the
+        // next start makes a new certificate.
         write_atomic(&self.dir.join("key.pem"), key.as_bytes(), true)
             .map_err(|e| fail("key", e))?;
         write_atomic(&self.dir.join("cert.pem"), cert.as_bytes(), false)
@@ -391,6 +394,29 @@ mod tests {
         // Garbage details.
         std::fs::write(dir.0.join("tls/cert.json"), "{").unwrap();
         assert!(store.load_or_make(lan(), *NOW).unwrap().fresh);
+    }
+
+    #[test]
+    fn a_key_that_isnt_the_certificates_own_is_replaced() {
+        let dir = Dir::new("key-mismatch");
+        let store = Store::with_host(&dir.0, Some("box"));
+        let first = store.load_or_make(lan(), *NOW).unwrap();
+        // A crash after the new key was saved but before its certificate: the old
+        // certificate and details still agree with each other, the key doesn't.
+        let other = make(&first.names, *NOW).unwrap();
+        std::fs::write(
+            dir.0.join("tls/key.pem"),
+            pem("PRIVATE KEY", &other.key_der),
+        )
+        .unwrap();
+        let fixed = store.load_or_make(lan(), *NOW).unwrap();
+        assert!(fixed.fresh, "the mismatched pair was reused");
+        assert!(usable(&fixed.cert_der, &fixed.key_der));
+        // And the server can start with what is on disk now.
+        let again = store.load_or_make(lan(), *NOW).unwrap();
+        assert!(!again.fresh);
+        assert_eq!(again.fingerprint, fixed.fingerprint);
+        assert!(store.certificate(lan()).is_ok());
     }
 
     #[test]

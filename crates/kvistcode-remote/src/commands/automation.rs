@@ -6,9 +6,8 @@ pub mod diagnostics;
 use std::sync::atomic::Ordering;
 
 use anyhow::{anyhow, bail, Result};
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path as UrlPath, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Path as UrlPath, State};
+use axum::http::StatusCode;
 use kvistcode_core::board::BoardCard;
 use kvistcode_core::external_sessions::{ExternalSession, ImportRequest};
 use kvistcode_core::triggers::{Trigger, TriggerSource};
@@ -182,50 +181,55 @@ fn hook_base(remote: &Remote) -> Option<String> {
         .running
         .lock()
         .as_ref()
-        .map(|r| (r.addr, r.settings.tailscale));
+        .map(|r| (r.addr, r.settings.tailscale, r.tls.is_some()));
     reachable_base(remote.headless.load(Ordering::SeqCst), running, || {
         remote.tailscale_url()
     })
 }
 
-/// [`hook_base`] for a server that runs at `running` (its address, and whether Tailscale is
-/// on): the Tailscale URL once ready, a non-loopback address, or nothing.
+/// [`hook_base`] for a server that runs at `running` (its address, whether Tailscale is on,
+/// and whether it speaks HTTPS): the Tailscale URL once ready, a non-loopback address, or
+/// nothing.
 fn reachable_base(
     headless: bool,
-    running: Option<(std::net::SocketAddr, bool)>,
+    running: Option<(std::net::SocketAddr, bool, bool)>,
     tailscale_url: impl FnOnce() -> Option<String>,
 ) -> Option<String> {
     if !headless {
         return None;
     }
-    let (addr, tailscale) = running?;
+    let (addr, tailscale, tls) = running?;
     if tailscale {
         return tailscale_url();
     }
-    (!addr.ip().is_loopback()).then(|| format!("http://{addr}"))
+    // With HTTPS on, the server refuses plain HTTP posts.
+    let scheme = if tls { "https" } else { "http" };
+    (!addr.ip().is_loopback()).then(|| format!("{scheme}://{addr}"))
 }
 
 /// `POST /hook/{token}` on the headless server's own port, so a webhook URL works at the
 /// address the server is reached at (LAN or Tailscale). The same checks as the listener (URL
 /// token, then signature or bearer secret, dedupe, daily cap), and only while the user has
 /// the webhook listener turned on. Never in the desktop app: its listener stays on 127.0.0.1.
+/// Outside the API guard: `crate::triggers::hook` reads the body itself, with a size cap and
+/// a short timeout, and only after the checks here (nothing is read for a 404).
 pub(crate) fn hook_route() -> axum::routing::MethodRouter<Ctx> {
-    axum::routing::post(server_hook).layer(DefaultBodyLimit::max(
-        kvistcode_core::triggers::MAX_BODY_BYTES,
-    ))
+    axum::routing::post(server_hook)
 }
 
 async fn server_hook(
     State(c): State<Ctx>,
     UrlPath(token): UrlPath<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    req: axum::extract::Request,
 ) -> (StatusCode, &'static str) {
-    let eng = engine(&c.remote.core());
-    if !c.remote.headless.load(Ordering::SeqCst) || !eng.store.webhook_config().0 {
+    if !c.remote.headless.load(Ordering::SeqCst) {
         return (StatusCode::NOT_FOUND, "not found");
     }
-    crate::triggers::hook(State(eng), UrlPath(token), headers, body).await
+    let eng = engine(&c.remote.core());
+    if !eng.store.webhook_config().0 {
+        return (StatusCode::NOT_FOUND, "not found");
+    }
+    crate::triggers::hook(State(eng), UrlPath(token), req).await
 }
 
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
@@ -879,20 +883,66 @@ mod tests {
         let local: std::net::SocketAddr = "127.0.0.1:47821".parse().unwrap();
         let ts = || Some("https://box.tail1234.ts.net".to_string());
         assert_eq!(
-            reachable_base(true, Some((lan, false)), ts).as_deref(),
+            reachable_base(true, Some((lan, false, false)), ts).as_deref(),
             Some("http://192.168.1.4:47821")
         );
         assert_eq!(
-            reachable_base(true, Some((local, true)), ts).as_deref(),
+            reachable_base(true, Some((local, true, false)), ts).as_deref(),
             Some("https://box.tail1234.ts.net")
         );
-        assert_eq!(reachable_base(true, Some((local, true)), || None), None);
-        assert_eq!(reachable_base(true, Some((local, false)), ts), None);
+        assert_eq!(
+            reachable_base(true, Some((local, true, false)), || None),
+            None
+        );
+        assert_eq!(reachable_base(true, Some((local, false, false)), ts), None);
         assert_eq!(reachable_base(true, None, ts), None);
         assert_eq!(
-            reachable_base(false, Some((lan, false)), ts),
+            reachable_base(false, Some((lan, false, false)), ts),
             None,
             "the desktop app keeps its listener on 127.0.0.1"
         );
+    }
+
+    #[test]
+    fn webhooks_use_https_when_the_server_speaks_it() {
+        use super::reachable_base;
+        let lan: std::net::SocketAddr = "192.168.1.4:47821".parse().unwrap();
+        let ts = || Some("https://box.tail1234.ts.net".to_string());
+        assert_eq!(
+            reachable_base(true, Some((lan, false, true)), ts).as_deref(),
+            Some("https://192.168.1.4:47821"),
+            "a --lan --https server refuses plain HTTP posts"
+        );
+        assert_eq!(
+            reachable_base(true, Some((lan, true, true)), ts).as_deref(),
+            Some("https://box.tail1234.ts.net")
+        );
+    }
+
+    /// The hook route is outside the API guard: it must answer without waiting for a body
+    /// that never comes (a slow drip would hold a connection slot).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_hook_route_answers_without_waiting_for_the_body() {
+        use std::io::{Read, Write};
+        let s = Running::start().await;
+        let addr = s.base.trim_start_matches("http://").to_string();
+        let got = tokio::task::spawn_blocking(move || {
+            let mut c = std::net::TcpStream::connect(&addr).unwrap();
+            c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                .unwrap();
+            write!(
+                c,
+                "POST /hook/whatever HTTP/1.1\r\nHost: {addr}\r\n\
+                 Content-Type: application/json\r\nContent-Length: 60000\r\n\r\n{{"
+            )
+            .unwrap();
+            let mut buf = [0u8; 256];
+            let n = c.read(&mut buf).unwrap_or(0);
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        })
+        .await
+        .unwrap();
+        assert!(got.starts_with("HTTP/1.1 404"), "{got:?}");
+        s.stop().await;
     }
 }
