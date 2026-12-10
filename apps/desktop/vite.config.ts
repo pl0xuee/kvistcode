@@ -1,16 +1,48 @@
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
+
+const src = (p: string) => fileURLToPath(new URL(`./src/${p}`, import.meta.url));
+
+/**
+ * The web build (`--mode server`) loads over the network, so pieces of the startup bundle that the
+ * first screen doesn't show are swapped for a `*.lazy.tsx` stand-in with the same exports, which
+ * loads the real module on first use. The desktop app keeps its single startup bundle (read from
+ * disk, nothing to gain) and never sees the stand-ins.
+ */
+const LAZY_SWAPS = [
+  "components/agent/SideChatDock.tsx", // the markdown stack
+  "components/timeline/TurnDiffDialog.tsx", // the diff viewer
+  "components/workspace/PreviewTab.tsx",
+  "components/workspace/FilesTab.tsx",
+  "components/board/Board.tsx",
+  "components/NewProjectDialog.tsx", // and the model setup dialog
+].map((p) => [src(p), src(p.replace(/\.tsx$/, ".lazy.tsx"))] as const);
+
+function lazySwaps(): Plugin {
+  const swaps = new Map<string, string>(LAZY_SWAPS);
+  const standIns = new Set<string>(swaps.values());
+  return {
+    name: "kvistcode-lazy-swaps",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      // A stand-in loads the real module.
+      if (!importer || standIns.has(importer.split("?")[0])) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return (resolved && swaps.get(resolved.id)) ?? null;
+    },
+  };
+}
 
 // https://v2.tauri.app/start/frontend/vite/
 // `--mode server` (npm run build:web) builds the UI kvistcode-server serves at /desktop/.
 export default defineConfig(({ mode }) => {
   const server = mode === "server";
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), ...(server ? [lazySwaps()] : [])],
     base: server ? "/desktop/" : "/",
     define: server ? { "import.meta.env.VITE_KVISTCODE_HOST": JSON.stringify("server") } : {},
     resolve: {

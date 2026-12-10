@@ -30,9 +30,13 @@ export function streamDebounceMs(lines: number): number {
   return lines > SLOW_STREAM_LINES ? SLOW_STREAM_DEBOUNCE_MS : STREAM_DEBOUNCE_MS;
 }
 
-// Load Shiki and the common grammars shortly after startup, off the critical path.
+// Load Shiki and the common grammars shortly after startup, off the critical path. Served by
+// kvistcode-server (over the network) only Shiki itself: each grammar downloads when first needed.
 if (typeof window !== "undefined") {
-  const warm = () => void prewarmHighlighter();
+  const warm =
+    import.meta.env.VITE_KVISTCODE_HOST === "server"
+      ? () => void prewarmHighlighter([])
+      : () => void prewarmHighlighter();
   setTimeout(() => {
     if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(warm, { timeout: 10_000 });
     else setTimeout(warm, 0);
