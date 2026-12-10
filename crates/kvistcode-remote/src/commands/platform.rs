@@ -151,12 +151,13 @@ pub fn send_ntfy(
     Ok(())
 }
 
-/// Settings → "Send test": pushes a test message to `url`, or to the saved ntfy URL.
+/// Settings → "Send test": pushes a test message to `url`, or to the saved ntfy URL (also
+/// when `url` is the [`MASKED`] placeholder a browser was shown for it).
 /// Blocking (HTTP). Ok(false) when no URL is configured (nothing to test).
 pub fn test_push(saved: Option<&str>, url: Option<&str>) -> Result<bool, String> {
     let url = url
         .map(str::trim)
-        .filter(|u| !u.is_empty())
+        .filter(|u| !u.is_empty() && *u != MASKED)
         .or(saved.map(str::trim).filter(|u| !u.is_empty()));
     let Some(url) = url else {
         return Ok(false);

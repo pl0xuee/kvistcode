@@ -26,6 +26,7 @@
 //!   can serve LAN access over HTTPS with its own self-signed certificate instead (`tls`).
 
 pub mod alerts;
+pub mod attention;
 pub mod coalesce;
 pub mod commands;
 mod desktop_ui;

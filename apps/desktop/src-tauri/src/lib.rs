@@ -26,7 +26,6 @@ mod triggers;
 mod updater;
 mod voice_assistant;
 mod wake;
-use kvistcode_remote::webhooks;
 mod window;
 mod workspace;
 

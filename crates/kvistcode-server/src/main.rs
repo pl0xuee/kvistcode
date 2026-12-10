@@ -1,7 +1,8 @@
 //! `kvistcode-server`: Kvistcode without a window. Boots the same core the desktop app uses
 //! (agents, queue, schedules, triggers), serves the phone web app from `kvistcode-remote`,
-//! and is paired and controlled from any browser. No tray, hotkeys, notifications, voice or
-//! preview panes: those belong to the desktop shell.
+//! and is paired and controlled from any browser. It sends the same background alerts as the
+//! desktop app (Slack, Discord, webhooks, phone pushes). No tray, hotkeys, OS notifications,
+//! voice or preview panes: those belong to the desktop shell.
 
 mod admin;
 mod args;
@@ -233,12 +234,16 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     // Wakes the tool maintenance when an agent needs a tool that isn't installed yet.
     // (--no-tool-updates installs nothing.)
     let install_now = (!args.no_tool_updates).then(|| Arc::new(tokio::sync::Notify::new()));
+    // Background alerts as the desktop sends them (webhooks and phone pushes; no window, so
+    // no OS notifications or sounds).
+    let attention = Arc::new(kvistcode_remote::attention::Engine::headless(core.clone()));
 
     // Core events to connected browsers, merged like the desktop does for its window.
     let pump = {
         let remote = remote.clone();
         let install_now = install_now.clone();
         let dir = data_dir.clone();
+        let attention = attention.clone();
         tokio::spawn(async move {
             while let Some(first) = rx.recv().await {
                 let mut batch = vec![first];
@@ -247,6 +252,9 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
                         Ok(event) => batch.push(event),
                         Err(_) => break,
                     }
+                }
+                for event in &batch {
+                    attention.on_event(event);
                 }
                 if let Some(wake) = &install_now {
                     if batch.iter().any(|e| maintenance::should_wake(e, &dir)) {
@@ -295,6 +303,8 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     remote.set_local_mcp(local_mcp.clone());
 
     let mut background = vec![pump];
+    // Re-pings approvals left waiting (stopped with the other background tasks).
+    background.push(attention.spawn_escalation(&handle));
     {
         let core = core.clone();
         background.push(tokio::spawn(async move { core.startup().await }));
