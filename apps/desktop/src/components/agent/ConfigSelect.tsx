@@ -5,7 +5,6 @@ import { api } from "@/lib/api";
 import type { Agent, ConfigOption } from "@/lib/types";
 import { isRememberableOption } from "@/lib/configMemory";
 import { isPermissionOption } from "@/lib/permissionModes";
-import { canPickMode, MODE_NEEDS_FULL } from "@/lib/server/modeAccess";
 import { formatTokens } from "@/lib/format";
 import { choiceHint, isEffortOption, isModelOption, menuNote, switchNeedsNote } from "@/lib/modelGuide";
 import { cn } from "@/lib/utils";
@@ -162,9 +161,6 @@ function OptionItems({
   pick: (option: ConfigOption, value: string) => void;
 }) {
   const permission = isPermissionOption(option);
-  // Served by kvistcode-server to a browser paired with phone access: modes that skip asking are refused.
-  const allowed = (value: string) => !permission || canPickMode(value);
-  const blocked = option.options.some((o) => !allowed(o.value));
   return (
     <>
       <DropdownMenuLabel>{option.name}</DropdownMenuLabel>
@@ -174,13 +170,11 @@ function OptionItems({
           checked={o.value === option.currentValue}
           description={o.description || choiceHint(agent, option, o.value)}
           wrap={permission}
-          disabled={!allowed(o.value)}
           onSelect={() => pick(option, o.value)}
         >
           {o.name}
         </DropdownMenuCheckItem>
       ))}
-      {blocked && <p className="max-w-72 px-2.5 pb-1 pt-1.5 text-micro leading-snug text-steel">{MODE_NEEDS_FULL}</p>}
       {effort && (
         <>
           <DropdownMenuSeparator />

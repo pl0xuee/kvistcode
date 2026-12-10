@@ -90,7 +90,7 @@ export function commandAvailable(command: string): boolean {
 /**
  * Whether this browser may change the settings only full access may change on the server: what
  * runs commands or weakens safety (custom agents, MCP servers, sandboxes, worktree setup, the local
- * MCP server, webhook URLs, the phone push URL, Auto mode for new agents). Always outside the server.
+ * MCP server, webhook URLs, the phone push URL). Always outside the server.
  */
 export function fullAccessStateOn(h: Host): CapabilityState {
   if (h !== "server" || serverConfig()?.level === "full") return AVAILABLE;

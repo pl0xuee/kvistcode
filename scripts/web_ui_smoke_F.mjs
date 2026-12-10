@@ -279,7 +279,7 @@ for (const [command, args] of [
 const phoneTriggers = (await call(phone, "list_triggers")).body;
 check(phoneTriggers.triggers.every((t) => t.pathToken === "\u2022".repeat(8)), "phone: webhook URL tokens are masked");
 const auto = await call(phone, "save_schedule", { schedule: { ...schedules[0], permissionMode: "auto" } });
-check(auto.status === 403, `phone: can't turn on running without asking (${auto.status})`);
+check(auto.status === 200 && auto.body?.permissionMode === "auto", `phone: can turn on running without asking (${auto.status})`);
 check((await call(phone, "board_cards", { projectPath: project })).status === 200, "phone: the board works");
 // The pairing code is spent: this browser takes the phone-level token directly.
 await js(`localStorage.clear(); localStorage.setItem('kvistcode.tour.v1', '1');
@@ -294,8 +294,9 @@ step(`its reason: ${await js("document.querySelector('[aria-label=\"Webhook list
 await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 const phoneAuto = await js(skipAskingDisabled);
-check(phoneAuto === true, "phone: \"Run without asking\" is disabled, with a note");
-step(`note: ${await js("[...document.querySelectorAll('[role=dialog] p')].map(p => p.innerText).find(t => t.includes('--pair --full')) ?? '(none)'")}`);
+check(phoneAuto === false, "phone: \"Run without asking\" can be chosen");
+const phoneNote = await js("[...document.querySelectorAll('[role=dialog] p')].some(p => p.innerText.includes('--pair --full'))");
+check(!phoneNote, "phone: no re-pairing note in the schedule dialog");
 
 // Cleanup through the API (the data dir is scratch anyway).
 await call(token, "delete_trigger", { triggerId: trig.id });

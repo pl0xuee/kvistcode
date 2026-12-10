@@ -23,11 +23,11 @@ acknowledge_agent	B	served	phone
 spawn_helper	B	served	phone
 sync_helper	B	served	phone
 ask_main_to_merge	B	served	phone
-set_agent_config	B	served	phone	an agent mode that skips permissions or the sandbox only from full devices
+set_agent_config	B	served	phone	any agent mode, at either level
 set_agent_subagents	B	served	phone
 config_defaults	B	served	phone
 clear_config_defaults	B	served	phone
-set_config_defaults	B	served	phone	same rule as set_agent_config for modes
+set_config_defaults	B	served	phone	the core never remembers a permission choice, at either level
 handoff_agent	B	served	phone
 fork_agent	B	served	phone
 ask_side_question	B	served	phone

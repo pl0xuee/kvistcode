@@ -21,7 +21,7 @@ use crate::invoke::DeviceLevel::{Full, Phone};
 use crate::invoke::{args, not_served, to_json, Answer, Call, DeviceLevel, Served, UNIT};
 use crate::ops::remember_project;
 use crate::triggers::{engine, TriggersView, WebhookInfo, WebhookStatus};
-use crate::{ApiError, Ctx, Remote};
+use crate::{Ctx, Remote};
 
 /// Full-text search over every conversation, archived ones included, grouped by agent.
 pub async fn search_conversations(core: &Core, query: String) -> Result<SearchResults> {
@@ -331,48 +331,6 @@ struct ImportArgs {
     req: ImportRequest,
 }
 
-/// What a `phone` device is told when it asks for agents that act without asking.
-fn needs_full_to_skip_asking() -> ApiError {
-    ApiError(
-        StatusCode::FORBIDDEN,
-        "Running without asking can only be turned on from a browser paired with full access: run `kvistcode-server --pair --full` and open its link.".into(),
-    )
-}
-
-/// A `phone` device may keep a schedule's auto-approval but not turn it on (the same rule as
-/// agent modes that skip permissions). "Default" follows the settings, which it can't change.
-fn check_schedule_mode(call: &Call<'_>, core: &Core, s: &Schedule) -> Result<(), ApiError> {
-    let auto = |mode: Option<&str>| mode.map(str::trim) == Some("auto");
-    if call.level == Full || !auto(s.permission_mode.as_deref()) {
-        return Ok(());
-    }
-    let kept = core
-        .schedules()?
-        .iter()
-        .any(|old| old.id == s.id && auto(old.permission_mode.as_deref()));
-    if kept {
-        Ok(())
-    } else {
-        Err(needs_full_to_skip_asking())
-    }
-}
-
-/// The trigger counterpart of [`check_schedule_mode`] (its "Run without asking").
-fn check_trigger_mode(call: &Call<'_>, core: &Core, t: &Trigger) -> Result<(), ApiError> {
-    if call.level == Full || !t.run_without_asking {
-        return Ok(());
-    }
-    let kept = engine(core)
-        .store
-        .get(&t.id)
-        .is_some_and(|old| old.run_without_asking);
-    if kept {
-        Ok(())
-    } else {
-        Err(needs_full_to_skip_asking())
-    }
-}
-
 /// A trigger's URL token is part of its webhook address: `phone` devices never see it.
 fn mask_trigger(level: DeviceLevel, t: &mut Trigger) {
     if level != Full && !t.path_token.is_empty() {
@@ -391,7 +349,6 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "list_schedules" => to_json(list_schedules(&core)?),
         "save_schedule" => {
             let a: ScheduleArgs = args(a)?;
-            check_schedule_mode(call, &core, &a.schedule)?;
             to_json(save_schedule(&core, a.schedule)?)
         }
         "delete_schedule" => {
@@ -413,7 +370,6 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "save_trigger" => {
             let a: TriggerArgs = args(a)?;
-            check_trigger_mode(call, &core, &a.trigger)?;
             let mut saved = save_trigger(&core, a.trigger)?;
             mask_trigger(call.level, &mut saved);
             to_json(saved)
@@ -556,7 +512,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn schedules_work_and_phones_cant_turn_on_auto_approval() {
+    async fn schedules_work_and_phones_may_turn_on_auto_approval() {
         let s = Running::start().await;
         let phone = s.device(DeviceLevel::Phone);
         let full = s.device(DeviceLevel::Full);
@@ -570,11 +526,7 @@ mod tests {
             }})
         };
 
-        let (code, body) = s
-            .invoke("save_schedule", &phone, schedule("", json!("auto")))
-            .await;
-        assert_eq!(code, 403, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+        // A phone may turn auto-approval on, like any agent mode.
         let (code, body) = s
             .invoke("save_schedule", &phone, schedule("", json!("ask")))
             .await;
@@ -583,19 +535,32 @@ mod tests {
         let (code, body) = s
             .invoke("save_schedule", &phone, schedule(&asking, json!("auto")))
             .await;
-        assert_eq!(
-            code, 403,
-            "a phone can't switch an asking schedule to auto: {body}"
-        );
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["permissionMode"], "auto");
+        let (code, body) = s
+            .invoke("save_schedule", &phone, schedule(&asking, json!("ask")))
+            .await;
+        assert_eq!(code, 200, "{body}");
 
         let (code, body) = s
-            .invoke("save_schedule", &full, schedule("", json!("auto")))
+            .invoke("save_schedule", &phone, schedule("", json!("auto")))
             .await;
         assert_eq!(code, 200, "{body}");
         let auto = body["id"].as_str().unwrap().to_string();
-        // Keeping it (say, a new time) is fine from a phone.
+        // And repoint an auto one at another folder and prompt.
+        let elsewhere = s.dir.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let mut moved = schedule(&auto, json!("auto"));
+        moved["schedule"]["projectPath"] = json!(elsewhere.to_string_lossy());
+        moved["schedule"]["prompt"] = json!("Clean up");
+        let (code, body) = s.invoke("save_schedule", &phone, moved).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(
+            (&body["permissionMode"], &body["prompt"]),
+            (&json!("auto"), &json!("Clean up"))
+        );
         let (code, body) = s
-            .invoke("save_schedule", &phone, schedule(&auto, json!("auto")))
+            .invoke("save_schedule", &full, schedule(&auto, json!("auto")))
             .await;
         assert_eq!(code, 200, "{body}");
 
@@ -769,8 +734,6 @@ mod tests {
             }})
         };
 
-        let (code, body) = s.invoke("save_trigger", &phone, trigger("", true)).await;
-        assert_eq!(code, 403, "{body}");
         let (code, saved) = s.invoke("save_trigger", &phone, trigger("", false)).await;
         assert_eq!(code, 200, "{saved}");
         assert_eq!(
@@ -779,12 +742,20 @@ mod tests {
             "phones never see the URL token"
         );
         let id = saved["id"].as_str().unwrap().to_string();
-        let (code, _) = s.invoke("save_trigger", &phone, trigger(&id, true)).await;
-        assert_eq!(code, 403, "a phone can't turn on running without asking");
+        // A phone may turn on running without asking, and repoint such a trigger.
+        let (code, body) = s.invoke("save_trigger", &phone, trigger(&id, true)).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["runWithoutAsking"], true);
+        let mut moved = trigger(&id, true);
+        moved["trigger"]["prompt"] = json!("Fix {{event}}");
+        let (code, body) = s.invoke("save_trigger", &phone, moved).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(
+            (&body["runWithoutAsking"], &body["prompt"]),
+            (&json!(true), &json!("Fix {{event}}"))
+        );
         let (code, body) = s.invoke("save_trigger", &full, trigger(&id, true)).await;
         assert_eq!(code, 200, "{body}");
-        let (code, body) = s.invoke("save_trigger", &phone, trigger(&id, true)).await;
-        assert_eq!(code, 200, "keeping it is fine: {body}");
 
         let (code, view) = s.invoke("list_triggers", &phone, json!({})).await;
         assert_eq!(code, 200, "{view}");

@@ -1,5 +1,5 @@
 // Chunk B1's real-browser check of the agent view on kvistcode-server: the composer's mode menu
-// (and its refusal on a phone-level pairing), helpers (spawn, the helper model menu, tiled
+// (every mode can be picked at phone level too), helpers (spawn, the helper model menu, tiled
 // helpers), a side question (/btw), fork, remembered defaults, the budget and auto-review
 // commands, and that a retried create_agent with its idempotency key makes one agent.
 //
@@ -520,6 +520,18 @@ await js("localStorage.clear()");
 await open(pairLink(false));
 step(`paired with phone access`);
 await openAgent(main.id, "Main agent");
+// Phone level may pick any mode: back to Ask first over the API, then Run without asking from
+// the menu (neither greyed out nor a re-pair note).
+const okAsk = await invoke("set_agent_config", {
+  agentId: main.id,
+  optionId: "mode",
+  value: "ask",
+});
+step(`phone level: set_agent_config ask → ${okAsk.status}`);
+await waitFor(
+  "the mode to change to Ask first",
+  `!(${byLabel("Permissions: ")}?.getAttribute('aria-label')||'').includes('Run without asking')`,
+);
 await mouseAt(byLabel("Permissions: "));
 await waitFor("the mode menu", `!!${menuItem("Run without asking")}`);
 const greyed = await js(
@@ -531,24 +543,16 @@ const note = await js(
 step(
   `phone level: Run without asking greyed out ${greyed}, re-pair note ${note}`,
 );
-await escape();
-expected.add("403 set_agent_config");
-const refused = await invoke("set_agent_config", {
-  agentId: main.id,
-  optionId: "mode",
-  value: "auto",
-});
-step(
-  `phone level: set_agent_config auto → ${refused.status} "${refused.body?.error}"`,
-);
-const okAsk = await invoke("set_agent_config", {
-  agentId: main.id,
-  optionId: "mode",
-  value: "ask",
-});
-step(`phone level: set_agent_config ask → ${okAsk.status}`);
-if (!greyed || !note || refused.status !== 403 || okAsk.status !== 200)
-  problems.push("phone-level mode rules not as expected");
+await mouseAt(menuItem("Run without asking"));
+const picked = !!(await waitFor(
+  "the mode to change to Run without asking",
+  `(${byLabel("Permissions: ")}?.getAttribute('aria-label')||'').includes('Run without asking')`,
+  20000,
+  true,
+));
+step(`phone level: picked Run without asking from the menu: ${picked}`);
+if (greyed || note || !picked || okAsk.status !== 200)
+  problems.push("phone level can't pick every mode");
 
 console.log(
   problems.length

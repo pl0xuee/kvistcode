@@ -9,7 +9,6 @@ use anyhow::Result;
 use axum::http::StatusCode;
 use kvistcode_core::auto_review::AutoReviewConfig;
 use kvistcode_core::budget::{BudgetChoice, BudgetStatus};
-use kvistcode_core::config_memory::skips_asking;
 use kvistcode_core::{
     Agent, Attachment, Core, CreateAgentRequest, ForkAgentRequest, KvistcodeEvent, Provider,
     Settings, SideChatEntry, TimelineItem,
@@ -20,7 +19,7 @@ use tracing::warn;
 
 use super::{blocking, mask_settings_for};
 use crate::invoke::DeviceLevel::Phone;
-use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, DeviceLevel, Served, UNIT};
+use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, Served, UNIT};
 use crate::ops::remember_project;
 use crate::{check_images, clean_group_id, ApiError};
 
@@ -345,12 +344,10 @@ pub(crate) const SERVED: Served = &[
     ("spawn_helper", Phone),
     ("sync_helper", Phone),
     ("ask_main_to_merge", Phone),
-    // Phone, but a mode that skips asking only from full devices (`check_mode`).
     ("set_agent_config", Phone),
     ("set_agent_subagents", Phone),
     ("config_defaults", Phone),
     ("clear_config_defaults", Phone),
-    // Phone, with the same rule as `set_agent_config` for modes.
     ("set_config_defaults", Phone),
     ("handoff_agent", Phone),
     ("fork_agent", Phone),
@@ -546,63 +543,6 @@ struct FindingsArgs {
     finding_ids: Vec<String>,
 }
 
-/// What a browser paired with phone access is told when it picks a mode that lets an agent act
-/// without asking. The web app shows it as is.
-pub(crate) const MODE_NEEDS_FULL: &str = "Only a browser paired with full access can pick a mode that runs without asking. Run `kvistcode-server --pair --full` on the server and open its link to pair this browser again.";
-
-fn mode_needs_full() -> ApiError {
-    ApiError(StatusCode::FORBIDDEN, MODE_NEEDS_FULL.into())
-}
-
-/// Full devices may pick any mode; others only one that still asks (or plans), on any of the
-/// agent's permission controls (see `config_memory::skips_asking`).
-fn check_mode(
-    level: DeviceLevel,
-    agent: &Agent,
-    option_id: &str,
-    value: &str,
-) -> Result<(), ApiError> {
-    if level == DeviceLevel::Full {
-        return Ok(());
-    }
-    let option = agent.config_options.iter().find(|o| o.id == option_id);
-    if skips_asking(option, option_id, value) {
-        return Err(mode_needs_full());
-    }
-    Ok(())
-}
-
-/// The same rule for remembered defaults (the core never stores a permission choice there, but a
-/// phone-level browser is told so instead of having it dropped quietly).
-fn check_default_modes(
-    level: DeviceLevel,
-    values: &BTreeMap<String, String>,
-) -> Result<(), ApiError> {
-    if level == DeviceLevel::Full {
-        return Ok(());
-    }
-    if values
-        .iter()
-        .any(|(option, value)| !value.trim().is_empty() && skips_asking(None, option, value))
-    {
-        return Err(mode_needs_full());
-    }
-    Ok(())
-}
-
-/// A new agent from a phone-level browser: never Full access, and Run without asking only when
-/// that is the default a full device chose in Settings.
-fn check_launch_mode(level: DeviceLevel, core: &Core, mode: Option<&str>) -> Result<(), ApiError> {
-    if level == DeviceLevel::Full {
-        return Ok(());
-    }
-    match mode {
-        None | Some("ask") => Ok(()),
-        Some(mode) if mode != "full" && core.settings()?.default_permission_mode == mode => Ok(()),
-        Some(_) => Err(mode_needs_full()),
-    }
-}
-
 /// Runs `work` at most once per idempotency key, with the phone routes' `once` (the same store,
 /// keys scoped to `scope`). The web app sends the key beside the command's arguments
 /// (`idempotencyKey`) and retries with it after a dropped connection: the retry gets the first
@@ -653,7 +593,6 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let CreateArgs { mut req } = args(a.clone())?;
             // The same limits as the phone app's `POST /api/agents`.
             check_images(&req.attachments)?;
-            check_launch_mode(call.level, &core, req.permission_mode.as_deref())?;
             req.group_id = clean_group_id(req.group_id);
             once_per_key(call, "create_agent", &a, async move {
                 to_json(create_agent(&core, req).await?)
@@ -762,12 +701,6 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "set_agent_config" => {
             let a: ConfigArgs = args(a)?;
-            check_mode(
-                call.level,
-                &core.agent(&a.agent_id)?,
-                &a.option_id,
-                &a.value,
-            )?;
             set_agent_config(&core, &a.agent_id, &a.option_id, &a.value).await?;
             Ok(UNIT)
         }
@@ -786,7 +719,6 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "set_config_defaults" => {
             let a: SetDefaultsArgs = args(a)?;
-            check_default_modes(call.level, &a.values)?;
             to_json(set_config_defaults(&core, &a.key, a.values)?)
         }
         "handoff_agent" => {
@@ -866,7 +798,7 @@ mod tests {
     use crate::DeviceLevel;
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn remembered_defaults_take_no_permission_choice_from_phone_devices() {
+    async fn remembered_defaults_drop_permission_choices_for_every_device() {
         let s = Running::start().await;
         let phone = s.device(DeviceLevel::Phone);
         let full = s.device(DeviceLevel::Full);
@@ -881,22 +813,27 @@ mod tests {
         assert_eq!(code, 200, "{body}");
         assert_eq!(body["claude"]["model"], "sonnet");
 
+        // A permission choice is dropped by the core for every device level alike (never stored
+        // as a default), so a phone gets the same answer as a full device.
         for values in [
             json!({ "mode": "bypassPermissions" }),
             json!({ "approval": "on-request" }),
             json!({ "model": "sonnet", "sandbox": "danger-full-access" }),
         ] {
-            let (code, body) = s
-                .invoke(
-                    "set_config_defaults",
-                    &phone,
-                    json!({ "key": "codex", "values": values }),
-                )
-                .await;
-            assert_eq!(code, 403, "{values}: {body}");
-            assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+            for token in [&phone, &full] {
+                let (code, body) = s
+                    .invoke(
+                        "set_config_defaults",
+                        token,
+                        json!({ "key": "codex", "values": values }),
+                    )
+                    .await;
+                assert_eq!(code, 200, "{values}: {body}");
+                for kept in ["mode", "approval", "sandbox"] {
+                    assert!(body["codex"].get(kept).is_none(), "{values}: {body}");
+                }
+            }
         }
-        // Forgetting is fine, and a full device may send anything (the core still drops it).
         let (code, _) = s
             .invoke(
                 "set_config_defaults",
@@ -905,15 +842,6 @@ mod tests {
             )
             .await;
         assert_eq!(code, 200);
-        let (code, body) = s
-            .invoke(
-                "set_config_defaults",
-                &full,
-                json!({ "key": "claude", "values": { "mode": "bypassPermissions" } }),
-            )
-            .await;
-        assert_eq!(code, 200, "{body}");
-        assert!(body["claude"].get("mode").is_none(), "{body}");
 
         let (code, body) = s.invoke("config_defaults", &phone, json!({})).await;
         assert_eq!((code, &body["claude"]["effort"]), (200, &json!("low")));
@@ -1045,7 +973,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
-    async fn modes_that_skip_asking_need_a_full_device() {
+    async fn phone_devices_may_pick_any_mode() {
         let s = Running::start().await;
         let phone = s.device(DeviceLevel::Phone);
         let full = s.device(DeviceLevel::Full);
@@ -1064,16 +992,17 @@ mod tests {
         .await
         .expect("the agent never listed its modes");
 
+        // Any mode, from a phone-level browser too (only commands, terminals, hooks and keys
+        // need full access).
         let mode = |value: &str| json!({ "agentId": id, "optionId": "mode", "value": value });
-        let (code, body) = s.invoke("set_agent_config", &phone, mode("auto")).await;
-        assert_eq!(code, 403, "{body}");
-        assert!(body["error"].as_str().unwrap().contains("--pair --full"));
-        let (code, body) = s.invoke("set_agent_config", &phone, mode("ask")).await;
-        assert_eq!(code, 200, "{body}");
+        for value in ["auto", "ask", "bypassPermissions"] {
+            let (code, body) = s.invoke("set_agent_config", &phone, mode(value)).await;
+            assert_eq!(code, 200, "{value}: {body}");
+        }
         let (code, body) = s.invoke("set_agent_config", &full, mode("auto")).await;
         assert_eq!(code, 200, "{body}");
 
-        // Launching: never Full access from a phone-level browser.
+        // Launching in Full access or Run without asking, also from a phone-level browser.
         let mut req = json!({
             "provider": "grok",
             "accountId": agent["accountId"],
@@ -1086,12 +1015,14 @@ mod tests {
         let (code, body) = s
             .invoke("create_agent", &phone, json!({ "req": req.clone() }))
             .await;
-        assert_eq!(code, 403, "{body}");
-        req["permissionMode"] = json!("ask");
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["permissionMode"], "full", "{body}");
+        req["permissionMode"] = json!("auto");
         let (code, body) = s
             .invoke("create_agent", &phone, json!({ "req": req }))
             .await;
         assert_eq!(code, 200, "{body}");
+        assert_eq!(body["permissionMode"], "auto", "{body}");
 
         // budget_resolve answers the settings, masked.
         s.core

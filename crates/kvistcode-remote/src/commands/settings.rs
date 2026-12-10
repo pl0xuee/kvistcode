@@ -205,8 +205,8 @@ fn keep_server_owned(next: &mut Settings, stored: &Settings) {
 
 /// The settings only a `full` browser may change, by the words an error uses: what runs a
 /// program or command (custom agents, MCP servers, worktree setup commands), changes
-/// sandboxing or lets agents act without asking, and secret values the server sends requests
-/// to (alert webhook URLs, the phone push URL). Each entry: words, and the part compared.
+/// sandboxing, and secret values the server sends requests to (alert webhook URLs, the phone
+/// push URL). Each entry: words, and the part compared.
 #[allow(clippy::type_complexity)]
 const FULL_ONLY: &[(&str, fn(&Settings) -> Value)] = &[
     ("custom agents", |s| json(&s.custom_agents)),
@@ -226,27 +226,17 @@ const FULL_ONLY: &[(&str, fn(&Settings) -> Value)] = &[
     ("the phone push URL", |s| {
         json(&s.ntfy_url.as_deref().map(str::trim).unwrap_or_default())
     }),
-    // "auto" lets agents act without asking; going back to "ask" is fine from a phone.
-    ("new agents' Auto mode", |s| {
-        Value::Bool(s.default_permission_mode == "auto")
-    }),
 ];
 
 fn json<T: Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or_default()
 }
 
-/// The full-only settings (by [`FULL_ONLY`]'s words) that differ between `stored` and `next`,
-/// except a permission mode made stricter.
+/// The full-only settings (by [`FULL_ONLY`]'s words) that differ between `stored` and `next`.
 pub fn full_only_changes(stored: &Settings, next: &Settings) -> Vec<&'static str> {
     FULL_ONLY
         .iter()
-        .filter(|(words, part)| {
-            if *words == "new agents' Auto mode" && next.default_permission_mode != "auto" {
-                return false;
-            }
-            part(stored) != part(next)
-        })
+        .filter(|(_, part)| part(stored) != part(next))
         .map(|(words, _)| *words)
         .collect()
 }
@@ -259,9 +249,6 @@ fn keep_full_only(next: &mut Settings, stored: &Settings) {
     next.project_worktrees = stored.project_worktrees.clone();
     next.local_mcp = stored.local_mcp.clone();
     next.ntfy_url = stored.ntfy_url.clone();
-    if next.default_permission_mode == "auto" {
-        next.default_permission_mode = stored.default_permission_mode.clone();
-    }
     // Alert targets: what a phone may change (name, events, on/off) stays; ids, kinds and
     // URLs are the stored ones, and targets can't be added or removed.
     let mut targets = stored.alert_targets.clone();
@@ -814,9 +801,6 @@ mod tests {
             ("the phone push URL", |s| {
                 s["ntfyUrl"] = json!("https://ntfy.sh/another-topic")
             }),
-            ("new agents' Auto mode", |s| {
-                s["defaultPermissionMode"] = json!("auto")
-            }),
         ]
     }
 
@@ -867,18 +851,17 @@ mod tests {
             assert_eq!(code, 200, "{words}: {body}");
         }
         let stored = s.core.settings().unwrap();
-        assert_eq!(stored.default_permission_mode, "auto");
         assert_eq!(stored.custom_agents[0].command, "/bin/sh");
         assert_eq!(stored.mcp_servers[0].args, vec!["-c", "x"]);
         assert!(stored.local_mcp.allow_write_tools);
         assert!(stored.project_sandboxes.contains_key("/p"));
 
-        // What a phone may change: names, events and switches of alert targets, a stricter
-        // permission mode, and everything that isn't full-only.
+        // What a phone may change: names, events and switches of alert targets, new agents'
+        // permission mode (either way), and everything that isn't full-only.
         let (mut copy, rev) = browser_copy(&s, &phone).await;
         copy["alertTargets"][0]["name"] = json!("Renamed");
         copy["alertTargets"][0]["enabled"] = json!(false);
-        copy["defaultPermissionMode"] = json!("ask");
+        copy["defaultPermissionMode"] = json!("auto");
         copy["failover"] = json!("auto");
         let (code, body) = save(&s, &phone, &copy, rev).await;
         assert_eq!(code, 200, "{body}");
@@ -886,8 +869,13 @@ mod tests {
         assert_eq!(stored.alert_targets[0].name, "Renamed");
         assert!(!stored.alert_targets[0].enabled);
         assert!(stored.alert_targets[0].url.ends_with("slacksecret"));
-        assert_eq!(stored.default_permission_mode, "ask");
+        assert_eq!(stored.default_permission_mode, "auto");
         assert_eq!(stored.failover, "auto");
+        let (mut copy, rev) = browser_copy(&s, &phone).await;
+        copy["defaultPermissionMode"] = json!("ask");
+        let (code, body) = save(&s, &phone, &copy, rev).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(s.core.settings().unwrap().default_permission_mode, "ask");
 
         // And a full browser can change and remove webhooks.
         let (mut copy, rev) = browser_copy(&s, &full).await;

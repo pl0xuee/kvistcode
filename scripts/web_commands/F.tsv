@@ -2,11 +2,11 @@
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
 search_conversations	F	served	phone
 list_schedules	F	served	phone
-save_schedule	F	served	phone	same rule as set_agent_config for agent modes
+save_schedule	F	served	phone	any agent mode, at either level
 delete_schedule	F	served	phone
 run_schedule	F	served	phone
 list_triggers	F	served	phone
-save_trigger	F	served	phone	same rule as set_agent_config for agent modes
+save_trigger	F	served	phone	any agent mode, at either level
 delete_trigger	F	served	phone
 test_trigger	F	served	phone
 set_trigger_webhook	F	served	full	webhook secrets

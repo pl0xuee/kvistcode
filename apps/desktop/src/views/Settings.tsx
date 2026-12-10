@@ -84,7 +84,6 @@ import { isServerHost, openPhoneView } from "@/lib/host";
 import { serverCertificate } from "@/lib/server/certificate";
 import { CertificateNote } from "@/components/server/CertificateNote";
 import { DesktopOnly, NeedsFullAccess, NeedsFullAccessNote } from "@/components/ui/Unavailable";
-import { fullAccessState } from "@/lib/capabilities";
 import { useGuardedInstall } from "@/components/settings/useGuardedInstall";
 import { ShortcutsEditor } from "@/components/settings/ShortcutsEditor";
 import { HotkeyRecorder } from "@/components/settings/HotkeyRecorder";
@@ -1262,16 +1261,8 @@ function NewAgents({ settings }: { settings: Settings }) {
               value={settings.defaultPermissionMode}
               onChange={(v) => void save({ defaultPermissionMode: v })}
               className="w-full"
-              options={PERMISSION_MODES.map((m) => ({
-                value: m.value,
-                label: m.label,
-                // Auto lets agents act without asking: full access only on kvistcode-server.
-                disabled: m.value === "auto" && !fullAccessState().available,
-              }))}
+              options={PERMISSION_MODES.map((m) => ({ value: m.value, label: m.label }))}
             />
-            {settings.defaultPermissionMode !== "auto" && (
-              <NeedsFullAccessNote what="new agents to Auto" className="mb-0 mt-2" />
-            )}
             <FieldError field="permissionMode" />
           </SettingRow>
           <RememberedChoicesRow />

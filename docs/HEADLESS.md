@@ -74,7 +74,7 @@ kvistcode-server --pair            # add --data-dir <path> if you used one
 
 It asks the running server (over a private socket in the data folder, readable only by you) for a fresh link. Anyone who can run that command as your user can already read your data, so it adds no new exposure.
 
-On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals) will need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
+On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents in any permission mode, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals) will need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
 
 Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`. There is no way yet to sign out just one device.
 

@@ -1,7 +1,7 @@
 # Chunk A: settings and onboarding. Area file: crates/kvistcode-remote/src/commands/settings.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
 get_state	A	served	phone
-update_settings	A	served	phone	changes to custom agents, MCP servers, sandbox, agent modes, worktree hooks and secret values only from full devices; a masked value keeps the stored one
+update_settings	A	served	phone	changes to custom agents, MCP servers, sandbox, worktree hooks and secret values only from full devices; a masked value keeps the stored one
 apply_token_saver	A	served	phone
 output_filter_stats	A	served	phone
 detect_sandbox_backends	A	served	phone

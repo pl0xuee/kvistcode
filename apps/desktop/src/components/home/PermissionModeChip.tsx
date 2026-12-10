@@ -2,7 +2,6 @@ import { ChevronDown, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "@/store/app";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL, type PermissionMode } from "@/lib/permissionModes";
-import { canLaunchIn, MODE_NEEDS_FULL } from "@/lib/server/modeAccess";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuCheckItem, DropdownMenuContent, DropdownMenuTrigger } from "../ui/menu";
 import { Tooltip } from "../ui/tooltip";
@@ -35,7 +34,6 @@ export function PermissionModeChip({
   compact?: boolean;
 }) {
   const Icon = ICON[value];
-  const defaultMode = useApp((s) => s.settings?.defaultPermissionMode);
   return (
     <DropdownMenu>
       <Tooltip
@@ -76,7 +74,6 @@ export function PermissionModeChip({
           <DropdownMenuCheckItem
             key={m}
             checked={m === value}
-            disabled={!canLaunchIn(m, defaultMode)}
             onSelect={() => onChange(m)}
             description={PERMISSION_DESCRIPTION[m]}
             wrap
@@ -84,9 +81,6 @@ export function PermissionModeChip({
             <span className={cn(m === "full" && "text-err")}>{PERMISSION_LABEL[m]}</span>
           </DropdownMenuCheckItem>
         ))}
-        {ORDER.some((m) => !canLaunchIn(m, defaultMode)) && (
-          <p className="px-2.5 pb-1 pt-1.5 text-micro leading-snug text-steel">{MODE_NEEDS_FULL}</p>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
