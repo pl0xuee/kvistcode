@@ -246,6 +246,9 @@ impl Transcript {
 
 // ---- the engine ------------------------------------------------------------------
 
+/// The model downloading, if any, and its cancel flag.
+type Download = Arc<Mutex<Option<(String, Arc<AtomicBool>)>>>;
+
 /// The speech model of one data folder: downloads, deletes and transcriptions. One per
 /// folder and process ([`SpeechEngine::shared`]), so the desktop window and its server use the
 /// same loaded model and the same download.
@@ -254,8 +257,43 @@ pub struct SpeechEngine {
     whisper: Arc<Whisper>,
     /// Replaces whisper.cpp (tests; [`FAKE_SPEECH_ENV`]).
     fake: Mutex<Option<Arc<dyn SpeechBackend>>>,
-    download: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    download: Download,
     transcribing: Arc<AtomicUsize>,
+}
+
+/// One count in a busy counter, given back when dropped: also when the request waiting for
+/// the work went away (the server drops it when a browser disconnects), since the work runs on.
+struct Busy(Arc<AtomicUsize>);
+
+impl Busy {
+    fn hold(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Busy(counter.clone())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Frees the download slot when its download ends, however it ends.
+struct DownloadSlot {
+    slot: Download,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for DownloadSlot {
+    fn drop(&mut self) {
+        let mut slot = self.slot.lock();
+        if slot
+            .as_ref()
+            .is_some_and(|(_, c)| Arc::ptr_eq(c, &self.cancel))
+        {
+            *slot = None;
+        }
+    }
 }
 
 static ENGINES: Mutex<Vec<(PathBuf, Weak<SpeechEngine>)>> = Mutex::new(Vec::new());
@@ -267,7 +305,7 @@ impl SpeechEngine {
             data_dir,
             whisper: Arc::default(),
             fake: Mutex::new(fake),
-            download: Mutex::new(None),
+            download: Arc::default(),
             transcribing: Arc::default(),
         }
     }
@@ -333,6 +371,26 @@ impl SpeechEngine {
         id: &str,
         emit: impl Fn(DownloadEvent) + Send + Sync + 'static,
     ) -> Result<(), String> {
+        self.download_with(id, emit, |dir, spec, cancel, progress| {
+            voice::download_model(dir, spec, cancel, progress)
+        })
+        .await
+    }
+
+    /// [`Self::download`] with the blocking fetch given (tests).
+    async fn download_with(
+        &self,
+        id: &str,
+        emit: impl Fn(DownloadEvent) + Send + Sync + 'static,
+        fetch: impl FnOnce(
+                &Path,
+                &'static voice::ModelSpec,
+                &AtomicBool,
+                &mut dyn FnMut(u64, u64),
+            ) -> anyhow::Result<()>
+            + Send
+            + 'static,
+    ) -> Result<(), String> {
         let spec = voice::require_model(id).map_err(|e| e.to_string())?;
         let cancel = Arc::new(AtomicBool::new(false));
         {
@@ -346,8 +404,14 @@ impl SpeechEngine {
         let emit = Arc::new(emit);
         let progress = emit.clone();
         let emit_id = id.to_string();
+        let taken = DownloadSlot {
+            slot: self.download.clone(),
+            cancel: cancel.clone(),
+        };
         let result = tokio::task::spawn_blocking(move || {
-            voice::download_model(&data_dir, spec, &cancel, |done, total| {
+            // Freed when the download ends, even if the request waiting for it went away.
+            let _taken = taken;
+            fetch(&data_dir, spec, &cancel, &mut |done, total| {
                 progress(DownloadEvent {
                     id: emit_id.clone(),
                     done,
@@ -358,7 +422,6 @@ impl SpeechEngine {
             })
         })
         .await;
-        *self.download.lock() = None;
 
         let outcome: Result<(), anyhow::Error> = match result {
             Ok(r) => r,
@@ -419,9 +482,10 @@ impl SpeechEngine {
             None => self.whisper.clone(),
         };
         let data_dir = self.data_dir.clone();
-        let busy = self.transcribing.clone();
-        busy.fetch_add(1, Ordering::SeqCst);
+        let busy = Busy::hold(&self.transcribing);
         let result = tokio::task::spawn_blocking(move || {
+            // Given back when the work ends, even if the request waiting for it went away.
+            let _busy = busy;
             let audio = voice::resample_to_16k(&mono, sample_rate);
             if audio.len() < MIN_SAMPLES_16K {
                 return Ok(String::new());
@@ -429,7 +493,6 @@ impl SpeechEngine {
             backend.transcribe(&data_dir, spec, &audio, language.as_deref())
         })
         .await;
-        busy.fetch_sub(1, Ordering::SeqCst);
         let text = result.map_err(|e| e.to_string())??;
         Ok(Transcript {
             auto_send: settings.auto_send && !text.is_empty(),
@@ -543,6 +606,116 @@ mod tests {
         let e1 = SpeechEngine::shared(&a);
         assert!(Arc::ptr_eq(&e1, &SpeechEngine::shared(&a)));
         assert!(!Arc::ptr_eq(&e1, &SpeechEngine::shared(&b)));
+    }
+
+    /// Waits up to five seconds for `done`.
+    async fn eventually(done: impl Fn() -> bool) -> bool {
+        for _ in 0..100 {
+            if done() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        done()
+    }
+
+    /// A transcription that waits until it is let go.
+    struct Held {
+        entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        go: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl SpeechBackend for Held {
+        fn transcribe(
+            &self,
+            _: &Path,
+            _: &'static voice::ModelSpec,
+            _: &[f32],
+            _: Option<&str>,
+        ) -> Result<String, String> {
+            if let Some(tx) = self.entered.lock().take() {
+                let _ = tx.send(());
+            }
+            let _ = self.go.lock().recv();
+            Ok("late".into())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_transcription_whose_request_went_away_still_ends() {
+        let dir = std::env::temp_dir().join(format!("kvt-voice-{}", uuid::Uuid::new_v4()));
+        let settings = VoiceSettings::default();
+        let spec = voice::require_model(&settings.model).unwrap();
+        let path = voice::model_path(&dir, spec);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(spec.size_bytes)
+            .unwrap();
+        let engine = Arc::new(SpeechEngine::new(dir.clone()));
+        let (entered_tx, entered) = tokio::sync::oneshot::channel();
+        let (go, go_rx) = std::sync::mpsc::channel();
+        engine.set_backend(Arc::new(Held {
+            entered: Mutex::new(Some(entered_tx)),
+            go: Mutex::new(go_rx),
+        }));
+
+        // The server drops the request's future when the browser disconnects.
+        let e = engine.clone();
+        let request = tokio::spawn(async move {
+            e.transcribe(&settings, vec![0.1; 16_000], voice::WHISPER_SAMPLE_RATE)
+                .await
+        });
+        entered.await.unwrap();
+        request.abort();
+        let _ = request.await;
+        // Still working: a new recording or a delete must wait.
+        assert!(engine.is_transcribing());
+        go.send(()).unwrap();
+        assert!(
+            eventually(|| !engine.is_transcribing()).await,
+            "the engine is free again once the work ended"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_download_whose_request_went_away_frees_its_slot_when_it_ends() {
+        let dir = std::env::temp_dir().join(format!("kvt-voice-{}", uuid::Uuid::new_v4()));
+        let engine = Arc::new(SpeechEngine::new(dir.clone()));
+        let id = voice::DEFAULT_MODEL.to_string();
+        let (entered_tx, entered) = tokio::sync::oneshot::channel();
+        let (go, go_rx) = std::sync::mpsc::channel::<()>();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (e, model, seen) = (engine.clone(), id.clone(), cancelled.clone());
+        let request = tokio::spawn(async move {
+            e.download_with(
+                &model,
+                |_| {},
+                move |_, _, cancel, _| {
+                    let _ = entered_tx.send(());
+                    let _ = go_rx.recv();
+                    seen.store(cancel.load(Ordering::Relaxed), Ordering::Relaxed);
+                    Err(voice::Cancelled.into())
+                },
+            )
+            .await
+        });
+        entered.await.unwrap();
+        request.abort();
+        let _ = request.await;
+        // Still downloading: it can still be cancelled, and no second download starts.
+        assert_eq!(engine.downloading(), Some(id.clone()));
+        engine.cancel_download();
+        go.send(()).unwrap();
+        assert!(
+            eventually(|| engine.downloading().is_none()).await,
+            "the slot is free again once the download ended"
+        );
+        assert!(cancelled.load(Ordering::Relaxed), "the cancel reached it");
+        let again = engine.download_with(&id, |_| {}, |_, _, _, _| Ok(())).await;
+        assert_eq!(again, Ok(()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Needs a model: KVISTCODE_TEST_WHISPER_MODEL=/path/ggml-tiny.en.bin and a 16 kHz
