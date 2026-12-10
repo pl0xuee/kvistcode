@@ -356,7 +356,8 @@ pub async fn test_alert_target(
     url: Option<String>,
     target_id: Option<String>,
 ) -> Result<(), String> {
-    let typed = url.filter(|u| !u.trim().is_empty());
+    // The masked value a browser was shown stands for the saved target's URL.
+    let typed = url.filter(|u| typed_secret(Some(u)));
     let url = match typed {
         Some(u) => u,
         None => core
@@ -371,6 +372,14 @@ pub async fn test_alert_target(
     tokio::task::spawn_blocking(move || webhooks::send_test(kind, &url))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Whether a URL sent with a test is a new one: not empty and not the [`MASKED`] placeholder
+/// a browser was shown for the saved one. Testing a new URL from a browser needs `full`
+/// (the server would send a request to an address of the caller's choosing).
+pub fn typed_secret(url: Option<&str>) -> bool {
+    url.map(str::trim)
+        .is_some_and(|u| !u.is_empty() && u != MASKED)
 }
 
 /// The phone server's state: address, pairing code, paired devices and share links.
@@ -525,9 +534,9 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "detect_sandbox_backends" => to_json(detect_sandbox_backends().await?),
         "test_alert_target" => {
             let a: TestAlertArgs = args(a)?;
-            let typed = a.url.as_deref().is_some_and(|u| !u.trim().is_empty());
-            // A typed URL is a secret the server would send a request to.
-            if typed && call.level != Full {
+            // A typed URL is a secret the server would send a request to (the masked one
+            // stands for the saved target's).
+            if typed_secret(a.url.as_deref()) && call.level != Full {
                 return Err(ApiError(
                     axum::http::StatusCode::FORBIDDEN,
                     "Testing a new webhook URL needs a browser paired with full access: run `kvistcode-server --pair --full` and open its link. Saved targets can be tested from here.".into(),
@@ -1178,6 +1187,56 @@ mod tests {
         for (command, _) in super::SERVED {
             let (code, body) = s.invoke(command, &viewer, json!({})).await;
             assert_eq!(code, 403, "{command}: {body}");
+        }
+        s.stop().await;
+    }
+
+    /// Browsers are shown the saved webhook and ntfy URLs masked; a test that sends the mask
+    /// back means "the saved one", from phone and full browsers alike, and never reaches the
+    /// placeholder.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_masked_url_in_a_test_means_the_saved_one() {
+        let s = Running::start().await;
+        assert!(!super::typed_secret(Some(MASKED)));
+        assert!(!super::typed_secret(Some("  ")));
+        assert!(super::typed_secret(Some("https://ntfy.sh/new-topic")));
+        for level in [Phone, Full] {
+            let (hook_url, hook) = receiver();
+            let (push_url, push) = receiver();
+            let saved_push = push_url.replace("/hook", "/private-topic");
+            s.core
+                .update_settings(move |st| {
+                    st.ntfy_url = Some(saved_push);
+                    st.alert_targets = serde_json::from_value(json!([{
+                        "id": "t1", "name": "Hook", "kind": "webhook", "url": hook_url
+                    }]))
+                    .unwrap();
+                })
+                .unwrap();
+            let token = s.device(level);
+            let (code, body) = s
+                .invoke(
+                    "test_alert_target",
+                    &token,
+                    json!({ "kind": "webhook", "url": MASKED, "targetId": "t1" }),
+                )
+                .await;
+            assert_eq!(code, 200, "{level:?}: {body}");
+            let request = hook
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            assert!(request.starts_with("POST /hook"), "{request}");
+
+            // Settings → Notifications "Send test" (its phone push half runs on the server).
+            let (code, body) = s
+                .invoke("test_notification", &token, json!({ "ntfyUrl": MASKED }))
+                .await;
+            assert_eq!(code, 200, "{level:?}: {body}");
+            let request = push
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            assert!(request.starts_with("POST /private-topic"), "{request}");
+            assert!(!body.to_string().contains("private-topic"), "{body}");
         }
         s.stop().await;
     }

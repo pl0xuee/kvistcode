@@ -2,7 +2,7 @@
 
 `kvistcode-server` is Kvistcode with no window. It runs your agents on a machine (a home server, a VPS, a spare laptop) and serves the same web app a phone uses with the desktop app. You open that app in any browser, on a phone or a desktop, and pair it the same way.
 
-It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It does not have the desktop shell: no tray, hotkeys, notifications, voice, or preview panes.
+It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It sends the same background alerts as the desktop app: Slack, Discord and webhook targets and phone pushes (ntfy), with the same quiet hours, per-alert switches and reminders for approvals left waiting (Settings → Notifications and Alerts). It does not have the desktop shell: no tray, hotkeys, desktop notifications or sounds from the server itself, voice, or preview panes.
 
 ## Install
 
