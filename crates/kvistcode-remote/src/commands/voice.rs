@@ -25,6 +25,7 @@ use kvistcode_core::{voice as core_voice, AttentionReason, Core, KvistcodeEvent}
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tracing::info;
 
@@ -266,13 +267,38 @@ fn attention(json: &str) -> Option<(String, AttentionReason)> {
     }
 }
 
-/// Follows a session while it runs: ends it when its browser goes away or the assistant is
-/// turned off (or its account changed) in settings, and passes agents' news to it.
+/// A hash of account `id`'s API key: what the session started with, without keeping the key.
+fn key_fingerprint(id: &str) -> Option<Vec<u8>> {
+    kvistcode_core::accounts::get_api_key(id).map(|k| Sha256::digest(k.trim().as_bytes()).to_vec())
+}
+
+/// Whether an event on the stream took the session's key away: its account was removed, or
+/// its key replaced (which ends in an `account_updated`; the key is only read then).
+fn key_revoked(json: &str, account: &str, key: Option<&[u8]>) -> bool {
+    if !json.contains("\"account_") {
+        return false;
+    }
+    let Ok(event) = serde_json::from_str::<Value>(json) else {
+        return false;
+    };
+    match event["type"].as_str() {
+        Some("account_removed") => event["accountId"] == account,
+        Some("account_updated") => {
+            event["account"]["id"] == account && key_fingerprint(account).as_deref() != key
+        }
+        _ => false,
+    }
+}
+
+/// Follows a session while it runs: ends it when its browser goes away, the assistant is
+/// turned off (or its account changed) in settings, or its account is removed or gets another
+/// key, and passes agents' news to it.
 fn watch(
     remote: &Arc<Remote>,
     v: Arc<ServerVoice>,
     link: Arc<BrowserLink>,
     account: Option<String>,
+    key: Option<Vec<u8>>,
 ) {
     let mut events = remote.events.subscribe();
     let remote = Arc::downgrade(remote);
@@ -302,9 +328,12 @@ fn watch(
                         v.va.stop();
                     }
                     if let Ok(s) = remote.core().settings() {
+                        let gone = account
+                            .as_deref()
+                            .is_some_and(|id| remote.core().account(id).is_err());
                         v.va.stop_unless_allowed(
                             s.voice_assistant.enabled,
-                            s.voice_assistant.account_id != account,
+                            s.voice_assistant.account_id != account || gone,
                         );
                     }
                 }
@@ -312,6 +341,12 @@ fn watch(
                     Ok(p) if p.kind == PublishedKind::Other => {
                         if let Some((agent_id, reason)) = attention(&p.json) {
                             v.va.on_attention(&agent_id, reason);
+                        } else if account
+                            .as_deref()
+                            .is_some_and(|id| key_revoked(&p.json, id, key.as_deref()))
+                        {
+                            info!("voice assistant: its account was removed or got another key");
+                            v.va.stop();
                         }
                     }
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -326,6 +361,7 @@ async fn va_start(call: &Call<'_>, v: &Arc<ServerVoice>, request: Option<String>
     needs_server(call.remote)?;
     let core = call.core();
     let account = core.settings()?.voice_assistant.account_id;
+    let key = account.as_deref().and_then(key_fingerprint);
     let link = Arc::new(BrowserLink::new());
     let remote = Arc::downgrade(call.remote);
     let emit: Emit = Arc::new(move |event| {
@@ -342,7 +378,7 @@ async fn va_start(call: &Call<'_>, v: &Arc<ServerVoice>, request: Option<String>
     v.va.start(&core, request, emit, devices, pr)
         .map_err(fail)?;
     *v.link.lock() = Some(link.clone());
-    watch(call.remote, v.clone(), link.clone(), account);
+    watch(call.remote, v.clone(), link.clone(), account, key);
     Ok(json!({ "session": link.session }))
 }
 
@@ -388,6 +424,8 @@ struct WakeListeners {
     /// The speech model set up for the current settings (one for every browser).
     ear: Mutex<Option<(wake::Config, Ear)>>,
     listeners: Mutex<HashMap<String, Listener>>,
+    /// Set while a task lets the model go once no browser listens ([`start_wake_reaper`]).
+    reaper: AtomicBool,
 }
 
 struct Listener {
@@ -448,6 +486,46 @@ impl WakeListeners {
     fn unload(&self) {
         *self.ear.lock() = None;
     }
+
+    /// Forgets the browsers that sent nothing for `idle` and, once none is left, lets the
+    /// speech model go (it may be a large dictation model). `true` when none is left. Skipped
+    /// while a browser's audio is being heard.
+    fn reap(&self, idle: Duration) -> bool {
+        let Some(mut listeners) = self.listeners.try_lock() else {
+            return false;
+        };
+        listeners.retain(|_, l| l.last.elapsed() < idle);
+        if listeners.is_empty() {
+            *self.ear.lock() = None;
+        }
+        listeners.is_empty()
+    }
+
+    /// Browser `listener` stopped listening (its page went away): its place is free at once.
+    fn remove(&self, listener: &str) {
+        self.listeners.lock().remove(listener);
+    }
+}
+
+/// Lets the wake phrase's speech model go once no browser has listened for a while; ends
+/// then (the next browser's audio starts it again).
+fn start_wake_reaper(v: &Arc<ServerVoice>) {
+    if v.wake.reaper.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let v = Arc::downgrade(v);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(WAKE_LISTENER_IDLE).await;
+            let Some(v) = v.upgrade() else {
+                return;
+            };
+            if v.wake.reap(WAKE_LISTENER_IDLE) {
+                v.wake.reaper.store(false, Ordering::SeqCst);
+                return;
+            }
+        }
+    });
 }
 
 /// What the wake phrase listener should be doing, as far as the server can tell. The
@@ -498,13 +576,26 @@ fn publish_wake_status(remote: &Remote, v: &ServerVoice) {
 struct WakeAudioArgs {
     listener: String,
     /// 16 kHz mono PCM16, little-endian, base64.
+    #[serde(default)]
     pcm: String,
+    /// The browser stopped listening (its page is going away).
+    #[serde(default)]
+    stop: bool,
 }
 
 async fn wake_audio(call: &Call<'_>, v: &Arc<ServerVoice>, a: WakeAudioArgs) -> Answer {
     needs_server(call.remote)?;
+    if a.stop {
+        let fed = v.clone();
+        tokio::task::spawn_blocking(move || fed.wake.remove(&a.listener))
+            .await
+            .map_err(fail)?;
+        return Ok(json!({ "listening": false, "heard": false }));
+    }
     let settings = call.core().settings()?;
     let Desired::Listen(cfg) = wake::desired(&settings, v.engine.data_dir()) else {
+        // Turned off while a browser still sends: no one listens, the model can go.
+        v.wake.reap(Duration::ZERO);
         return Ok(json!({ "listening": false, "heard": false }));
     };
     if v.va.holds_mic() {
@@ -518,6 +609,7 @@ async fn wake_audio(call: &Call<'_>, v: &Arc<ServerVoice>, a: WakeAudioArgs) -> 
     .await
     .map_err(fail)?
     .map_err(fail)?;
+    start_wake_reaper(v);
     let Some(request) = heard else {
         return Ok(json!({ "listening": true, "heard": false }));
     };
@@ -610,18 +702,29 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "voice_download_model" => {
             let IdArgs { id } = args(a)?;
             let remote = Arc::downgrade(call.remote);
-            let done = v
-                .engine
-                .download(&id, move |event| {
+            let voice = v.clone();
+            // Runs to the end on its own, so a browser that goes away meanwhile (a reload, a
+            // proxy's timeout) doesn't cut it short: the final event is still sent.
+            let done = tokio::spawn(async move {
+                let events = remote.clone();
+                let done = voice
+                    .engine
+                    .download(&id, move |event| {
+                        if let Some(r) = events.upgrade() {
+                            window_event(&r, "voice-download", event);
+                        }
+                    })
+                    .await;
+                if done.is_ok() {
+                    // The wake phrase may have been waiting for this model.
                     if let Some(r) = remote.upgrade() {
-                        window_event(&r, "voice-download", event);
+                        publish_wake_status(&r, &voice);
                     }
-                })
-                .await;
-            if done.is_ok() {
-                // The wake phrase may have been waiting for this model.
-                publish_wake_status(call.remote, &v);
-            }
+                }
+                done
+            })
+            .await
+            .map_err(fail)?;
             done.map_err(fail)?;
             Ok(UNIT)
         }
@@ -727,7 +830,9 @@ mod tests {
 
     use base64::Engine;
     use futures_util::{SinkExt, StreamExt};
-    use kvistcode_core::{voice as core_voice, AuthKind, Core, CreateAccountRequest, Provider};
+    use kvistcode_core::{
+        voice as core_voice, AuthKind, Core, CreateAccountRequest, KvistcodeEvent, Provider,
+    };
     use serde_json::{json, Value};
     use tokio::net::TcpListener;
     use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
@@ -926,6 +1031,148 @@ mod tests {
         s.stop().await;
     }
 
+    /// Feeds a quarter second of silence from browser `listener`.
+    async fn wake_feed(s: &Running, token: &str, listener: &str) -> (u16, Value) {
+        s.invoke(
+            "va_wake_audio",
+            token,
+            json!({ "listener": listener, "pcm": pcm(&[0.0; 4_000]) }),
+        )
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_browser_that_leaves_frees_its_wake_listener_and_the_model_goes_when_none_listen() {
+        let (s, phone) = server().await;
+        let v = state(&s.remote);
+        v.engine
+            .set_backend(std::sync::Arc::new(FakeSpeech(String::new())));
+        s.core
+            .update_settings(|st| {
+                st.voice_assistant.enabled = true;
+                st.voice_assistant.wake_word = true;
+            })
+            .unwrap();
+        install_model(&s.core, &s.core.settings().unwrap().voice.model);
+        for tab in 0..super::MAX_WAKE_LISTENERS {
+            let (code, body) = wake_feed(&s, &phone, &format!("tab-{tab}")).await;
+            assert_eq!(code, 200, "{body}");
+        }
+        let (code, body) = wake_feed(&s, &phone, "reloaded").await;
+        assert_eq!(code, 400, "{body}");
+        assert!(body.to_string().contains("Too many browsers"), "{body}");
+        // The page of tab-0 goes away (reload, close): its place is free at once.
+        let (code, _) = s
+            .invoke(
+                "va_wake_audio",
+                &phone,
+                json!({ "listener": "tab-0", "stop": true }),
+            )
+            .await;
+        assert_eq!(code, 200);
+        let (code, body) = wake_feed(&s, &phone, "reloaded").await;
+        assert_eq!(code, 200, "{body}");
+
+        // Listeners that went quiet are forgotten; once none is left the model goes too.
+        assert!(!v.wake.reap(Duration::from_secs(30)));
+        assert_eq!(v.wake.listeners.lock().len(), super::MAX_WAKE_LISTENERS);
+        assert!(v.wake.reap(Duration::ZERO));
+        assert!(v.wake.listeners.lock().is_empty());
+        assert!(v.wake.ear.lock().is_none());
+
+        // Turned off while a browser still sends: nothing is kept for it.
+        wake_feed(&s, &phone, "tab-1").await;
+        assert_eq!(v.wake.listeners.lock().len(), 1);
+        s.core
+            .update_settings(|st| st.voice_assistant.wake_word = false)
+            .unwrap();
+        let (code, body) = wake_feed(&s, &phone, "tab-1").await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["listening"], false);
+        assert!(v.wake.listeners.lock().is_empty());
+        s.stop().await;
+    }
+
+    /// Tests that point the assistant at a fake OpenAI (a process-wide setting) take turns.
+    static REALTIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    async fn eventually_inactive(s: &Running, token: &str) -> bool {
+        for _ in 0..100 {
+            let (_, active) = s.invoke("va_active", token, json!({})).await;
+            if active == false {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn removing_its_account_or_replacing_the_key_ends_a_running_assistant() {
+        let _realtime = REALTIME.lock().await;
+        // A fake OpenAI that takes the connection and never answers: the session stays up.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        std::env::set_var(
+            "KVISTCODE_REALTIME_URL",
+            format!("ws://{}/v1/realtime", listener.local_addr().unwrap()),
+        );
+        let held = tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((stream, _)) = listener.accept().await {
+                open.push(stream);
+            }
+        });
+        let (s, phone) = server().await;
+        let account = s
+            .core
+            .create_account(CreateAccountRequest {
+                provider: Provider::Codex,
+                name: "OpenAI".into(),
+                color: "#4FC3F7".into(),
+                auth_kind: AuthKind::ApiKey,
+                api_key: Some("sk-voice-first-key".into()),
+                local: None,
+            })
+            .await
+            .unwrap();
+        s.core
+            .update_settings(|st| {
+                st.voice_assistant.enabled = true;
+                st.voice_assistant.account_id = Some(account.id.clone());
+            })
+            .unwrap();
+
+        let (code, started) = s.invoke("va_start", &phone, json!({})).await;
+        assert_eq!(code, 200, "{started}");
+        // Renaming the account changes nothing. (The test core sends no events: the app's
+        // dispatcher would pass them on like this.)
+        let renamed = s
+            .core
+            .update_account(&account.id, "Renamed", "#4FC3F7")
+            .unwrap();
+        s.remote
+            .publish(&KvistcodeEvent::AccountUpdated { account: renamed });
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let (_, active) = s.invoke("va_active", &phone, json!({})).await;
+        assert_eq!(active, true);
+        // Another key (update_account_key stores it, then reports the account updated).
+        kvistcode_core::accounts::set_api_key(&account.id, "sk-voice-second-key").unwrap();
+        let rekeyed = s
+            .core
+            .update_account(&account.id, "Renamed", "#4FC3F7")
+            .unwrap();
+        s.remote
+            .publish(&KvistcodeEvent::AccountUpdated { account: rekeyed });
+        assert!(eventually_inactive(&s, &phone).await, "a new key ends it");
+
+        let (code, started) = s.invoke("va_start", &phone, json!({})).await;
+        assert_eq!(code, 200, "{started}");
+        s.core.delete_account(&account.id).unwrap();
+        assert!(eventually_inactive(&s, &phone).await, "removing it ends it");
+        held.abort();
+        s.stop().await;
+    }
+
     type Ws = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
     async fn next_of(ws: &mut Ws, kind: &str) -> Value {
@@ -945,6 +1192,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn talk_to_kvistcode_relays_the_browsers_audio_and_keeps_the_key() {
+        let _realtime = REALTIME.lock().await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         std::env::set_var(
             "KVISTCODE_REALTIME_URL",

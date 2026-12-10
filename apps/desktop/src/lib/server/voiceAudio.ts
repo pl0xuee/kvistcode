@@ -101,6 +101,21 @@ export class Collector {
     return this.length;
   }
 
+  /** Keeps at most the last `max` samples (a listener that fell behind skips ahead). */
+  keepLast(max: number) {
+    while (this.length > max) {
+      const extra = this.length - max;
+      const first = this.parts[0];
+      if (first.length <= extra) {
+        this.parts.shift();
+        this.length -= first.length;
+      } else {
+        this.parts[0] = first.subarray(extra);
+        this.length -= extra;
+      }
+    }
+  }
+
   /** Everything collected so far, emptying the collector. */
   take(): Float32Array {
     const out = new Float32Array(this.length);

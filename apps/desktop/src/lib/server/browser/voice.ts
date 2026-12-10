@@ -406,10 +406,36 @@ export async function startAssistant(args: Record<string, unknown>): Promise<voi
 const WAKE_SEND_EVERY_MS = 250;
 const WAKE_REFRESH_MS = 15_000;
 const WAKE_MIC_RETRY_MS = 10_000;
+/** Audio kept while the server is busy hearing earlier audio; older audio is dropped (as the
+ * desktop app's listener does). */
+const WAKE_MAX_BACKLOG = SPEECH_RATE * 20;
 
 /** A name for this tab, so the server keeps one detector per listening browser. */
 const listenerId =
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
+
+/** The wake phrase is on in settings (the status is only polled then). */
+function wakeOn(): boolean {
+  const va = useApp.getState().settings?.voiceAssistant;
+  return !!va?.enabled && !!va.wakeWord;
+}
+
+const pageVisible = () => typeof document === "undefined" || !document.hidden;
+
+/** The page is going away (reload, close): the server frees this tab's place at once instead
+ * of waiting for it to go quiet. Sent with `keepalive` so it leaves with the page. */
+function leaveWake() {
+  const c = serverConfig();
+  if (!c) return;
+  void fetch(`/api/invoke/va_wake_audio`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.token}`, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ listener: listenerId, stop: true }),
+    cache: "no-store",
+    credentials: "omit",
+    keepalive: true,
+  }).catch(() => {});
+}
 
 const wake = {
   server: { state: "off", phrase: "", model: null, message: null } as WakeStatus,
@@ -470,6 +496,7 @@ const wake = {
         onAudio: (samples, rate) => {
           if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, SPEECH_RATE);
           audio.push(resampler.process(samples));
+          audio.keepLast(WAKE_MAX_BACKLOG);
         },
       });
       if (this.mic.kind !== "opening") {
@@ -479,24 +506,40 @@ const wake = {
       this.open = m;
       this.mic = m.running() ? { kind: "listening" } : { kind: "needsClick" };
       if (!m.running()) waitForClick();
+      // One request at a time: the audio reaches the server in order, and a slow server
+      // doesn't take up the browser's connections.
+      let sending = false;
       this.timer = setInterval(() => {
         if (this.open !== m) return;
         if (this.mic.kind === "needsClick" && m.running()) {
           this.mic = { kind: "listening" };
           this.publish();
         }
-        if (!audio.size) return;
+        if (sending || !audio.size) return;
         const pcm = toPcm16Base64(audio.take());
+        sending = true;
         serverInvoke<{ heard: boolean; woke?: boolean; request?: string | null }>("va_wake_audio", {
           listener: listenerId,
           pcm,
-        }).then(
-          (r) => {
-            // A paused session was woken by the server; else the window starts one.
-            if (r.heard && !r.woke) emitVoiceBus("va-wake", { request: r.request ?? null });
-          },
-          () => {},
-        );
+        })
+          .then(
+            (r) => {
+              // A paused session was woken by the server; else the window starts one.
+              if (r.heard && !r.woke) emitVoiceBus("va-wake", { request: r.request ?? null });
+            },
+            (e) => {
+              // Shown instead of "Listening" (too many browsers listening, the model won't
+              // load); tried again in a while.
+              if (this.open !== m) return;
+              this.closeMic({ kind: "error", message: typeof e === "string" ? e : String(e) });
+              this.retryAt = Date.now() + WAKE_MIC_RETRY_MS;
+              setTimeout(() => this.refresh(), WAKE_MIC_RETRY_MS);
+              this.publish();
+            },
+          )
+          .finally(() => {
+            sending = false;
+          });
       }, WAKE_SEND_EVERY_MS);
     } catch (e) {
       this.mic = { kind: "error", message: micError(e) };
@@ -505,7 +548,8 @@ const wake = {
     this.publish();
   },
 
-  /** Follows the server's status (it changes with settings, models and the assistant). */
+  /** Follows the server's status (it changes with settings, models and the assistant): polled
+   * only while the wake phrase is on and this tab is shown. */
   start() {
     if (this.started) return;
     this.started = true;
@@ -515,13 +559,41 @@ const wake = {
         () => {},
       );
     };
-    poll();
-    setInterval(poll, WAKE_REFRESH_MS);
+    let polling: ReturnType<typeof setInterval> | null = null;
+    const follow = () => {
+      const want = wakeOn() && pageVisible();
+      if (want && !polling) polling = setInterval(poll, WAKE_REFRESH_MS);
+      else if (!want && polling) {
+        clearInterval(polling);
+        polling = null;
+      }
+    };
+    if (wakeOn()) poll();
+    follow();
     // Turning it on or off, or another microphone, shows at once.
     useApp.subscribe((s, prev) => {
-      if (s.settings?.voiceAssistant !== prev.settings?.voiceAssistant || s.settings?.voice !== prev.settings?.voice)
+      if (s.settings?.voiceAssistant !== prev.settings?.voiceAssistant || s.settings?.voice !== prev.settings?.voice) {
         poll();
+        follow();
+      }
     });
+    if (typeof document !== "undefined")
+      document.addEventListener("visibilitychange", () => {
+        follow();
+        // Shown again: catch up at once.
+        if (polling) poll();
+      });
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", () => {
+        if (!this.open) return;
+        this.closeMic({ kind: "off" });
+        leaveWake();
+      });
+      // Back from the browser's page cache.
+      window.addEventListener("pageshow", (e) => {
+        if ((e as PageTransitionEvent).persisted) this.refresh();
+      });
+    }
   },
 };
 
