@@ -1,17 +1,24 @@
-//! Local model servers: detection, model lists and Ollama downloads.
+//! Local model servers: detection, model lists and Ollama downloads. The commands are
+//! shared with the web app (`kvistcode_remote::commands::accounts`); downloads stream over
+//! a Tauri channel and stay here.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use kvistcode_core::hardware::{self, Hardware};
-use kvistcode_core::local_health::{self, LocalHealth, SpeedResult};
-use kvistcode_core::local_prefs::{self, LocalPrefs};
-use kvistcode_core::{accounts, local, Core, LocalKind, LocalProbe, LocalServer, PullProgress};
+use kvistcode_core::hardware::Hardware;
+use kvistcode_core::local_health::{LocalHealth, SpeedResult};
+use kvistcode_core::local_prefs::LocalPrefs;
+use kvistcode_core::{local, Core, LocalKind, LocalProbe, PullProgress};
+use kvistcode_remote::commands::accounts as shared;
 use tauri::ipc::Channel;
 use tauri::State;
 
 use crate::commands::CmdResult;
+
+fn err(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
 
 /// Downloads in flight, by the id the UI gave them.
 static PULLS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
@@ -20,9 +27,7 @@ static PULLS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
 /// Probes the default Ollama and LM Studio addresses, and Omarchy's models.
 #[tauri::command]
 pub async fn detect_local_servers() -> CmdResult<Vec<LocalProbe>> {
-    tauri::async_runtime::spawn_blocking(local::detect)
-        .await
-        .map_err(|e| e.to_string())
+    shared::detect_local_servers().await.map_err(err)
 }
 
 /// Probes one server (an address typed in the Add dialog; `api_key` is its optional token).
@@ -32,12 +37,9 @@ pub async fn probe_local_server(
     base_url: String,
     api_key: Option<String>,
 ) -> CmdResult<LocalProbe> {
-    let server = local::validate(&LocalServer { kind, base_url }).map_err(|e| format!("{e:#}"))?;
-    tauri::async_runtime::spawn_blocking(move || {
-        local::probe(&server, api_key.as_deref().filter(|k| !k.trim().is_empty()))
-    })
-    .await
-    .map_err(|e| e.to_string())
+    shared::probe_local_server(kind, base_url, api_key)
+        .await
+        .map_err(err)
 }
 
 /// Probes the server of an existing local account (live model list).
@@ -46,14 +48,9 @@ pub async fn probe_local_account(
     core: State<'_, Core>,
     account_id: String,
 ) -> CmdResult<LocalProbe> {
-    let account = core.account(&account_id).map_err(|e| format!("{e:#}"))?;
-    let server = account
-        .local
-        .ok_or_else(|| "This isn't a local model account".to_string())?;
-    let key = accounts::get_api_key(&account_id);
-    tauri::async_runtime::spawn_blocking(move || local::probe(&server, key.as_deref()))
+    shared::probe_local_account(&core, &account_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(err)
 }
 
 /// Downloads a model into Ollama, streaming progress. Resolves when it finishes,
@@ -102,21 +99,10 @@ pub fn cancel_local_pull(pull_id: String) {
     }
 }
 
-/// The server and API key of a local account.
-fn account_server(core: &Core, account_id: &str) -> CmdResult<(LocalServer, Option<String>)> {
-    let account = core.account(account_id).map_err(|e| format!("{e:#}"))?;
-    let server = account
-        .local
-        .ok_or_else(|| "This isn't a local model account".to_string())?;
-    Ok((server, accounts::get_api_key(account_id)))
-}
-
 /// RAM, GPU and free disk space on this computer.
 #[tauri::command]
 pub async fn local_hardware() -> CmdResult<Hardware> {
-    tauri::async_runtime::spawn_blocking(hardware::detect)
-        .await
-        .map_err(|e| e.to_string())
+    shared::local_hardware().await.map_err(err)
 }
 
 /// Health, loaded models and fix instructions for a local account's server.
@@ -125,10 +111,9 @@ pub async fn local_health_account(
     core: State<'_, Core>,
     account_id: String,
 ) -> CmdResult<LocalHealth> {
-    let (server, key) = account_server(&core, &account_id)?;
-    tauri::async_runtime::spawn_blocking(move || local_health::health(&server, key.as_deref()))
+    shared::local_health_account(&core, &account_id)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(err)
 }
 
 /// Generates a few tokens to measure how fast a model runs.
@@ -138,13 +123,9 @@ pub async fn local_speed_test(
     account_id: String,
     model: String,
 ) -> CmdResult<SpeedResult> {
-    let (server, key) = account_server(&core, &account_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        local_health::speed_test(&server, key.as_deref(), &model)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{e:#}"))
+    shared::local_speed_test(&core, &account_id, model)
+        .await
+        .map_err(err)
 }
 
 /// Frees the memory of a loaded model.
@@ -154,13 +135,9 @@ pub async fn local_unload_model(
     account_id: String,
     model: String,
 ) -> CmdResult<()> {
-    let (server, key) = account_server(&core, &account_id)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        local_health::unload(&server, key.as_deref(), &model)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{e:#}"))
+    shared::local_unload_model(&core, &account_id, model)
+        .await
+        .map_err(err)
 }
 
 /// Deletes an Ollama model (and the larger-window copies Kvistcode made of it).
@@ -170,19 +147,17 @@ pub async fn local_delete_model(
     account_id: String,
     model: String,
 ) -> CmdResult<()> {
-    let (server, _) = account_server(&core, &account_id)?;
-    tauri::async_runtime::spawn_blocking(move || local_health::delete_model(&server, &model))
+    shared::local_delete_model(&core, &account_id, model)
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))
+        .map_err(err)
 }
 
 #[tauri::command]
 pub fn get_local_prefs(core: State<'_, Core>) -> LocalPrefs {
-    local_prefs::load(core.data_dir())
+    shared::get_local_prefs(&core)
 }
 
 #[tauri::command]
 pub fn set_local_prefs(core: State<'_, Core>, prefs: LocalPrefs) -> CmdResult<()> {
-    local_prefs::save(core.data_dir(), &prefs).map_err(|e| format!("{e:#}"))
+    shared::set_local_prefs(&core, &prefs).map_err(err)
 }

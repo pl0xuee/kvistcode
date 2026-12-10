@@ -32,6 +32,7 @@ pub mod registry;
 pub mod report_guide;
 pub mod sandbox;
 pub mod scripts;
+pub mod signin;
 pub mod skill_prefs;
 pub mod skills;
 pub mod toolchain;

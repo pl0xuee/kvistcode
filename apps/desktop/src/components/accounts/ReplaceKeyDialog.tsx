@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
 import { Input, Label } from "../ui/input";
 import { Spinner } from "../ui/misc";
+import { KEY_STORE } from "@/lib/server/signin";
 
 /** Replace an API-key account's key (stored in the OS keychain by the backend). */
 export function ReplaceKeyDialog({
@@ -70,7 +71,7 @@ export function ReplaceKeyDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent
         title={`Replace API key · ${account.name}`}
-        description="The new key is stored in your OS keychain and used by agents started from now on."
+        description={`The new key is stored in ${KEY_STORE} and used by agents started from now on.`}
       >
         <form
           onSubmit={(e) => {

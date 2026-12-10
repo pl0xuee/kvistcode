@@ -2740,6 +2740,7 @@ dependencies = [
  "kvistcode-core",
  "libc",
  "parking_lot 0.13.0",
+ "portable-pty",
  "qrcode",
  "serde",
  "serde_json",

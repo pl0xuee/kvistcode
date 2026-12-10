@@ -31,6 +31,7 @@ import { useApp } from "@/store/app";
 import { LocalHealthPanel } from "../local/LocalHealthPanel";
 import { EditAccountPopover } from "./EditAccountPopover";
 import { ReplaceKeyDialog } from "./ReplaceKeyDialog";
+import { KEY_STORE } from "@/lib/server/signin";
 
 const AUTH_LABEL: Record<Account["authKind"], string> = {
   default: "Default login",
@@ -331,7 +332,7 @@ export function AccountRow({ account, compact }: { account: Account; compact?: b
                 <>
                   Kvistcode will delete this account's saved settings
                   {account.authKind === "api_key"
-                    ? " and remove its API key from your OS keychain"
+                    ? ` and remove its API key from ${KEY_STORE}`
                     : " and its saved login"}
                   .
                 </>

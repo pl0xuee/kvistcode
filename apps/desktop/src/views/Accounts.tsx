@@ -15,6 +15,7 @@ import { HeaderAction, PageHeader } from "@/components/PageHeader";
 import { PROVIDER_ORDER, PROVIDERS, type BuiltinProvider } from "@/lib/providers";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app";
+import { KEY_STORE } from "@/lib/server/signin";
 
 export function AccountsView() {
   const accounts = useApp((s) => s.accounts);
@@ -182,7 +183,7 @@ export function AccountsView() {
 
           <p className="mx-auto mt-6 max-w-[560px] text-center text-caption leading-relaxed text-steel">
             Kvistcode drives each vendor's official CLI. Subscriptions sign in through the vendor's own browser flow;
-            API keys live in your OS keychain.
+            API keys live in {KEY_STORE}.
           </p>
         </div>
 
