@@ -293,6 +293,11 @@ impl SpeechEngine {
         *self.fake.lock() = Some(backend);
     }
 
+    /// The backend that replaces whisper.cpp, if one is set (the wake phrase uses it too).
+    pub fn fake_backend(&self) -> Option<Arc<dyn SpeechBackend>> {
+        self.fake.lock().clone()
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }

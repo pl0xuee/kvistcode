@@ -153,6 +153,8 @@ pub struct SpeakerBuffer {
     inner: Mutex<Ring>,
     pushed: AtomicU64,
     played: AtomicU64,
+    /// How many times [`SpeakerBuffer::clear`] ran (a relay drops what it sent ahead).
+    clears: AtomicU64,
     level: AtomicU32,
 }
 
@@ -193,6 +195,12 @@ impl SpeakerBuffer {
         r.first_push = None;
         self.pushed
             .store(self.played.load(Ordering::SeqCst), Ordering::SeqCst);
+        self.clears.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many times the queue was dropped (barge-in) so far.
+    pub fn clears(&self) -> u64 {
+        self.clears.load(Ordering::SeqCst)
     }
 
     /// Total samples ever queued (minus any cleared).
