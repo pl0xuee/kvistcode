@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { AccountDot, ProviderBadge } from "@/components/Identity";
-import { Icon } from "@/components/Icon";
+import { Icon, Spinner } from "@/components/Icon";
 import { ConnectionPill, TopBar } from "@/components/TopBar";
 import { Button, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatCost, formatTokens, plural, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
 import { safeColor } from "@/lib/meta";
-import { loadUsage, setDailyBudget } from "@/lib/phoneActions";
+import { checkAccount, loadUsage, setDailyBudget } from "@/lib/phoneActions";
 import { goBack } from "@/lib/router";
 import { useStore } from "@/lib/store";
 import type { RemoteAccount } from "@/lib/types";
@@ -18,6 +18,9 @@ import {
   planLabel,
   providerName,
   resetsIn,
+  serverSignInHint,
+  signInLabel,
+  signInReason,
   sortAccounts,
   spendByAccount,
   usageMeters,
@@ -274,6 +277,10 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
   const meters = state === "meters" ? usageMeters(account.usage) : [];
   const billing = billingOf(account);
   const updated = state === "meters" && account.usage?.updatedAt ? account.usage.updatedAt : null;
+  const badge = signInLabel(account);
+  const reason = signInReason(account);
+  const hint = serverSignInHint(account, isHeadless());
+  const checking = useStore((s) => !!s.busy[`check:${account.id}`]);
   return (
     <article className={cn("rounded-[14px] border border-line px-4 pt-3.5 pb-3.5", state === "signed_out" ? "bg-panel" : "lifted")}>
       <header className="flex items-center gap-3">
@@ -286,11 +293,22 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
           </h3>
           <p className="truncate text-[12.5px] leading-[16px] text-steel">{[plan, updated ? `updated ${relativeTimeLong(updated, now)}` : null].filter(Boolean).join(" · ") || " "}</p>
         </div>
-        {state === "signed_out" && (
+        {badge ? (
           <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-warn/14 px-2.5 text-[12px] font-semibold text-warn">
             <Icon name="alert" size={12} strokeWidth={2.2} />
-            Signed out
+            {badge}
           </span>
+        ) : (
+          <button
+            type="button"
+            aria-label={`Check ${account.name} again`}
+            title="Check again"
+            disabled={checking}
+            onClick={() => void checkAccount(account.id)}
+            className="-mr-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-steel hover:text-fg disabled:opacity-60"
+          >
+            {checking ? <Spinner size={15} /> : <Icon name="refresh" size={15} />}
+          </button>
         )}
       </header>
 
@@ -305,7 +323,15 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
       {state === "unmetered" && (
         <p className="mt-3 text-[13.5px] leading-[18px] text-muted">{billing === "api" ? "Billed per token: no usage limits." : "No usage limits."}</p>
       )}
-      {state === "signed_out" && <p className="mt-3 text-[13.5px] leading-[18px] text-muted">{hw("Sign in again in Kvistcode on your computer to use this account.")}</p>}
+      {reason && (
+        <div className="mt-3">
+          <p className="text-[13.5px] leading-[18px] text-muted">{reason}</p>
+          {hint && <p className="mt-1 text-[12.5px] leading-[18px] text-steel">{hint}</p>}
+          <Button size="sm" variant="outline" icon="refresh" className="mt-2.5" loading={checking} onClick={() => void checkAccount(account.id)}>
+            Check again
+          </Button>
+        </div>
+      )}
 
       {spend && spend.agents > 0 && (
         <p className="mt-3 border-t border-line/70 pt-2.5 text-[13px] leading-[18px] text-muted tabular">

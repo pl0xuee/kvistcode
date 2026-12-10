@@ -1265,7 +1265,7 @@ export function toRemoteAccount(a: unknown): RemoteAccount | null {
     provider?: unknown;
     color?: unknown;
     authKind?: unknown;
-    status?: { label?: unknown; plan?: unknown; loggedIn?: unknown; error?: unknown } | null;
+    status?: { label?: unknown; plan?: unknown; loggedIn?: unknown; notSetUp?: unknown; error?: unknown } | null;
     usage?: unknown;
   };
   if (
@@ -1283,6 +1283,7 @@ export function toRemoteAccount(a: unknown): RemoteAccount | null {
     ...(x.authKind === "default" || x.authKind === "oauth" || x.authKind === "api_key" ? { authKind: x.authKind } : {}),
     label: st && typeof st.label === "string" ? st.label : null,
     loggedIn: st && typeof st.loggedIn === "boolean" ? st.loggedIn : null,
+    ...(st?.notSetUp === true ? { notSetUp: true } : {}),
     error: st && typeof st.error === "string" ? st.error : null,
     plan: st && typeof st.plan === "string" ? st.plan : null,
     usage: parseUsage(x.usage),

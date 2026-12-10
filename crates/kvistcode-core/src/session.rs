@@ -1989,6 +1989,11 @@ impl AgentCtx {
                 outcome,
                 TurnOutcome::Completed | TurnOutcome::CompletedWithNote(_)
             );
+            if completed {
+                // Its own task: a slow sign-in check never holds up what follows the turn.
+                let (core, id) = (core.clone(), id.clone());
+                rt.spawn(async move { core.recheck_account_after_turn(&id).await });
+            }
             rt.spawn(async move {
                 core.on_turn_idle(&id).await;
                 core.refresh_account_usage_for_agent(&id).await;

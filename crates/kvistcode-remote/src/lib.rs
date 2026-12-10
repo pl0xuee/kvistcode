@@ -1661,6 +1661,7 @@ impl Remote {
             .route("/api/agents/{id}/pr", get(phone::pr))
             .route("/api/background", get(phone::background))
             .route("/api/usage", get(phone::usage))
+            .route("/api/accounts/{id}/check", post(check_account))
             .route("/api/search", get(phone::search))
             .route("/api/response-style", post(phone::set_response_style))
             .route("/api/daily-budget", post(phone::set_daily_budget))
@@ -3008,6 +3009,18 @@ async fn switch_account(
     ))
 }
 
+/// Asks the account's tool again whether it's signed in ("Check again" in the web app).
+async fn check_account(
+    State(c): State<Ctx>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    owner(&c.auth(&peer, &headers)?)?;
+    let account = c.remote.core().check_account(&id).await?;
+    Ok(Json(phone::account_view(&account)))
+}
+
 #[derive(Deserialize)]
 struct ArchiveBody {
     archived: bool,
@@ -4339,6 +4352,36 @@ mod tests {
             "GET",
             format!("{base}/api/agents/someone-else/items"),
             Some(share_token.clone()),
+            None,
+        )
+        .await;
+        assert_eq!(code, 404);
+        // "Check again" on an account: paired devices only, answered with the phone's view.
+        let keyed = core
+            .create_account(kvistcode_core::CreateAccountRequest {
+                provider: Provider::Grok,
+                name: "Keyed".into(),
+                color: "#4FC3F7".into(),
+                auth_kind: kvistcode_core::AuthKind::ApiKey,
+                api_key: Some("xai-test-key".into()),
+                local: None,
+            })
+            .await
+            .unwrap();
+        let check_url = format!("{base}/api/accounts/{}/check", keyed.id);
+        let (code, _) = call("POST", check_url.clone(), Some(share_token.clone()), None).await;
+        assert_eq!(code, 403, "a read-only link can't run account checks");
+        let (code, body) = call("POST", check_url, Some(owner.clone()), None).await;
+        assert_eq!(code, 200, "{body}");
+        let checked: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(checked["id"], keyed.id.as_str());
+        assert_eq!(checked["loggedIn"], true);
+        assert_eq!(checked["notSetUp"], false);
+        assert!(!body.contains("xai-test-key"));
+        let (code, _) = call(
+            "POST",
+            format!("{base}/api/accounts/nope/check"),
+            Some(owner.clone()),
             None,
         )
         .await;

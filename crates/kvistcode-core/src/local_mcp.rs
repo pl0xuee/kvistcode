@@ -1292,6 +1292,7 @@ mod tests {
                 plan: None,
                 checked_at: 0,
                 error: None,
+                not_set_up: false,
             }),
             usage: None,
             local: None,

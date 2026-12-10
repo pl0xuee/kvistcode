@@ -90,6 +90,9 @@ pub struct AccountStatus {
     pub plan: Option<String>,
     pub checked_at: i64,
     pub error: Option<String>,
+    /// The provider's tool isn't on this machine at all (nothing to sign in to yet).
+    #[serde(default)]
+    pub not_set_up: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

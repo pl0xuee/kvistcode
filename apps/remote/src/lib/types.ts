@@ -96,6 +96,8 @@ export interface RemoteAccount {
   authKind?: "default" | "oauth" | "api_key";
   /** null/absent = unknown (not checked yet, or an older server). */
   loggedIn?: boolean | null;
+  /** The account's tool isn't installed where Kvistcode runs (nothing to sign in to yet). Absent on older servers. */
+  notSetUp?: boolean;
   /** Last problem checking or using the account, if any. */
   error?: string | null;
   /** The plan the sign-in check found ("max", "pro"). Absent on older servers. */

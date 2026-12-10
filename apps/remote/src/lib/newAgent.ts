@@ -60,8 +60,9 @@ export interface NewAgentForm {
 }
 
 /** Why an account probably can't start an agent right now (null = looks fine or unknown). */
-export function accountProblem(account: Pick<RemoteAccount, "loggedIn" | "error"> | undefined | null): string | null {
+export function accountProblem(account: Pick<RemoteAccount, "loggedIn" | "notSetUp" | "error"> | undefined | null): string | null {
   if (!account) return null;
+  if (account.notSetUp) return hw("This account isn't set up: its tool isn't installed on your computer yet.");
   if (account.loggedIn === false) return hw("This account is signed out. Sign in on the computer first.");
   if (account.error) return `This account has a problem: ${account.error}`;
   return null;

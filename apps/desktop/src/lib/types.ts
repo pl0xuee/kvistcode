@@ -13,6 +13,8 @@ export interface AccountStatus {
   plan: string | null;
   checkedAt: number; // unix ms
   error: string | null;
+  /** The provider's tool isn't installed on this machine (nothing to sign in to yet). */
+  notSetUp?: boolean;
 }
 
 export interface Account {

@@ -295,6 +295,16 @@ export class MockBackend implements Backend {
       }
       return this.serverUpdate();
     }
+    const check = /^\/api\/accounts\/([^/]+)\/check$/.exec(path);
+    if (check && method === "POST" && !this.s.old) {
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      if (this.s.fail.has("account-check")) throw new ApiError(500, "check failed (simulated)");
+      // Like the server, it takes a moment (it runs the provider's tool); the answer doesn't change here.
+      await delay(600);
+      const acc = accountsWithUsage(Date.now()).find((a) => a.id === decodeURIComponent(check[1]));
+      if (!acc) throw new ApiError(404, "Account not found");
+      return acc;
+    }
     if (path === "/api/daily-budget" && method === "POST") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
       if (this.s.fail.has("daily-budget")) throw new ApiError(500, "save failed (simulated)");

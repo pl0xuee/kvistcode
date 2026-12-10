@@ -11,6 +11,7 @@ export const accounts: RemoteAccount[] = [
   { id: "acc-openai", name: "ChatGPT", provider: "codex", color: "#3DDC97", label: "Logged in using ChatGPT", authKind: "oauth", loggedIn: true },
   { id: "acc-grok", name: "xAI", provider: "grok", color: "#E5E7EB", label: "SuperGrok", authKind: "oauth", loggedIn: false, error: null },
   { id: "acc-gemini", name: "Google", provider: "gemini", color: "#4285F4", label: "Google account", authKind: "oauth", loggedIn: true, error: null },
+  { id: "acc-cursor", name: "Cursor", provider: "cursor", color: "#9AA4B2", label: null, authKind: "oauth", loggedIn: false, notSetUp: true, error: "Cursor CLI is not installed on this machine" },
   { id: "custom-gemini", name: "Local agents", provider: "custom", color: "#B39DDB", label: null },
 ];
 
@@ -19,7 +20,7 @@ const HOUR = 60 * MIN;
 /**
  * The accounts as `/api/state` and `/api/usage` send them: with the usage windows each provider last
  * reported. Work is comfortable, ChatGPT is close to its 5-hour limit, Team is signed in but has not
- * reported yet, Personal pays per token (no windows) and xAI is signed out.
+ * reported yet, Personal pays per token (no windows), xAI is signed out and Cursor isn't installed.
  */
 export function accountsWithUsage(now: number): RemoteAccount[] {
   const usage: Record<string, RemoteAccount["usage"]> = {

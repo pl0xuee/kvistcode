@@ -3,6 +3,7 @@
  * for a subscription (5-hour, weekly, …) and today against the daily limits. Pure helpers; the screen is
  * `screens/Usage.tsx`. The numbers are the desktop's own (the phone never asks a provider anything).
  */
+import { hw } from "./host";
 import { PROVIDERS } from "./meta";
 import type { AccountUsage, Agent, BudgetLevel, BudgetStatus, RemoteAccount, UsageWindow } from "./types";
 
@@ -88,16 +89,43 @@ export function billingOf(account: Pick<RemoteAccount, "provider" | "authKind">)
 
 /**
  * What to say about an account's limits:
- *  - "signed_out": the sign-in check says it is signed out (its last numbers would mislead);
+ *  - "signed_out": the sign-in check says it is signed out or not set up (its last numbers would mislead);
  *  - "meters": the provider reported at least one window;
  *  - "unmetered": nothing to report by design (an API key is billed per token; a local model has no limit);
  *  - "none": a subscription that hasn't reported yet.
  */
 export type UsageState = "signed_out" | "meters" | "unmetered" | "none";
-export function usageState(account: Pick<RemoteAccount, "provider" | "authKind" | "loggedIn" | "usage">): UsageState {
-  if (account.loggedIn === false) return "signed_out";
+export function usageState(account: Pick<RemoteAccount, "provider" | "authKind" | "loggedIn" | "notSetUp" | "usage">): UsageState {
+  if (account.loggedIn === false || account.notSetUp) return "signed_out";
   if (usageMeters(account.usage).length) return "meters";
   return billingOf(account) === "subscription" ? "none" : "unmetered";
+}
+
+/** The badge for an account that can't be used now; null when it can (or wasn't checked yet). */
+export function signInLabel(account: Pick<RemoteAccount, "loggedIn" | "notSetUp">): "Not set up" | "Signed out" | null {
+  if (account.notSetUp) return "Not set up";
+  return account.loggedIn === false ? "Signed out" : null;
+}
+
+/**
+ * Why an account can't be used, for its card: the check's own reason when it gave one (it names the
+ * missing tool, or why the sign-in failed), else a plain default. Null when the account is fine.
+ */
+export function signInReason(account: Pick<RemoteAccount, "loggedIn" | "notSetUp" | "error">): string | null {
+  const error = account.error?.trim() || null;
+  if (account.notSetUp) return error ?? hw("Not installed on your computer yet.");
+  if (account.loggedIn !== false) return null;
+  return error ?? hw("Sign in again in Kvistcode on your computer to use this account.");
+}
+
+/** Providers `kvistcode-server --sign-in` can sign in. */
+const SERVER_SIGN_IN = ["claude", "codex", "gemini"];
+
+/** On the headless server, how to sign a signed-out account in; null where that doesn't apply. */
+export function serverSignInHint(account: Pick<RemoteAccount, "provider" | "loggedIn" | "notSetUp" | "authKind">, headless: boolean): string | null {
+  if (!headless || account.notSetUp || account.loggedIn !== false || account.authKind === "api_key") return null;
+  if (!SERVER_SIGN_IN.includes(account.provider)) return null;
+  return `To sign in, run kvistcode-server --sign-in ${account.provider} on the server.`;
 }
 
 export interface Spend {

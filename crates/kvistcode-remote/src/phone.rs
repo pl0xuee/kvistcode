@@ -130,6 +130,8 @@ pub(super) fn account_view(a: &Account) -> Value {
         "label": status.and_then(|s| s.label.clone()),
         "plan": status.and_then(|s| s.plan.clone()),
         "loggedIn": status.map(|s| s.logged_in),
+        // The tool isn't on the server at all (nothing to sign in to yet).
+        "notSetUp": status.is_some_and(|s| s.not_set_up),
         "error": status
             .and_then(|s| s.error.as_deref())
             .map(|e| redact_secrets(e).into_owned()),
@@ -146,6 +148,7 @@ pub(super) fn account_event(a: &Account) -> Value {
             "label": v["label"],
             "plan": v["plan"],
             "loggedIn": v["loggedIn"],
+            "notSetUp": v["notSetUp"],
             "error": v["error"],
         })
     });
@@ -1206,6 +1209,7 @@ mod tests {
                 plan: Some("max".into()),
                 checked_at: 2,
                 error: Some("Sign-in failed: Authorization: Bearer abcdef0123456789abcdef".into()),
+                not_set_up: false,
             }),
             usage: Some(kvistcode_core::AccountUsage {
                 primary: window(42.5, 300),
@@ -1231,6 +1235,7 @@ mod tests {
         assert_eq!(v["label"], "Claude Max");
         assert_eq!(v["plan"], "max");
         assert_eq!(v["loggedIn"], true);
+        assert_eq!(v["notSetUp"], false);
         assert_eq!(
             v["usage"],
             json!({
@@ -1247,8 +1252,8 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "authKind", "color", "error", "id", "label", "loggedIn", "name", "plan",
-                "provider", "usage"
+                "authKind", "color", "error", "id", "label", "loggedIn", "name", "notSetUp",
+                "plan", "provider", "usage"
             ]
         );
         let text = v.to_string();

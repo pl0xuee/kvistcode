@@ -95,6 +95,7 @@ async fn the_held_queue_runs_after_an_automatic_account_switch() {
         plan: None,
         checked_at: 0,
         error: None,
+        not_set_up: false,
     };
     core.set_account_status(&system.id, signed_in.clone())
         .unwrap();

@@ -387,6 +387,7 @@ async fn failover_mcp_commands_and_export() {
         plan: None,
         checked_at: 0,
         error: None,
+        not_set_up: false,
     };
     core.set_account_status(&system.id, signed_in.clone())
         .unwrap();

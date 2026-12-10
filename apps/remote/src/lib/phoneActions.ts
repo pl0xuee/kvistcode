@@ -87,6 +87,31 @@ export async function loadUsage(): Promise<void> {
   }
 }
 
+/** "Check again" on an account: asks its tool whether it's signed in now, and shows the answer. */
+export async function checkAccount(accountId: string): Promise<void> {
+  const b = activeBackend();
+  const key = `check:${accountId}`;
+  if (!b || getState().busy[key]) return;
+  setState((s) => ({ busy: { ...s.busy, [key]: true } }));
+  try {
+    const a = await api.checkAccount(b, accountId);
+    if (activeBackend() !== b || !a || typeof a.id !== "string") return;
+    setState((s) => ({ accounts: { ...s.accounts, [a.id]: { ...s.accounts[a.id], ...a, usage: parseUsage(a.usage) } } }));
+  } catch (e) {
+    if (!handleAuthError(e)) {
+      // An older Kvistcode has no such route (a missing account says so itself).
+      const old = e instanceof ApiError && (e.status === 405 || (e.status === 404 && !e.serverMessage));
+      toastError("Couldn't check the account", old ? new Error(hw("Update Kvistcode on your computer to check accounts from here.")) : e);
+    }
+  } finally {
+    setState((s) => {
+      const busy = { ...s.busy };
+      delete busy[key];
+      return { busy };
+    });
+  }
+}
+
 /** Searches every conversation. Throws on failure; the search box shows it. */
 export async function searchConversations(query: string): Promise<SearchResults> {
   const b = activeBackend();

@@ -5,6 +5,7 @@ import type {
   Attachment,
   PrSnapshot,
   QuestionAnswers,
+  RemoteAccount,
   ResponseStyle,
   SearchResults,
   CreateAgentRequest,
@@ -340,6 +341,9 @@ export const api = {
   /** Full-text search over every conversation, grouped by agent. */
   search: (b: Backend, query: string) =>
     b.request("GET", `/api/search?q=${encodeURIComponent(query)}`) as Promise<SearchResults>,
+  /** Asks the account's tool again whether it's signed in; answers with the account. Older servers: 404. */
+  checkAccount: (b: Backend, accountId: string) =>
+    b.request("POST", `/api/accounts/${encodeURIComponent(accountId)}/check`, undefined, { timeoutMs: ACCOUNT_CHECK_TIMEOUT_MS }) as Promise<RemoteAccount>,
   /** The daily spending limit in dollars; `null` removes it. Older servers: 404. */
   setDailyBudget: (b: Backend, usd: number | null) =>
     b.request("POST", "/api/daily-budget", { usd }) as Promise<void>,
@@ -396,6 +400,8 @@ export const api = {
 const REQUEST_TIMEOUT_MS = 15_000;
 /** `gh` can take a while; the server gives up on it after 30 s. */
 const PR_TIMEOUT_MS = 35_000;
+/** The sign-in check (20 s at most) and, for some providers, a usage check after it. */
+const ACCOUNT_CHECK_TIMEOUT_MS = 50_000;
 /** Commit (pre-commit hooks), merge and large diffs. */
 const GIT_TIMEOUT_MS = 180_000;
 /** Just under the server's 150 s upload deadline, so the client reports it first. */

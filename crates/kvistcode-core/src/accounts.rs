@@ -293,6 +293,7 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
         plan: None,
         checked_at: now_ms(),
         error: None,
+        not_set_up: false,
     };
     if account.provider == Provider::Local {
         return check_local(account, status).await;
@@ -303,6 +304,17 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
         if !status.logged_in {
             status.error = Some("No API key found in the OS keychain".into());
         }
+        return status;
+    }
+    if not_set_up(account, || match account.provider {
+        Provider::Claude => providers::claude_binary(data_dir).is_some(),
+        p => providers::find_cli(p).is_some(),
+    }) {
+        status.not_set_up = true;
+        status.error = Some(format!(
+            "{} is not installed on this machine",
+            cli_label(account.provider)
+        ));
         return status;
     }
     match account.provider {
@@ -369,6 +381,9 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
                 status.logged_in = ok && !t.to_lowercase().contains("not logged in");
                 if status.logged_in {
                     status.label = Some(t.lines().next().unwrap_or("Signed in").trim().to_string());
+                } else if let Some(line) = t.lines().map(str::trim).find(|l| !l.is_empty()) {
+                    // Codex's own words ("Not logged in", or why the check failed).
+                    status.error = Some(line.to_string());
                 }
             }
             Err(e) => status.error = Some(e.message("Codex CLI")),
@@ -432,14 +447,38 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
                 if signed_in {
                     status.label = Some("Google account".into());
                 } else {
-                    status.error = Some(
-                        "Sign in with Google to use this Gemini account in Antigravity".into(),
-                    );
+                    // Kvistcode marks a Google sign-in done through it; there is none yet.
+                    status.error = Some("Not signed in with Google yet".into());
                 }
+            } else {
+                status.error = Some("Couldn't find the home folder for this account".into());
             }
         }
     }
     status
+}
+
+/// An account is "not set up" when the tool it signs in with isn't on this machine at all
+/// (`cli_found` is only asked when that matters). API-key, local and custom accounts don't
+/// sign in through a tool.
+fn not_set_up(account: &Account, cli_found: impl FnOnce() -> bool) -> bool {
+    account.auth_kind != AuthKind::ApiKey
+        && !matches!(account.provider, Provider::Local | Provider::Custom)
+        && !cli_found()
+}
+
+/// The provider's tool, as messages name it.
+fn cli_label(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Claude => "Claude Code",
+        Provider::Codex => "Codex CLI",
+        Provider::Grok => "Grok Build",
+        Provider::Gemini => "Antigravity CLI",
+        Provider::Opencode => "OpenCode",
+        Provider::Cursor => "Cursor CLI",
+        Provider::Local => "The model server",
+        Provider::Custom => "The custom agent",
+    }
 }
 
 /// `opencode auth list`: OpenCode runs its free models without any sign-in, so it counts as
@@ -757,5 +796,72 @@ mod opencode_cursor_tests {
             local: None,
         };
         assert!(env_to_remove(&a).contains(&"CURSOR_API_KEY".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod not_set_up_tests {
+    use super::*;
+
+    fn account(provider: Provider, auth_kind: AuthKind) -> Account {
+        Account {
+            id: "acc-setup-test".into(),
+            provider,
+            name: "Test".into(),
+            color: "#4FC3F7".into(),
+            auth_kind,
+            is_system: false,
+            config_dir: None,
+            created_at: 0,
+            status: None,
+            usage: None,
+            local: None,
+        }
+    }
+
+    #[test]
+    fn a_signed_in_tool_missing_from_the_machine_is_not_set_up() {
+        for p in Provider::ALL {
+            assert!(not_set_up(&account(p, AuthKind::Oauth), || false), "{p:?}");
+            assert!(!not_set_up(&account(p, AuthKind::Oauth), || true), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn keys_local_and_custom_accounts_never_ask_for_the_tool() {
+        let never = || -> bool { panic!("the tool isn't looked up for these") };
+        assert!(!not_set_up(
+            &account(Provider::Claude, AuthKind::ApiKey),
+            never
+        ));
+        assert!(!not_set_up(
+            &account(Provider::Local, AuthKind::Default),
+            never
+        ));
+        assert!(!not_set_up(
+            &account(Provider::Custom, AuthKind::Default),
+            never
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_custom_account_is_ready_without_any_tool() {
+        let st = check_status(
+            &account(Provider::Custom, AuthKind::Default),
+            Path::new("/nonexistent"),
+        )
+        .await;
+        assert!(st.logged_in && !st.not_set_up && st.error.is_none());
+    }
+
+    #[test]
+    fn an_old_status_without_the_flag_still_loads() {
+        let st: AccountStatus = serde_json::from_str(
+            r#"{"loggedIn":false,"label":null,"email":null,"plan":null,"checkedAt":1,"error":null}"#,
+        )
+        .unwrap();
+        assert!(!st.not_set_up);
+        let v = serde_json::to_value(&st).unwrap();
+        assert_eq!(v["notSetUp"], false);
     }
 }

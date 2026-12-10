@@ -200,6 +200,9 @@ struct Inner {
     limit_wait: Mutex<limit_wait::State>,
     /// account id → unix ms of last background usage-limit poll (throttled per account).
     usage_refresh_at: Mutex<HashMap<String, i64>>,
+    /// account id → unix ms of the last sign-in re-check after a turn (see
+    /// `recheck_account_after_turn`).
+    account_recheck_at: Mutex<HashMap<String, i64>>,
     /// Deferred initial prompt / warm-up for worktree agents waiting on setup hooks or trust.
     pending_starts: Mutex<HashMap<String, worktree_setup::PendingStart>>,
     /// Agents currently running an automatic cross-provider review pass.
@@ -361,6 +364,7 @@ impl Core {
                 budget: Mutex::new(budgets::BudgetState::load(&budget_dir)),
                 limit_wait: Mutex::default(),
                 usage_refresh_at: Mutex::default(),
+                account_recheck_at: Mutex::default(),
                 pending_starts: Mutex::default(),
                 running_reviews: Mutex::default(),
                 auto_fix_used: Mutex::default(),
@@ -1514,8 +1518,10 @@ impl Core {
                             plan: plan.clone(),
                             checked_at: now_ms(),
                             error: None,
+                            not_set_up: false,
                         });
                         st.logged_in = true;
+                        st.not_set_up = false;
                         if st.label.is_none() {
                             st.label = Some("Google account".into());
                         }
@@ -4772,6 +4778,56 @@ impl Core {
             self.set_account_usage(&account.id, usage);
         }
     }
+
+    /// After a turn that worked, an account still shown as signed out (or never checked) is
+    /// checked again: it evidently works now (signed in by hand, or the tool installed since).
+    /// At most once a minute per account, and never under tests.
+    pub(crate) async fn recheck_account_after_turn(&self, agent_id: &str) {
+        if background_probes_off() {
+            return;
+        }
+        let Ok(agent) = self.agent(agent_id) else {
+            return;
+        };
+        let Ok(account) = self.account(&agent.account_id) else {
+            return;
+        };
+        if account.status.as_ref().is_some_and(|s| s.logged_in) {
+            return;
+        }
+        if !recheck_due(
+            &mut self.inner.account_recheck_at.lock(),
+            &account.id,
+            now_ms(),
+        ) {
+            return;
+        }
+        if let Err(e) = self.check_account(&account.id).await {
+            tracing::warn!("re-checking account {}: {e:#}", account.id);
+        }
+    }
+}
+
+/// Whether a background re-check of `account_id` may run now (and if so, notes it).
+fn recheck_due(seen: &mut HashMap<String, i64>, account_id: &str, now: i64) -> bool {
+    const MIN_GAP_MS: i64 = 60_000;
+    if seen
+        .get(account_id)
+        .is_some_and(|t| now.saturating_sub(*t) < MIN_GAP_MS)
+    {
+        return false;
+    }
+    seen.insert(account_id.to_string(), now);
+    true
+}
+
+/// Tests (and sandboxes run with `KVISTCODE_NO_TOOL_UPDATES=1`) never run the provider
+/// tools in the background.
+fn background_probes_off() -> bool {
+    cfg!(test)
+        || cfg!(feature = "memory-secrets")
+        || std::env::var_os("KVISTCODE_SECRETS").is_some_and(|v| v == "memory")
+        || std::env::var_os("KVISTCODE_NO_TOOL_UPDATES").is_some_and(|v| v == "1")
 }
 
 /// Merges a usage snapshot into the previous one. A window whose reset time has
@@ -5244,5 +5300,20 @@ mod registry_cleanup_tests {
             vec![acp.join("kiro")]
         );
         assert!(orphaned_registry_dirs(&data, &old, &old).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod recheck_tests {
+    use super::*;
+
+    #[test]
+    fn an_account_is_rechecked_at_most_once_a_minute() {
+        let mut seen = HashMap::new();
+        assert!(recheck_due(&mut seen, "a", 1_000));
+        assert!(!recheck_due(&mut seen, "a", 30_000));
+        assert!(recheck_due(&mut seen, "b", 30_000), "per account");
+        assert!(recheck_due(&mut seen, "a", 61_000));
+        assert!(background_probes_off(), "never under tests");
     }
 }
