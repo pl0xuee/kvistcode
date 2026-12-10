@@ -8,7 +8,7 @@
 //
 // Over the Chrome DevTools Protocol with Node 22+'s WebSocket, like scripts/web_ui_smoke.mjs.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,6 +99,11 @@ async function finish(code) {
   await cleanUp().catch((e) => console.log(`cleanup: ${e}`));
   process.exit(code);
 }
+// A failed top-level await exits without the handler below: never leave the server or Chrome running.
+process.on("exit", () => {
+  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
 process.on("unhandledRejection", (e) => {
   console.log(e instanceof Error ? e.stack : e);
   void finish(1);
@@ -125,6 +130,8 @@ let serverLog = "";
 srv.stderr.on("data", (d) => (serverLog += d));
 const base = `http://127.0.0.1:${SERVER_PORT}`;
 await until("the server", async () => (await fetch(`${base}/desktop/`)).ok);
+// `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
+await until("the admin socket", async () => existsSync(join(data, "admin.sock")));
 step(`server up on ${base} (pid ${srv.pid})`);
 
 function pair(full) {
@@ -215,6 +222,9 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, dev
 
 async function openUi(link) {
   await send("Page.navigate", { url: link });
+  // A fresh server starts with setup (onboarding): skip it.
+  await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)", 30000);
+  if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
   await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
   // The tour opens a moment after the first render.
   await waitFor("the tour", "document.body.innerText.includes('Skip tour')", 4000).catch(() => {});

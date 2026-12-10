@@ -208,6 +208,9 @@ try {
 
   step("pair the browser with full access");
   await send("Page.navigate", { url: fullLink });
+  // A fresh server starts with setup (onboarding): skip it.
+  await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)", 30000);
+  if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
   await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
   if (await js("document.body.innerText.includes('Quick tour')")) {
     await clickLabel("Skip tour");

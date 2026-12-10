@@ -10,7 +10,7 @@
 // Defaults: target/debug/kvistcode-server (after `npm run build:web` in apps/desktop) and target/.
 // Ports 48100 (server) and 48101 (Chrome). Needs google-chrome-stable or chromium on PATH.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -102,6 +102,8 @@ async function main() {
   let serverLog = "";
   server.stderr.on("data", (d) => (serverLog += d));
   await until("the server", async () => (await fetch(`${base}/api/health`).catch(() => fetch(base))).status < 500);
+  // `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
+  await until("the admin socket", () => existsSync(join(dataDir, "admin.sock")));
 
   const chrome = ["google-chrome-stable", "chromium", "chromium-browser"].find((c) => {
     try {

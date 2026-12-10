@@ -2,23 +2,22 @@
 // Chrome DevTools Protocol (no dependencies: Node 22+'s WebSocket): Schedules, event triggers
 // (webhook listener and address), the Mission Control board, terminal-session import, diagnostics
 // and the Usage page, then what a phone-level browser is refused. Helpers copied from
-// web_ui_smoke.mjs. Needs a server with a temp data dir and HOME, mock agents, and a headless
-// Chrome with a temp profile, for example:
+// web_ui_smoke.mjs. Starts its own scratch server (temp data dir and HOME, the ACP mock as Claude
+// and Grok) and headless Chrome with a temp profile (scripts/web_ui_smoke_lib.mjs), and stops both
+// by pid at the end. Needs `npm run build:web` in apps/desktop, then `cargo build -p kvistcode-server`.
 //
-//   HOME=$SCRATCH/home KVISTCODE_SECRETS=memory \
-//   KVISTCODE_CLAUDE_COMMAND="python3 crates/kvistcode-core/tests/mock_acp.py" \
-//     target/debug/kvistcode-server --data-dir $SCRATCH/data --port 48221 --no-tool-updates [--lan] &
-//   google-chrome-stable --headless=new --remote-debugging-port=48222 --user-data-dir=$SCRATCH/chrome \
-//     --password-store=basic --use-mock-keychain about:blank &
-//   kvistcode-server --data-dir $SCRATCH/data --pair --full   # <full link>
-//   kvistcode-server --data-dir $SCRATCH/data --pair          # <phone link>
-//
-// node scripts/web_ui_smoke_F.mjs <cdp-port> <full link> <phone link> <project dir> <server HOME> <hook port> <shot.png>
-// The webhook listener goes on <hook port>; the project dir and HOME must be scratch folders.
+// node scripts/web_ui_smoke_F.mjs [server port=48221] [cdp port=48222] [hook port=48223] [shot=target/web-ui-F.png]
+// The webhook listener goes on <hook port>.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { mockAcp, root, startStack } from "./web_ui_smoke_lib.mjs";
 
-const [port, fullLink, phoneLink, project, home, hookPort, shotPath] = process.argv.slice(2);
+const [serverPort = "48221", cdpPort = "48222", hookPort = "48223", shotPath = join(root, "target/web-ui-F.png")] = process.argv.slice(2);
+const stack = await startStack({ name: "F", serverPort, cdpPort, env: { KVISTCODE_CLAUDE_COMMAND: `python3 ${mockAcp}` } });
+const { project, home } = stack;
+const port = stack.cdpPort;
+const fullLink = stack.pair(true);
+const phoneLink = stack.pair(false);
 const origin = new URL(fullLink).origin;
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
@@ -128,6 +127,9 @@ await waitFor("the server's page", `location.origin === ${JSON.stringify(origin)
 await js("localStorage.setItem('kvistcode.tour.v1', '1')");
 step(`open ${fullLink.replace(/#pair=.*/, "#pair=…")} (full access)`);
 await send("Page.navigate", { url: fullLink });
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
 await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await bodyHas("Quick tour")) {
   await clickLabel("Skip tour");
@@ -168,8 +170,16 @@ await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 await typeInto("#sch-name", "Nightly dependency audit");
 await typeInto("#sch-project", "");
-await clickLabel("Browse…"); // pickFolder: a prompt on this host, answered with the project dir
-await waitFor("the folder", `document.querySelector('#sch-project').value === ${JSON.stringify(project)}`);
+await clickLabel("Browse…"); // pickFolder: the server's folder browser; type the path, use it
+await waitFor("the folder browser", "!!document.querySelector('button[title=\"Type a path\"]:not(:disabled)')");
+await js("document.querySelector('button[title=\"Type a path\"]').click()");
+await waitFor("the path field", "!!document.querySelector('input[aria-label=\"Folder path\"]')");
+await typeInto("input[aria-label='Folder path']", project);
+await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+await waitFor("the project in the folder browser", `document.querySelector('button[title="Type a path"]:not(:disabled)')?.innerText.trim() === ${JSON.stringify(project.split("/").pop())}`);
+await clickLabel("Use this folder");
+await waitFor("the folder",`document.querySelector('#sch-project').value === ${JSON.stringify(project)}`);
 await typeInto("[role=dialog] textarea", "Check for outdated dependencies and list them.");
 const autoDisabled = await js(skipAskingDisabled);
 check(autoDisabled === false, "full access: \"Run without asking\" can be chosen");

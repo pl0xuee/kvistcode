@@ -1,18 +1,26 @@
 // Chunk G of the web UI in a real browser: the bottom-panel terminal, a preview served under the
-// server's own origin, and what a browser paired with phone access sees instead. Same setup as
-// scripts/web_ui_smoke.mjs (a server whose Grok command is the ACP mock, a headless Chrome with a
-// temp profile, --password-store=basic --use-mock-keychain), plus two pairing links:
+// server's own origin, and what a browser paired with phone access sees instead. Starts its own
+// scratch server (the ACP mock as Grok) and headless Chrome with a temp profile, like
+// scripts/web_ui_smoke.mjs (scripts/web_ui_smoke_lib.mjs), pairs one browser with full access and
+// one with phone access, and stops both by pid at the end. Needs `npm run build:web` in
+// apps/desktop, then `cargo build -p kvistcode-server`.
 //
-//   kvistcode-server --data-dir $SCRATCH/data --pair --full    # <full link>
-//   kvistcode-server --data-dir $SCRATCH/data --pair           # <phone link>
-//
-// node scripts/web_ui_smoke_G.mjs <cdp-port> <full link> <phone link> <project dir> <screenshot.png> <free port>
+// node scripts/web_ui_smoke_G.mjs [server port=48240] [cdp port=48241] [free port=48242] [screenshot=target/web-ui-G.png]
 //
 // The free port (or one of the 7 after it) runs a stand-in dev server for the preview check.
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { root, startStack } from "./web_ui_smoke_lib.mjs";
 
-const [port, fullLink, phoneLink, project, shotPath, devPort] = process.argv.slice(2);
+const [serverPort = "48240", cdpPort = "48241", devPort = "48242", shotPath = join(root, "target/web-ui-G.png")] = process.argv.slice(2);
+const stack = await startStack({ name: "G", serverPort, cdpPort });
+const { project } = stack;
+writeFileSync(join(project, "package.json"), '{"name":"demo","scripts":{"hello":"echo hi"}}\n');
+writeFileSync(join(project, "README.md"), "# demo\n");
+const port = stack.cdpPort;
+const fullLink = stack.pair(true).replace("/#pair=", "/desktop/#pair=");
+const phoneLink = stack.pair(false).replace("/#pair=", "/desktop/#pair=");
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -91,6 +99,9 @@ const invoke = (command, args = {}) =>
 async function openUi(link) {
   step(`open ${link.replace(/#pair=.*/, "#pair=…")}`);
   await send("Page.navigate", { url: link });
+  // A fresh server starts with setup (onboarding): skip it.
+  await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+  if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
   await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
   if (await js("document.body.innerText.includes('Quick tour')")) {
     await clickLabel("Skip tour");
@@ -127,7 +138,16 @@ await waitFor("the picker to close", "!document.querySelector('[role=menu]')");
 await mouseAt("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Choose a project folder' || (b.getAttribute('aria-label')||'').startsWith('Project folder: '))");
 await waitFor("the folder popover", "[...document.querySelectorAll('button')].some(b => b.offsetParent && b.innerText.trim().startsWith('Browse'))");
 await clickLabel("Browse");
-await waitFor("the folder to be set", "[...document.querySelectorAll('button')].some(b => (b.getAttribute('aria-label')||'').startsWith('Project folder: '))");
+// The server's folder browser (as scripts/web_ui_smoke.mjs): type the path, use it.
+await waitFor("the folder browser", "!!document.querySelector('button[title=\"Type a path\"]:not(:disabled)')");
+await js("document.querySelector('button[title=\"Type a path\"]').click()");
+await waitFor("the path field", "!!document.querySelector('input[aria-label=\"Folder path\"]')");
+await js("document.querySelector('input[aria-label=\"Folder path\"]').select()");
+await send("Input.insertText", { text: project });
+await key("Enter", "Enter", 13, { text: "\r" });
+await waitFor("the project folder", `document.querySelector('button[title="Type a path"]:not(:disabled)')?.innerText.trim() === ${JSON.stringify(project.split("/").pop())}`);
+await clickLabel("Use this folder");
+await waitFor("the folder to be set","[...document.querySelectorAll('button')].some(b => (b.getAttribute('aria-label')||'').startsWith('Project folder: '))");
 await key("Escape", "Escape", 27);
 await sleep(300);
 if (await js("[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label')||'').startsWith('Isolated git worktree'))?.getAttribute('aria-pressed') === 'true'")) {
@@ -255,4 +275,4 @@ check(note.includes("This browser can't open a terminal on the server"), "the te
 const unexpected = [...new Set(problems)].filter((p) => !/^403 (workspace_terminal_open|save_workspace_file)/.test(p));
 console.log(unexpected.length ? `problems:\n  ${unexpected.join("\n  ")}` : "no page errors");
 ws.close();
-process.exit(0);
+process.exit(unexpected.length ? 1 : 0);

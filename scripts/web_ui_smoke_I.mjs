@@ -168,6 +168,9 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, dev
 // The desktop UI, paired through the https link.
 step("open the pairing link (wide screen: the desktop UI)");
 await send("Page.navigate", { url: link });
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)", 30000);
+if (await js("document.body.innerText.includes('Skip setup')")) await js("[...document.querySelectorAll('button')].find(b => b.offsetParent && b.innerText.trim().startsWith('Skip setup')).click()");
 await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')", 30000);
 check((await js("location.protocol")) === "https:", `served over HTTPS (${await js("location.origin")})`);
 check(await js("window.isSecureContext"), "window.isSecureContext is true");
