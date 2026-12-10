@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
+import { NeedsFullAccess } from "@/components/ui/Unavailable";
 import { api } from "@/lib/api";
 import {
   ALERT_EVENTS,
@@ -141,9 +142,11 @@ function TargetRow({
             Send test
           </Button>
           <Switch checked={target.enabled} onCheckedChange={onToggle} aria-label={`${label} enabled`} />
-          <Button size="icon-sm" variant="ghost" aria-label={`Remove ${label}`} onClick={onRemove}>
-            <Trash2 />
-          </Button>
+          <NeedsFullAccess>
+            <Button size="icon-sm" variant="ghost" aria-label={`Remove ${label}`} onClick={onRemove}>
+              <Trash2 />
+            </Button>
+          </NeedsFullAccess>
         </div>
       </div>
       <EventToggles events={target.events} idBase={target.id} onChange={onEvents} />
@@ -214,67 +217,69 @@ function AddTarget({
 
   return (
     <SettingRow stack title="Add a target" description={spec.hint}>
-      <div className="w-full space-y-2.5">
-        <Segmented
-          aria-label="Kind of target"
-          value={kind}
-          onChange={(v) => setKind(v)}
-          className="w-full max-w-[360px]"
-          options={ALERT_KINDS.map((k) => ({ value: k.value, label: k.label }))}
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="Webhook URL"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={url}
-            placeholder={spec.placeholder}
-            aria-invalid={(touched || url.trim() !== "") && !!problem ? true : undefined}
-            onChange={(e) => setUrl(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void add()}
-            className={cn(
-              "min-w-0 flex-1 basis-[260px] font-mono text-small",
-              problem && "border-err/60 focus:border-err/60 focus:ring-err/15",
-            )}
+      <NeedsFullAccess className="w-full">
+        <div className="w-full space-y-2.5">
+          <Segmented
+            aria-label="Kind of target"
+            value={kind}
+            onChange={(v) => setKind(v)}
+            className="w-full max-w-[360px]"
+            options={ALERT_KINDS.map((k) => ({ value: k.value, label: k.label }))}
           />
-          <Input
-            aria-label="Name (optional)"
-            value={name}
-            maxLength={60}
-            placeholder="Name (optional)"
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && void add()}
-            className="w-[170px]"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label="Webhook URL"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={url}
+              placeholder={spec.placeholder}
+              aria-invalid={(touched || url.trim() !== "") && !!problem ? true : undefined}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void add()}
+              className={cn(
+                "min-w-0 flex-1 basis-[260px] font-mono text-small",
+                problem && "border-err/60 focus:border-err/60 focus:ring-err/15",
+              )}
+            />
+            <Input
+              aria-label="Name (optional)"
+              value={name}
+              maxLength={60}
+              placeholder="Name (optional)"
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void add()}
+              className="w-[170px]"
+            />
+          </div>
+          {problem && (
+            <p role="alert" className="text-meta text-err">
+              {problem}
+            </p>
+          )}
+          {!problem && wrongKind && (
+            <p className="text-meta text-warn">
+              This looks like a {wrongKind} URL. Pick {wrongKind} above.
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" disabled={!ready} onClick={() => void add()}>
+              Add target
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!ready || test?.state === "sending"}
+              onClick={() => onTest(kind, url)}
+              title="Post a test message before saving"
+            >
+              {test?.state === "sending" ? <Spinner className="h-3.5 w-3.5" /> : <Send />}
+              Send test
+            </Button>
+          </div>
+          <TestResult test={test} />
         </div>
-        {problem && (
-          <p role="alert" className="text-meta text-err">
-            {problem}
-          </p>
-        )}
-        {!problem && wrongKind && (
-          <p className="text-meta text-warn">
-            This looks like a {wrongKind} URL. Pick {wrongKind} above.
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" disabled={!ready} onClick={() => void add()}>
-            Add target
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!ready || test?.state === "sending"}
-            onClick={() => onTest(kind, url)}
-            title="Post a test message before saving"
-          >
-            {test?.state === "sending" ? <Spinner className="h-3.5 w-3.5" /> : <Send />}
-            Send test
-          </Button>
-        </div>
-        <TestResult test={test} />
-      </div>
+      </NeedsFullAccess>
     </SettingRow>
   );
 }

@@ -8,6 +8,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { DesktopOnly } from "@/components/ui/Unavailable";
 import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { api } from "@/lib/api";
 import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
@@ -155,37 +156,39 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
           title="Hotkey to talk from anywhere"
           description="Starts or stops the assistant even when Kvistcode is in the background. Record a shortcut, or leave it empty to turn it off."
         >
-          <div className="flex max-w-full flex-col items-end gap-1.5">
-            <div className="flex items-center gap-1.5">
-              {hotkeyCaps.length > 0 ? (
-                <span className="flex items-center gap-1">
-                  {hotkeyCaps.map((c, i) => (
-                    <Kbd key={`${c}${i}`}>{c}</Kbd>
-                  ))}
-                </span>
-              ) : (
-                <span className="text-caption text-steel">Off</span>
+          <DesktopOnly capability="desktopShell">
+            <div className="flex max-w-full flex-col items-end gap-1.5">
+              <div className="flex items-center gap-1.5">
+                {hotkeyCaps.length > 0 ? (
+                  <span className="flex items-center gap-1">
+                    {hotkeyCaps.map((c, i) => (
+                      <Kbd key={`${c}${i}`}>{c}</Kbd>
+                    ))}
+                  </span>
+                ) : (
+                  <span className="text-caption text-steel">Off</span>
+                )}
+                {va.hotkey && (
+                  <button
+                    type="button"
+                    aria-label="Clear hotkey (turn off)"
+                    title="Clear (turn off)"
+                    disabled={hotkeySaving}
+                    onClick={() => void saveHotkey("")}
+                    className="flex h-5 w-5 items-center justify-center rounded text-steel transition-colors hover:bg-raised hover:text-fg"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+                <HotkeyRecorder disabled={hotkeySaving} onRecord={(acc) => void saveHotkey(acc)} />
+              </div>
+              {hotkeyError && (
+                <p role="alert" className="max-w-[300px] text-right text-meta leading-snug text-err">
+                  {hotkeyError}
+                </p>
               )}
-              {va.hotkey && (
-                <button
-                  type="button"
-                  aria-label="Clear hotkey (turn off)"
-                  title="Clear (turn off)"
-                  disabled={hotkeySaving}
-                  onClick={() => void saveHotkey("")}
-                  className="flex h-5 w-5 items-center justify-center rounded text-steel transition-colors hover:bg-raised hover:text-fg"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-              <HotkeyRecorder disabled={hotkeySaving} onRecord={(acc) => void saveHotkey(acc)} />
             </div>
-            {hotkeyError && (
-              <p role="alert" className="max-w-[300px] text-right text-meta leading-snug text-err">
-                {hotkeyError}
-              </p>
-            )}
-          </div>
+          </DesktopOnly>
         </SettingRow>
       </SettingGroup>
 

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge, Spinner } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
+import { NeedsCommand, NeedsFullAccess, NeedsFullAccessNote } from "@/components/ui/Unavailable";
 import { api } from "@/lib/api";
 import type { LocalMcpSettings, LocalMcpStatus } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
@@ -23,6 +24,9 @@ const DEFAULT_LOCAL_MCP: LocalMcpSettings = {
   allowWriteTools: false,
   exposeToAgents: false,
 };
+
+/** What kvistcode-server sends a browser paired with phone access instead of the token (and the config holding it). */
+const MASKED = "\u2022".repeat(8);
 
 function validPort(raw: string): number | null {
   if (!/^\d+$/.test(raw.trim())) return null;
@@ -103,6 +107,7 @@ export function LocalMcpSection() {
   };
 
   const running = !!status?.running;
+  const snippet = status?.configSnippet === MASKED ? null : status?.configSnippet;
   const serverError = status?.error ?? loadError;
 
   return (
@@ -130,18 +135,21 @@ export function LocalMcpSection() {
         CLI agents or sibling Kvistcode agents can inspect diffs, read summaries, or delegate tasks.
       </p>
 
+      <NeedsFullAccessNote what="the local MCP server" />
       <SettingGroup>
         <SettingRow
           title="Enable local MCP server"
           description="Listens on 127.0.0.1 only and requires a bearer token on every request."
           htmlFor="local-mcp-enabled"
         >
-          <Switch
-            id="local-mcp-enabled"
-            checked={cfg.enabled}
-            disabled={applying}
-            onCheckedChange={(v) => void apply({ enabled: v })}
-          />
+          <NeedsFullAccess>
+            <Switch
+              id="local-mcp-enabled"
+              checked={cfg.enabled}
+              disabled={applying}
+              onCheckedChange={(v) => void apply({ enabled: v })}
+            />
+          </NeedsFullAccess>
         </SettingRow>
 
         <SettingRow
@@ -149,6 +157,7 @@ export function LocalMcpSection() {
           description={portError ?? "Bound strictly to 127.0.0.1 (never exposed on your network)."}
           htmlFor="local-mcp-port"
         >
+          <NeedsFullAccess>
           <div className="flex flex-col items-end">
             <Input
               id="local-mcp-port"
@@ -173,6 +182,7 @@ export function LocalMcpSection() {
             />
             <FieldError field="localMcpPort" />
           </div>
+          </NeedsFullAccess>
         </SettingRow>
 
         <SettingRow
@@ -180,12 +190,14 @@ export function LocalMcpSection() {
           description="Allows list_agents, get_agent_status, get_diff and read_summary (secrets redacted)."
           htmlFor="local-mcp-read"
         >
-          <Switch
-            id="local-mcp-read"
-            checked={cfg.allowReadTools}
-            disabled={applying}
-            onCheckedChange={(v) => void apply({ allowReadTools: v })}
-          />
+          <NeedsFullAccess>
+            <Switch
+              id="local-mcp-read"
+              checked={cfg.allowReadTools}
+              disabled={applying}
+              onCheckedChange={(v) => void apply({ allowReadTools: v })}
+            />
+          </NeedsFullAccess>
         </SettingRow>
 
         <SettingRow
@@ -193,12 +205,14 @@ export function LocalMcpSection() {
           description="Allows spawn_agent and send_message so MCP clients can start or message Kvistcode agents."
           htmlFor="local-mcp-write"
         >
-          <Switch
-            id="local-mcp-write"
-            checked={cfg.allowWriteTools}
-            disabled={applying}
-            onCheckedChange={(v) => void apply({ allowWriteTools: v })}
-          />
+          <NeedsFullAccess>
+            <Switch
+              id="local-mcp-write"
+              checked={cfg.allowWriteTools}
+              disabled={applying}
+              onCheckedChange={(v) => void apply({ allowWriteTools: v })}
+            />
+          </NeedsFullAccess>
         </SettingRow>
 
         <SettingRow
@@ -206,12 +220,14 @@ export function LocalMcpSection() {
           description="Automatically gives newly started or resumed Kvistcode agents access to this local MCP server."
           htmlFor="local-mcp-expose"
         >
-          <Switch
-            id="local-mcp-expose"
-            checked={cfg.exposeToAgents}
-            disabled={applying}
-            onCheckedChange={(v) => void apply({ exposeToAgents: v })}
-          />
+          <NeedsFullAccess>
+            <Switch
+              id="local-mcp-expose"
+              checked={cfg.exposeToAgents}
+              disabled={applying}
+              onCheckedChange={(v) => void apply({ exposeToAgents: v })}
+            />
+          </NeedsFullAccess>
         </SettingRow>
       </SettingGroup>
 
@@ -251,25 +267,27 @@ export function LocalMcpSection() {
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              {status.configSnippet && (
+              {snippet && (
                 <CopyButton
-                  text={status.configSnippet}
+                  text={snippet}
                   label="Copy MCP config"
                   className="h-8 rounded-lg border border-line bg-raised/70 px-2.5 text-caption text-fg hover:bg-raised"
                 />
               )}
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={rotating}
-                onClick={() => setConfirmRotate(true)}
-              >
-                {rotating ? <Spinner className="h-3.5 w-3.5" /> : <KeyRound />} Rotate token
-              </Button>
+              <NeedsCommand command="local_mcp_rotate_token">
+                <Button size="sm" variant="ghost" disabled={rotating} onClick={() => setConfirmRotate(true)}>
+                  {rotating ? <Spinner className="h-3.5 w-3.5" /> : <KeyRound />} Rotate token
+                </Button>
+              </NeedsCommand>
             </div>
           </div>
 
-          {status.configSnippet && (
+          {status.configSnippet === MASKED && (
+            <p className="mt-3 border-t border-line/70 pt-2.5 text-caption text-steel">
+              The client config holds the token, so it shows in browsers paired with full access only.
+            </p>
+          )}
+          {snippet && (
             <div className="mt-3 border-t border-line/70 pt-2.5">
               <button
                 type="button"
@@ -280,7 +298,7 @@ export function LocalMcpSection() {
               </button>
               {showConfig && (
                 <pre className="mt-2 overflow-x-auto rounded-lg border border-line bg-base/70 p-3 font-mono text-micro leading-[16px] text-fg/90">
-                  {status.configSnippet}
+                  {snippet}
                 </pre>
               )}
             </div>

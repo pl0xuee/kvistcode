@@ -54,8 +54,24 @@ export function whyNot(command: string): string | null {
   return config?.commands[command] ? NEEDS_FULL : NOT_AVAILABLE;
 }
 
+let repairing = 0;
+
+/**
+ * Runs `run` (which pairs this browser again, after "Unpair all") without a refused token sending
+ * the page to the pairing screen meanwhile. The caller reloads when it is done.
+ */
+export async function whileRepairing<T>(run: () => Promise<T>): Promise<T> {
+  repairing++;
+  try {
+    return await run();
+  } finally {
+    repairing--;
+  }
+}
+
 /** The paired token stopped working: forget it and start over at the pairing screen. */
 function unpaired(token: string) {
+  if (repairing > 0) return;
   clearPairing(token);
   if (typeof location !== "undefined") location.reload();
 }

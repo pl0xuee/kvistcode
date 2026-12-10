@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useVoiceModelDownload } from "@/hooks/useVoiceModelDownload";
 import { api } from "@/lib/api";
+import { commandAvailable } from "@/lib/capabilities";
 import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { formatBytes } from "@/lib/format";
 import type { Settings, VoiceInputDevice, VoiceSettings, VoiceStatus } from "@/lib/types";
@@ -26,6 +27,8 @@ export function VoiceSection({ settings }: { settings: Settings }) {
   const [deviceError, setDeviceError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    // Not served by kvistcode-server yet: no error toast on every visit (the controls show as they are).
+    if (!commandAvailable("voice_status")) return;
     try {
       setStatus(await api.voiceStatus());
     } catch (e) {

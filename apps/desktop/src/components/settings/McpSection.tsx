@@ -9,6 +9,7 @@ import { Badge, Spinner } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
 import { mcpPickup, pickupSummary, scopeServers } from "@/lib/toolkit";
 import type { McpServer, McpTransport } from "@/lib/types";
 import { basename, cn, errorMessage, uuid } from "@/lib/utils";
@@ -130,6 +131,7 @@ export function McpSection({ servers, project }: { servers: McpServer[]; project
 
   return (
     <>
+      <NeedsFullAccessNote what="MCP servers" />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="min-w-0 flex-1 basis-[260px] text-body leading-[20px] text-muted">
           Every agent, on every provider, can use these.

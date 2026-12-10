@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { capability, commandState, type Capability } from "@/lib/capabilities";
+import { capability, commandState, fullAccessState, type Capability } from "@/lib/capabilities";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "./tooltip";
 
@@ -49,6 +49,45 @@ export function NeedsCommand({
     <Unavailable reason={c.reason} className={className} side={side}>
       {children}
     </Unavailable>
+  );
+}
+
+/**
+ * A control for a setting only browsers paired with full access may change on kvistcode-server
+ * (see `fullAccessState`): greyed out with the re-pairing hint for a `phone` browser, as is elsewhere.
+ */
+export function NeedsFullAccess({
+  children,
+  className,
+  side,
+}: {
+  children: ReactNode;
+  className?: string;
+  side?: "top" | "right" | "bottom" | "left";
+}) {
+  const c = fullAccessState();
+  if (c.available) return <>{children}</>;
+  return (
+    <Unavailable reason={c.reason} className={className} side={side}>
+      {children}
+    </Unavailable>
+  );
+}
+
+/** For a `phone` browser on kvistcode-server, above settings it can see but not change: why, and how to get full access. */
+export function NeedsFullAccessNote({ what, className }: { what: string; className?: string }) {
+  if (fullAccessState().available) return null;
+  return (
+    <p
+      role="note"
+      className={cn(
+        "mb-3 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-caption leading-relaxed text-muted",
+        className,
+      )}
+    >
+      This browser was paired with phone access, so changing {what} needs full access: run{" "}
+      <code className="font-mono text-fg">kvistcode-server --pair --full</code> and open its link.
+    </p>
   );
 }
 

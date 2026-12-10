@@ -7,7 +7,7 @@
 
 import { host, type Host } from "./host";
 import { DESKTOP_ONLY_REASONS } from "./server/webCommands.gen";
-import { whyNot } from "./server/transport";
+import { NEEDS_FULL, serverConfig, whyNot } from "./server/transport";
 
 export type Capability =
   /** Dictation and the voice assistant. */
@@ -17,7 +17,11 @@ export type Capability =
   /** Opening files in a code editor on the computer running Kvistcode. */
   | "openInEditor"
   /** Minimize/maximize/close buttons and window dragging. */
-  | "windowControls";
+  | "windowControls"
+  /** The desktop app's tray, launch at login and global shortcuts (settings kvistcode-server keeps as they are). */
+  | "desktopShell"
+  /** Turning the phone server on, its port and network: kvistcode-server's start flags decide them. */
+  | "remoteAccessSettings";
 
 export type CapabilityState = { available: true } | { available: false; reason: string };
 
@@ -33,6 +37,11 @@ const NEEDS: Record<Capability, { commands: readonly string[] } | { never: strin
   updater: { commands: ["check_for_update", "install_update"] },
   openInEditor: { commands: ["detect_editors", "open_in_editor"] },
   windowControls: { never: "Not needed in a browser." },
+  desktopShell: { never: "Belongs to the desktop app. The server has no window, tray or global shortcuts." },
+  remoteAccessSettings: {
+    never:
+      "Set when kvistcode-server starts: --lan, --tailscale and --port. Restart it with other flags to change this.",
+  },
 };
 
 /** Whether `command` can be called on host `h`, and why not. */
@@ -73,4 +82,18 @@ export function unavailableReason(name: Capability): string | undefined {
 /** Whether `command` can be called here: always in the app and the mock; on the server, if it is served (at this browser's level). */
 export function commandAvailable(command: string): boolean {
   return commandState(command).available;
+}
+
+/**
+ * Whether this browser may change the settings only full access may change on the server: what
+ * runs commands or weakens safety (custom agents, MCP servers, sandboxes, worktree setup, the local
+ * MCP server, webhook URLs, the phone push URL, Auto mode for new agents). Always outside the server.
+ */
+export function fullAccessStateOn(h: Host): CapabilityState {
+  if (h !== "server" || serverConfig()?.level === "full") return AVAILABLE;
+  return { available: false, reason: NEEDS_FULL };
+}
+
+export function fullAccessState(): CapabilityState {
+  return fullAccessStateOn(host);
 }

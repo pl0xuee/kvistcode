@@ -20,6 +20,7 @@ import {
 import { Spinner } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
 import { api } from "@/lib/api";
 import { monogram } from "@/lib/identity";
 import type { CustomAgent } from "@/lib/types";
@@ -198,6 +199,7 @@ export function AgentsSection({ agents }: { agents: CustomAgent[] }) {
         description="Kvistcode can run any agent that speaks the Agent Client Protocol, side by side with Claude, Codex, Grok and Gemini."
         right={<AddMenu onPick={(p) => setEditing(fromPreset(p))} onBrowse={() => setBrowsing(true)} />}
       />
+      <NeedsFullAccessNote what="custom agents" />
 
       {agents.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line-strong bg-card/40 pb-6">
