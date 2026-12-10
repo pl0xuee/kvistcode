@@ -41,3 +41,6 @@ tar = "0.4"
 # The integration tests run the built binary against a scratch folder and talk HTTP to it.
 ureq = "3"
 serde_json.workspace = true
+# tests/preview_wss.rs: a preview's websocket over `--https` (same versions as kvistcode-remote's).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
