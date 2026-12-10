@@ -1913,7 +1913,7 @@ mod tests {
         let mounts = Arc::new(Mounts::default());
         let server = mount_server(mounts.clone()).await;
         let info = mounts
-            .start("agent-noisy", &format!("http://localhost:{up}/"))
+            .start("agent-noisy", &format!("http://localhost:{up}/"), "device")
             .unwrap();
         let prefix = info.url.trim_end_matches('/').to_string();
         let (st, h, body) = get(server, "127.0.0.1", "GET", &info.url, "", "").await;
@@ -1948,7 +1948,11 @@ mod tests {
 
         // The same over a websocket handshake (the 101 bypasses the usual response path).
         let ws_info = mounts
-            .start("agent-noisy-ws", &format!("http://localhost:{ws_up}/"))
+            .start(
+                "agent-noisy-ws",
+                &format!("http://localhost:{ws_up}/"),
+                "device",
+            )
             .unwrap();
         let ws_prefix = ws_info.url.trim_end_matches('/').to_string();
         let (mut ws, resp) =
