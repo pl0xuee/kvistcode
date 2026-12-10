@@ -9,6 +9,7 @@ import { Badge, Spinner } from "@/components/ui/misc";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 import { mcpPickup, pickupSummary, scopeServers } from "@/lib/toolkit";
 import type { McpServer, McpTransport } from "@/lib/types";
 import { basename, cn, errorMessage, uuid } from "@/lib/utils";
@@ -141,9 +142,11 @@ export function McpSection({ servers, project }: { servers: McpServer[]; project
             </>
           )}
         </p>
-        <Button size="sm" variant="ghost" disabled={enabled === 0 || testing} onClick={() => void testAll()}>
-          {testing ? <Spinner className="h-3.5 w-3.5" /> : <ListChecks />} {testing ? "Testing…" : "Test all"}
-        </Button>
+        <NeedsCommand command="test_mcp_server">
+          <Button size="sm" variant="ghost" disabled={enabled === 0 || testing} onClick={() => void testAll()}>
+            {testing ? <Spinner className="h-3.5 w-3.5" /> : <ListChecks />} {testing ? "Testing…" : "Test all"}
+          </Button>
+        </NeedsCommand>
       </div>
 
       <RestartNote className="mb-5" changed={servers !== firstServers.current} />

@@ -40,6 +40,7 @@ import { Spinner } from "@/components/ui/misc";
 import { Tooltip } from "@/components/ui/tooltip";
 import { setVisibleInterval } from "@/hooks/useVisibleInterval";
 import { api } from "@/lib/api";
+import { host } from "@/lib/host";
 import { openExternal } from "@/lib/external";
 import { effectiveLoopbackUrl, parseLoopbackUrl, urlPort } from "@/lib/ports";
 import { formatErrorsSummary, formatPicked, shotToAttachment, type ShotResult } from "@/lib/previewBridge";
@@ -290,7 +291,7 @@ export function PreviewTab({
       agent.id,
       formatErrorsSummary(page.entries, {
         pageUrl: url ?? "",
-        proxyOrigin: page.frameSrc && url ? new URL(page.frameSrc).origin : "",
+        proxyOrigin: page.frameSrc && url ? page.proxyBase : "",
         devOrigin: dev?.origin ?? "",
       }),
     );
@@ -356,12 +357,18 @@ export function PreviewTab({
     // injects IPC for the app's own origin: capabilities/default.json has no `remote` entry,
     // so no localhost page can invoke commands. allow-same-origin here applies to the *page's*
     // origin so dev servers can use storage/cookies; there is no top-navigation permission.
+    // Served by kvistcode-server the page comes from the app's own origin (/preview/<secret>/), so
+    // the frame never gets allow-same-origin there: everything in it has an opaque origin.
     <iframe
       key={`${frameUrl}#${reload}`}
       ref={page.iframeRef}
       src={page.frameSrc ?? undefined}
       title="App preview"
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+      sandbox={
+        host === "server"
+          ? "allow-scripts allow-forms allow-popups allow-modals"
+          : "allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+      }
       referrerPolicy="no-referrer"
       onLoad={() => {
         setLoaded(true);

@@ -190,6 +190,7 @@ export function handleMessage(data: string, deliver: (event: unknown) => void) {
   if (!v || typeof v !== "object") return;
   const m = v as { type?: unknown; event?: unknown; payload?: unknown };
   if (m.type === "resync") resync();
+  else if (m.type === "channel") deliverChannel(v as { id?: unknown; message?: unknown });
   else if (m.type === "window_event") {
     if (typeof m.event === "string") for (const cb of [...(windowListeners.get(m.event) ?? [])]) cb(m.payload);
   } else deliver(v);
@@ -266,4 +267,40 @@ export function serverEvents(deliver: (event: unknown) => void): () => void {
     if (retry) clearTimeout(retry);
     current?.abort();
   };
+}
+
+const channels = new Map<string, (message: unknown) => void>();
+
+/** How long a channel keeps listening after its command returned (its last messages may still be on the way). */
+const CHANNEL_LINGER_MS = 1500;
+
+function deliverChannel(m: { id?: unknown; message?: unknown }) {
+  if (typeof m.id === "string") channels.get(m.id)?.(m.message);
+}
+
+function newChannelId(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return `ch-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * A command that streams to a Tauri `Channel` (like `pull_local_model`'s `onProgress`): the
+ * argument `key` gets a fresh channel id instead, and the server sends each message as
+ * `{"type": "channel", "id": <id>, "message": ...}` on the event stream, for `onMessage`.
+ * Resolves and rejects like `serverInvoke`.
+ */
+export async function serverInvokeWithChannel<T, M>(
+  command: string,
+  args: Record<string, unknown>,
+  key: string,
+  onMessage: (message: M) => void,
+): Promise<T> {
+  const id = newChannelId();
+  channels.set(id, (message) => onMessage(message as M));
+  try {
+    return await serverInvoke<T>(command, { ...args, [key]: id });
+  } finally {
+    setTimeout(() => channels.delete(id), CHANNEL_LINGER_MS);
+  }
 }

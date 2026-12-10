@@ -1,6 +1,7 @@
 import { CircleCheck, CircleX, Plug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 import type { McpServer } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useMcpTestResult, useMcpTests } from "./mcpTest";
@@ -22,18 +23,20 @@ export function McpTestButton({
   const result = useMcpTestResult(testKey, server);
   const running = result?.state === "running";
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant="secondary"
-      disabled={disabled || running}
-      onClick={() => void useMcpTests.getState().run(testKey, server)}
-      aria-label={`${label}: ${server.name || "server"}`}
-      className={className}
-    >
-      {running ? <Spinner className="h-3.5 w-3.5" /> : <Plug className="!h-3.5 !w-3.5" />}
-      {running ? "Testing…" : label}
-    </Button>
+    <NeedsCommand command="test_mcp_server" className={className}>
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        disabled={disabled || running}
+        onClick={() => void useMcpTests.getState().run(testKey, server)}
+        aria-label={`${label}: ${server.name || "server"}`}
+        className={className}
+      >
+        {running ? <Spinner className="h-3.5 w-3.5" /> : <Plug className="!h-3.5 !w-3.5" />}
+        {running ? "Testing…" : label}
+      </Button>
+    </NeedsCommand>
   );
 }
 

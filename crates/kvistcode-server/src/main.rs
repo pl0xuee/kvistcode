@@ -368,6 +368,8 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         #[cfg(unix)]
         let _ = std::fs::remove_file(admin::socket_path(&data_dir));
         remote.shutdown().await;
+        // Browser terminals and previews: one short grace period, then a hard kill.
+        let _ = tokio::task::spawn_blocking(kvistcode_remote::commands::streaming::shutdown).await;
         info!("shutting down agents");
         if tokio::time::timeout(Duration::from_secs(10), core.shutdown())
             .await

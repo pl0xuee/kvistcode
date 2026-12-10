@@ -7,6 +7,7 @@ import { insertIntoDraft } from "@/components/agent/drafts";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { NeedsFullAccess } from "@/lib/server/NeedsFullAccess";
 import type { Agent } from "@/lib/types";
 import { cn, errorMessage, isMac } from "@/lib/utils";
 import { bufferTail, fenced, themeFromCss, XTERM_FONT, xtermLinkHandler } from "@/lib/xterm-theme";
@@ -26,6 +27,14 @@ import {
 const SEND_LINES = 200;
 
 export function TerminalTab({ agent }: { agent: Agent }) {
+  return (
+    <NeedsFullAccess command="workspace_terminal_open" what="open a terminal on the server">
+      <Terminals agent={agent} />
+    </NeedsFullAccess>
+  );
+}
+
+function Terminals({ agent }: { agent: Agent }) {
   const ws = useWorkspace((s) => agentWs(s, agent.id));
   const setActive = useWorkspace((s) => s.setActive);
   const active = ws.terms.find((t) => t.id === ws.active) ?? ws.terms[0] ?? null;

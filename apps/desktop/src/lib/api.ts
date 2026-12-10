@@ -10,7 +10,7 @@
 import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
 import { host } from "./host";
-import { NOT_AVAILABLE, onWindowEvent, serverEvents, serverInvoke } from "./server/transport";
+import { onWindowEvent, serverEvents, serverInvoke, serverInvokeWithChannel } from "./server/transport";
 import type {
   ExternalSession,
   ImportExternalRequest,
@@ -409,8 +409,14 @@ const tauriApi = {
   probeLocalAccount: (accountId: string) => invoke<LocalProbe>("probe_local_account", { accountId }),
   /** Downloads a model into Ollama; resolves when done, rejects on failure or cancel. */
   pullLocalModel: (baseUrl: string, model: string, pullId: string, onProgress: (p: PullProgress) => void) => {
-    // A Channel is Tauri IPC: it can't be built outside the app.
-    if (host === "server") return Promise.reject<void>(NOT_AVAILABLE);
+    // A Channel is Tauri IPC; served by kvistcode-server, progress comes over the event stream.
+    if (host === "server")
+      return serverInvokeWithChannel<void, PullProgress>(
+        "pull_local_model",
+        { baseUrl, model, pullId },
+        "onProgress",
+        onProgress,
+      );
     const channel = new Channel<PullProgress>();
     channel.onmessage = onProgress;
     return invoke<void>("pull_local_model", { baseUrl, model, pullId, onProgress: channel });

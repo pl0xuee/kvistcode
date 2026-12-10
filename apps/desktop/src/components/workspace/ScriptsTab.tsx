@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 import { api } from "@/lib/api";
 import type { Agent, ProjectScript } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
@@ -74,9 +75,11 @@ export function ScriptsTab({ agent }: { agent: Agent }) {
                       <div className="truncate text-small font-medium">{s.name}</div>
                       <div className="truncate font-mono text-micro text-steel">{s.command}</div>
                     </div>
-                    <Button size="xs" variant="secondary" onClick={() => void run(s)} aria-label={`Run ${s.command}`}>
-                      <Play className="!h-3 !w-3" /> Run
-                    </Button>
+                    <NeedsCommand command="workspace_terminal_open">
+                      <Button size="xs" variant="secondary" onClick={() => void run(s)} aria-label={`Run ${s.command}`}>
+                        <Play className="!h-3 !w-3" /> Run
+                      </Button>
+                    </NeedsCommand>
                   </li>
                 ))}
               </ul>

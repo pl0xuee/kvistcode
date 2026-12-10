@@ -38,10 +38,16 @@ qrcode = "0.15"
 if-addrs = "0.15"
 base64 = "0.23"
 ureq = "3"
+# Terminals (shared with the desktop app).
+portable-pty = "0.9"
+# Preview pane reverse proxy: decoding of compressed HTML.
+flate2 = "1"
+brotli-decompressor = "6"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+tokio-tungstenite = "0.30.0"
 # Tests link the core without `cfg(test)`: keep them off the real OS keychain.
 kvistcode-core = { workspace = true, features = ["memory-secrets"] }

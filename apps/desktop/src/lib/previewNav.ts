@@ -6,15 +6,24 @@ import { parseLoopbackUrl } from "@/lib/ports";
 
 /**
  * The dev-server URL for `pageUrl` (as reported by the agent), or null when the page isn't on the proxy
- * origin (it navigated away) or the result isn't a loopback URL.
+ * origin (it navigated away) or the result isn't a loopback URL. `proxyOrigin` may carry a path (served
+ * by kvistcode-server, `<origin>/preview/<secret>`): the page must then be under it.
  */
 export function devUrlFromPage(pageUrl: string, proxyOrigin: string, devOrigin: string): string | null {
   let u: URL;
+  let base: URL;
   try {
     u = new URL(pageUrl);
+    base = new URL(proxyOrigin);
   } catch {
     return null;
   }
-  if (u.origin !== proxyOrigin) return null;
-  return parseLoopbackUrl(`${devOrigin}${u.pathname}${u.search}${u.hash}`);
+  if (u.origin !== base.origin) return null;
+  const prefix = base.pathname.replace(/\/+$/, "");
+  let path = u.pathname;
+  if (prefix) {
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) return null;
+    path = path.slice(prefix.length) || "/";
+  }
+  return parseLoopbackUrl(`${devOrigin}${path}${u.search}${u.hash}`);
 }
