@@ -859,6 +859,8 @@ mod tests {
         let s = Running::start().await;
         let full = s.device(DeviceLevel::Full);
         let mut desktop = stream(format!("{}/api/events?ui=desktop", s.base), &full).await;
+        let phone = s.device(DeviceLevel::Phone);
+        let mut phone_desktop = stream(format!("{}/api/events?ui=desktop", s.base), &phone).await;
         let id = super::tasks::spawn_job(
             &s.remote,
             |log| async move {
@@ -875,6 +877,13 @@ mod tests {
         assert!(!seen.contains("leakleak"), "{seen}");
         assert!(seen.contains("\"code\":1"), "{seen}");
         assert!(!super::tasks::running(&id));
+        // Only full devices may run installs, so only they see the output.
+        s.remote
+            .publish(&kvistcode_core::KvistcodeEvent::AgentRemoved {
+                agent_id: "marker".into(),
+            });
+        let seen = read_until(&mut phone_desktop, "marker").await.join("\n");
+        assert!(!seen.contains(&id), "{seen}");
         s.stop().await;
     }
 }

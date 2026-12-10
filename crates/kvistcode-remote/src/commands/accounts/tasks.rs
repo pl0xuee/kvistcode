@@ -36,18 +36,14 @@ struct Task {
 
 static TASKS: LazyLock<Mutex<HashMap<String, Task>>> = LazyLock::new(Default::default);
 
-/// Sends `event` to the desktop web app streams only (never the phone app's).
+/// Sends `event` to full devices' desktop web app streams only (only they may start, type
+/// into or stop a task; never phone-level devices or the phone app).
 pub(crate) fn publish(remote: &Remote, event: &KvistcodeEvent) {
-    if remote.events.receiver_count() == 0 {
+    if remote.full_events.receiver_count() == 0 {
         return;
     }
     if let Ok(json) = serde_json::to_string(event) {
-        let _ = remote.events.send(Arc::new(crate::Published {
-            agent_id: None,
-            kind: crate::PublishedKind::DesktopOnly,
-            json,
-            desktop_json: None,
-        }));
+        remote.publish_full(json);
     }
 }
 

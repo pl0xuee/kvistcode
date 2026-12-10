@@ -813,6 +813,7 @@ mod tests {
 
         // At the server's own port: never in the desktop app, only with the listener on.
         let hook = format!("{}/hook/{token}", s.base);
+        s.remote.set_headless(false);
         let (code, _) = crate::invoke_tests::send("POST", hook.clone(), &secret, "{}").await;
         assert_eq!(code, 404, "not the headless server");
         s.remote.set_headless(true);

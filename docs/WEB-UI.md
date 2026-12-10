@@ -21,7 +21,8 @@ desktop: apps/desktop/src-tauri/src/commands.rs  thin #[tauri::command] wrappers
 
 - `POST /api/invoke/<command>` takes the same JSON object the window passes to Tauri's `invoke` and answers the command's result as JSON (`null` for none) or `{"error": "..."}`. Bearer token in a header, never a cookie or the URL.
 - `GET /api/invoke` answers `{"level": "phone" | "full", "commands": {name: level}}`. The web app reads it once after pairing; a feature lights up by itself when its command shows up there.
-- `GET /api/events?ui=desktop` streams core events: the phone app's ones plus the desktop-only ones an area claims (`desktop_event`), with secrets masked. `{"type": "resync"}` tells the page to reload its state.
+- `GET /api/events?ui=desktop` streams core events: the phone app's ones plus the desktop-only ones an area claims (`desktop_event`), with secrets masked. Terminal output and install logs (`streaming::full_only`, `Remote::publish_full`) go only to `full` devices' streams, on a channel of their own. `{"type": "resync"}` tells the page to reload its state.
+- Both routes are the headless server's only: the desktop app's own phone server answers 404 to `/api/invoke` and `?ui=desktop`, like `/desktop/` (its paired phones keep the phone app's API).
 - The browser mock (`lib/mock.ts`) still answers everything in dev and tests; it is unaffected.
 
 ## The command table: `scripts/web_commands/<chunk>.tsv`
