@@ -61,10 +61,10 @@ pub(super) async fn pr(
     Ok(Json(pr_view(&pr_cache().status(&agent, false).await)))
 }
 
-/// One cache for the phone. (The desktop window has its own; both honour the same
-/// per-agent TTLs, so a phone and a window looking at one agent cost two `gh` calls
-/// per TTL at most.)
-fn pr_cache() -> &'static PrCache {
+/// One cache for the phone and the desktop web app (`commands::github`). (The desktop
+/// window has its own; both honour the same per-agent TTLs, so a phone and a window looking
+/// at one agent cost two `gh` calls per TTL at most.)
+pub(crate) fn pr_cache() -> &'static PrCache {
     static CACHE: OnceLock<PrCache> = OnceLock::new();
     CACHE.get_or_init(PrCache::default)
 }

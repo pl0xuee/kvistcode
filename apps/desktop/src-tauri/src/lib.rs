@@ -9,7 +9,6 @@ mod commands;
 mod diagnostics;
 mod dictation;
 mod events;
-mod github_work;
 mod hotkey;
 mod local;
 mod local_mcp_server;
@@ -45,7 +44,7 @@ use tracing::{error, info, warn};
 // The remote server and the git/GitHub helpers it needs live in their own crate (the headless
 // `kvistcode-server` uses them too); these keep the old `crate::remote::…` paths working.
 use kvistcode_remote as remote;
-use kvistcode_remote::{gh_errors, git_review, github, pr_status};
+use kvistcode_remote::{git_review, github, pr_status};
 
 use crate::attention::Attention;
 use crate::state::Shell;
