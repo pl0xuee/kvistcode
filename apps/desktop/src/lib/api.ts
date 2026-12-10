@@ -10,7 +10,7 @@
 import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
 import { host } from "./host";
-import { NOT_AVAILABLE, serverEvents, serverInvoke } from "./server/transport";
+import { NOT_AVAILABLE, onWindowEvent, serverEvents, serverInvoke } from "./server/transport";
 import type {
   ExternalSession,
   ImportExternalRequest,
@@ -124,9 +124,10 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
   return host === "server" ? serverInvoke<T>(command, args) : tauriInvoke<T>(command, args);
 }
 
-/** Tauri window events; nothing arrives when served by kvistcode-server (voice and hotkeys are desktop-only). */
+/** Tauri window events; served by kvistcode-server, the ones the server sends as `window_event` on its stream. */
 function listen<T>(event: string, cb: EventCallback<T>): Promise<UnlistenFn> {
-  return host === "server" ? Promise.resolve(() => {}) : tauriListen<T>(event, cb);
+  if (host !== "server") return tauriListen<T>(event, cb);
+  return Promise.resolve(onWindowEvent(event, (payload) => cb({ event, id: 0, payload: payload as T })));
 }
 
 const tauriApi = {

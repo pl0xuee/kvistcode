@@ -1,5 +1,9 @@
 //! The desktop web app's routes over real HTTP: `/api/invoke` (allowlist, scopes, device
 //! levels, redaction), its event stream and the device level's storage.
+//!
+//! The harness (`Running`, `send`, `stream`, `read_until`) is shared: each area of
+//! `commands` tests its own commands with it in its own `#[cfg(test)] mod tests`, so chunks
+//! never edit this file at the same time (see docs/WEB-UI.md).
 
 use super::*;
 use kvistcode_core::{EventSink, Settings};
@@ -10,15 +14,15 @@ impl EventSink for NullSink {
     fn emit(&self, _: KvistcodeEvent) {}
 }
 
-struct Running {
-    remote: Arc<Remote>,
-    core: Core,
-    base: String,
-    dir: PathBuf,
+pub(crate) struct Running {
+    pub remote: Arc<Remote>,
+    pub core: Core,
+    pub base: String,
+    pub dir: PathBuf,
 }
 
 impl Running {
-    async fn start() -> Running {
+    pub async fn start() -> Running {
         // Settings writes may store secrets: never in the real keychain.
         std::env::set_var("KVISTCODE_SECRETS", "memory");
         let dir = std::env::temp_dir().join(format!("kvistcode-invoke-{}", uuid::Uuid::new_v4()));
@@ -59,14 +63,14 @@ impl Running {
         }
     }
 
-    fn device(&self, level: DeviceLevel) -> String {
+    pub fn device(&self, level: DeviceLevel) -> String {
         self.remote
             .add_device_with_level("Laptop", level)
             .map_err(|e| e.1)
             .unwrap()
     }
 
-    fn share(&self) -> String {
+    pub fn share(&self) -> String {
         let token = new_token();
         self.remote.tokens.lock().shares.push(Share {
             token: String::new(),
@@ -78,22 +82,33 @@ impl Running {
         token
     }
 
-    async fn post(&self, path: &str, token: &str, body: &str) -> (u16, Value) {
+    pub async fn post(&self, path: &str, token: &str, body: &str) -> (u16, Value) {
         send("POST", format!("{}{path}", self.base), token, body).await
     }
 
-    async fn get(&self, path: &str, token: &str) -> (u16, Value) {
+    pub async fn get(&self, path: &str, token: &str) -> (u16, Value) {
         send("GET", format!("{}{path}", self.base), token, "").await
     }
 
-    async fn stop(self) {
+    /// `POST /api/invoke/{command}` with `args` (camelCase keys, as the window sends them).
+    pub async fn invoke(&self, command: &str, token: &str, args: Value) -> (u16, Value) {
+        self.post(&format!("/api/invoke/{command}"), token, &args.to_string())
+            .await
+    }
+
+    pub async fn stop(self) {
         self.remote.shutdown().await;
         self.core.shutdown().await;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
-async fn send(method: &'static str, url: String, token: &str, body: &str) -> (u16, Value) {
+pub(crate) async fn send(
+    method: &'static str,
+    url: String,
+    token: &str,
+    body: &str,
+) -> (u16, Value) {
     let auth = format!("Bearer {token}");
     let body = body.to_string();
     tokio::task::spawn_blocking(move || {
@@ -137,9 +152,7 @@ async fn invoke_serves_only_the_allowlist() {
         "nope",
         "test_full_only_x",
     ] {
-        let (code, body) = s
-            .post(&format!("/api/invoke/{command}"), &token, "{}")
-            .await;
+        let (code, body) = s.invoke(command, &token, json!({})).await;
         assert_eq!(code, 404, "{command}: {body}");
         assert!(body["error"].as_str().unwrap().contains("isn't available"));
     }
@@ -235,7 +248,10 @@ async fn get_state_masks_secrets() {
 }
 
 /// Opens an event stream and waits until the server has subscribed it.
-async fn stream(url: String, token: &str) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+pub(crate) async fn stream(
+    url: String,
+    token: &str,
+) -> tokio::sync::mpsc::UnboundedReceiver<String> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let (ready, connected) = tokio::sync::oneshot::channel();
     let auth = format!("Bearer {token}");
@@ -259,7 +275,7 @@ async fn stream(url: String, token: &str) -> tokio::sync::mpsc::UnboundedReceive
 }
 
 /// Data lines up to and including the first that contains `until`.
-async fn read_until(
+pub(crate) async fn read_until(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
     until: &str,
 ) -> Vec<String> {

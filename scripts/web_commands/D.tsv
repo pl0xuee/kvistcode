@@ -1,0 +1,22 @@
+# Chunk D: projects and their files. Area file: crates/kvistcode-remote/src/commands/projects.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+discover_projects	D	not-yet	phone
+refresh_projects	D	not-yet	phone
+relocate_project	D	not-yet	phone	the new folder comes from the server's folder browser
+default_projects_folder	D	not-yet	phone
+create_project	D	not-yet	phone
+is_git_repo	D	not-yet	phone
+list_files	D	not-yet	phone
+list_workspace_files	D	not-yet	phone
+read_workspace_file	D	not-yet	phone
+read_image	D	not-yet	phone
+read_picture	D	not-yet	phone
+project_config	D	not-yet	phone
+project_save_rules	D	not-yet	full	changes what agents may run without asking
+instructions_read	D	not-yet	phone
+instructions_save	D	not-yet	phone
+skills_list	D	not-yet	phone
+skills_read	D	not-yet	phone
+skills_create	D	not-yet	phone
+skills_toggles	D	not-yet	phone
+skills_set_enabled	D	not-yet	phone

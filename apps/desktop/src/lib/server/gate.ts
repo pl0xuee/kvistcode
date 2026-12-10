@@ -17,6 +17,8 @@ import {
   type Session,
 } from "./auth";
 import { configureServer } from "./transport";
+// Commands the browser answers itself (./browser/*.ts), registered before the app starts.
+import "./browser";
 
 export type GateState =
   | { kind: "checking" }

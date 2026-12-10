@@ -3,10 +3,11 @@
 //! same JSON object the window passes to Tauri's `invoke`; the answer is the command's result
 //! as JSON (`null` for none), or `{"error": ...}`.
 //!
-//! Deny by default: only the commands in [`SERVED`] exist here, each with the device level it
-//! needs. Share links (viewers) can't call any of them, not even reads. Errors are redacted
-//! (`ApiError`), and results that could carry secrets are masked before they leave
-//! (`AppState::mask_secrets`). `GET /api/invoke` tells the web app what it may call.
+//! Deny by default: only the commands in an area's `SERVED` (`commands::<area>`) exist here,
+//! each with the device level it needs. Share links (viewers) can't call any of them, not even
+//! reads. Errors are redacted (`ApiError`), and results that could carry secrets are masked
+//! before they leave (`AppState::mask_secrets`). `GET /api/invoke` tells the web app what it
+//! may call. See docs/WEB-UI.md.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -14,13 +15,12 @@ use std::sync::Arc;
 use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use kvistcode_core::{Attachment, CreateAgentRequest};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::commands;
-use crate::{check_images, clean_group_id, ApiError, Ctx, Remote, Scope};
+use crate::{ApiError, Ctx, Remote, Scope};
 
 /// What a paired device may do with the desktop web app. Chosen when pairing:
 /// `kvistcode-server --pair` makes a `phone` device, `--pair --full` a `full` one.
@@ -32,54 +32,95 @@ pub enum DeviceLevel {
     #[default]
     Phone,
     /// Everything the desktop app can do, including commands that run programs of the
-    /// user's choosing or change secrets (none of those are served yet).
+    /// user's choosing or change secrets.
     Full,
 }
 
-use DeviceLevel::{Full, Phone};
+use DeviceLevel::Full;
+#[cfg(test)]
+use DeviceLevel::Phone;
 
-/// Every command served, and the level it needs. A command not listed here is a 404,
-/// whatever the desktop app registers. Keep in sync with `scripts/web_commands.tsv`
-/// (`scripts/check_contract.py` compares them).
-pub(crate) const SERVED: &[(&str, DeviceLevel)] = &[
-    ("get_state", Phone),
-    ("take_pending_navigation", Phone),
-    ("list_items", Phone),
-    ("workflow_progress", Phone),
-    ("background_tasks", Phone),
-    ("search_conversations", Phone),
-    ("create_agent", Phone),
-    ("send_prompt", Phone),
-    ("cancel_turn", Phone),
-    ("remove_queued", Phone),
-    ("send_queued_now", Phone),
-    ("resume_queue", Phone),
-    ("clear_queue", Phone),
-    ("respond_permission", Phone),
-    ("answer_question", Phone),
-    ("resume_agent", Phone),
-    ("stop_agent", Phone),
-    ("delete_agent", Phone),
-    ("rename_agent", Phone),
-    ("archive_agent", Phone),
-    ("mark_read", Phone),
-];
+/// One area's served commands and the level each needs (`commands::<area>::SERVED`).
+pub(crate) type Served = &'static [(&'static str, DeviceLevel)];
 
-/// The commands that may carry pictures (the large body limit).
-pub(crate) const UPLOADS: &[&str] = &["create_agent", "send_prompt"];
+/// What a served command answers: its result as JSON (`null` for none), or the error sent.
+pub(crate) type Answer = Result<Value, ApiError>;
+
+/// The call an area's `dispatch` runs: the server, and the level of the device asking (for
+/// commands that take some changes only from `full` devices, like settings).
+pub(crate) struct Call<'a> {
+    pub remote: &'a Arc<Remote>,
+    #[allow(dead_code)] // for the first command that checks it per field
+    pub level: DeviceLevel,
+}
+
+impl Call<'_> {
+    pub fn core(&self) -> kvistcode_core::Core {
+        self.remote.core()
+    }
+}
+
+/// Walks every area of `commands` (one file each). The list is complete: a new command goes
+/// into its area's `SERVED` and `dispatch`, never here. `scripts/check_contract.py` checks
+/// that every file in `commands/` is listed and that each `SERVED` matches its `dispatch`.
+macro_rules! areas {
+    ($($area:ident),* $(,)?) => {
+        /// Every served command, by area. A command not listed in one is a 404, whatever the
+        /// desktop app registers. Kept in sync with `scripts/web_commands/*.tsv`
+        /// (`scripts/check_contract.py` compares them).
+        const AREAS: &[Served] = &[$(commands::$area::SERVED),*];
+
+        /// The commands that may carry pictures (the large body limit), by area.
+        const AREA_UPLOADS: &[&[&str]] = &[$(commands::$area::UPLOADS),*];
+
+        /// Runs a served command in the area that serves it.
+        async fn route(call: &Call<'_>, command: &str, args: Value) -> Answer {
+            $(
+                if commands::$area::SERVED.iter().any(|(name, _)| *name == command) {
+                    return commands::$area::dispatch(call, command, args).await;
+                }
+            )*
+            Err(not_served())
+        }
+
+        /// What the desktop web app's event stream gets for an event the phone app has no
+        /// use for, as sent (secrets masked); `None` when no area claims it.
+        pub(crate) fn desktop_event(event: &kvistcode_core::KvistcodeEvent) -> Option<String> {
+            None$(.or_else(|| commands::$area::desktop_event(event)))*
+        }
+
+        /// How many areas claim `event` for the desktop stream (at most one may).
+        #[cfg(test)]
+        fn desktop_event_claims(event: &kvistcode_core::KvistcodeEvent) -> usize {
+            0 $(+ usize::from(commands::$area::desktop_event(event).is_some()))*
+        }
+    };
+}
+
+areas!(settings, agents, git, github, projects, accounts, automation, streaming, platform, voice,);
+
+/// Every served command and the level it needs.
+fn served() -> impl Iterator<Item = &'static (&'static str, DeviceLevel)> {
+    AREAS.iter().flat_map(|area| area.iter())
+}
+
+/// Whether `command` may carry pictures (the large body limit).
+pub(crate) fn takes_uploads(command: &str) -> bool {
+    AREA_UPLOADS.iter().any(|area| area.contains(&command))
+}
 
 /// A stand-in for the full-only commands Phase 1 adds, so the refusal path is tested now.
 #[cfg(test)]
 const TEST_ONLY: &[(&str, DeviceLevel)] = &[("test_full_only", Full)];
 
 fn required_level(command: &str) -> Option<DeviceLevel> {
-    let found = SERVED.iter().find(|(name, _)| *name == command);
+    let found = served().find(|(name, _)| *name == command);
     #[cfg(test)]
     let found = found.or_else(|| TEST_ONLY.iter().find(|(name, _)| *name == command));
     found.map(|(_, level)| *level)
 }
 
-fn not_served() -> ApiError {
+pub(crate) fn not_served() -> ApiError {
     ApiError(
         StatusCode::NOT_FOUND,
         "That isn't available in the web app yet.".into(),
@@ -105,8 +146,7 @@ pub(crate) async fn list(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let level = device(&c, &peer, &headers)?;
-    let commands: serde_json::Map<String, Value> = SERVED
-        .iter()
+    let commands: serde_json::Map<String, Value> = served()
         .map(|(name, level)| (name.to_string(), json!(level)))
         .collect();
     Ok(Json(json!({ "level": level, "commands": commands })))
@@ -140,11 +180,19 @@ pub(crate) async fn invoke(
             "The arguments must be a JSON object.".into(),
         ));
     }
-    dispatch(&c.remote, &command, args).await.map(Json)
+    #[cfg(test)]
+    if command == "test_full_only" {
+        return Ok(Json(json!("ran")));
+    }
+    let call = Call {
+        remote: &c.remote,
+        level,
+    };
+    route(&call, &command, args).await.map(Json)
 }
 
 /// Reads a command's arguments (camelCase keys, as Tauri passes them).
-fn args<T: DeserializeOwned>(v: Value) -> Result<T, ApiError> {
+pub(crate) fn args<T: DeserializeOwned>(v: Value) -> Result<T, ApiError> {
     serde_json::from_value(v).map_err(|e| {
         // serde may quote the offending value: it could be anything the client sent.
         let msg =
@@ -153,213 +201,18 @@ fn args<T: DeserializeOwned>(v: Value) -> Result<T, ApiError> {
     })
 }
 
-fn to_json<T: Serialize>(v: T) -> Result<Value, ApiError> {
+pub(crate) fn to_json<T: Serialize>(v: T) -> Answer {
     serde_json::to_value(v).map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
-const UNIT: Value = Value::Null;
+/// The answer of a command that returns nothing.
+pub(crate) const UNIT: Value = Value::Null;
 
+/// The arguments of the many commands that take only an agent.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AgentArg {
-    agent_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ListItemsArgs {
-    agent_id: String,
-    before_seq: Option<i64>,
-    limit: Option<usize>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkflowArgs {
-    agent_id: String,
-    tool_call_id: String,
-}
-
-#[derive(Deserialize)]
-struct SearchArgs {
-    query: String,
-}
-
-#[derive(Deserialize)]
-struct CreateArgs {
-    req: CreateAgentRequest,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PromptArgs {
-    agent_id: String,
-    text: String,
-    attachments: Option<Vec<Attachment>>,
-    deliver: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QueuedArgs {
-    agent_id: String,
-    queued_id: String,
-    interrupt: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PermissionArgs {
-    agent_id: String,
-    request_id: String,
-    option_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct QuestionArgs {
-    agent_id: String,
-    request_id: String,
-    answers: Option<serde_json::Map<String, Value>>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ResumeArgs {
-    agent_id: String,
-    auto_continue: bool,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DeleteArgs {
-    agent_id: String,
-    remove_worktree: bool,
-    force: Option<bool>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RenameArgs {
-    agent_id: String,
-    title: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ArchiveArgs {
-    agent_id: String,
-    archived: bool,
-}
-
-/// Runs a served command. Each arm only parses arguments and calls the shared function;
-/// anything the window may do that a browser must not stays out of the arms.
-async fn dispatch(remote: &Arc<Remote>, command: &str, a: Value) -> Result<Value, ApiError> {
-    let core = remote.core();
-    match command {
-        "get_state" => {
-            let mut state = commands::get_state(&core, &remote.providers, &remote.version).await?;
-            state.mask_secrets();
-            to_json(state)
-        }
-        // Where a cold start of the desktop app asked to go: never anywhere here.
-        "take_pending_navigation" => Ok(Value::Null),
-        "list_items" => {
-            let a: ListItemsArgs = args(a)?;
-            to_json(commands::list_items(&core, a.agent_id, a.before_seq, a.limit).await?)
-        }
-        "workflow_progress" => {
-            let a: WorkflowArgs = args(a)?;
-            to_json(commands::workflow_progress(&core, a.agent_id, a.tool_call_id).await?)
-        }
-        "background_tasks" => {
-            let a: AgentArg = args(a)?;
-            to_json(commands::background_tasks(&core, a.agent_id).await?)
-        }
-        "search_conversations" => {
-            let a: SearchArgs = args(a)?;
-            to_json(commands::search_conversations(&core, a.query).await?)
-        }
-        "create_agent" => {
-            let CreateArgs { mut req } = args(a)?;
-            // The same limits as the phone app's `POST /api/agents`.
-            check_images(&req.attachments)?;
-            req.group_id = clean_group_id(req.group_id);
-            to_json(commands::create_agent(&core, req).await?)
-        }
-        "send_prompt" => {
-            let a: PromptArgs = args(a)?;
-            check_images(a.attachments.as_deref().unwrap_or_default())?;
-            commands::send_prompt(&core, &a.agent_id, &a.text, a.attachments, a.deliver).await?;
-            Ok(UNIT)
-        }
-        "cancel_turn" => {
-            let a: AgentArg = args(a)?;
-            commands::cancel_turn(&core, &a.agent_id).await?;
-            Ok(UNIT)
-        }
-        "remove_queued" => {
-            let a: QueuedArgs = args(a)?;
-            to_json(commands::remove_queued(&core, &a.agent_id, &a.queued_id)?)
-        }
-        "send_queued_now" => {
-            let a: QueuedArgs = args(a)?;
-            commands::send_queued_now(&core, &a.agent_id, &a.queued_id, a.interrupt).await?;
-            Ok(UNIT)
-        }
-        "resume_queue" => {
-            let a: AgentArg = args(a)?;
-            commands::resume_queue(&core, &a.agent_id).await?;
-            Ok(UNIT)
-        }
-        "clear_queue" => {
-            let a: AgentArg = args(a)?;
-            to_json(commands::clear_queue(&core, &a.agent_id)?)
-        }
-        "respond_permission" => {
-            let a: PermissionArgs = args(a)?;
-            commands::respond_permission(&core, &a.agent_id, &a.request_id, &a.option_id).await?;
-            Ok(UNIT)
-        }
-        "answer_question" => {
-            let a: QuestionArgs = args(a)?;
-            commands::answer_question(&core, &a.agent_id, &a.request_id, a.answers).await?;
-            Ok(UNIT)
-        }
-        "resume_agent" => {
-            let a: ResumeArgs = args(a)?;
-            commands::resume_agent(&core, &a.agent_id, a.auto_continue).await?;
-            Ok(UNIT)
-        }
-        "stop_agent" => {
-            let a: AgentArg = args(a)?;
-            commands::stop_agent(&core, &a.agent_id).await?;
-            Ok(UNIT)
-        }
-        "delete_agent" => {
-            let a: DeleteArgs = args(a)?;
-            commands::delete_agent(&core, &a.agent_id, a.remove_worktree, a.force).await?;
-            Ok(UNIT)
-        }
-        "rename_agent" => {
-            let a: RenameArgs = args(a)?;
-            commands::rename_agent(&core, &a.agent_id, &a.title)?;
-            Ok(UNIT)
-        }
-        "archive_agent" => {
-            let a: ArchiveArgs = args(a)?;
-            commands::archive_agent(&core, &a.agent_id, a.archived)?;
-            Ok(UNIT)
-        }
-        "mark_read" => {
-            let a: AgentArg = args(a)?;
-            commands::mark_read(&core, &a.agent_id)?;
-            Ok(UNIT)
-        }
-        #[cfg(test)]
-        "test_full_only" => Ok(json!("ran")),
-        _ => Err(not_served()),
-    }
+pub(crate) struct AgentArg {
+    pub agent_id: String,
 }
 
 #[cfg(test)]
@@ -368,17 +221,44 @@ mod tests {
 
     #[test]
     fn every_served_command_is_listed_once() {
-        let mut names: Vec<&str> = SERVED.iter().map(|(n, _)| *n).collect();
+        let mut names: Vec<&str> = served().map(|(n, _)| *n).collect();
         names.sort_unstable();
         let before = names.len();
         names.dedup();
         assert_eq!(before, names.len(), "a command is listed twice");
-        for upload in UPLOADS {
+        for upload in AREA_UPLOADS.iter().flat_map(|area| area.iter()) {
             assert!(
                 names.contains(upload),
                 "{upload} takes uploads but isn't served"
             );
         }
+    }
+
+    #[test]
+    fn desktop_only_events_belong_to_one_area() {
+        use kvistcode_core::KvistcodeEvent;
+        let claimed = [
+            KvistcodeEvent::SettingsChanged {
+                settings: Box::default(),
+                revision: 1,
+            },
+            KvistcodeEvent::ProvidersChanged { providers: vec![] },
+            KvistcodeEvent::ScheduleRemoved {
+                schedule_id: "s".into(),
+            },
+        ];
+        for event in &claimed {
+            assert_eq!(desktop_event_claims(event), 1, "{event:?}");
+            assert!(desktop_event(event).is_some());
+        }
+        let removed = KvistcodeEvent::AgentRemoved {
+            agent_id: "a".into(),
+        };
+        assert_eq!(
+            desktop_event_claims(&removed),
+            0,
+            "the phone app's events aren't desktop-only"
+        );
     }
 
     #[test]

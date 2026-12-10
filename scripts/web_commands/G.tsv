@@ -1,0 +1,21 @@
+# Chunk G: terminals, preview, channels, full-only writes and tests, hooks. Area file: crates/kvistcode-remote/src/commands/streaming.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+workspace_terminal_open	G	not-yet	full	a shell on the server
+terminal_write	G	not-yet	full	types into a terminal on the server
+terminal_resize	G	not-yet	full
+terminal_kill	G	not-yet	full
+workspace_scripts	G	not-yet	phone
+probe_ports	G	not-yet	phone
+probe_loopback	G	not-yet	phone
+preview_proxy_start	G	not-yet	full	reaches any port on the server's loopback
+preview_proxy_stop	G	not-yet	full
+pull_local_model	G	not-yet	phone	a Tauri Channel: progress has to come over the event stream
+cancel_local_pull	G	not-yet	phone
+save_workspace_file	G	not-yet	full	writes files
+get_worktree_hooks	G	not-yet	phone
+set_worktree_hooks_trust	G	not-yet	full	lets repository scripts run
+approve_worktree_hooks	G	not-yet	full	runs repository scripts
+retry_worktree_setup	G	not-yet	full	runs repository scripts again
+skip_worktree_hooks	G	not-yet	phone
+test_custom_agent	G	not-yet	full	runs a command
+test_mcp_server	G	not-yet	full	runs a command

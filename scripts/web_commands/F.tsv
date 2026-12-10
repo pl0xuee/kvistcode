@@ -1,0 +1,21 @@
+# Chunk F: automation and history. Area file: crates/kvistcode-remote/src/commands/automation.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+search_conversations	F	served	phone
+list_schedules	F	not-yet	phone
+save_schedule	F	not-yet	phone	same rule as set_agent_config for agent modes
+delete_schedule	F	not-yet	phone
+run_schedule	F	not-yet	phone
+list_triggers	F	not-yet	phone
+save_trigger	F	not-yet	phone	same rule as set_agent_config for agent modes
+delete_trigger	F	not-yet	phone
+test_trigger	F	not-yet	phone
+set_trigger_webhook	F	not-yet	full	webhook secrets
+trigger_webhook_info	F	not-yet	full	the URL carries the webhook secret
+regenerate_trigger_webhook	F	not-yet	full	webhook secrets
+board_cards	F	not-yet	phone
+add_board_card	F	not-yet	phone
+update_board_card	F	not-yet	phone
+delete_board_card	F	not-yet	phone
+list_external_sessions	F	not-yet	phone
+import_external_session	F	not-yet	phone
+diagnostics	F	not-yet	phone	redacted report

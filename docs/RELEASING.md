@@ -47,6 +47,7 @@ There's no tag to push: bumping the version on `main` is the release.
 - [ ] `CHANGELOG.md` has a section for the new version, written for users, with the date. `python3 scripts/release_notes.py --check` passes.
 - [ ] All three versions agree (`Cargo.toml`, `apps/desktop/package.json`, `apps/remote/package.json`) and `Cargo.lock` / the npm lock files were refreshed.
 - [ ] `python3 scripts/check_contract.py` and `python3 scripts/check_unix_tests.py` pass.
+- [ ] `python3 scripts/check_contract.py --release` passes: the server's browser UI has every command (none left `not-yet` in `scripts/web_commands/`; `python3 scripts/web_commands.py --todo` lists what is left). CI runs the plain check; this one is yours. See [WEB-UI.md](WEB-UI.md).
 - [ ] You did not rename any identifier from the "names that still say armada" table below.
 - [ ] If anything touching the updater changed (`tauri.conf.json` endpoints or pubkey, signing secrets), test an update from the previous release before publishing.
 

@@ -1,0 +1,16 @@
+# Chunk C: GitHub. Area file: crates/kvistcode-remote/src/commands/github.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+pr_status	C	not-yet	phone
+pr_base_branches	C	not-yet	phone
+create_pr	C	not-yet	phone
+pr_merge	C	not-yet	phone
+pr_mark_ready	C	not-yet	phone
+pr_fix_ci_prompt	C	not-yet	phone
+pr_review_prompt	C	not-yet	phone
+github_status	C	not-yet	phone
+github_login	C	not-yet	full	runs `gh auth login` in a terminal: needs chunk G's terminal stream
+github_setup_git	C	not-yet	full	changes git's global config
+github_repo_info	C	not-yet	phone
+github_publish	C	not-yet	phone
+github_issues	C	not-yet	phone
+github_issue_start	C	not-yet	phone

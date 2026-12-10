@@ -1,0 +1,19 @@
+# Chunk H: the computer the app runs on (notifications, sounds, window, clipboard, exports), adapted for a browser; every desktop-only row. Area file: crates/kvistcode-remote/src/commands/platform.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+take_pending_navigation	H	adapted	phone	no notification clicks on the server: always null
+set_focus	H	not-yet	-	browser: the page knows its own focus (for browser notifications and chimes)
+chime_watched	H	not-yet	-	browser: play the chime in the page
+background_finished	H	not-yet	-	browser: a browser notification
+preview_sound	H	not-yet	phone	browser plays it; a custom sound file is read from the server
+test_notification	H	not-yet	phone	a browser notification here; the phone push test runs on the server (an `ntfyUrl` needs full)
+open_path	H	not-yet	-	browser: web links open in a new tab; server folders and files open in the Files tab or show their path
+read_clipboard_images	H	not-yet	-	browser: paste events and navigator.clipboard
+export_agent	H	not-yet	phone	the server renders the transcript, the browser downloads it (no native save dialog)
+save_diagnostics	H	not-yet	-	browser: download the report from `diagnostics`
+set_window_title	H	desktop-only	-	Window titles belong to the desktop app.
+set_needs_you_count	H	desktop-only	-	The tray badge belongs to the desktop app.
+set_interface_zoom	H	desktop-only	-	Use your browser's zoom instead.
+check_for_update	H	desktop-only	-	The server updates itself (kvistcode-server --update).
+install_update	H	desktop-only	-	The server updates itself (kvistcode-server --update).
+detect_editors	H	desktop-only	-	Opening files in an editor works in the desktop app only.
+open_in_editor	H	desktop-only	-	Opening files in an editor works in the desktop app only.

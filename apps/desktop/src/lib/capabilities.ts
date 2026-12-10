@@ -1,13 +1,16 @@
-// What this host can do. The desktop app (and the browser mock) can do everything; the UI served
-// by kvistcode-server runs in someone's browser, far from the server's microphone, windows and
-// editors, and only has the commands the server serves over HTTP. Controls for something
-// unavailable stay visible but greyed out, with `reason` as their tooltip.
+// What this host can do. The desktop app (and the browser mock) can do everything. The UI served
+// by kvistcode-server has the commands the server lists at GET /api/invoke (at this browser's
+// level) plus the ones the browser answers itself (./server/browser/), so a feature lights up by
+// itself once its commands are served. Controls for something unavailable stay visible but greyed
+// out, with `reason` as their tooltip: the desktop-only reason from scripts/web_commands/
+// (./server/webCommands.gen.ts), "needs full access", or "not yet". See docs/WEB-UI.md.
 
 import { host, type Host } from "./host";
-import { canInvoke } from "./server/transport";
+import { DESKTOP_ONLY_REASONS } from "./server/webCommands.gen";
+import { whyNot } from "./server/transport";
 
 export type Capability =
-  /** Dictation and the voice assistant (microphone and speakers of the computer running Kvistcode). */
+  /** Dictation and the voice assistant. */
   | "voice"
   /** The desktop app's own updater. */
   | "updater"
@@ -20,15 +23,41 @@ export type CapabilityState = { available: true } | { available: false; reason: 
 
 const AVAILABLE: CapabilityState = { available: true };
 
-const DESKTOP_ONLY: Record<Capability, string> = {
-  voice: "Voice works in the desktop app only.",
-  updater: "The server updates itself (kvistcode-server --update).",
-  openInEditor: "Opening files in an editor works in the desktop app only.",
-  windowControls: "Not needed in a browser.",
+/**
+ * What each capability needs. `commands`: available on the server once every one of them can be
+ * called (one line per capability; most features need no entry here and use `commandState`).
+ * `never`: something a page in a browser can't have at all.
+ */
+const NEEDS: Record<Capability, { commands: readonly string[] } | { never: string }> = {
+  voice: { commands: ["voice_status", "voice_start", "voice_stop", "voice_cancel"] },
+  updater: { commands: ["check_for_update", "install_update"] },
+  openInEditor: { commands: ["detect_editors", "open_in_editor"] },
+  windowControls: { never: "Not needed in a browser." },
 };
 
+/** Whether `command` can be called on host `h`, and why not. */
+export function commandStateOn(h: Host, command: string): CapabilityState {
+  if (h !== "server") return AVAILABLE;
+  const why = whyNot(command);
+  if (why === null) return AVAILABLE;
+  const reason = DESKTOP_ONLY_REASONS[command] ?? (why.endsWith(".") ? why : `${why}.`);
+  return { available: false, reason };
+}
+
+/** Whether `command` can be called here, and why not (for greying out the one control that calls it). */
+export function commandState(command: string): CapabilityState {
+  return commandStateOn(host, command);
+}
+
 export function capabilityOn(h: Host, name: Capability): CapabilityState {
-  return h === "server" ? { available: false, reason: DESKTOP_ONLY[name] } : AVAILABLE;
+  if (h !== "server") return AVAILABLE;
+  const need = NEEDS[name];
+  if ("never" in need) return { available: false, reason: need.never };
+  for (const command of need.commands) {
+    const c = commandStateOn(h, command);
+    if (!c.available) return c;
+  }
+  return AVAILABLE;
 }
 
 export function capability(name: Capability): CapabilityState {
@@ -43,5 +72,5 @@ export function unavailableReason(name: Capability): string | undefined {
 
 /** Whether `command` can be called here: always in the app and the mock; on the server, if it is served (at this browser's level). */
 export function commandAvailable(command: string): boolean {
-  return host !== "server" || canInvoke(command);
+  return commandState(command).available;
 }

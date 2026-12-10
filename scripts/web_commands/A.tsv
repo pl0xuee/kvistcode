@@ -1,0 +1,15 @@
+# Chunk A: settings and onboarding. Area file: crates/kvistcode-remote/src/commands/settings.rs
+# command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
+get_state	A	served	phone
+update_settings	A	not-yet	phone	changes to custom agents, MCP servers, sandbox, agent modes, worktree hooks and secret values only from full devices; a masked value keeps the stored one
+apply_token_saver	A	not-yet	phone
+output_filter_stats	A	not-yet	phone
+detect_sandbox_backends	A	not-yet	phone
+test_alert_target	A	not-yet	phone	a `url` (testing one before saving it) needs full: alert URLs are secrets
+remote_status	A	not-yet	phone	the server's own pairing: devices and share links, never tokens
+remote_rotate_token	A	not-yet	full	signs out every paired browser, this one too
+remote_revoke_device	A	not-yet	full
+create_share_link	A	not-yet	phone
+revoke_share_link	A	not-yet	phone
+local_mcp_status	A	not-yet	phone	mask `token` and `configSnippet` for phone devices
+local_mcp_rotate_token	A	not-yet	full

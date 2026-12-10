@@ -959,7 +959,10 @@ impl Remote {
         if self.events.receiver_count() == 0 {
             return;
         }
-        if let Some(json) = desktop_only_event(event) {
+        // The events only the desktop web app gets, claimed by their area in `commands`
+        // (settings with their secret values masked). Terminal, navigation and app update
+        // events stay with the desktop app's own window until an area claims them.
+        if let Some(json) = invoke::desktop_event(event) {
             let agent_id = match event {
                 KvistcodeEvent::SideChatUpdated { entry } => Some(entry.agent_id.clone()),
                 _ => None,
@@ -2200,7 +2203,7 @@ fn body_limit(method: &axum::http::Method, path: &str, scope: &Scope) -> Option<
                 .is_some_and(|id| !id.is_empty() && !id.contains('/'))
             || path
                 .strip_prefix("/api/invoke/")
-                .is_some_and(|command| invoke::UPLOADS.contains(&command)));
+                .is_some_and(invoke::takes_uploads));
     Some(if upload {
         MAX_REMOTE_UPLOAD
     } else {
@@ -3514,28 +3517,6 @@ enum PublishedKind {
     DesktopOnly,
     /// Only for the phone app.
     PhoneOnly,
-}
-
-/// The events only the desktop web app gets (the phone app has no use for them), as sent:
-/// settings with their secret values masked. Terminal, navigation and app update events
-/// stay with the desktop app's own window.
-fn desktop_only_event(event: &KvistcodeEvent) -> Option<String> {
-    match event {
-        KvistcodeEvent::SettingsChanged { settings, revision } => {
-            let mut settings = settings.clone();
-            commands::mask_settings(&mut settings);
-            serde_json::to_string(&KvistcodeEvent::SettingsChanged {
-                settings,
-                revision: *revision,
-            })
-            .ok()
-        }
-        KvistcodeEvent::ProvidersChanged { .. }
-        | KvistcodeEvent::ScheduleUpdated { .. }
-        | KvistcodeEvent::ScheduleRemoved { .. }
-        | KvistcodeEvent::SideChatUpdated { .. } => serde_json::to_string(event).ok(),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

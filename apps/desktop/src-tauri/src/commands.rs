@@ -38,7 +38,7 @@ fn err(e: anyhow::Error) -> String {
 }
 
 // The commands the headless server serves too are plain functions in
-// `kvistcode_remote::commands`; these wrappers only adapt them to Tauri.
+// `kvistcode_remote::commands::<area>`; these wrappers only adapt them to Tauri.
 use kvistcode_remote::commands as shared;
 pub use kvistcode_remote::commands::AppState;
 
@@ -51,7 +51,7 @@ pub async fn get_state(
     shell: State<'_, Shell>,
 ) -> CmdResult<AppState> {
     let version = app.package_info().version.to_string();
-    shared::get_state(&core, &shell.providers, &version)
+    shared::settings::get_state(&core, &shell.providers, &version)
         .await
         .map_err(err)
 }
@@ -65,7 +65,7 @@ pub async fn list_items(
     before_seq: Option<i64>,
     limit: Option<usize>,
 ) -> CmdResult<Vec<TimelineItem>> {
-    shared::list_items(&core, agent_id, before_seq, limit)
+    shared::agents::list_items(&core, agent_id, before_seq, limit)
         .await
         .map_err(err)
 }
@@ -79,7 +79,7 @@ pub async fn workflow_progress(
     agent_id: String,
     tool_call_id: String,
 ) -> CmdResult<kvistcode_core::workflow::WorkflowProgress> {
-    shared::workflow_progress(&core, agent_id, tool_call_id)
+    shared::agents::workflow_progress(&core, agent_id, tool_call_id)
         .await
         .map_err(err)
 }
@@ -91,7 +91,9 @@ pub async fn background_tasks(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<kvistcode_core::background::BackgroundTasks> {
-    shared::background_tasks(&core, agent_id).await.map_err(err)
+    shared::agents::background_tasks(&core, agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Full-text search over every conversation, archived ones included, grouped by agent.
@@ -100,7 +102,7 @@ pub async fn search_conversations(
     core: State<'_, Core>,
     query: String,
 ) -> CmdResult<SearchResults> {
-    shared::search_conversations(&core, query)
+    shared::automation::search_conversations(&core, query)
         .await
         .map_err(err)
 }
@@ -109,7 +111,7 @@ pub async fn search_conversations(
 
 #[tauri::command]
 pub async fn create_agent(core: State<'_, Core>, req: CreateAgentRequest) -> CmdResult<Agent> {
-    shared::create_agent(&core, req).await.map_err(err)
+    shared::agents::create_agent(&core, req).await.map_err(err)
 }
 
 #[tauri::command]
@@ -120,7 +122,7 @@ pub async fn send_prompt(
     attachments: Option<Vec<Attachment>>,
     deliver: Option<bool>,
 ) -> CmdResult<()> {
-    shared::send_prompt(&core, &agent_id, &text, attachments, deliver)
+    shared::agents::send_prompt(&core, &agent_id, &text, attachments, deliver)
         .await
         .map_err(err)
 }
@@ -152,7 +154,9 @@ pub async fn ask_main_to_merge(core: State<'_, Core>, helper_id: String) -> CmdR
 
 #[tauri::command]
 pub async fn cancel_turn(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    shared::cancel_turn(&core, &agent_id).await.map_err(err)
+    shared::agents::cancel_turn(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -161,7 +165,7 @@ pub async fn remove_queued(
     agent_id: String,
     queued_id: String,
 ) -> CmdResult<Option<kvistcode_core::RemovedPrompt>> {
-    shared::remove_queued(&core, &agent_id, &queued_id).map_err(err)
+    shared::agents::remove_queued(&core, &agent_id, &queued_id).map_err(err)
 }
 
 #[tauri::command]
@@ -171,7 +175,7 @@ pub async fn send_queued_now(
     queued_id: String,
     interrupt: Option<bool>,
 ) -> CmdResult<()> {
-    shared::send_queued_now(&core, &agent_id, &queued_id, interrupt)
+    shared::agents::send_queued_now(&core, &agent_id, &queued_id, interrupt)
         .await
         .map_err(err)
 }
@@ -179,13 +183,15 @@ pub async fn send_queued_now(
 /// Unpauses the queue and runs its next message if the agent is idle.
 #[tauri::command]
 pub async fn resume_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    shared::resume_queue(&core, &agent_id).await.map_err(err)
+    shared::agents::resume_queue(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Drops every queued message; returns how many were removed.
 #[tauri::command]
 pub async fn clear_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<usize> {
-    shared::clear_queue(&core, &agent_id).map_err(err)
+    shared::agents::clear_queue(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]
@@ -195,7 +201,7 @@ pub async fn respond_permission(
     request_id: String,
     option_id: String,
 ) -> CmdResult<()> {
-    shared::respond_permission(&core, &agent_id, &request_id, &option_id)
+    shared::agents::respond_permission(&core, &agent_id, &request_id, &option_id)
         .await
         .map_err(err)
 }
@@ -208,7 +214,7 @@ pub async fn answer_question(
     request_id: String,
     answers: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> CmdResult<()> {
-    shared::answer_question(&core, &agent_id, &request_id, answers)
+    shared::agents::answer_question(&core, &agent_id, &request_id, answers)
         .await
         .map_err(err)
 }
@@ -225,14 +231,16 @@ pub async fn resume_agent(
     agent_id: String,
     auto_continue: bool,
 ) -> CmdResult<()> {
-    shared::resume_agent(&core, &agent_id, auto_continue)
+    shared::agents::resume_agent(&core, &agent_id, auto_continue)
         .await
         .map_err(err)
 }
 
 #[tauri::command]
 pub async fn stop_agent(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    shared::stop_agent(&core, &agent_id).await.map_err(err)
+    shared::agents::stop_agent(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -245,14 +253,14 @@ pub async fn delete_agent(
     remove_worktree: bool,
     force: Option<bool>,
 ) -> CmdResult<()> {
-    shared::delete_agent(&core, &agent_id, remove_worktree, force)
+    shared::agents::delete_agent(&core, &agent_id, remove_worktree, force)
         .await
         .map_err(err)
 }
 
 #[tauri::command]
 pub async fn rename_agent(core: State<'_, Core>, agent_id: String, title: String) -> CmdResult<()> {
-    shared::rename_agent(&core, &agent_id, &title).map_err(err)
+    shared::agents::rename_agent(&core, &agent_id, &title).map_err(err)
 }
 
 /// Re-points projects whose folder moved; returns what it moved and what it couldn't find.
@@ -273,12 +281,12 @@ pub async fn archive_agent(
     agent_id: String,
     archived: bool,
 ) -> CmdResult<()> {
-    shared::archive_agent(&core, &agent_id, archived).map_err(err)
+    shared::agents::archive_agent(&core, &agent_id, archived).map_err(err)
 }
 
 #[tauri::command]
 pub async fn mark_read(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    shared::mark_read(&core, &agent_id).map_err(err)
+    shared::agents::mark_read(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]

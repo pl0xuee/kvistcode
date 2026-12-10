@@ -27,10 +27,31 @@ export function serverConfig(): ServerConfig | null {
   return config;
 }
 
-/** Whether this browser may call `command` here (served, and paired at the level it needs). */
+/** A command the browser answers itself; rejects with a message string, like `serverInvoke`. */
+export type BrowserCommand = (args: Record<string, unknown>) => unknown;
+
+const browserCommands = new Map<string, BrowserCommand>();
+
+/**
+ * Answers `command` in the browser instead of sending it to the server (a notification, a sound,
+ * a download: "adapted" with level `-` in scripts/web_commands/). Register from a file in
+ * ./browser/, which loads every file there by itself. It counts as available (`canInvoke`).
+ */
+export function browserCommand(name: string, run: BrowserCommand): void {
+  browserCommands.set(name, run);
+}
+
+/** Whether this browser may call `command` here (done in the browser, or served at a level it has). */
 export function canInvoke(command: string): boolean {
+  if (browserCommands.has(command)) return true;
   const need = config?.commands[command];
   return need !== undefined && (need === "phone" || config?.level === "full");
+}
+
+/** Why `command` can't be called here: not served, or served for browsers paired with full access only. */
+export function whyNot(command: string): string | null {
+  if (canInvoke(command)) return null;
+  return config?.commands[command] ? NEEDS_FULL : NOT_AVAILABLE;
 }
 
 /** The paired token stopped working: forget it and start over at the pairing screen. */
@@ -41,6 +62,14 @@ function unpaired(token: string) {
 
 /** Like Tauri's invoke: resolves with the command's result, rejects with a plain message string. */
 export async function serverInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const local = browserCommands.get(command);
+  if (local) {
+    try {
+      return (await local(args ?? {})) as T;
+    } catch (e) {
+      throw typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+    }
+  }
   const c = config;
   if (!c || !(command in c.commands)) throw NOT_AVAILABLE;
   if (!canInvoke(command)) throw NEEDS_FULL;
@@ -135,7 +164,22 @@ function resync() {
   for (const cb of [...resyncListeners]) cb();
 }
 
-/** Handles one SSE message: an event for `deliver`, or a resync request. */
+const windowListeners = new Map<string, Set<(payload: unknown) => void>>();
+
+/**
+ * The desktop window's own events (what api.ts `listen`s to in Tauri, like "va-event"), for when
+ * the server sends one as `{"type": "window_event", "event": <name>, "payload": ...}` on the stream.
+ */
+export function onWindowEvent(event: string, cb: (payload: unknown) => void): () => void {
+  let set = windowListeners.get(event);
+  if (!set) windowListeners.set(event, (set = new Set()));
+  set.add(cb);
+  return () => {
+    set.delete(cb);
+  };
+}
+
+/** Handles one SSE message: an event for `deliver`, a window event, or a resync request. */
 export function handleMessage(data: string, deliver: (event: unknown) => void) {
   let v: unknown;
   try {
@@ -143,8 +187,12 @@ export function handleMessage(data: string, deliver: (event: unknown) => void) {
   } catch {
     return;
   }
-  if (v && typeof v === "object" && (v as { type?: unknown }).type === "resync") resync();
-  else if (v && typeof v === "object") deliver(v);
+  if (!v || typeof v !== "object") return;
+  const m = v as { type?: unknown; event?: unknown; payload?: unknown };
+  if (m.type === "resync") resync();
+  else if (m.type === "window_event") {
+    if (typeof m.event === "string") for (const cb of [...(windowListeners.get(m.event) ?? [])]) cb(m.payload);
+  } else deliver(v);
 }
 
 /**
