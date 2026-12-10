@@ -997,6 +997,7 @@ impl Remote {
             kind: PublishedKind::DesktopOnly,
             json,
             desktop_json: None,
+            full_json: None,
         }));
     }
 
@@ -1044,6 +1045,7 @@ impl Remote {
                 kind: PublishedKind::DesktopOnly,
                 json,
                 desktop_json: None,
+                full_json: commands::settings::full_desktop_event(event),
             }));
             return;
         }
@@ -1109,6 +1111,7 @@ impl Remote {
                     kind,
                     json,
                     desktop_json,
+                    full_json: None,
                 }));
             }
         }
@@ -1132,6 +1135,7 @@ impl Remote {
             kind: PublishedKind::PhoneOnly,
             json,
             desktop_json: None,
+            full_json: None,
         }));
     }
 
@@ -3718,6 +3722,9 @@ struct Published {
     json: String,
     /// What desktop web app streams get instead of `json`, when it differs.
     desktop_json: Option<String>,
+    /// What `full` devices' desktop web app streams get instead, when it differs (settings
+    /// with what only `phone` devices get masked in clear).
+    full_json: Option<String>,
 }
 
 #[derive(PartialEq)]
@@ -3829,6 +3836,13 @@ impl Stream_ {
                             if self.desktop {
                                 if event.kind == PublishedKind::PhoneOnly {
                                     continue;
+                                }
+                                if let Some(full) = &event.full_json {
+                                    if self.remote.device_level(&self.token)
+                                        == Some(DeviceLevel::Full)
+                                    {
+                                        return Some(full.clone());
+                                    }
                                 }
                                 return Some(
                                     event.desktop_json.clone().unwrap_or_else(|| event.json.clone()),

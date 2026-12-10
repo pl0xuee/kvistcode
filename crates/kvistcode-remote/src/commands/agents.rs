@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tracing::warn;
 
-use super::{blocking, mask_settings};
+use super::{blocking, mask_settings_for};
 use crate::invoke::DeviceLevel::Phone;
 use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, DeviceLevel, Served, UNIT};
 use crate::ops::remember_project;
@@ -823,7 +823,7 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "budget_resolve" => {
             let a: BudgetResolveArgs = args(a)?;
             let mut settings = budget_resolve(&core, &a.agent_id, a.choice).await?;
-            mask_settings(&mut settings);
+            mask_settings_for(&mut settings, call.level);
             to_json(settings)
         }
         "set_agent_auto_review" => {
