@@ -8,6 +8,7 @@
 import { host, type Host } from "./host";
 import { DESKTOP_ONLY_REASONS } from "./server/webCommands.gen";
 import { NEEDS_FULL, serverConfig, whyNot } from "./server/transport";
+import { VOICE_NEEDS_HTTPS, voiceAllowedHere } from "./server/voiceAudio";
 
 export type Capability =
   /** Dictation and the voice assistant. */
@@ -66,6 +67,8 @@ export function capabilityOn(h: Host, name: Capability): CapabilityState {
     const c = commandStateOn(h, command);
     if (!c.available) return c;
   }
+  // The browser's microphone needs a secure context (HTTPS, or localhost).
+  if (name === "voice" && !voiceAllowedHere()) return { available: false, reason: VOICE_NEEDS_HTTPS };
   return AVAILABLE;
 }
 

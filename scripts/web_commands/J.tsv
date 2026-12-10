@@ -1,19 +1,22 @@
 # Chunk J: voice, with the browser's microphone and speakers. Area file: crates/kvistcode-remote/src/commands/voice.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
-voice_status	J	not-yet	phone	browser microphone over HTTPS (getUserMedia); speech runs on the server
-voice_list_devices	J	not-yet	-	browser: navigator.mediaDevices
-voice_download_model	J	not-yet	phone	the speech model lives on the server
-voice_cancel_download	J	not-yet	phone
-voice_delete_model	J	not-yet	phone
-voice_start	J	not-yet	phone	browser microphone over HTTPS (getUserMedia); speech runs on the server
-voice_stop	J	not-yet	phone	browser microphone over HTTPS (getUserMedia); speech runs on the server
-voice_cancel	J	not-yet	phone
-va_start	J	not-yet	phone	browser microphone over HTTPS (getUserMedia); speech runs on the server
-va_stop	J	not-yet	phone
-va_confirm	J	not-yet	phone
-va_set_muted	J	not-yet	phone
-va_set_screen	J	not-yet	phone
-va_active	J	not-yet	phone
-va_usage	J	not-yet	phone
-va_voices	J	not-yet	phone
-va_wake_status	J	not-yet	phone	the wake word listens in the browser
+voice_status	J	served	phone
+voice_list_devices	J	adapted	-	browser: navigator.mediaDevices.enumerateDevices (labels need microphone permission)
+voice_download_model	J	served	phone	the speech model lives on the server; progress as voice-download window events
+voice_cancel_download	J	served	phone
+voice_delete_model	J	served	phone
+voice_start	J	adapted	phone	the browser records (getUserMedia over HTTPS) and sends 16 kHz audio with voice_audio; the server returns a recording id
+voice_audio	J	web-only	phone	a piece of a browser recording (16 kHz PCM16, base64)
+voice_stop	J	adapted	phone	takes the recording id (and its last audio); the server transcribes it with its own speech model
+voice_cancel	J	adapted	phone	takes the recording id
+va_start	J	adapted	phone	the server runs the Realtime session (key, tools, cost stay there) and relays the browser's audio through va_audio
+va_audio	J	web-only	phone	the assistant's audio relay: browser microphone in (24 kHz PCM16), what to play out
+va_stop	J	served	phone
+va_confirm	J	served	phone
+va_set_muted	J	served	phone
+va_set_screen	J	served	phone
+va_active	J	served	phone
+va_usage	J	served	phone
+va_voices	J	served	phone
+va_wake_status	J	adapted	phone	the browser listens and adds its microphone's state to the server's answer
+va_wake_audio	J	web-only	phone	what a browser listening for the wake phrase hears (16 kHz PCM16); the server's detector answers

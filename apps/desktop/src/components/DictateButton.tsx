@@ -13,6 +13,7 @@ import {
 } from "@/lib/dictation";
 import { capability } from "@/lib/capabilities";
 import { formatBytes } from "@/lib/format";
+import { isServerHost } from "@/lib/host";
 import type { VoiceModel } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { Button } from "./ui/button";
@@ -166,9 +167,14 @@ function IdleDictate({
   className?: string;
 }) {
   const dictKeys = useShortcutCaps("dictate");
+  // In a browser the speech model is the Kvistcode server's, not this device's.
+  const where = isServerHost() ? "on your server" : "on-device";
   return (
     <>
-      <Tooltip content={round ? "Dictate · on-device" : "Dictate (speech to text, on this device)"} shortcut={dictKeys}>
+      <Tooltip
+        content={round ? `Dictate · ${where}` : `Dictate (speech to text, ${isServerHost() ? where : "on this device"})`}
+        shortcut={dictKeys}
+      >
         <button
           type="button"
           onClick={() => void toggleDictation(id)}
@@ -176,8 +182,8 @@ function IdleDictate({
           aria-label={
             round
               ? dictKeys
-                ? `Dictate, on-device (${dictKeys.join("+")})`
-                : "Dictate, on-device"
+                ? `Dictate, ${where} (${dictKeys.join("+")})`
+                : `Dictate, ${where}`
               : "Dictate a message"
           }
           aria-keyshortcuts={dictKeys ? dictKeys.join("+") : undefined}

@@ -1,27 +1,1094 @@
 //! Chunk J: voice. Dictation and Talk to Kvistcode, with the microphone and speakers of the
 //! browser (getUserMedia over HTTPS) instead of the server's.
+//!
+//! Dictation: the browser records, turns the audio into 16 kHz mono and sends it in pieces
+//! (`voice_audio`); `voice_stop` transcribes it with the desktop app's local speech model
+//! ([`SpeechEngine`]). Nothing leaves this machine.
+//!
+//! Talk to Kvistcode: the server runs the desktop app's Realtime session (its tools,
+//! confirmations, mute, timers and cost) and relays the audio. The browser polls `va_audio`
+//! about ten times a second with what its microphone heard (24 kHz PCM16) and gets back what
+//! to play. The OpenAI key never leaves the server. The session's events reach the desktop web
+//! app as `va-event` window events.
+//!
+//! Wake phrase: the browser sends what its microphone hears (`va_wake_audio`) and the server
+//! listens for the phrase with the desktop app's detector.
 
-use kvistcode_core::KvistcodeEvent;
-use serde_json::Value;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
-use crate::invoke::{not_served, Answer, Call, Served};
+use axum::http::StatusCode;
+use base64::Engine;
+use kvistcode_core::{voice as core_voice, AttentionReason, Core, KvistcodeEvent};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
+use tracing::info;
+
+use crate::invoke::{args, not_served, to_json, Answer, Call, DeviceLevel::Phone, Served, UNIT};
+use crate::pr_status::PrCache;
+use crate::voice::assistant::audio::{f32_to_i16, pcm16_to_base64, CHUNK_SAMPLES};
+use crate::voice::assistant::protocol::SAMPLE_RATE;
+use crate::voice::assistant::{
+    self, AudioDevices, AudioIo, Emit, PrLookup, ScreenContext, SpeakerBuffer, VoiceAssistant,
+};
+use crate::voice::dictation::{pcm16_le_to_f32, Recordings, SpeechEngine, Transcript};
+use crate::voice::wake::{self, Desired, Detector, Ear, WakeState, WakeStatus};
+use crate::{ApiError, Published, PublishedKind, Remote};
+
+/// A browser that stopped polling for this long has gone away: its session ends.
+const POLL_TIMEOUT: Duration = Duration::from_secs(15);
+/// Assistant audio kept for a browser that fell behind; older audio is dropped.
+const MAX_QUEUED_OUT: usize = SAMPLE_RATE as usize * 2;
+/// Browsers listening for the wake phrase at once.
+const MAX_WAKE_LISTENERS: usize = 4;
+/// A wake listener that sent nothing for this long has gone away.
+const WAKE_LISTENER_IDLE: Duration = Duration::from_secs(30);
+
+// ---- the server's voice state ----------------------------------------------------
+
+/// One server's dictations, assistant session and wake listeners.
+struct ServerVoice {
+    engine: Arc<SpeechEngine>,
+    recordings: Recordings,
+    va: VoiceAssistant,
+    /// The browser relaying the current assistant session's audio.
+    link: Mutex<Option<Arc<BrowserLink>>>,
+    pr: Arc<PrCache>,
+    wake: WakeListeners,
+}
+
+/// Per server (a process may run several in tests), dropped with it.
+static SERVERS: Mutex<Vec<(Weak<Remote>, Arc<ServerVoice>)>> = Mutex::new(Vec::new());
+
+fn state(remote: &Arc<Remote>) -> Arc<ServerVoice> {
+    let mut all = SERVERS.lock();
+    all.retain(|(r, _)| r.strong_count() > 0);
+    if let Some((_, v)) = all
+        .iter()
+        .find(|(r, _)| std::ptr::eq(r.as_ptr(), Arc::as_ptr(remote)))
+    {
+        return v.clone();
+    }
+    let v = Arc::new(ServerVoice {
+        engine: SpeechEngine::shared(remote.core().data_dir()),
+        recordings: Recordings::default(),
+        va: VoiceAssistant::default(),
+        link: Mutex::new(None),
+        pr: Arc::default(),
+        wake: WakeListeners::default(),
+    });
+    all.push((Arc::downgrade(remote), v.clone()));
+    v
+}
+
+/// An error for the browser, with anything that looks like a secret taken out.
+fn fail(msg: impl std::fmt::Display) -> ApiError {
+    ApiError(
+        StatusCode::BAD_REQUEST,
+        kvistcode_core::redact::redact_secrets(&msg.to_string()).into_owned(),
+    )
+}
+
+/// Recording and listening are for the headless server's browsers; the desktop app uses its
+/// own microphone (and its own assistant).
+fn needs_server(remote: &Remote) -> Result<(), ApiError> {
+    if remote.headless.load(Ordering::SeqCst) {
+        Ok(())
+    } else {
+        Err(ApiError(
+            StatusCode::CONFLICT,
+            "Use the voice controls in the Kvistcode app on this computer.".into(),
+        ))
+    }
+}
+
+/// Sends a desktop window event (`listen(event)` in api.ts) to the desktop web apps.
+fn window_event(remote: &Remote, event: &str, payload: impl Serialize) {
+    let json = json!({ "type": "window_event", "event": event, "payload": payload }).to_string();
+    let json = kvistcode_core::redact::redact_secrets(&json).into_owned();
+    let _ = remote.events.send(Arc::new(Published {
+        agent_id: None,
+        kind: PublishedKind::DesktopOnly,
+        json,
+        desktop_json: None,
+    }));
+}
+
+fn decode_pcm(b64: &str) -> Result<Vec<u8>, ApiError> {
+    base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|_| fail("The audio isn't base64."))
+}
+
+// ---- Talk to Kvistcode: the browser's microphone and speakers ----------------------
+
+/// The browser side of an assistant session: its microphone audio in, the assistant's voice
+/// out.
+struct BrowserLink {
+    session: String,
+    last_poll: Mutex<Instant>,
+    io: Mutex<LinkIo>,
+}
+
+#[derive(Default)]
+struct LinkIo {
+    /// Set while the session has the devices open (not while muted or asleep).
+    mic: Option<UnboundedSender<Vec<i16>>>,
+    pending: Vec<i16>,
+    /// Played assistant audio the browser hasn't fetched yet.
+    out: VecDeque<i16>,
+    /// The browser must drop what it hasn't played yet (the user talked over it).
+    flush: bool,
+}
+
+impl BrowserLink {
+    fn new() -> Self {
+        BrowserLink {
+            session: uuid::Uuid::new_v4().simple().to_string(),
+            last_poll: Mutex::new(Instant::now()),
+            io: Mutex::default(),
+        }
+    }
+
+    /// Microphone audio from the browser, passed to the session in 40 ms chunks.
+    fn hear(&self, samples: &[i16]) {
+        let mut io = self.io.lock();
+        let Some(tx) = io.mic.clone() else {
+            return;
+        };
+        io.pending.extend_from_slice(samples);
+        while io.pending.len() >= CHUNK_SAMPLES {
+            let chunk: Vec<i16> = io.pending.drain(..CHUNK_SAMPLES).collect();
+            if tx.send(chunk).is_err() {
+                io.mic = None;
+                io.pending.clear();
+                return;
+            }
+        }
+    }
+
+    fn idle(&self) -> Duration {
+        self.last_poll.lock().elapsed()
+    }
+}
+
+/// [`AudioDevices`] backed by a browser: opening hands the link a fresh microphone channel
+/// and starts a clock that plays the assistant's audio at real time into the link's queue,
+/// so the session's barge-in and "is it still talking" logic work as with speakers.
+struct BrowserAudio {
+    link: Arc<BrowserLink>,
+}
+
+struct LinkGuard {
+    link: Arc<BrowserLink>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for LinkGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        let mut io = self.link.io.lock();
+        io.mic = None;
+        io.pending.clear();
+        io.out.clear();
+        io.flush = true;
+    }
+}
+
+impl AudioDevices for BrowserAudio {
+    fn open(&mut self) -> Result<AudioIo, String> {
+        let (tx, rx) = unbounded_channel();
+        let speaker = SpeakerBuffer::new();
+        {
+            let mut io = self.link.io.lock();
+            io.mic = Some(tx);
+            io.pending.clear();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (link, clock_speaker, clock_stop) = (self.link.clone(), speaker.clone(), stop.clone());
+        std::thread::Builder::new()
+            .name("kvistcode-va-relay".into())
+            .spawn(move || play_clock(&link, &clock_speaker, &clock_stop))
+            .map_err(|e| format!("Couldn't start the audio relay: {e}"))?;
+        Ok(AudioIo {
+            mic: rx,
+            speaker,
+            _guard: Box::new(LinkGuard {
+                link: self.link.clone(),
+                stop,
+            }),
+        })
+    }
+}
+
+/// Takes the assistant's audio out of `speaker` at real time, as a sound card would, and
+/// queues it for the browser.
+fn play_clock(link: &BrowserLink, speaker: &SpeakerBuffer, stop: &AtomicBool) {
+    let start = Instant::now();
+    let mut taken: u64 = 0;
+    let mut clears = speaker.clears();
+    let mut buf: Vec<f32> = Vec::new();
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(20));
+        let due = (start.elapsed().as_secs_f64() * f64::from(SAMPLE_RATE)) as u64;
+        buf.resize((due - taken) as usize, 0.0);
+        taken = due;
+        let before = speaker.played();
+        speaker.pull(&mut buf);
+        let played = (speaker.played() - before) as usize;
+        let cleared = speaker.clears() != clears;
+        clears = speaker.clears();
+        let mut io = link.io.lock();
+        if cleared {
+            io.out.clear();
+            io.flush = true;
+        }
+        io.out.extend(f32_to_i16(&buf[..played]));
+        let extra = io.out.len().saturating_sub(MAX_QUEUED_OUT);
+        io.out.drain(..extra);
+    }
+}
+
+/// What the assistant needs to know about an `attention` event on the stream.
+fn attention(json: &str) -> Option<(String, AttentionReason)> {
+    if !json.contains("\"attention\"") {
+        return None;
+    }
+    match serde_json::from_str::<KvistcodeEvent>(json).ok()? {
+        KvistcodeEvent::Attention {
+            agent_id, reason, ..
+        } => Some((agent_id, reason)),
+        _ => None,
+    }
+}
+
+/// Follows a session while it runs: ends it when its browser goes away or the assistant is
+/// turned off (or its account changed) in settings, and passes agents' news to it.
+fn watch(
+    remote: &Arc<Remote>,
+    v: Arc<ServerVoice>,
+    link: Arc<BrowserLink>,
+    account: Option<String>,
+) {
+    let mut events = remote.events.subscribe();
+    let remote = Arc::downgrade(remote);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut events_open = true;
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {
+                    let current = v.link.lock().as_ref().is_some_and(|l| Arc::ptr_eq(l, &link));
+                    if !current {
+                        return;
+                    }
+                    if !v.va.active() {
+                        let mut slot = v.link.lock();
+                        if slot.as_ref().is_some_and(|l| Arc::ptr_eq(l, &link)) {
+                            *slot = None;
+                        }
+                        return;
+                    }
+                    let Some(remote) = remote.upgrade() else {
+                        v.va.stop();
+                        continue;
+                    };
+                    if link.idle() > POLL_TIMEOUT {
+                        info!("voice assistant: the browser went away");
+                        v.va.stop();
+                    }
+                    if let Ok(s) = remote.core().settings() {
+                        v.va.stop_unless_allowed(
+                            s.voice_assistant.enabled,
+                            s.voice_assistant.account_id != account,
+                        );
+                    }
+                }
+                msg = events.recv(), if events_open => match msg {
+                    Ok(p) if p.kind == PublishedKind::Other => {
+                        if let Some((agent_id, reason)) = attention(&p.json) {
+                            v.va.on_attention(&agent_id, reason);
+                        }
+                    }
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => events_open = false,
+                }
+            }
+        }
+    });
+}
+
+async fn va_start(call: &Call<'_>, v: &Arc<ServerVoice>, request: Option<String>) -> Answer {
+    needs_server(call.remote)?;
+    let core = call.core();
+    let account = core.settings()?.voice_assistant.account_id;
+    let link = Arc::new(BrowserLink::new());
+    let remote = Arc::downgrade(call.remote);
+    let emit: Emit = Arc::new(move |event| {
+        if let Some(r) = remote.upgrade() {
+            window_event(&r, assistant::EVENT, event);
+        }
+    });
+    let cache = v.pr.clone();
+    let pr: PrLookup = Arc::new(move |agent| {
+        let cache = cache.clone();
+        Box::pin(async move { Some(cache.status(&agent, false).await) })
+    });
+    let devices = Box::new(BrowserAudio { link: link.clone() });
+    v.va.start(&core, request, emit, devices, pr)
+        .map_err(fail)?;
+    *v.link.lock() = Some(link.clone());
+    watch(call.remote, v.clone(), link.clone(), account);
+    Ok(json!({ "session": link.session }))
+}
+
+#[derive(Deserialize)]
+struct VaAudioArgs {
+    session: String,
+    /// 24 kHz mono PCM16, little-endian, base64.
+    #[serde(default)]
+    pcm: Option<String>,
+}
+
+/// One poll of the relay: what the browser heard in, what to play out.
+fn va_audio(v: &ServerVoice, a: VaAudioArgs) -> Answer {
+    let link = v.link.lock().clone().filter(|l| l.session == a.session);
+    let Some(link) = link else {
+        return Ok(json!({ "active": false }));
+    };
+    *link.last_poll.lock() = Instant::now();
+    if let Some(pcm) = a.pcm {
+        let bytes = decode_pcm(&pcm)?;
+        let samples: Vec<i16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| i16::from_le_bytes(*b))
+            .collect();
+        link.hear(&samples);
+    }
+    let mut io = link.io.lock();
+    let out: Vec<i16> = io.out.drain(..).collect();
+    Ok(json!({
+        "active": true,
+        "mic": io.mic.is_some(),
+        "flush": std::mem::take(&mut io.flush),
+        "pcm": pcm16_to_base64(&out),
+    }))
+}
+
+// ---- the wake phrase -----------------------------------------------------------------
+
+#[derive(Default)]
+struct WakeListeners {
+    /// The speech model set up for the current settings (one for every browser).
+    ear: Mutex<Option<(wake::Config, Ear)>>,
+    listeners: Mutex<HashMap<String, Listener>>,
+}
+
+struct Listener {
+    detector: Detector,
+    phrase: String,
+    last: Instant,
+}
+
+impl WakeListeners {
+    /// Feeds 16 kHz audio from browser `listener`; `Some(request)` when the phrase was heard.
+    fn feed(
+        &self,
+        engine: &SpeechEngine,
+        cfg: &wake::Config,
+        listener: &str,
+        samples: &[f32],
+    ) -> Result<Option<Option<String>>, String> {
+        let mut listeners = self.listeners.lock();
+        listeners.retain(|_, l| l.last.elapsed() < WAKE_LISTENER_IDLE);
+        if !listeners.contains_key(listener) && listeners.len() >= MAX_WAKE_LISTENERS {
+            return Err("Too many browsers are listening for the wake phrase.".into());
+        }
+        let l = listeners
+            .entry(listener.to_string())
+            .or_insert_with(|| Listener {
+                detector: Detector::new(core_voice::WHISPER_SAMPLE_RATE, &cfg.phrase),
+                phrase: cfg.phrase.clone(),
+                last: Instant::now(),
+            });
+        if l.phrase != cfg.phrase {
+            l.detector = Detector::new(core_voice::WHISPER_SAMPLE_RATE, &cfg.phrase);
+            l.phrase = cfg.phrase.clone();
+        }
+        l.last = Instant::now();
+        let heard = if let Some(fake) = engine.fake_backend() {
+            let spec = core_voice::require_model(cfg.model).map_err(|e| e.to_string())?;
+            let language = cfg.language.clone();
+            l.detector.feed(samples, &mut |audio| {
+                fake.transcribe(engine.data_dir(), spec, audio, Some(&language))
+                    .unwrap_or_default()
+            })
+        } else {
+            let mut ear = self.ear.lock();
+            if ear.as_ref().is_none_or(|(c, _)| c != cfg) {
+                *ear = None;
+                let ctx = wake::load_model(engine.data_dir(), cfg.model)?;
+                *ear = Some((cfg.clone(), Ear::new(&ctx, cfg)?));
+            }
+            let Some((_, ear)) = ear.as_mut() else {
+                return Ok(None);
+            };
+            l.detector.feed(samples, &mut |audio| ear.hear(audio))
+        };
+        Ok(heard.map(|h| h.request))
+    }
+
+    /// The model may be gone (deleted) or another one picked.
+    fn unload(&self) {
+        *self.ear.lock() = None;
+    }
+}
+
+/// What the wake phrase listener should be doing, as far as the server can tell. The
+/// browser adds its own microphone's state (opening, refused).
+fn wake_status(core: &Core, v: &ServerVoice) -> Result<WakeStatus, ApiError> {
+    let settings = core.settings()?;
+    let phrase = wake::tidy(&settings.voice_assistant.wake_phrase);
+    Ok(match wake::desired(&settings, v.engine.data_dir()) {
+        Desired::Off => WakeStatus {
+            phrase,
+            ..Default::default()
+        },
+        Desired::NeedsModel => WakeStatus {
+            state: WakeState::NeedsModel,
+            phrase,
+            model: Some(wake::PREFERRED_MODEL.into()),
+            message: None,
+        },
+        Desired::Listen(cfg) => {
+            let busy = if v.va.holds_mic() {
+                Some("Paused while the assistant is listening.")
+            } else if v.recordings.is_recording() {
+                Some("Paused while you dictate.")
+            } else {
+                None
+            };
+            WakeStatus {
+                state: if busy.is_some() {
+                    WakeState::Waiting
+                } else {
+                    WakeState::Listening
+                },
+                phrase: cfg.phrase,
+                model: Some(cfg.model.into()),
+                message: busy.map(Into::into),
+            }
+        }
+    })
+}
+
+fn publish_wake_status(remote: &Remote, v: &ServerVoice) {
+    if let Ok(status) = wake_status(&remote.core(), v) {
+        window_event(remote, wake::STATUS_EVENT, status);
+    }
+}
+
+#[derive(Deserialize)]
+struct WakeAudioArgs {
+    listener: String,
+    /// 16 kHz mono PCM16, little-endian, base64.
+    pcm: String,
+}
+
+async fn wake_audio(call: &Call<'_>, v: &Arc<ServerVoice>, a: WakeAudioArgs) -> Answer {
+    needs_server(call.remote)?;
+    let settings = call.core().settings()?;
+    let Desired::Listen(cfg) = wake::desired(&settings, v.engine.data_dir()) else {
+        return Ok(json!({ "listening": false, "heard": false }));
+    };
+    if v.va.holds_mic() {
+        return Ok(json!({ "listening": false, "heard": false }));
+    }
+    let samples = pcm16_le_to_f32(&decode_pcm(&a.pcm)?);
+    let fed = v.clone();
+    let heard = tokio::task::spawn_blocking(move || {
+        fed.wake.feed(&fed.engine, &cfg, &a.listener, &samples)
+    })
+    .await
+    .map_err(fail)?
+    .map_err(fail)?;
+    let Some(request) = heard else {
+        return Ok(json!({ "listening": true, "heard": false }));
+    };
+    // What was said is never logged.
+    info!("wake phrase heard (browser)");
+    // A paused session wakes here; otherwise the window starts one (it shows what goes on).
+    let woke = v.va.wake(request.clone());
+    Ok(json!({ "listening": true, "heard": true, "woke": woke, "request": request }))
+}
 
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
 
 /// The commands this area serves to the desktop web app, and the device level each needs.
-pub(crate) const SERVED: Served = &[];
+/// `voice_audio`, `va_audio` and `va_wake_audio` exist only here: they carry the browser's
+/// microphone audio (and the assistant's voice back).
+pub(crate) const SERVED: Served = &[
+    ("voice_status", Phone),
+    ("voice_download_model", Phone),
+    ("voice_cancel_download", Phone),
+    ("voice_delete_model", Phone),
+    ("voice_start", Phone),
+    ("voice_audio", Phone),
+    ("voice_stop", Phone),
+    ("voice_cancel", Phone),
+    ("va_start", Phone),
+    ("va_audio", Phone),
+    ("va_stop", Phone),
+    ("va_set_muted", Phone),
+    ("va_confirm", Phone),
+    ("va_set_screen", Phone),
+    ("va_active", Phone),
+    ("va_usage", Phone),
+    ("va_voices", Phone),
+    ("va_wake_status", Phone),
+    ("va_wake_audio", Phone),
+];
 
 /// The served commands that may carry pictures (the large body limit).
 pub(crate) const UPLOADS: &[&str] = &[];
 
+#[derive(Deserialize)]
+struct IdArgs {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct RecordingArgs {
+    #[serde(default)]
+    id: Option<String>,
+    /// The rest of the recording: 16 kHz mono PCM16, little-endian, base64.
+    #[serde(default)]
+    pcm: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AudioArgs {
+    id: String,
+    /// 16 kHz mono PCM16, little-endian, base64.
+    pcm: String,
+}
+
+#[derive(Deserialize)]
+struct StartArgs {
+    #[serde(default)]
+    request: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MutedArgs {
+    muted: bool,
+}
+
+#[derive(Deserialize)]
+struct ConfirmArgs {
+    id: String,
+    accept: bool,
+}
+
+#[derive(Deserialize)]
+struct ScreenArgs {
+    screen: ScreenContext,
+}
+
 /// Runs one of [`SERVED`]: reads the arguments, calls the shared function, masks the result.
-/// (None yet: the first command turns this into a `match command { ... }` like `agents.rs`.)
-pub(crate) async fn dispatch(call: &Call<'_>, command: &str, args: Value) -> Answer {
-    let _ = (call, command, args);
-    Err(not_served())
+pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer {
+    let v = state(call.remote);
+    let core = call.core();
+    match command {
+        "voice_status" => to_json(v.engine.status(&core)?),
+        "voice_download_model" => {
+            let IdArgs { id } = args(a)?;
+            let remote = Arc::downgrade(call.remote);
+            let done = v
+                .engine
+                .download(&id, move |event| {
+                    if let Some(r) = remote.upgrade() {
+                        window_event(&r, "voice-download", event);
+                    }
+                })
+                .await;
+            if done.is_ok() {
+                // The wake phrase may have been waiting for this model.
+                publish_wake_status(call.remote, &v);
+            }
+            done.map_err(fail)?;
+            Ok(UNIT)
+        }
+        "voice_cancel_download" => {
+            v.engine.cancel_download();
+            Ok(UNIT)
+        }
+        "voice_delete_model" => {
+            let IdArgs { id } = args(a)?;
+            v.engine.delete(&id).map_err(fail)?;
+            v.wake.unload();
+            publish_wake_status(call.remote, &v);
+            Ok(UNIT)
+        }
+        "voice_start" => {
+            needs_server(call.remote)?;
+            if v.engine.is_transcribing() {
+                return Err(fail("Still transcribing the previous recording"));
+            }
+            let id = v.recordings.start().map_err(fail)?;
+            Ok(json!({ "id": id }))
+        }
+        "voice_audio" => {
+            let AudioArgs { id, pcm } = args(a)?;
+            let samples = pcm16_le_to_f32(&decode_pcm(&pcm)?);
+            if !v.recordings.append(&id, &samples) {
+                return Err(ApiError(
+                    StatusCode::NOT_FOUND,
+                    "That recording has ended.".into(),
+                ));
+            }
+            Ok(UNIT)
+        }
+        "voice_stop" => {
+            let RecordingArgs { id, pcm } = args(a)?;
+            let voice_settings = core.settings()?.voice;
+            let Some(id) = id else {
+                return to_json(Transcript::empty());
+            };
+            if let Some(pcm) = pcm {
+                v.recordings
+                    .append(&id, &pcm16_le_to_f32(&decode_pcm(&pcm)?));
+            }
+            let Some(audio) = v.recordings.take(&id) else {
+                return to_json(Transcript::empty());
+            };
+            let transcript = v
+                .engine
+                .transcribe(&voice_settings, audio, core_voice::WHISPER_SAMPLE_RATE)
+                .await
+                .map_err(fail)?;
+            to_json(transcript)
+        }
+        "voice_cancel" => {
+            let RecordingArgs { id, .. } = args(a)?;
+            if let Some(id) = id {
+                v.recordings.take(&id);
+            }
+            Ok(UNIT)
+        }
+        "va_start" => {
+            let StartArgs { request } = args(a)?;
+            va_start(call, &v, request).await
+        }
+        "va_audio" => va_audio(&v, args(a)?),
+        "va_stop" => {
+            v.va.stop();
+            Ok(UNIT)
+        }
+        "va_set_muted" => {
+            let MutedArgs { muted } = args(a)?;
+            v.va.set_muted(muted);
+            Ok(UNIT)
+        }
+        "va_confirm" => {
+            let ConfirmArgs { id, accept } = args(a)?;
+            v.va.confirm(id, accept);
+            Ok(UNIT)
+        }
+        "va_set_screen" => {
+            let ScreenArgs { screen } = args(a)?;
+            v.va.set_screen(&core, screen);
+            Ok(UNIT)
+        }
+        "va_active" => to_json(v.va.active()),
+        "va_usage" => to_json(assistant::usage(&core)),
+        "va_voices" => to_json(assistant::voices()),
+        "va_wake_status" => to_json(wake_status(&core, &v)?),
+        "va_wake_audio" => wake_audio(call, &v, args(a)?).await,
+        _ => Err(not_served()),
+    }
 }
 
 /// The events of this area the desktop web app gets and the phone app doesn't, as sent.
+/// (Voice events are window events, sent by the commands above.)
 pub(crate) fn desktop_event(_event: &KvistcodeEvent) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use base64::Engine;
+    use futures_util::{SinkExt, StreamExt};
+    use kvistcode_core::{voice as core_voice, AuthKind, Core, CreateAccountRequest, Provider};
+    use serde_json::{json, Value};
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::state;
+    use crate::invoke_tests::Running;
+    use crate::voice::dictation::FakeSpeech;
+    use crate::DeviceLevel;
+
+    /// A model file of the right size: enough for "downloaded" (the fake never reads it).
+    fn install_model(core: &Core, id: &str) {
+        let spec = core_voice::require_model(id).unwrap();
+        let path = core_voice::model_path(core.data_dir(), spec);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(spec.size_bytes)
+            .unwrap();
+    }
+
+    fn pcm(samples: &[f32]) -> String {
+        let bytes: Vec<u8> = samples
+            .iter()
+            .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+            .collect();
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    }
+
+    fn tone(rate: u32, secs: f32, amp: f32) -> Vec<f32> {
+        (0..(rate as f32 * secs) as usize)
+            .map(|i| amp * (i as f32 * 0.07).sin())
+            .collect()
+    }
+
+    async fn server() -> (Running, String) {
+        let s = Running::start().await;
+        s.remote.set_headless(true);
+        let phone = s.device(DeviceLevel::Phone);
+        (s, phone)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dictation_from_a_browser_is_transcribed_by_the_servers_model() {
+        let (s, phone) = server().await;
+        state(&s.remote)
+            .engine
+            .set_backend(std::sync::Arc::new(FakeSpeech(
+                "hello from the browser".into(),
+            )));
+        let model = s.core.settings().unwrap().voice.model;
+
+        let (code, status) = s.invoke("voice_status", &phone, json!({})).await;
+        assert_eq!(code, 200, "{status}");
+        assert_eq!(status["ready"], false);
+
+        install_model(&s.core, &model);
+        let (_, status) = s.invoke("voice_status", &phone, json!({})).await;
+        assert_eq!(status["ready"], true);
+        assert_eq!(status["model"], model.as_str());
+
+        let (code, started) = s.invoke("voice_start", &phone, json!({})).await;
+        assert_eq!(code, 200, "{started}");
+        let id = started["id"].as_str().unwrap().to_string();
+        let audio = tone(16_000, 1.0, 0.3);
+        for piece in audio.chunks(4_000) {
+            let (code, body) = s
+                .invoke(
+                    "voice_audio",
+                    &phone,
+                    json!({ "id": id, "pcm": pcm(piece) }),
+                )
+                .await;
+            assert_eq!(code, 200, "{body}");
+        }
+        let (code, said) = s.invoke("voice_stop", &phone, json!({ "id": id })).await;
+        assert_eq!(code, 200, "{said}");
+        assert_eq!(
+            said,
+            json!({ "text": "hello from the browser", "autoSend": false })
+        );
+
+        // The recording is gone; too short a recording is no text.
+        let (code, _) = s
+            .invoke(
+                "voice_audio",
+                &phone,
+                json!({ "id": id, "pcm": pcm(&audio[..10]) }),
+            )
+            .await;
+        assert_eq!(code, 404);
+        let (_, started) = s.invoke("voice_start", &phone, json!({})).await;
+        let id = started["id"].as_str().unwrap();
+        let (_, said) = s
+            .invoke(
+                "voice_stop",
+                &phone,
+                json!({ "id": id, "pcm": pcm(&audio[..800]) }),
+            )
+            .await;
+        assert_eq!(said["text"], "");
+        // Cancelled recordings are dropped; stopping one that isn't there is no text.
+        let (_, started) = s.invoke("voice_start", &phone, json!({})).await;
+        let id = started["id"].as_str().unwrap();
+        let (code, _) = s.invoke("voice_cancel", &phone, json!({ "id": id })).await;
+        assert_eq!(code, 200);
+        let (_, said) = s.invoke("voice_stop", &phone, json!({ "id": id })).await;
+        assert_eq!(said["text"], "");
+        let (_, started) = s.invoke("voice_start", &phone, json!({})).await;
+        let id = started["id"].as_str().unwrap();
+        let (code, _) = s
+            .invoke(
+                "voice_audio",
+                &phone,
+                json!({ "id": id, "pcm": "not base64!" }),
+            )
+            .await;
+        assert_eq!(code, 400);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn share_links_get_no_voice_and_the_desktop_app_keeps_its_microphone() {
+        let s = Running::start().await;
+        let share = s.share();
+        for command in ["voice_status", "voice_start", "va_start", "va_wake_status"] {
+            let (code, _) = s.invoke(command, &share, json!({})).await;
+            assert_eq!(code, 403, "{command}");
+        }
+        // Not the headless server: the desktop app records with its own microphone.
+        let phone = s.device(DeviceLevel::Phone);
+        let (code, body) = s.invoke("voice_start", &phone, json!({})).await;
+        assert_eq!(code, 409, "{body}");
+        let (code, _) = s.invoke("va_start", &phone, json!({})).await;
+        assert_eq!(code, 409);
+        let (code, voices) = s.invoke("va_voices", &phone, json!({})).await;
+        assert_eq!(code, 200);
+        assert!(voices.as_array().is_some_and(|v| !v.is_empty()));
+        let (code, usage) = s.invoke("va_usage", &phone, json!({})).await;
+        assert_eq!(code, 200, "{usage}");
+        let (_, active) = s.invoke("va_active", &phone, json!({})).await;
+        assert_eq!(active, false);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_wake_phrase_is_heard_from_a_browser() {
+        let (s, phone) = server().await;
+        let phrase = s.core.settings().unwrap().voice_assistant.wake_phrase;
+        state(&s.remote)
+            .engine
+            .set_backend(std::sync::Arc::new(FakeSpeech(format!(
+                "{phrase}, what is running?"
+            ))));
+        let (_, status) = s.invoke("va_wake_status", &phone, json!({})).await;
+        assert_eq!(status["state"], "off");
+        s.core
+            .update_settings(|st| {
+                st.voice_assistant.enabled = true;
+                st.voice_assistant.wake_word = true;
+            })
+            .unwrap();
+        let (_, status) = s.invoke("va_wake_status", &phone, json!({})).await;
+        assert_eq!(status["state"], "needsModel");
+        install_model(&s.core, &s.core.settings().unwrap().voice.model);
+        let (code, status) = s.invoke("va_wake_status", &phone, json!({})).await;
+        assert_eq!(code, 200, "{status}");
+        assert_eq!(status["state"], "listening");
+
+        // Syllables, then a pause, as a browser sends them (a quarter second at a time).
+        let mut audio = vec![0.0; 8_000];
+        while audio.len() < 8_000 + 24_000 {
+            audio.extend(tone(16_000, 0.24, 0.3));
+            audio.extend(vec![0.0; 960]);
+        }
+        audio.extend(vec![0.0; 16_000 * 2]);
+        let mut heard = Value::Null;
+        for piece in audio.chunks(4_000) {
+            let (code, body) = s
+                .invoke(
+                    "va_wake_audio",
+                    &phone,
+                    json!({ "listener": "tab-1", "pcm": pcm(piece) }),
+                )
+                .await;
+            assert_eq!(code, 200, "{body}");
+            assert_eq!(body["listening"], true);
+            if body["heard"] == true {
+                heard = body;
+                break;
+            }
+        }
+        assert_eq!(heard["request"], "what is running?", "{heard}");
+        // No session to wake: the window starts one.
+        assert_eq!(heard["woke"], false);
+        s.stop().await;
+    }
+
+    type Ws = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+    async fn next_of(ws: &mut Ws, kind: &str) -> Value {
+        loop {
+            match ws.next().await.expect("client closed").expect("ws error") {
+                Message::Text(t) => {
+                    let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                    if v["type"] == kind {
+                        return v;
+                    }
+                }
+                Message::Close(_) => panic!("closed before {kind}"),
+                _ => {}
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn talk_to_kvistcode_relays_the_browsers_audio_and_keeps_the_key() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        std::env::set_var(
+            "KVISTCODE_REALTIME_URL",
+            format!("ws://{}/v1/realtime", listener.local_addr().unwrap()),
+        );
+        let fake = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut auth = String::new();
+            let mut ws =
+                tokio_tungstenite::accept_hdr_async(stream, |req: &Request, resp: Response| {
+                    auth = req.headers()["authorization"].to_str().unwrap().to_string();
+                    Ok(resp)
+                })
+                .await
+                .unwrap();
+            assert_eq!(auth, "Bearer sk-voice-test-key");
+            next_of(&mut ws, "session.update").await;
+            let created = json!({ "type": "session.created", "session": { "id": "s" } });
+            ws.send(Message::text(created.to_string())).await.unwrap();
+            // What the browser's microphone heard reaches OpenAI.
+            next_of(&mut ws, "input_audio_buffer.append").await;
+            let voice = super::pcm16_to_base64(&super::f32_to_i16(&tone(24_000, 0.5, 0.3)));
+            for event in [
+                json!({ "type": "response.created" }),
+                json!({ "type": "response.output_audio.delta", "response_id": "r",
+                        "item_id": "i", "output_index": 0, "content_index": 0, "delta": voice }),
+            ] {
+                ws.send(Message::text(event.to_string())).await.unwrap();
+            }
+            while let Some(Ok(m)) = ws.next().await {
+                if matches!(m, Message::Close(_)) {
+                    break;
+                }
+            }
+        });
+
+        let (s, phone) = server().await;
+        let account = s
+            .core
+            .create_account(CreateAccountRequest {
+                provider: Provider::Codex,
+                name: "OpenAI".into(),
+                color: "#4FC3F7".into(),
+                auth_kind: AuthKind::ApiKey,
+                api_key: Some("sk-voice-test-key".into()),
+                local: None,
+            })
+            .await
+            .unwrap();
+        s.core
+            .update_settings(|st| {
+                st.voice_assistant.enabled = true;
+                st.voice_assistant.account_id = Some(account.id.clone());
+            })
+            .unwrap();
+        let mut events = s.remote.events.subscribe();
+
+        let (code, started) = s.invoke("va_start", &phone, json!({})).await;
+        assert_eq!(code, 200, "{started}");
+        let session = started["session"].as_str().unwrap().to_string();
+        let (_, active) = s.invoke("va_active", &phone, json!({})).await;
+        assert_eq!(active, true);
+
+        let mic = pcm(&tone(24_000, 0.1, 0.2));
+        let mut played = 0;
+        for _ in 0..100 {
+            let (code, got) = s
+                .invoke(
+                    "va_audio",
+                    &phone,
+                    json!({ "session": session, "pcm": mic }),
+                )
+                .await;
+            assert_eq!(code, 200, "{got}");
+            assert_eq!(got["active"], true);
+            let out = base64::engine::general_purpose::STANDARD
+                .decode(got["pcm"].as_str().unwrap())
+                .unwrap();
+            played += out.len() / 2;
+            if played >= 6_000 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(
+            played >= 6_000,
+            "the assistant's voice reached the browser ({played})"
+        );
+
+        // Muted: the microphone is let go until unmuted.
+        s.invoke("va_set_muted", &phone, json!({ "muted": true }))
+            .await;
+        let mut mic_open = true;
+        for _ in 0..50 {
+            let (_, got) = s
+                .invoke("va_audio", &phone, json!({ "session": session }))
+                .await;
+            mic_open = got["mic"] == true;
+            if !mic_open {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!mic_open);
+
+        // A screen report and a confirmation answer are taken like the desktop's.
+        let (code, _) = s
+            .invoke(
+                "va_set_screen",
+                &phone,
+                json!({ "screen": { "view": "mission" } }),
+            )
+            .await;
+        assert_eq!(code, 200);
+        let (code, _) = s
+            .invoke("va_confirm", &phone, json!({ "id": "c1", "accept": false }))
+            .await;
+        assert_eq!(code, 200);
+
+        s.invoke("va_stop", &phone, json!({})).await;
+        let mut active = true;
+        for _ in 0..50 {
+            let (_, got) = s
+                .invoke("va_audio", &phone, json!({ "session": session }))
+                .await;
+            active = got["active"] == true;
+            if !active {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!active, "the session ended");
+
+        let mut sent = Vec::new();
+        while let Ok(p) = events.try_recv() {
+            sent.push(p.json.clone());
+        }
+        assert!(
+            sent.iter()
+                .any(|j| j.contains("\"window_event\"") && j.contains("\"va-event\"")),
+            "the session's events reach the web app"
+        );
+        assert!(sent.iter().all(|j| !j.contains("sk-voice-test-key")));
+        fake.abort();
+        s.stop().await;
+    }
 }

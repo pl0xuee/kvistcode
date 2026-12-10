@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { api, isTauri, onVoiceLevel, onVoiceLimit } from "./api";
 import { capability } from "./capabilities";
+import { isServerHost } from "./host";
 import { matchesShortcut } from "./shortcuts";
 import { errorMessage } from "./utils";
 
@@ -233,6 +234,8 @@ export async function cancelDictation(): Promise<void> {
   }
 }
 
-/** Dictation needs the desktop app (or the browser mock): not the mobile companion. */
-export const dictationAvailable = () => isTauri() || import.meta.env.DEV || import.meta.env.VITE_KVISTCODE_MOCK === "1";
+/** Dictation needs the desktop app, its UI served by kvistcode-server (the browser's microphone)
+ * or the browser mock: not the mobile companion. */
+export const dictationAvailable = () =>
+  isTauri() || isServerHost() || import.meta.env.DEV || import.meta.env.VITE_KVISTCODE_MOCK === "1";
 

@@ -2781,7 +2781,6 @@ dependencies = [
  "ureq",
  "uuid",
  "which",
- "whisper-rs",
  "zbus 6.6.0",
 ]
 
@@ -2809,6 +2808,7 @@ dependencies = [
  "sha2 0.11.3",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "tower",
  "tower-http 0.7.1",
  "tracing",
@@ -2816,6 +2816,7 @@ dependencies = [
  "url",
  "uuid",
  "which",
+ "whisper-rs",
 ]
 
 [[package]]

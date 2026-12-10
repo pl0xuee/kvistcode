@@ -43,10 +43,9 @@ tracing-appender = "0.2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rodio = { version = "0.23", default-features = false, features = ["playback", "wav", "vorbis", "mp3", "flac"] }
 portable-pty = "0.9"
-# Voice dictation: mic capture (same cpal rodio uses) and local speech-to-text
-# (whisper.cpp, CPU only; needs cmake + a C++ compiler to build).
+# Voice: mic capture (same cpal rodio uses). Speech-to-text (whisper.cpp) lives in
+# kvistcode-remote, shared with the server.
 cpal = "0.18.2"
-whisper-rs = "0.16"
 ureq = "3"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"

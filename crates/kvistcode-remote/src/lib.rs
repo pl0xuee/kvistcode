@@ -45,6 +45,7 @@ mod tailscale;
 pub mod tls;
 pub mod triggers;
 mod view;
+pub mod voice;
 pub mod webhooks;
 
 pub use invoke::DeviceLevel;
