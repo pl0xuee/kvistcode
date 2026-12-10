@@ -413,16 +413,21 @@ export function switchCandidates(agent: Agent): Account[] {
     .accounts.filter((a) => a.provider === agent.provider && a.id !== agent.accountId && a.status?.loggedIn);
 }
 
-/** Export an agent's transcript (Markdown or JSON, chosen by extension). */
-export async function exportConversation(agent: Agent) {
+/**
+ * Export an agent's transcript (Markdown or JSON, chosen by extension in the save dialog). A browser
+ * has no save dialog: it downloads Markdown, and the toast offers the JSON too.
+ */
+export async function exportConversation(agent: Agent, format?: "json") {
   try {
-    const path = await api.exportAgent(agent.id);
+    const path = await api.exportAgent(agent.id, format);
     if (!path) return; // cancelled
     toast.success("Conversation exported", {
       description: path,
       // openPath reveals files in the file manager (a browser downloaded it instead).
       action: isServerHost()
-        ? undefined
+        ? format
+          ? undefined
+          : { label: "Download JSON", onClick: () => void exportConversation(agent, "json") }
         : {
             label: "Show in folder",
             onClick: () => void attempt("Couldn't show the file", () => api.openPath(path)),

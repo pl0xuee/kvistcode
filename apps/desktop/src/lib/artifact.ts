@@ -2,10 +2,14 @@
 //  - in the app the page is served by the `kvartifact:` scheme (`src-tauri/src/artifact_protocol.rs`)
 //    into `<iframe sandbox="allow-scripts">` (opaque origin, no same-origin, no top navigation, popups
 //    or forms). A `data:` or `srcdoc` frame would inherit the app's own CSP, which forbids inline
-//    scripts, so it could not run anything. The browser mock has no such CSP and uses `data:`;
+//    scripts, so it could not run anything. Served by kvistcode-server, the page goes in the fragment
+//    of its `/desktop/artifact.html`, which carries the same CSP (`desktop_ui.rs`). The browser mock
+//    has no such CSP and uses `data:`;
 //  - the page carries its own CSP (header and meta): no network at all, inline script/style,
 //    data:/blob: images;
 //  - SVG is shown through `<img>`, where scripts never run.
+
+import { host, type Host } from "./host";
 
 /** Largest artifact we will render (bytes of source). Bigger ones stay code only. */
 export const ARTIFACT_MAX_BYTES = 512 * 1024;
@@ -62,9 +66,13 @@ function send(){var d=document.documentElement,h=Math.ceil(Math.max(d.scrollHeig
 addEventListener("load",send);try{new ResizeObserver(send).observe(document.documentElement)}catch(e){}setTimeout(send,50)})();</script>`;
 }
 
-/** The full page handed to the iframe: CSP meta first, guard script, then the agent's markup. */
+/**
+ * The full page handed to the iframe: CSP meta first, guard script, then the agent's markup. Light
+ * colours by default, like the white box the frame sits in (with "dark" allowed, a dark system
+ * theme made unstyled text white on white).
+ */
 export function buildArtifactDoc(code: string, id: string): string {
-  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="color-scheme" content="light dark">${guardScript(id)}`;
+  const head = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${ARTIFACT_CSP}"><meta name="color-scheme" content="light">${guardScript(id)}`;
   // The CSP must come before anything of the agent's: put it right after the opening <head>/<html>,
   // or ahead of the whole fragment when there is neither.
   const m = /<head(\s[^>]*)?>/i.exec(code) ?? /<html(\s[^>]*)?>/i.exec(code);
@@ -93,18 +101,22 @@ export function toBase64(s: string): string {
 }
 
 export const ARTIFACT_SCHEME = "kvartifact";
+/** kvistcode-server's frame for previews: it writes in the page from its URL fragment. */
+export const SERVER_ARTIFACT_PAGE = "/desktop/artifact.html";
 
 type TauriInternals = { convertFileSrc?: (path: string, protocol: string) => string };
 
-/** `src` for the sandboxed iframe: the `kvartifact:` scheme in the app, a `data:` URL in a browser. */
-export function artifactSrc(kind: ArtifactKind, code: string, id: string): string {
+/**
+ * `src` for the sandboxed iframe: the `kvartifact:` scheme in the app, kvistcode-server's preview
+ * page in the web app, a `data:` URL in the browser mock.
+ */
+export function artifactSrc(kind: ArtifactKind, code: string, id: string, where: Host = host): string {
   const doc = kind === "svg" ? buildSvgDoc(code, id) : buildArtifactDoc(code, id);
   const b64 = toBase64(doc);
+  const url = () => b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const tauri = (globalThis as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
-  if (tauri?.convertFileSrc) {
-    const url = b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    return tauri.convertFileSrc(url, ARTIFACT_SCHEME);
-  }
+  if (tauri?.convertFileSrc) return tauri.convertFileSrc(url(), ARTIFACT_SCHEME);
+  if (where === "server") return `${SERVER_ARTIFACT_PAGE}#${url()}`;
   return `data:text/html;base64,${b64}`;
 }
 

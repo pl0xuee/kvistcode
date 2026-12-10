@@ -85,6 +85,20 @@ describe("document builder", () => {
       delete g.__TAURI_INTERNALS__;
     }
   });
+  it("uses kvistcode-server's preview page in the web app, the page in the fragment", () => {
+    const src = artifactSrc("html", "<p>é??>>></p>", "i", "server");
+    expect(src).toMatch(/^\/desktop\/artifact\.html#[A-Za-z0-9_-]+$/);
+    const b64 = src.split("#")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const doc = new TextDecoder().decode(Uint8Array.from(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0)));
+    expect(doc).toContain("<p>é??>>></p>");
+    expect(doc).toContain("Content-Security-Policy");
+  });
+});
+
+describe("colours", () => {
+  it("defaults to light, like the white box the frame sits in", () => {
+    expect(buildArtifactDoc("<p>x</p>", "i")).toContain('<meta name="color-scheme" content="light">');
+  });
 });
 
 describe("parseHeightMessage", () => {

@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/misc";
-import { NeedsCommand } from "@/components/ui/Unavailable";
+import { DesktopOnly, NeedsCommand } from "@/components/ui/Unavailable";
 import { useHighlight } from "@/hooks/useHighlight";
 import { api } from "@/lib/api";
 import { resolveFileRefPath } from "@/lib/fileLinks";
@@ -292,15 +292,17 @@ export function FilesTab({ agent }: { agent: Agent }) {
                 </>
               )}
               {doc && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  title={preferred ? `Open in ${preferred.name}` : "Open in editor"}
-                  onClick={() => openExternal()}
-                >
-                  <Code2 className="!h-3 !w-3" />
-                  <span className="max-sm:hidden">{preferred ? preferred.name : "Editor"}</span>
-                </Button>
+                <DesktopOnly capability="openInEditor">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    title={preferred ? `Open in ${preferred.name}` : "Open in editor"}
+                    onClick={() => openExternal()}
+                  >
+                    <Code2 className="!h-3 !w-3" />
+                    <span className="max-sm:hidden">{preferred ? preferred.name : "Editor"}</span>
+                  </Button>
+                </DesktopOnly>
               )}
               <Button
                 size="icon-xs"
@@ -345,9 +347,11 @@ export function FilesTab({ agent }: { agent: Agent }) {
             ) : !doc ? null : doc.binary ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
                 <p className="text-small text-muted">Binary file ({formatBytes(doc.sizeBytes)}).</p>
-                <Button size="sm" variant="secondary" onClick={() => openExternal()}>
-                  <Code2 /> Open in {preferred ? preferred.name : "editor"}
-                </Button>
+                <DesktopOnly capability="openInEditor">
+                  <Button size="sm" variant="secondary" onClick={() => openExternal()}>
+                    <Code2 /> Open in {preferred ? preferred.name : "editor"}
+                  </Button>
+                </DesktopOnly>
               </div>
             ) : editing ? (
               <textarea
@@ -373,9 +377,11 @@ export function FilesTab({ agent }: { agent: Agent }) {
                     <span>
                       Showing the first 512 KB of {formatBytes(doc.sizeBytes)} (read-only here).
                     </span>
-                    <Button size="xs" variant="ghost" onClick={() => openExternal()}>
-                      Open in {preferred ? preferred.name : "editor"}
-                    </Button>
+                    <DesktopOnly capability="openInEditor">
+                      <Button size="xs" variant="ghost" onClick={() => openExternal()}>
+                        Open in {preferred ? preferred.name : "editor"}
+                      </Button>
+                    </DesktopOnly>
                   </div>
                 )}
                 <div className="selectable py-2 font-mono text-small leading-[20px]">

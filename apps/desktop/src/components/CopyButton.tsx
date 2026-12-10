@@ -5,11 +5,40 @@ import { cn } from "@/lib/utils";
 
 export async function copyText(text: string): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
-    return true;
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
   } catch {
-    return false;
+    // Refused: try the old way below.
   }
+  return copyBySelection(text);
+}
+
+/**
+ * The old way, for pages without the async clipboard: a plain-HTTP page (kvistcode-server on the
+ * LAN without --https) is not a secure context, so `navigator.clipboard` is missing there.
+ */
+export function copyBySelection(text: string): boolean {
+  if (typeof document === "undefined") return false;
+  const before = document.activeElement as HTMLElement | null;
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.setAttribute("aria-hidden", "true");
+  ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
+  // Inside an open dialog: its focus trap would pull focus (and the selection) back out of <body>.
+  (before?.closest("[role=dialog],[role=alertdialog]") ?? document.body).appendChild(ta);
+  let ok = false;
+  try {
+    ta.select();
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  before?.focus?.({ preventScroll: true });
+  return ok;
 }
 
 export function CopyButton({
