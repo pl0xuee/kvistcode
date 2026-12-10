@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/misc";
 import { Switch } from "../ui/switch";
+import { NeedsCommand } from "../ui/Unavailable";
 import { TriggerDialog } from "./TriggerDialog";
 import { blankTrigger, firedToday, SOURCE_LABEL } from "./triggers";
 
@@ -135,31 +136,37 @@ export function TriggersPanel() {
 
       {webhook && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 text-small">
-          <label className="flex items-center gap-2 text-fg">
-            <Switch
-              checked={webhook.enabled}
-              onCheckedChange={(v) => void applyWebhook(v)}
-              aria-label="Webhook listener"
-            />
-            <Webhook className="h-3.5 w-3.5 text-steel" />
-            Webhook listener
-          </label>
-          <span className="flex items-center gap-1.5 text-muted">
-            Port
-            <Input
-              value={port}
-              onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))}
-              onBlur={() => webhook.enabled && String(webhook.port) !== port && void applyWebhook(true)}
-              aria-label="Webhook listener port"
-              className="h-8 w-20 tabular"
-              inputMode="numeric"
-            />
-          </span>
+          <NeedsCommand command="set_trigger_webhook">
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2 text-fg">
+                <Switch
+                  checked={webhook.enabled}
+                  onCheckedChange={(v) => void applyWebhook(v)}
+                  aria-label="Webhook listener"
+                />
+                <Webhook className="h-3.5 w-3.5 text-steel" />
+                Webhook listener
+              </label>
+              <span className="flex items-center gap-1.5 text-muted">
+                Port
+                <Input
+                  value={port}
+                  onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onBlur={() => webhook.enabled && String(webhook.port) !== port && void applyWebhook(true)}
+                  aria-label="Webhook listener port"
+                  className="h-8 w-20 tabular"
+                  inputMode="numeric"
+                />
+              </span>
+            </span>
+          </NeedsCommand>
           <span className={cn("text-meta", webhook.error ? "text-err" : "text-steel")}>
             {webhook.error ??
-              (webhook.running
-                ? "Listening on this computer only (127.0.0.1)."
-                : "Off. Nothing listens for webhooks until you turn this on.")}
+              (webhook.running && webhook.reachableAt
+                ? `Taking webhooks at ${webhook.reachableAt}, and on port ${webhook.port} of the server itself (127.0.0.1).`
+                : webhook.running
+                  ? "Listening on this computer only (127.0.0.1)."
+                  : "Off. Nothing listens for webhooks until you turn this on.")}
           </span>
         </div>
       )}

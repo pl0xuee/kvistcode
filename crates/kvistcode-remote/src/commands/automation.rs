@@ -1,13 +1,28 @@
 //! Chunk F: automation and history. Schedules, triggers, conversation search, sessions
 //! started in a terminal, diagnostics and the board.
 
-use anyhow::Result;
-use kvistcode_core::{Core, KvistcodeEvent, SearchResults};
+pub mod diagnostics;
+
+use std::sync::atomic::Ordering;
+
+use anyhow::{anyhow, bail, Result};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, State};
+use axum::http::{HeaderMap, StatusCode};
+use kvistcode_core::board::BoardCard;
+use kvistcode_core::external_sessions::{ExternalSession, ImportRequest};
+use kvistcode_core::triggers::{Trigger, TriggerSource};
+use kvistcode_core::{Agent, Core, KvistcodeEvent, Provider, Schedule, SearchResults};
 use serde::Deserialize;
 use serde_json::Value;
+use tracing::warn;
 
-use super::blocking;
-use crate::invoke::{args, not_served, to_json, Answer, Call, DeviceLevel::Phone, Served};
+use super::{blocking, MASKED};
+use crate::invoke::DeviceLevel::{Full, Phone};
+use crate::invoke::{args, not_served, to_json, Answer, Call, DeviceLevel, Served, UNIT};
+use crate::ops::remember_project;
+use crate::triggers::{engine, TriggersView, WebhookInfo, WebhookStatus};
+use crate::{ApiError, Ctx, Remote};
 
 /// Full-text search over every conversation, archived ones included, grouped by agent.
 pub async fn search_conversations(core: &Core, query: String) -> Result<SearchResults> {
@@ -15,10 +30,228 @@ pub async fn search_conversations(core: &Core, query: String) -> Result<SearchRe
     blocking(move || core.search_conversations(&query)).await
 }
 
+// ---- schedules -------------------------------------------------------------------
+
+pub fn list_schedules(core: &Core) -> Result<Vec<Schedule>> {
+    core.schedules()
+}
+
+pub fn save_schedule(core: &Core, schedule: Schedule) -> Result<Schedule> {
+    core.save_schedule(schedule)
+}
+
+pub fn delete_schedule(core: &Core, schedule_id: &str) -> Result<()> {
+    core.delete_schedule(schedule_id)
+}
+
+pub async fn run_schedule(core: &Core, schedule_id: &str) -> Result<Agent> {
+    core.run_schedule(schedule_id).await
+}
+
+// ---- event triggers (the engine lives in `crate::triggers`) -----------------------
+
+pub fn list_triggers(core: &Core) -> TriggersView {
+    engine(core).view()
+}
+
+pub fn save_trigger(core: &Core, trigger: Trigger) -> Result<Trigger> {
+    let account = core.account(&trigger.account_id)?;
+    if account.provider != trigger.provider {
+        bail!("That account belongs to a different provider");
+    }
+    if trigger.provider == Provider::Custom && trigger.custom_agent_id.is_none() {
+        bail!("Choose a custom agent");
+    }
+    let eng = engine(core);
+    let saved = eng.store.save(trigger)?;
+    eng.wake.notify_one();
+    Ok(saved)
+}
+
+pub fn delete_trigger(core: &Core, trigger_id: &str) {
+    let eng = engine(core);
+    eng.store.delete(trigger_id);
+    eng.wake.notify_one();
+}
+
+/// The Test button: a made-up event, run now whether or not the trigger is enabled.
+pub async fn test_trigger(core: &Core, trigger_id: &str) -> Result<Agent> {
+    engine(core).test(trigger_id).await
+}
+
+/// Turns the webhook listener on or off (and moves it to `port`).
+pub async fn set_trigger_webhook(
+    core: &Core,
+    enabled: bool,
+    port: Option<u16>,
+) -> Result<WebhookStatus> {
+    let eng = engine(core);
+    eng.store.set_webhook_config(enabled, port)?;
+    // A port that is taken shows up in the status, not as a failed save.
+    let _ = eng.apply_listener().await;
+    Ok(eng.view().webhook)
+}
+
+/// What the user pastes into the sending service. `reachable_at`: the address senders reach
+/// this server at (see `hook_base`); `None` for the listener on this computer.
+pub fn trigger_webhook_info(
+    core: &Core,
+    trigger_id: &str,
+    reachable_at: Option<&str>,
+) -> Result<WebhookInfo> {
+    let eng = engine(core);
+    let t = eng
+        .store
+        .get(trigger_id)
+        .filter(|t| t.source == TriggerSource::Webhook)
+        .ok_or_else(|| anyhow!("Trigger not found"))?;
+    let secret = eng
+        .store
+        .secret(&t.id)
+        .ok_or_else(|| anyhow!("The webhook secret is missing; regenerate it"))?;
+    let url = match reachable_at {
+        Some(base) => format!("{}/hook/{}", base.trim_end_matches('/'), t.path_token),
+        None => {
+            let (_, port) = eng.store.webhook_config();
+            format!("http://127.0.0.1:{port}/hook/{}", t.path_token)
+        }
+    };
+    Ok(WebhookInfo {
+        url,
+        secret,
+        auth: t.auth,
+    })
+}
+
+/// New URL token and secret for a webhook trigger (the old ones stop working).
+pub fn regenerate_trigger_webhook(core: &Core, trigger_id: &str) -> Result<Trigger> {
+    engine(core).store.regenerate_webhook(trigger_id)
+}
+
+// ---- the project board -------------------------------------------------------------
+
+pub fn board_cards(core: &Core, project_path: &str) -> Result<Vec<BoardCard>> {
+    core.board_cards(project_path)
+}
+
+pub fn add_board_card(
+    core: &Core,
+    project_path: &str,
+    title: &str,
+    notes: &str,
+) -> Result<BoardCard> {
+    core.add_board_card(project_path, title, notes)
+}
+
+pub fn update_board_card(core: &Core, id: &str, title: &str, notes: &str) -> Result<()> {
+    core.update_board_card(id, title, notes)
+}
+
+pub fn delete_board_card(core: &Core, id: &str) -> Result<()> {
+    core.delete_board_card(id)
+}
+
+// ---- sessions started in a terminal ------------------------------------------------
+
+/// Terminal sessions (Claude Code, Codex) started in this project, newest first.
+pub async fn list_external_sessions(
+    core: &Core,
+    provider: Provider,
+    project_path: String,
+) -> Result<Vec<ExternalSession>> {
+    let core = core.clone();
+    blocking(move || Ok(core.list_external_sessions(provider, &project_path))).await
+}
+
+/// Starts an agent that continues a session from a terminal.
+pub async fn import_external_session(core: &Core, req: ImportRequest) -> Result<Agent> {
+    let agent = core.import_external_session(req).await?;
+    if let Err(e) = remember_project(core, &agent.project_path) {
+        warn!("could not update recent projects: {e:#}");
+    }
+    Ok(agent)
+}
+
+// ---- webhooks at the server's own address ------------------------------------------
+
+/// Where webhook senders reach the headless server when it listens beyond this computer: its
+/// LAN address, or its Tailscale URL. `None` in the desktop app and for a server on this
+/// computer only (senders then use the listener on 127.0.0.1, through a tunnel).
+fn hook_base(remote: &Remote) -> Option<String> {
+    let running = remote
+        .running
+        .lock()
+        .as_ref()
+        .map(|r| (r.addr, r.settings.tailscale));
+    reachable_base(remote.headless.load(Ordering::SeqCst), running, || {
+        remote.tailscale_url()
+    })
+}
+
+/// [`hook_base`] for a server that runs at `running` (its address, and whether Tailscale is
+/// on): the Tailscale URL once ready, a non-loopback address, or nothing.
+fn reachable_base(
+    headless: bool,
+    running: Option<(std::net::SocketAddr, bool)>,
+    tailscale_url: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    if !headless {
+        return None;
+    }
+    let (addr, tailscale) = running?;
+    if tailscale {
+        return tailscale_url();
+    }
+    (!addr.ip().is_loopback()).then(|| format!("http://{addr}"))
+}
+
+/// `POST /hook/{token}` on the headless server's own port, so a webhook URL works at the
+/// address the server is reached at (LAN or Tailscale). The same checks as the listener (URL
+/// token, then signature or bearer secret, dedupe, daily cap), and only while the user has
+/// the webhook listener turned on. Never in the desktop app: its listener stays on 127.0.0.1.
+pub(crate) fn hook_route() -> axum::routing::MethodRouter<Ctx> {
+    axum::routing::post(server_hook).layer(DefaultBodyLimit::max(
+        kvistcode_core::triggers::MAX_BODY_BYTES,
+    ))
+}
+
+async fn server_hook(
+    State(c): State<Ctx>,
+    UrlPath(token): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> (StatusCode, &'static str) {
+    let eng = engine(&c.remote.core());
+    if !c.remote.headless.load(Ordering::SeqCst) || !eng.store.webhook_config().0 {
+        return (StatusCode::NOT_FOUND, "not found");
+    }
+    crate::triggers::hook(State(eng), UrlPath(token), headers, body).await
+}
+
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
 
 /// The commands this area serves to the desktop web app, and the device level each needs.
-pub(crate) const SERVED: Served = &[("search_conversations", Phone)];
+pub(crate) const SERVED: Served = &[
+    ("search_conversations", Phone),
+    ("list_schedules", Phone),
+    ("save_schedule", Phone),
+    ("delete_schedule", Phone),
+    ("run_schedule", Phone),
+    ("list_triggers", Phone),
+    ("save_trigger", Phone),
+    ("delete_trigger", Phone),
+    ("test_trigger", Phone),
+    ("set_trigger_webhook", Full),
+    ("trigger_webhook_info", Full),
+    ("regenerate_trigger_webhook", Full),
+    ("board_cards", Phone),
+    ("add_board_card", Phone),
+    ("update_board_card", Phone),
+    ("delete_board_card", Phone),
+    ("list_external_sessions", Phone),
+    ("import_external_session", Phone),
+    ("diagnostics", Phone),
+];
 
 /// The served commands that may carry pictures (the large body limit).
 pub(crate) const UPLOADS: &[&str] = &[];
@@ -28,6 +261,121 @@ struct SearchArgs {
     query: String,
 }
 
+#[derive(Deserialize)]
+struct ScheduleArgs {
+    schedule: Schedule,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScheduleIdArgs {
+    schedule_id: String,
+}
+
+#[derive(Deserialize)]
+struct TriggerArgs {
+    trigger: Trigger,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TriggerIdArgs {
+    trigger_id: String,
+}
+
+#[derive(Deserialize)]
+struct WebhookArgs {
+    enabled: bool,
+    port: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectArgs {
+    project_path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AddCardArgs {
+    project_path: String,
+    title: String,
+    notes: String,
+}
+
+#[derive(Deserialize)]
+struct CardArgs {
+    id: String,
+    title: String,
+    notes: String,
+}
+
+#[derive(Deserialize)]
+struct CardIdArgs {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalArgs {
+    provider: Provider,
+    project_path: String,
+}
+
+#[derive(Deserialize)]
+struct ImportArgs {
+    req: ImportRequest,
+}
+
+/// What a `phone` device is told when it asks for agents that act without asking.
+fn needs_full_to_skip_asking() -> ApiError {
+    ApiError(
+        StatusCode::FORBIDDEN,
+        "Running without asking can only be turned on from a browser paired with full access: run `kvistcode-server --pair --full` and open its link.".into(),
+    )
+}
+
+/// A `phone` device may keep a schedule's auto-approval but not turn it on (the same rule as
+/// agent modes that skip permissions). "Default" follows the settings, which it can't change.
+fn check_schedule_mode(call: &Call<'_>, core: &Core, s: &Schedule) -> Result<(), ApiError> {
+    let auto = |mode: Option<&str>| mode.map(str::trim) == Some("auto");
+    if call.level == Full || !auto(s.permission_mode.as_deref()) {
+        return Ok(());
+    }
+    let kept = core
+        .schedules()?
+        .iter()
+        .any(|old| old.id == s.id && auto(old.permission_mode.as_deref()));
+    if kept {
+        Ok(())
+    } else {
+        Err(needs_full_to_skip_asking())
+    }
+}
+
+/// The trigger counterpart of [`check_schedule_mode`] (its "Run without asking").
+fn check_trigger_mode(call: &Call<'_>, core: &Core, t: &Trigger) -> Result<(), ApiError> {
+    if call.level == Full || !t.run_without_asking {
+        return Ok(());
+    }
+    let kept = engine(core)
+        .store
+        .get(&t.id)
+        .is_some_and(|old| old.run_without_asking);
+    if kept {
+        Ok(())
+    } else {
+        Err(needs_full_to_skip_asking())
+    }
+}
+
+/// A trigger's URL token is part of its webhook address: `phone` devices never see it.
+fn mask_trigger(level: DeviceLevel, t: &mut Trigger) {
+    if level != Full && !t.path_token.is_empty() {
+        t.path_token = MASKED.to_string();
+    }
+}
+
 /// Runs one of [`SERVED`]: reads the arguments, calls the shared function, masks the result.
 pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer {
     let core = call.core();
@@ -35,6 +383,92 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "search_conversations" => {
             let a: SearchArgs = args(a)?;
             to_json(search_conversations(&core, a.query).await?)
+        }
+        "list_schedules" => to_json(list_schedules(&core)?),
+        "save_schedule" => {
+            let a: ScheduleArgs = args(a)?;
+            check_schedule_mode(call, &core, &a.schedule)?;
+            to_json(save_schedule(&core, a.schedule)?)
+        }
+        "delete_schedule" => {
+            let a: ScheduleIdArgs = args(a)?;
+            delete_schedule(&core, &a.schedule_id)?;
+            Ok(UNIT)
+        }
+        "run_schedule" => {
+            let a: ScheduleIdArgs = args(a)?;
+            to_json(run_schedule(&core, &a.schedule_id).await?)
+        }
+        "list_triggers" => {
+            let mut view = list_triggers(&core);
+            view.triggers
+                .iter_mut()
+                .for_each(|t| mask_trigger(call.level, t));
+            view.webhook.reachable_at = hook_base(call.remote);
+            to_json(view)
+        }
+        "save_trigger" => {
+            let a: TriggerArgs = args(a)?;
+            check_trigger_mode(call, &core, &a.trigger)?;
+            let mut saved = save_trigger(&core, a.trigger)?;
+            mask_trigger(call.level, &mut saved);
+            to_json(saved)
+        }
+        "delete_trigger" => {
+            let a: TriggerIdArgs = args(a)?;
+            delete_trigger(&core, &a.trigger_id);
+            Ok(UNIT)
+        }
+        "test_trigger" => {
+            let a: TriggerIdArgs = args(a)?;
+            to_json(test_trigger(&core, &a.trigger_id).await?)
+        }
+        "set_trigger_webhook" => {
+            let a: WebhookArgs = args(a)?;
+            let mut status = set_trigger_webhook(&core, a.enabled, a.port).await?;
+            status.reachable_at = hook_base(call.remote);
+            to_json(status)
+        }
+        "trigger_webhook_info" => {
+            let a: TriggerIdArgs = args(a)?;
+            let base = hook_base(call.remote);
+            to_json(trigger_webhook_info(&core, &a.trigger_id, base.as_deref())?)
+        }
+        "regenerate_trigger_webhook" => {
+            let a: TriggerIdArgs = args(a)?;
+            to_json(regenerate_trigger_webhook(&core, &a.trigger_id)?)
+        }
+        "board_cards" => {
+            let a: ProjectArgs = args(a)?;
+            to_json(board_cards(&core, &a.project_path)?)
+        }
+        "add_board_card" => {
+            let a: AddCardArgs = args(a)?;
+            to_json(add_board_card(&core, &a.project_path, &a.title, &a.notes)?)
+        }
+        "update_board_card" => {
+            let a: CardArgs = args(a)?;
+            update_board_card(&core, &a.id, &a.title, &a.notes)?;
+            Ok(UNIT)
+        }
+        "delete_board_card" => {
+            let a: CardIdArgs = args(a)?;
+            delete_board_card(&core, &a.id)?;
+            Ok(UNIT)
+        }
+        "list_external_sessions" => {
+            let a: ExternalArgs = args(a)?;
+            to_json(list_external_sessions(&core, a.provider, a.project_path).await?)
+        }
+        "import_external_session" => {
+            let a: ImportArgs = args(a)?;
+            to_json(import_external_session(&core, a.req).await?)
+        }
+        "diagnostics" => {
+            let remote = call.remote;
+            let providers = remote.providers.get().await;
+            let host = "Runs as: kvistcode-server (headless, no window)".to_string();
+            to_json(diagnostics::report(&core, providers, &remote.version, host).await?)
         }
         _ => Err(not_served()),
     }
@@ -52,7 +486,7 @@ pub(crate) fn desktop_event(event: &KvistcodeEvent) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     use crate::invoke_tests::Running;
     use crate::DeviceLevel;
@@ -69,5 +503,396 @@ mod tests {
         let (code, _) = s.invoke("search_conversations", &phone, json!({})).await;
         assert_eq!(code, 400, "the query is required");
         s.stop().await;
+    }
+
+    /// A Claude account and a project folder inside the test's own temp dir.
+    async fn account_and_project(s: &Running) -> (String, String) {
+        let account = s
+            .core
+            .create_account(kvistcode_core::CreateAccountRequest {
+                provider: kvistcode_core::Provider::Claude,
+                name: "Work".into(),
+                color: "#4FC3F7".into(),
+                auth_kind: kvistcode_core::AuthKind::Default,
+                api_key: None,
+                local: None,
+            })
+            .await
+            .unwrap();
+        let project = s.dir.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        (account.id, project.to_string_lossy().into_owned())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn full_only_commands_refuse_phones_and_share_links_get_nothing() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let share = s.share();
+        for command in [
+            "set_trigger_webhook",
+            "trigger_webhook_info",
+            "regenerate_trigger_webhook",
+        ] {
+            let (code, body) = s.invoke(command, &phone, json!({ "triggerId": "x" })).await;
+            assert_eq!(code, 403, "{command}: {body}");
+            assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+        }
+        for command in [
+            "list_schedules",
+            "list_triggers",
+            "board_cards",
+            "diagnostics",
+            "list_external_sessions",
+        ] {
+            let (code, _) = s.invoke(command, &share, json!({})).await;
+            assert_eq!(code, 403, "a read-only link can't call {command}");
+        }
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn schedules_work_and_phones_cant_turn_on_auto_approval() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let full = s.device(DeviceLevel::Full);
+        let (account_id, project) = account_and_project(&s).await;
+        let schedule = |id: &str, mode: Value| {
+            json!({ "schedule": {
+                "id": id, "name": "Nightly", "enabled": true, "provider": "claude",
+                "accountId": account_id, "projectPath": project, "prompt": "Check the build",
+                "worktree": false, "time": "09:30", "days": [], "lastRunAt": null,
+                "lastAgentId": null, "permissionMode": mode,
+            }})
+        };
+
+        let (code, body) = s
+            .invoke("save_schedule", &phone, schedule("", json!("auto")))
+            .await;
+        assert_eq!(code, 403, "{body}");
+        assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+        let (code, body) = s
+            .invoke("save_schedule", &phone, schedule("", json!("ask")))
+            .await;
+        assert_eq!(code, 200, "{body}");
+        let asking = body["id"].as_str().unwrap().to_string();
+        let (code, body) = s
+            .invoke("save_schedule", &phone, schedule(&asking, json!("auto")))
+            .await;
+        assert_eq!(
+            code, 403,
+            "a phone can't switch an asking schedule to auto: {body}"
+        );
+
+        let (code, body) = s
+            .invoke("save_schedule", &full, schedule("", json!("auto")))
+            .await;
+        assert_eq!(code, 200, "{body}");
+        let auto = body["id"].as_str().unwrap().to_string();
+        // Keeping it (say, a new time) is fine from a phone.
+        let (code, body) = s
+            .invoke("save_schedule", &phone, schedule(&auto, json!("auto")))
+            .await;
+        assert_eq!(code, 200, "{body}");
+
+        let (code, body) = s.invoke("list_schedules", &phone, json!({})).await;
+        assert_eq!(code, 200);
+        assert_eq!(body.as_array().unwrap().len(), 2, "{body}");
+        let (code, body) = s
+            .invoke("run_schedule", &phone, json!({ "scheduleId": "missing" }))
+            .await;
+        assert!(code >= 400 && body["error"].is_string(), "{code} {body}");
+        let (code, _) = s
+            .invoke("delete_schedule", &phone, json!({ "scheduleId": asking }))
+            .await;
+        assert_eq!(code, 200);
+        let (_, body) = s.invoke("list_schedules", &phone, json!({})).await;
+        assert_eq!(body.as_array().unwrap().len(), 1);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_board_works_from_a_phone() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let (_, project) = account_and_project(&s).await;
+        let (code, card) = s
+            .invoke(
+                "add_board_card",
+                &phone,
+                json!({ "projectPath": project, "title": "Fix login", "notes": "the 2FA step" }),
+            )
+            .await;
+        assert_eq!(code, 200, "{card}");
+        let id = card["id"].as_str().unwrap().to_string();
+        let (code, _) = s
+            .invoke(
+                "update_board_card",
+                &phone,
+                json!({ "id": id, "title": "Fix login now", "notes": "" }),
+            )
+            .await;
+        assert_eq!(code, 200);
+        let (_, cards) = s
+            .invoke("board_cards", &phone, json!({ "projectPath": project }))
+            .await;
+        assert_eq!(cards[0]["title"], "Fix login now", "{cards}");
+        let (code, _) = s
+            .invoke("delete_board_card", &phone, json!({ "id": id }))
+            .await;
+        assert_eq!(code, 200);
+        let (_, cards) = s
+            .invoke("board_cards", &phone, json!({ "projectPath": project }))
+            .await;
+        assert_eq!(cards, json!([]));
+        let (code, _) = s.invoke("board_cards", &phone, json!({})).await;
+        assert_eq!(code, 400, "the project is required");
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn external_sessions_read_their_arguments() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        // Only Claude Code and Codex keep sessions in the home folder: these never read it.
+        let (code, body) = s
+            .invoke(
+                "list_external_sessions",
+                &phone,
+                json!({ "provider": "grok", "projectPath": "/nowhere" }),
+            )
+            .await;
+        assert_eq!((code, body), (200, json!([])));
+        let req = |provider: &str, session: &str| {
+            json!({ "req": { "provider": provider, "accountId": "a", "projectPath": "/nowhere",
+                "sessionId": session } })
+        };
+        let (code, body) = s
+            .invoke("import_external_session", &phone, req("grok", "abc"))
+            .await;
+        assert_eq!(code, 400, "{body}");
+        assert!(body["error"]
+            .as_str()
+            .unwrap()
+            .contains("Only Claude Code and Codex"));
+        let (code, body) = s
+            .invoke(
+                "import_external_session",
+                &phone,
+                req("claude", "../../etc"),
+            )
+            .await;
+        assert_eq!(code, 400, "{body}");
+        let (code, _) = s
+            .invoke(
+                "list_external_sessions",
+                &phone,
+                json!({ "provider": "grok" }),
+            )
+            .await;
+        assert_eq!(code, 400, "the project is required");
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn diagnostics_leave_out_tokens_keys_and_pairing_data() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let full = s.device(DeviceLevel::Full);
+        let pairing = uuid::Uuid::new_v4().simple().to_string();
+        let anthropic = format!("sk-ant-api03-{}", "Q".repeat(40));
+        s.core
+            .update_settings(|st| {
+                st.ntfy_url = Some("https://ntfy.sh/my-private-topic".into());
+                st.alert_targets.push(kvistcode_core::AlertTarget {
+                    url: "https://hooks.slack.com/services/T0/B0/slacksecret".into(),
+                    ..Default::default()
+                });
+            })
+            .unwrap();
+        let logs = s.core.data_dir().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(
+            logs.join("kvistcode.log.2026-01-01"),
+            format!(
+                "INFO pair this browser: http://192.168.1.4:47821/#pair={pairing}\n\
+                 INFO device {phone} and {full} connected\n\
+                 WARN Authorization: Bearer {full}\n\
+                 WARN key {anthropic}\n\
+                 INFO webhook http://127.0.0.1:47830/hook/shorthooktoken accepted\n\
+                 INFO agent started\n"
+            ),
+        )
+        .unwrap();
+        let (code, body) = s.invoke("diagnostics", &phone, json!({})).await;
+        assert_eq!(code, 200, "{body}");
+        let report = body.as_str().unwrap();
+        assert!(report.starts_with("# Kvistcode diagnostics"), "{report}");
+        assert!(report.contains("kvistcode-server (headless"), "{report}");
+        assert!(
+            report.contains("INFO agent started"),
+            "the log is in: {report}"
+        );
+        for secret in [
+            pairing.as_str(),
+            phone.as_str(),
+            full.as_str(),
+            anthropic.as_str(),
+            "shorthooktoken",
+            "my-private-topic",
+            "slacksecret",
+            "hooks.slack.com",
+        ] {
+            assert!(!report.contains(secret), "{secret} leaked: {report}");
+        }
+        s.stop().await;
+    }
+
+    /// Triggers share one engine per process (`crate::triggers::engine`), bound to the first
+    /// core that asks: everything that goes through it is in this one test.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn triggers_mask_their_url_token_for_phones_and_take_webhooks_at_the_server() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let full = s.device(DeviceLevel::Full);
+        let (account_id, project) = account_and_project(&s).await;
+        let trigger = |id: &str, without_asking: bool| {
+            json!({ "trigger": {
+                "id": id, "name": "Alerts", "enabled": true, "source": "webhook",
+                "provider": "claude", "accountId": account_id, "projectPath": project,
+                "prompt": "Look into {{event}}", "worktree": false, "auth": "bearer",
+                "runWithoutAsking": without_asking, "dailyCap": 5, "pathToken": "chosen",
+            }})
+        };
+
+        let (code, body) = s.invoke("save_trigger", &phone, trigger("", true)).await;
+        assert_eq!(code, 403, "{body}");
+        let (code, saved) = s.invoke("save_trigger", &phone, trigger("", false)).await;
+        assert_eq!(code, 200, "{saved}");
+        assert_eq!(
+            saved["pathToken"],
+            super::MASKED,
+            "phones never see the URL token"
+        );
+        let id = saved["id"].as_str().unwrap().to_string();
+        let (code, _) = s.invoke("save_trigger", &phone, trigger(&id, true)).await;
+        assert_eq!(code, 403, "a phone can't turn on running without asking");
+        let (code, body) = s.invoke("save_trigger", &full, trigger(&id, true)).await;
+        assert_eq!(code, 200, "{body}");
+        let (code, body) = s.invoke("save_trigger", &phone, trigger(&id, true)).await;
+        assert_eq!(code, 200, "keeping it is fine: {body}");
+
+        let (code, view) = s.invoke("list_triggers", &phone, json!({})).await;
+        assert_eq!(code, 200, "{view}");
+        assert_eq!(view["triggers"][0]["pathToken"], super::MASKED);
+        assert!(view["webhook"].get("reachableAt").is_none(), "{view}");
+        let (_, view) = s.invoke("list_triggers", &full, json!({})).await;
+        let token = view["triggers"][0]["pathToken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(token.len() > 16 && token != "chosen" && token != super::MASKED);
+        let (code, body) = s
+            .invoke("test_trigger", &phone, json!({ "triggerId": "missing" }))
+            .await;
+        assert!(code >= 400 && body["error"].is_string(), "{code} {body}");
+
+        // On this computer only: the listener's address, on 127.0.0.1.
+        let (code, info) = s
+            .invoke("trigger_webhook_info", &full, json!({ "triggerId": id }))
+            .await;
+        assert_eq!(code, 200, "{info}");
+        let url = info["url"].as_str().unwrap();
+        assert!(url.starts_with("http://127.0.0.1:") && url.ends_with(&format!("/hook/{token}")));
+        let secret = info["secret"].as_str().unwrap().to_string();
+        assert!(!secret.is_empty());
+
+        // At the server's own port: never in the desktop app, only with the listener on.
+        let hook = format!("{}/hook/{token}", s.base);
+        let (code, _) = crate::invoke_tests::send("POST", hook.clone(), &secret, "{}").await;
+        assert_eq!(code, 404, "not the headless server");
+        s.remote.set_headless(true);
+        let (code, _) = crate::invoke_tests::send("POST", hook.clone(), &secret, "{}").await;
+        assert_eq!(code, 404, "the listener is off");
+        let (code, status) = s
+            .invoke(
+                "set_trigger_webhook",
+                &full,
+                json!({ "enabled": true, "port": null }),
+            )
+            .await;
+        assert_eq!(code, 200, "{status}");
+        assert_eq!(status["enabled"], true);
+        let (code, _) = crate::invoke_tests::send("POST", hook.clone(), "wrong", "{}").await;
+        assert!(
+            code == 401 || code == 403,
+            "a wrong secret is refused: {code}"
+        );
+        let (code, _) = crate::invoke_tests::send(
+            "POST",
+            format!("{}/hook/not-a-token", s.base),
+            &secret,
+            "{}",
+        )
+        .await;
+        assert_eq!(code, 404);
+        // The folder is gone, so the agent it starts fails before anything runs.
+        std::fs::remove_dir_all(&project).unwrap();
+        let (code, _) =
+            crate::invoke_tests::send("POST", hook.clone(), &secret, r#"{"text":"disk full"}"#)
+                .await;
+        assert_eq!(code, 202, "accepted at the server's address");
+
+        // New ones: the old URL stops working.
+        let (code, body) = s
+            .invoke(
+                "regenerate_trigger_webhook",
+                &full,
+                json!({ "triggerId": id }),
+            )
+            .await;
+        assert_eq!(code, 200, "{body}");
+        assert_ne!(body["pathToken"].as_str().unwrap(), token);
+        let (code, _) = crate::invoke_tests::send("POST", hook, &secret, "{}").await;
+        assert_eq!(code, 404);
+        let (code, _) = s
+            .invoke(
+                "set_trigger_webhook",
+                &full,
+                json!({ "enabled": false, "port": null }),
+            )
+            .await;
+        assert_eq!(code, 200);
+        let (code, _) = s
+            .invoke("delete_trigger", &phone, json!({ "triggerId": id }))
+            .await;
+        assert_eq!(code, 200);
+        let (_, view) = s.invoke("list_triggers", &phone, json!({})).await;
+        assert_eq!(view["triggers"], json!([]));
+        s.stop().await;
+    }
+
+    #[test]
+    fn webhooks_use_the_servers_address_beyond_this_computer() {
+        use super::reachable_base;
+        let lan: std::net::SocketAddr = "192.168.1.4:47821".parse().unwrap();
+        let local: std::net::SocketAddr = "127.0.0.1:47821".parse().unwrap();
+        let ts = || Some("https://box.tail1234.ts.net".to_string());
+        assert_eq!(
+            reachable_base(true, Some((lan, false)), ts).as_deref(),
+            Some("http://192.168.1.4:47821")
+        );
+        assert_eq!(
+            reachable_base(true, Some((local, true)), ts).as_deref(),
+            Some("https://box.tail1234.ts.net")
+        );
+        assert_eq!(reachable_base(true, Some((local, true)), || None), None);
+        assert_eq!(reachable_base(true, Some((local, false)), ts), None);
+        assert_eq!(reachable_base(true, None, ts), None);
+        assert_eq!(
+            reachable_base(false, Some((lan, false)), ts),
+            None,
+            "the desktop app keeps its listener on 127.0.0.1"
+        );
     }
 }

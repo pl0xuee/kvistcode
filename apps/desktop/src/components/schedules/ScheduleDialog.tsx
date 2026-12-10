@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import { PERMISSION_LABEL } from "@/lib/permissionModes";
+import { skipAskingReason } from "@/lib/server/fullAccess";
 import { DAY_LONG, DAY_SHORT, nextRun, normalizeDays, runsOn, untilLabel, whenLabel, WEEKDAYS } from "@/lib/schedules";
 import type { Account, Provider, Schedule } from "@/lib/types";
 import { basename, cn, errorMessage, prettyPath } from "@/lib/utils";
@@ -97,6 +98,8 @@ function ScheduleForm({
   const recent = useApp((s) => s.settings?.recentProjects ?? []);
   const defaultMode = useApp((s) => s.settings?.defaultPermissionMode ?? "ask");
   const [draft, setDraft] = useState<Schedule>(initial);
+  // A browser paired with phone access keeps a schedule's auto-approval but can't turn it on.
+  const autoBlocked = skipAskingReason(initial.permissionMode === "auto");
   const [saving, setSaving] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -438,11 +441,16 @@ function ScheduleForm({
               options={[
                 { value: "default", label: `Default (${PERMISSION_LABEL[defaultMode === "auto" ? "auto" : "ask"]})` },
                 { value: "ask", label: PERMISSION_LABEL.ask },
-                { value: "auto", label: PERMISSION_LABEL.auto },
+                { value: "auto", label: PERMISSION_LABEL.auto, disabled: autoBlocked !== undefined },
               ]}
             />
           </div>
         </div>
+        {autoBlocked && draft.permissionMode !== "auto" && (
+          <p role="note" className="-mt-2 text-meta text-steel">
+            {PERMISSION_LABEL.auto}: {autoBlocked}
+          </p>
+        )}
         {(draft.permissionMode ?? defaultMode) === "auto" && (
           <p role="note" className="-mt-2 text-meta text-warn">
             Runs unattended with auto-approval; changes to the project between runs aren't reviewed.

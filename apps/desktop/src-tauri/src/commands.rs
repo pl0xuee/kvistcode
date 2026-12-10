@@ -26,7 +26,7 @@ use crate::remote::{Remote, RemoteStatus, ShareLink};
 use crate::state::Shell;
 use crate::terminal::{SpawnSpec, Terminals};
 use crate::voice_assistant::VoiceAssistant;
-use kvistcode_remote::ops::{lock_idle_agent, remember_project, ShipResult};
+use kvistcode_remote::ops::{lock_idle_agent, ShipResult};
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -460,7 +460,7 @@ pub async fn board_cards(
     core: State<'_, Core>,
     project_path: String,
 ) -> CmdResult<Vec<kvistcode_core::board::BoardCard>> {
-    core.board_cards(&project_path).map_err(err)
+    shared::automation::board_cards(&core, &project_path).map_err(err)
 }
 
 #[tauri::command]
@@ -470,8 +470,7 @@ pub async fn add_board_card(
     title: String,
     notes: String,
 ) -> CmdResult<kvistcode_core::board::BoardCard> {
-    core.add_board_card(&project_path, &title, &notes)
-        .map_err(err)
+    shared::automation::add_board_card(&core, &project_path, &title, &notes).map_err(err)
 }
 
 #[tauri::command]
@@ -481,12 +480,12 @@ pub async fn update_board_card(
     title: String,
     notes: String,
 ) -> CmdResult<()> {
-    core.update_board_card(&id, &title, &notes).map_err(err)
+    shared::automation::update_board_card(&core, &id, &title, &notes).map_err(err)
 }
 
 #[tauri::command]
 pub async fn delete_board_card(core: State<'_, Core>, id: String) -> CmdResult<()> {
-    core.delete_board_card(&id).map_err(err)
+    shared::automation::delete_board_card(&core, &id).map_err(err)
 }
 
 // ---- checkpoints -------------------------------------------------------------
@@ -1742,22 +1741,24 @@ fn is_reserved_windows_name(name: &str) -> bool {
 
 #[tauri::command]
 pub async fn list_schedules(core: State<'_, Core>) -> CmdResult<Vec<Schedule>> {
-    core.schedules().map_err(err)
+    shared::automation::list_schedules(&core).map_err(err)
 }
 
 #[tauri::command]
 pub async fn save_schedule(core: State<'_, Core>, schedule: Schedule) -> CmdResult<Schedule> {
-    core.save_schedule(schedule).map_err(err)
+    shared::automation::save_schedule(&core, schedule).map_err(err)
 }
 
 #[tauri::command]
 pub async fn delete_schedule(core: State<'_, Core>, schedule_id: String) -> CmdResult<()> {
-    core.delete_schedule(&schedule_id).map_err(err)
+    shared::automation::delete_schedule(&core, &schedule_id).map_err(err)
 }
 
 #[tauri::command]
 pub async fn run_schedule(core: State<'_, Core>, schedule_id: String) -> CmdResult<Agent> {
-    core.run_schedule(&schedule_id).await.map_err(err)
+    shared::automation::run_schedule(&core, &schedule_id)
+        .await
+        .map_err(err)
 }
 
 // ---- custom agents & files ----------------------------------------------------------
@@ -2175,12 +2176,9 @@ pub async fn list_external_sessions(
     provider: Provider,
     project_path: String,
 ) -> CmdResult<Vec<kvistcode_core::external_sessions::ExternalSession>> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        core.list_external_sessions(provider, &project_path)
-    })
-    .await
-    .map_err(|e| e.to_string())
+    shared::automation::list_external_sessions(&core, provider, project_path)
+        .await
+        .map_err(err)
 }
 
 /// Starts an agent that continues a session from a terminal.
@@ -2189,9 +2187,7 @@ pub async fn import_external_session(
     core: State<'_, Core>,
     req: kvistcode_core::external_sessions::ImportRequest,
 ) -> CmdResult<Agent> {
-    let agent = core.import_external_session(req).await.map_err(err)?;
-    if let Err(e) = remember_project(&core, &agent.project_path) {
-        warn!("could not update recent projects: {e:#}");
-    }
-    Ok(agent)
+    shared::automation::import_external_session(&core, req)
+        .await
+        .map_err(err)
 }
