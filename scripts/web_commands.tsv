@@ -1,0 +1,206 @@
+# How each Tauri command reaches the desktop web app served by kvistcode-server.
+# command<TAB>class<TAB>note. Classes:
+#   served        in crates/kvistcode-remote/src/invoke.rs SERVED, same shared code as Tauri
+#   adapted       in SERVED, with a server-side variant (the note says how)
+#   desktop-only  never served (bound to the window or this computer); the UI greys it out
+#   not-yet       planned; "full" in the note: only for devices paired with --pair --full
+# scripts/check_contract.py fails on an unclassified or unknown command, and when
+# served/adapted here and SERVED in invoke.rs disagree.
+get_state	served
+voice_status	desktop-only	microphone and speech run in the desktop app
+voice_list_devices	desktop-only	microphone and speech run in the desktop app
+voice_download_model	desktop-only	microphone and speech run in the desktop app
+voice_cancel_download	desktop-only	microphone and speech run in the desktop app
+voice_delete_model	desktop-only	microphone and speech run in the desktop app
+voice_start	desktop-only	microphone and speech run in the desktop app
+voice_stop	desktop-only	microphone and speech run in the desktop app
+voice_cancel	desktop-only	microphone and speech run in the desktop app
+va_start	desktop-only	microphone and speech run in the desktop app
+va_stop	desktop-only	microphone and speech run in the desktop app
+va_confirm	desktop-only	microphone and speech run in the desktop app
+va_set_muted	desktop-only	microphone and speech run in the desktop app
+va_set_screen	desktop-only	microphone and speech run in the desktop app
+va_active	desktop-only	microphone and speech run in the desktop app
+va_usage	desktop-only	microphone and speech run in the desktop app
+va_voices	desktop-only	microphone and speech run in the desktop app
+va_wake_status	desktop-only	microphone and speech run in the desktop app
+read_clipboard_images	desktop-only	reads this computer's clipboard; the browser pastes images itself
+list_items	served
+workflow_progress	served
+background_tasks	served
+search_conversations	served
+create_agent	served
+send_prompt	served
+spawn_helper	not-yet
+sync_helper	not-yet
+ask_main_to_merge	not-yet
+cancel_turn	served
+remove_queued	served
+send_queued_now	served
+resume_queue	served
+clear_queue	served
+respond_permission	served
+answer_question	served
+resume_agent	served
+cancel_limit_resume	not-yet
+stop_agent	served
+delete_agent	served
+rename_agent	served
+archive_agent	served
+refresh_projects	not-yet
+relocate_project	not-yet
+mark_read	served
+set_agent_config	not-yet
+set_agent_subagents	not-yet
+config_defaults	not-yet
+clear_config_defaults	not-yet
+set_config_defaults	not-yet
+handoff_agent	not-yet
+fork_agent	not-yet
+ask_side_question	not-yet
+apply_token_saver	not-yet
+output_filter_stats	not-yet
+set_focus	desktop-only	window state
+chime_watched	desktop-only	plays a sound on the desktop
+background_finished	desktop-only	desktop notification
+set_window_title	desktop-only	window state
+set_needs_you_count	desktop-only	dock/tray badge
+get_diff	not-yet
+list_checkpoints	not-yet
+board_cards	not-yet
+add_board_card	not-yet
+update_board_card	not-yet
+delete_board_card	not-yet
+preview_checkpoint	not-yet
+turn_diff	not-yet
+restore_checkpoint	not-yet
+commit_agent	not-yet
+secret_looking_files	not-yet
+merge_agent	not-yet
+ship_agent	not-yet
+base_branch_status	not-yet
+push_base_branch	not-yet
+revert_patch	not-yet
+apply_patch	not-yet
+test_mcp_server	not-yet	full: runs a command
+acknowledge_agent	not-yet
+update_account_key	not-yet	full: secrets
+discover_projects	not-yet
+is_git_repo	not-yet
+create_pr	not-yet
+github_status	not-yet
+github_login	not-yet
+github_setup_git	not-yet
+github_repo_info	not-yet
+github_publish	not-yet
+push_agent_branch	not-yet
+pr_status	not-yet
+pr_fix_ci_prompt	not-yet
+pr_review_prompt	not-yet
+pr_base_branches	not-yet
+pr_merge	not-yet
+pr_mark_ready	not-yet
+github_issues	not-yet
+github_issue_start	not-yet
+discard_worktree	not-yet
+create_account	not-yet	full: secrets
+update_account	not-yet
+delete_account	not-yet
+check_account	not-yet
+detect_local_servers	not-yet
+probe_local_server	not-yet
+probe_local_account	not-yet
+pull_local_model	not-yet
+cancel_local_pull	not-yet
+local_hardware	not-yet
+local_health_account	not-yet
+local_speed_test	not-yet
+local_unload_model	not-yet
+local_delete_model	not-yet
+get_local_prefs	not-yet
+set_local_prefs	not-yet
+login_account	not-yet
+detect_providers	not-yet
+install_provider	not-yet	full
+install_missing	not-yet	full
+install_providers	not-yet	full
+check_tool_updates	not-yet
+update_tool	not-yet
+list_companions	not-yet
+install_companion	not-yet	full
+terminal_write	not-yet	full
+terminal_resize	not-yet	full
+terminal_kill	not-yet	full
+workspace_terminal_open	not-yet	full
+workspace_scripts	not-yet
+probe_ports	not-yet
+probe_loopback	not-yet
+preview_proxy_start	not-yet
+preview_proxy_stop	not-yet
+update_settings	not-yet	full: custom agent command/env, MCP, sandbox and agent mode fields
+budget_status	not-yet
+budget_resolve	not-yet
+set_interface_zoom	desktop-only	window zoom; the browser zooms itself
+take_pending_navigation	adapted	no notification clicks on the server: always null
+preview_sound	desktop-only	plays a sound on the desktop
+test_notification	desktop-only	desktop notification
+test_alert_target	not-yet
+open_path	desktop-only	opens a file on the server's screen
+check_for_update	desktop-only	the server updates itself (/api/server-update)
+install_update	desktop-only	the server updates itself (/api/server-update)
+switch_account	not-yet
+export_agent	not-yet
+diagnostics	not-yet
+save_diagnostics	desktop-only	native save dialog; diagnostics can be served instead
+list_schedules	not-yet
+save_schedule	not-yet
+delete_schedule	not-yet
+run_schedule	not-yet
+list_triggers	not-yet
+save_trigger	not-yet
+delete_trigger	not-yet
+test_trigger	not-yet
+set_trigger_webhook	not-yet
+trigger_webhook_info	not-yet
+regenerate_trigger_webhook	not-yet
+test_custom_agent	not-yet	full: runs a command
+acp_registry_list	not-yet
+acp_registry_prepare	not-yet
+list_files	not-yet
+project_config	not-yet
+project_save_rules	not-yet
+instructions_read	not-yet
+instructions_save	not-yet
+skills_list	not-yet
+skills_read	not-yet
+skills_create	not-yet
+skills_toggles	not-yet
+skills_set_enabled	not-yet
+read_image	not-yet
+read_picture	not-yet
+get_worktree_hooks	not-yet
+set_worktree_hooks_trust	not-yet
+approve_worktree_hooks	not-yet	full: runs hooks
+retry_worktree_setup	not-yet
+skip_worktree_hooks	not-yet
+detect_editors	desktop-only	editors on the server's screen
+detect_sandbox_backends	not-yet
+open_in_editor	desktop-only	opens an editor on the server's screen
+list_workspace_files	not-yet
+read_workspace_file	not-yet
+save_workspace_file	not-yet	full: writes files
+set_agent_auto_review	not-yet
+run_auto_review	not-yet
+dismiss_auto_review_finding	not-yet
+send_auto_review_findings	not-yet
+default_projects_folder	not-yet
+create_project	not-yet
+remote_status	not-yet
+remote_rotate_token	not-yet	full
+remote_revoke_device	not-yet	full
+create_share_link	not-yet
+revoke_share_link	not-yet
+local_mcp_status	not-yet
+local_mcp_rotate_token	not-yet	full
+list_external_sessions	not-yet
+import_external_session	not-yet

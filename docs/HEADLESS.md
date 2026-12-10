@@ -26,10 +26,12 @@ The server checks GitHub for a new version a minute after it starts and then eve
 
 ## Build from source
 
-The server serves the phone app from inside the binary, so build the app first.
+The server serves the phone app and, for wide screens, the desktop app's UI from inside
+the binary, so build both first.
 
 ```sh
 cd apps/remote && npm ci && npm run build && cd ../..
+cd apps/desktop && npm ci && npm run build:web && cd ../..
 cargo build --release -p kvistcode-server    # needs cmake on PATH
 ```
 
@@ -50,6 +52,7 @@ It prints the address, a one-time pairing link and a QR code, then keeps running
 | `--lan` | Also reachable from your private network (plain HTTP). |
 | `--tailscale` | Reachable from your tailnet over HTTPS through Tailscale Serve. |
 | `--pair` | Print a new pairing link for the server that is already running. |
+| `--full` | With `--pair`: the link pairs with full access (settings that can run commands on the server). |
 | `--unpair-all` | Sign out every paired browser and phone (and share link) of the running server. |
 | `--update` | Update now: asks the running server to install the latest version, or replaces the binary if none is running. |
 | `--no-auto-update` | Tell you about new versions but don't install them by itself. |
@@ -68,6 +71,8 @@ kvistcode-server --pair            # add --data-dir <path> if you used one
 ```
 
 It asks the running server (over a private socket in the data folder, readable only by you) for a fresh link. Anyone who can run that command as your user can already read your data, so it adds no new exposure.
+
+On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals) will need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
 
 Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`. There is no way yet to sign out just one device.
 

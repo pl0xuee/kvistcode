@@ -423,6 +423,12 @@ jobs:
         working-directory: apps/desktop
         run: npm ci
 
+      # The desktop UI for wide screens (`/desktop/`), embedded too; the release build
+      # refuses to go without it.
+      - name: Build the desktop web app
+        working-directory: apps/desktop
+        run: npm run build:web
+
       # Embedded into the binary; the release build refuses to go without it.
       - name: Build the web app
         working-directory: apps/remote
