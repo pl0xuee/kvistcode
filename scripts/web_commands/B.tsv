@@ -37,18 +37,18 @@ set_agent_auto_review	B	served	phone
 run_auto_review	B	served	phone
 dismiss_auto_review_finding	B	served	phone
 send_auto_review_findings	B	served	phone
-get_diff	B	not-yet	phone	git.rs
-turn_diff	B	not-yet	phone	git.rs
-list_checkpoints	B	not-yet	phone	git.rs
-preview_checkpoint	B	not-yet	phone	git.rs
-restore_checkpoint	B	not-yet	phone	git.rs
-secret_looking_files	B	not-yet	phone	git.rs
-commit_agent	B	not-yet	phone	git.rs
-merge_agent	B	not-yet	phone	git.rs
-ship_agent	B	not-yet	phone	git.rs
-discard_worktree	B	not-yet	phone	git.rs
-revert_patch	B	not-yet	phone	git.rs
-apply_patch	B	not-yet	phone	git.rs
-base_branch_status	B	not-yet	phone	git.rs
-push_base_branch	B	not-yet	phone	git.rs
-push_agent_branch	B	not-yet	phone	git.rs
+get_diff	B	served	phone	git.rs; patch capped like the phone's diff
+turn_diff	B	served	phone	git.rs; patch capped like the phone's diff
+list_checkpoints	B	served	phone	git.rs
+preview_checkpoint	B	served	phone	git.rs
+restore_checkpoint	B	served	phone	git.rs
+secret_looking_files	B	served	phone	git.rs
+commit_agent	B	served	phone	git.rs
+merge_agent	B	served	phone	git.rs
+ship_agent	B	served	phone	git.rs
+discard_worktree	B	served	phone	git.rs
+revert_patch	B	served	phone	git.rs; phone devices only slices of the agent's current diff
+apply_patch	B	served	phone	git.rs; phone devices only undo a revert made here
+base_branch_status	B	served	phone	git.rs
+push_base_branch	B	served	phone	git.rs
+push_agent_branch	B	served	phone	git.rs

@@ -26,10 +26,7 @@ use crate::remote::{Remote, RemoteStatus, ShareLink};
 use crate::state::Shell;
 use crate::terminal::{SpawnSpec, Terminals};
 use crate::voice_assistant::VoiceAssistant;
-use kvistcode_remote::ops::{
-    commit_excluding_impl, lock_idle_agent, remember_project, secret_files_impl,
-    ship_excluding_impl, ShipResult,
-};
+use kvistcode_remote::ops::{lock_idle_agent, remember_project, ShipResult};
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -453,8 +450,7 @@ pub async fn set_needs_you_count(app: AppHandle, count: usize) -> CmdResult<()> 
 
 #[tauri::command]
 pub async fn get_diff(core: State<'_, Core>, agent_id: String) -> CmdResult<AgentDiff> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    git_review::get_diff(&agent).await.map_err(err)
+    shared::git::get_diff(&core, &agent_id).await.map_err(err)
 }
 
 // ---- project board -----------------------------------------------------------
@@ -500,7 +496,9 @@ pub async fn list_checkpoints(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<kvistcode_core::checkpoints::CheckpointList> {
-    core.list_checkpoints(&agent_id).await.map_err(err)
+    shared::git::list_checkpoints(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -509,7 +507,7 @@ pub async fn preview_checkpoint(
     agent_id: String,
     checkpoint_id: String,
 ) -> CmdResult<kvistcode_core::checkpoints::RestorePreview> {
-    core.preview_checkpoint(&agent_id, &checkpoint_id)
+    shared::git::preview_checkpoint(&core, &agent_id, &checkpoint_id)
         .await
         .map_err(err)
 }
@@ -520,7 +518,9 @@ pub async fn turn_diff(
     agent_id: String,
     checkpoint_id: String,
 ) -> CmdResult<kvistcode_core::checkpoints::TurnDiff> {
-    core.turn_diff(&agent_id, &checkpoint_id).await.map_err(err)
+    shared::git::turn_diff(&core, &agent_id, &checkpoint_id)
+        .await
+        .map_err(err)
 }
 
 /// Restores the agent's files to a checkpoint. Also used to undo a restore (restore
@@ -531,8 +531,7 @@ pub async fn restore_checkpoint(
     agent_id: String,
     checkpoint_id: String,
 ) -> CmdResult<kvistcode_core::checkpoints::RestoreResult> {
-    let (_guard, _agent) = lock_idle_agent(&core, &agent_id, "restoring its files").map_err(err)?;
-    core.restore_checkpoint(&agent_id, &checkpoint_id)
+    shared::git::restore_checkpoint(&core, &agent_id, &checkpoint_id)
         .await
         .map_err(err)
 }
@@ -544,7 +543,9 @@ pub async fn secret_looking_files(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<Vec<String>> {
-    secret_files_impl(&core, &agent_id).await.map_err(err)
+    shared::git::secret_looking_files(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Returns a [`CommitSummary`] (`{hash, files, leftUncommitted, skipped, message}`).
@@ -555,20 +556,16 @@ pub async fn commit_agent(
     message: String,
     exclude: Option<Vec<String>>,
 ) -> CmdResult<CommitSummary> {
-    commit_excluding_impl(&core, &agent_id, &message, &exclude.unwrap_or_default())
+    shared::git::commit_agent(&core, &agent_id, &message, exclude)
         .await
         .map_err(err)
 }
 
-/// Merge for the desktop and the phone remote (same lock and checks as commit).
-pub(crate) async fn merge_impl(core: &Core, agent_id: &str) -> anyhow::Result<String> {
-    let (_guard, agent) = lock_idle_agent(core, agent_id, "merging")?;
-    git_review::merge(&agent).await
-}
-
 #[tauri::command]
 pub async fn merge_agent(core: State<'_, Core>, agent_id: String) -> CmdResult<String> {
-    merge_impl(&core, &agent_id).await.map_err(err)
+    shared::git::merge_agent(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Upstream state of the agent's base branch (no network).
@@ -577,8 +574,9 @@ pub async fn base_branch_status(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<git_review::BaseBranchStatus> {
-    let agent = core.agent(&agent_id).map_err(err)?;
-    git_review::base_branch_status(&agent).await.map_err(err)
+    shared::git::base_branch_status(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Pushes the agent's base branch to its upstream (never forced).
@@ -587,8 +585,9 @@ pub async fn push_base_branch(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<git_review::BaseBranchStatus> {
-    let (_guard, agent) = lock_idle_agent(&core, &agent_id, "pushing").map_err(err)?;
-    git_review::push_base_branch(&agent).await.map_err(err)
+    shared::git::push_base_branch(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// "Commit & merge". See [`ShipResult`] for the partial-failure contract.
@@ -599,28 +598,25 @@ pub async fn ship_agent(
     message: String,
     exclude: Option<Vec<String>>,
 ) -> CmdResult<ShipResult> {
-    ship_excluding_impl(&core, &agent_id, &message, &exclude.unwrap_or_default())
+    shared::git::ship_agent(&core, &agent_id, &message, exclude)
         .await
         .map_err(err)
-}
-
-/// Revert for the desktop and the phone remote (same lock and checks as commit).
-pub(crate) async fn revert_impl(core: &Core, agent_id: &str, patch: &str) -> anyhow::Result<()> {
-    let (_guard, agent) = lock_idle_agent(core, agent_id, "reverting changes")?;
-    git_review::revert_patch(&agent, patch).await
 }
 
 /// Reverts a file's or a hunk's changes (a slice of the agent's diff patch).
 #[tauri::command]
 pub async fn revert_patch(core: State<'_, Core>, agent_id: String, patch: String) -> CmdResult<()> {
-    revert_impl(&core, &agent_id, &patch).await.map_err(err)
+    shared::git::revert_patch(&core, &agent_id, &patch)
+        .await
+        .map_err(err)
 }
 
 /// Undo of a revert: applies the same slice forward again.
 #[tauri::command]
 pub async fn apply_patch(core: State<'_, Core>, agent_id: String, patch: String) -> CmdResult<()> {
-    let (_guard, agent) = lock_idle_agent(&core, &agent_id, "restoring changes").map_err(err)?;
-    git_review::reapply_patch(&agent, &patch).await.map_err(err)
+    shared::git::apply_patch(&core, &agent_id, &patch)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -830,8 +826,9 @@ pub async fn github_publish(
 /// Pushes the agent's current branch to GitHub (never forced).
 #[tauri::command]
 pub async fn push_agent_branch(core: State<'_, Core>, agent_id: String) -> CmdResult<String> {
-    let (_guard, agent) = lock_idle_agent(&core, &agent_id, "pushing").map_err(err)?;
-    github::push_agent(&agent).await.map_err(err)
+    shared::git::push_agent_branch(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// PR + CI status for the agent's branch. Quiet by design: problems come back as
@@ -877,7 +874,9 @@ pub async fn pr_review_prompt(
 #[tauri::command]
 pub async fn discard_worktree(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
     // The user confirmed discarding uncommitted and unmerged changes.
-    core.delete_agent(&agent_id, true, true).await.map_err(err)
+    shared::git::discard_worktree(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 // ---- accounts ----------------------------------------------------------------
