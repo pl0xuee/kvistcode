@@ -137,11 +137,14 @@ export function connectEvents(): () => void {
       : onServerResync(() => {
           if (disposed) return;
           flush();
+          const before = Object.keys(useApp.getState().agents);
           void useApp
             .getState()
             .boot()
             .then(() => {
               const app = useApp.getState();
+              // Agents deleted while the stream was down: move the selection off them, as agent_removed does.
+              for (const id of before) if (!app.agents[id]) handleUiEvent({ type: "agent_removed", agentId: id });
               for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
             });
         });
