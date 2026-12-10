@@ -50,8 +50,9 @@ pub(crate) type Answer = Result<Value, ApiError>;
 /// commands that take some changes only from `full` devices, like settings).
 pub(crate) struct Call<'a> {
     pub remote: &'a Arc<Remote>,
-    #[allow(dead_code)] // for the first command that checks it per field
     pub level: DeviceLevel,
+    /// The device's own token (to tell which paired device is asking; never sent back).
+    pub token: &'a str,
 }
 
 impl Call<'_> {
@@ -129,6 +130,15 @@ pub(crate) fn not_served() -> ApiError {
 
 /// The paired device behind a request, refusing share links.
 fn device(c: &Ctx, peer: &SocketAddr, headers: &HeaderMap) -> Result<DeviceLevel, ApiError> {
+    device_and_token(c, peer, headers).map(|(level, _)| level)
+}
+
+/// [`device`], and the token it used.
+fn device_and_token(
+    c: &Ctx,
+    peer: &SocketAddr,
+    headers: &HeaderMap,
+) -> Result<(DeviceLevel, String), ApiError> {
     let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), headers)?;
     if let Scope::Viewer(_) = scope {
         return Err(ApiError(
@@ -136,7 +146,7 @@ fn device(c: &Ctx, peer: &SocketAddr, headers: &HeaderMap) -> Result<DeviceLevel
             "This is a read-only link.".into(),
         ));
     }
-    Ok(c.remote.device_level(&token).unwrap_or_default())
+    Ok((c.remote.device_level(&token).unwrap_or_default(), token))
 }
 
 /// `GET /api/invoke`: this device's level and every served command with the level it needs.
@@ -160,7 +170,7 @@ pub(crate) async fn invoke(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let level = device(&c, &peer, &headers)?;
+    let (level, token) = device_and_token(&c, &peer, &headers)?;
     let required = required_level(&command).ok_or_else(not_served)?;
     if required == Full && level != Full {
         return Err(ApiError(
@@ -187,6 +197,7 @@ pub(crate) async fn invoke(
     let call = Call {
         remote: &c.remote,
         level,
+        token: &token,
     };
     route(&call, &command, args).await.map(Json)
 }

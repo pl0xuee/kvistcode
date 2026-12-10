@@ -80,7 +80,8 @@ import { capability } from "@/lib/capabilities";
 import { isServerHost, openPhoneView } from "@/lib/host";
 import { serverCertificate } from "@/lib/server/certificate";
 import { CertificateNote } from "@/components/server/CertificateNote";
-import { DesktopOnly } from "@/components/ui/Unavailable";
+import { DesktopOnly, NeedsFullAccess, NeedsFullAccessNote } from "@/components/ui/Unavailable";
+import { fullAccessState } from "@/lib/capabilities";
 import { useGuardedInstall } from "@/components/settings/useGuardedInstall";
 import { ShortcutsEditor } from "@/components/settings/ShortcutsEditor";
 import { HotkeyRecorder } from "@/components/settings/HotkeyRecorder";
@@ -463,14 +464,18 @@ function General({ settings }: { settings: Settings }) {
               description="Closing the window keeps agents running and Kvistcode in the tray."
               htmlFor="b-tray"
             >
-              <Switch id="b-tray" checked={settings.closeToTray} onCheckedChange={toggle("closeToTray")} />
+              <DesktopOnly capability="desktopShell">
+                <Switch id="b-tray" checked={settings.closeToTray} onCheckedChange={toggle("closeToTray")} />
+              </DesktopOnly>
             </SettingRow>
             <SettingRow
               title="Launch at login"
               description="Start Kvistcode quietly in the tray when you sign in."
               htmlFor="b-login"
             >
-              <Switch id="b-login" checked={settings.launchAtLogin} onCheckedChange={toggle("launchAtLogin")} />
+              <DesktopOnly capability="desktopShell">
+                <Switch id="b-login" checked={settings.launchAtLogin} onCheckedChange={toggle("launchAtLogin")} />
+              </DesktopOnly>
             </SettingRow>
           </SettingGroup>
         </Spot>
@@ -966,33 +971,36 @@ function PhonePush({ settings }: { settings: Settings }) {
         htmlFor="ntfy-url"
       >
         <div className="w-full">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              id="ntfy-url"
-              value={ntfy}
-              placeholder="https://ntfy.sh/kvistcode-7f3k2"
-              onChange={(e) => setNtfy(e.target.value)}
-              onBlur={commitNtfy}
-              onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-              aria-invalid={!ntfyValid || !!ntfyError}
-              aria-describedby={ntfyError ? fieldErrorId("ntfy") : undefined}
-              className={cn(
-                "min-w-0 flex-1 basis-[260px] font-mono text-small",
-                (!ntfyValid || ntfyError) && "border-err/60 focus:border-err/60 focus:ring-err/15",
-              )}
-            />
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-9"
-              disabled={!ntfy.trim() || !ntfyValid || push.state === "sending"}
-              title={!ntfy.trim() ? "Enter a topic URL first" : "Show a test notification and push it to this URL"}
-              onClick={() => void sendTestPush()}
-            >
-              {push.state === "sending" ? <Spinner className="h-3.5 w-3.5" /> : <Send />}
-              Send test push
-            </Button>
-          </div>
+          <NeedsFullAccessNote what="the push URL" />
+          <NeedsFullAccess className="w-full">
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <Input
+                id="ntfy-url"
+                value={ntfy}
+                placeholder="https://ntfy.sh/kvistcode-7f3k2"
+                onChange={(e) => setNtfy(e.target.value)}
+                onBlur={commitNtfy}
+                onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+                aria-invalid={!ntfyValid || !!ntfyError}
+                aria-describedby={ntfyError ? fieldErrorId("ntfy") : undefined}
+                className={cn(
+                  "min-w-0 flex-1 basis-[260px] font-mono text-small",
+                  (!ntfyValid || ntfyError) && "border-err/60 focus:border-err/60 focus:ring-err/15",
+                )}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-9"
+                disabled={!ntfy.trim() || !ntfyValid || push.state === "sending"}
+                title={!ntfy.trim() ? "Enter a topic URL first" : "Show a test notification and push it to this URL"}
+                onClick={() => void sendTestPush()}
+              >
+                {push.state === "sending" ? <Spinner className="h-3.5 w-3.5" /> : <Send />}
+                Send test push
+              </Button>
+            </div>
+          </NeedsFullAccess>
           {!ntfyValid && <p className="mt-1.5 text-meta text-err">Enter a full http(s) URL.</p>}
           <FieldError field="ntfy" />
           {push.state === "sent" && (
@@ -1093,74 +1101,76 @@ function HotkeyRow({ settings }: { settings: Settings }) {
       description="Bring Kvistcode forward from anywhere. Record a shortcut, or leave it empty to turn it off."
       htmlFor="b-hotkey"
     >
-      <div className="w-[380px] max-w-full">
-        <div className="flex items-start gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Input
-              id="b-hotkey"
-              value={hotkey}
-              placeholder="Disabled"
-              onChange={(e) => setHotkey(e.target.value)}
-              onBlur={() => void commitHotkey(hotkey)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-                if (e.key === "Escape" && hotkeyError === null) setHotkey(settings.globalHotkey);
-              }}
-              aria-invalid={hotkeyError !== null}
-              aria-describedby={hotkeyError ? "b-hotkey-error" : undefined}
-              className={cn(
-                "peer h-8 pr-8 font-mono text-caption",
-                // The caps below stand in for the raw text until you edit it.
-                hotkeyCaps.length > 0 && !hotkeyError && "text-transparent focus:text-fg",
-                hotkeyError && "border-err/60 focus:border-err/60 focus:ring-err/15",
-              )}
-              spellCheck={false}
-            />
-            {hotkeyCaps.length > 0 && !hotkeyError && (
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 left-2.5 right-8 flex items-center gap-1 overflow-hidden peer-focus:hidden"
-              >
-                {hotkeyCaps.map((c, i) => (
-                  <Kbd key={`${c}${i}`}>{c}</Kbd>
-                ))}
-              </span>
-            )}
-            {hotkeySaving ? (
-              <Spinner className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" />
-            ) : (
-              hotkey && (
-                <button
-                  type="button"
-                  aria-label="Clear hotkey (disable)"
-                  title="Clear (disable)"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setHotkey("");
-                    void commitHotkey("");
-                  }}
-                  className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-steel transition-colors hover:bg-raised hover:text-fg"
+      <DesktopOnly capability="desktopShell">
+        <div className="w-[380px] max-w-full">
+          <div className="flex items-start gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Input
+                id="b-hotkey"
+                value={hotkey}
+                placeholder="Disabled"
+                onChange={(e) => setHotkey(e.target.value)}
+                onBlur={() => void commitHotkey(hotkey)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+                  if (e.key === "Escape" && hotkeyError === null) setHotkey(settings.globalHotkey);
+                }}
+                aria-invalid={hotkeyError !== null}
+                aria-describedby={hotkeyError ? "b-hotkey-error" : undefined}
+                className={cn(
+                  "peer h-8 pr-8 font-mono text-caption",
+                  // The caps below stand in for the raw text until you edit it.
+                  hotkeyCaps.length > 0 && !hotkeyError && "text-transparent focus:text-fg",
+                  hotkeyError && "border-err/60 focus:border-err/60 focus:ring-err/15",
+                )}
+                spellCheck={false}
+              />
+              {hotkeyCaps.length > 0 && !hotkeyError && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 left-2.5 right-8 flex items-center gap-1 overflow-hidden peer-focus:hidden"
                 >
-                  <X className="h-3 w-3" />
-                </button>
-              )
-            )}
+                  {hotkeyCaps.map((c, i) => (
+                    <Kbd key={`${c}${i}`}>{c}</Kbd>
+                  ))}
+                </span>
+              )}
+              {hotkeySaving ? (
+                <Spinner className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" />
+              ) : (
+                hotkey && (
+                  <button
+                    type="button"
+                    aria-label="Clear hotkey (disable)"
+                    title="Clear (disable)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setHotkey("");
+                      void commitHotkey("");
+                    }}
+                    className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-steel transition-colors hover:bg-raised hover:text-fg"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )
+              )}
+            </div>
+            <HotkeyRecorder
+              hintBelow
+              disabled={hotkeySaving}
+              onRecord={(acc) => {
+                setHotkey(acc);
+                void commitHotkey(acc);
+              }}
+            />
           </div>
-          <HotkeyRecorder
-            hintBelow
-            disabled={hotkeySaving}
-            onRecord={(acc) => {
-              setHotkey(acc);
-              void commitHotkey(acc);
-            }}
-          />
+          {hotkeyError && (
+            <p id="b-hotkey-error" role="alert" className="mt-1.5 text-meta leading-snug text-err">
+              {hotkeyError}
+            </p>
+          )}
         </div>
-        {hotkeyError && (
-          <p id="b-hotkey-error" role="alert" className="mt-1.5 text-meta leading-snug text-err">
-            {hotkeyError}
-          </p>
-        )}
-      </div>
+      </DesktopOnly>
     </SettingRow>
   );
 }
@@ -1234,8 +1244,16 @@ function NewAgents({ settings }: { settings: Settings }) {
               value={settings.defaultPermissionMode}
               onChange={(v) => void save({ defaultPermissionMode: v })}
               className="w-full"
-              options={PERMISSION_MODES.map((m) => ({ value: m.value, label: m.label }))}
+              options={PERMISSION_MODES.map((m) => ({
+                value: m.value,
+                label: m.label,
+                // Auto lets agents act without asking: full access only on kvistcode-server.
+                disabled: m.value === "auto" && !fullAccessState().available,
+              }))}
             />
+            {settings.defaultPermissionMode !== "auto" && (
+              <NeedsFullAccessNote what="new agents to Auto" className="mb-0 mt-2" />
+            )}
             <FieldError field="permissionMode" />
           </SettingRow>
           <RememberedChoicesRow />

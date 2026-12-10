@@ -2813,6 +2813,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "ureq",
+ "url",
  "uuid",
  "which",
 ]

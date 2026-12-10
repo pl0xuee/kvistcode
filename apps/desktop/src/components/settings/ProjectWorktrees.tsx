@@ -9,6 +9,7 @@ import { useApp } from "@/store/app";
 import { Button } from "../ui/button";
 import { Input, Label, Textarea } from "../ui/input";
 import { Badge, Spinner } from "../ui/misc";
+import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
 
 const SOURCE_LABELS: Record<string, string> = {
   kvistcode_json: ".kvistcode.json",
@@ -133,6 +134,7 @@ export function ProjectWorktrees({ project }: { project: string }) {
 
   return (
     <div className="space-y-4">
+      <NeedsFullAccessNote what="worktree setup" className="mb-0" />
       <p className="text-caption leading-relaxed text-muted">
         Run automatically when Kvistcode creates or deletes a git worktree for this project. Environment variables{" "}
         <code className="font-mono text-fg">KVISTCODE_WORKTREE_PATH</code>,{" "}

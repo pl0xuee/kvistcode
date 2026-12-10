@@ -72,6 +72,12 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorag
 
 step(`open ${url.replace(/#pair=.*/, "#pair=…")}`);
 await send("Page.navigate", { url });
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+if (await js("document.body.innerText.includes('Skip setup')")) {
+  step("setup shown: skip it");
+  await clickLabel("Skip setup");
+}
 await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 step(`at ${await js("location.href")} (wide screen → desktop UI), paired: ${await js("!!localStorage.getItem('armada.token')")}`);
 if (await js("document.body.innerText.includes('Quick tour')")) {

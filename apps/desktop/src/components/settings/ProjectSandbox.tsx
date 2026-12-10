@@ -12,6 +12,7 @@ import { Badge, Spinner } from "../ui/misc";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { SettingRow } from "./SettingRow";
+import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
 
 const DEFAULT_DOCKER_IMAGE = "node:22-bookworm";
 
@@ -151,6 +152,7 @@ export function ProjectSandbox({ project }: { project: string }) {
 
   return (
     <div className="space-y-4">
+      <NeedsFullAccessNote what="sandboxing" className="mb-0" />
       <p className="text-caption leading-relaxed text-muted">
         Isolate unattended agents in this project using Bubblewrap (<code className="font-mono text-fg">bwrap</code>) on
         Linux or Docker containers cross-platform. Filesystem writes are restricted to the agent&rsquo;s worktree and a

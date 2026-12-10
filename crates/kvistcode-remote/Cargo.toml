@@ -41,6 +41,8 @@ ureq = "3"
 # Opt-in HTTPS for the headless server's LAN mode (`kvistcode-server --lan --https`); ring, no OpenSSL.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+# Alert webhook and ntfy URLs (validation).
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

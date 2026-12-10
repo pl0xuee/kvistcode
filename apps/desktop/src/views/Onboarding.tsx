@@ -28,8 +28,11 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { NeedsCommand } from "@/components/ui/Unavailable";
 import { startLogin } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { commandAvailable } from "@/lib/capabilities";
+import { isServerHost } from "@/lib/host";
 import {
   moveOnAction,
   offeredFirst,
@@ -63,6 +66,9 @@ const STEPS = [
   { id: "prefs", label: "Alerts" },
   { id: "done", label: "Ready" },
 ] as const;
+
+/** Where the tools, sign-ins and projects are: this computer, or the one kvistcode-server runs on. */
+const HERE = isServerHost() ? "on the server" : "on this computer";
 
 async function save(patch: Partial<Settings>) {
   try {
@@ -268,7 +274,8 @@ function ProvidersStep() {
   const unticked = useInstalls((s) => s.unticked);
   const log = useInstalls((s) => s.log);
   // Scanning starts as soon as the step opens, so there is no "nothing found" flash before it begins.
-  const [detecting, setDetecting] = useState(true);
+  const canDetect = commandAvailable("detect_providers");
+  const [detecting, setDetecting] = useState(canDetect);
   const [details, setDetails] = useState(false);
   const ran = useRef(false);
 
@@ -284,7 +291,7 @@ function ProvidersStep() {
   };
 
   useEffect(() => {
-    if (ran.current) return;
+    if (ran.current || !canDetect) return;
     ran.current = true;
     void detect();
   }, []);
@@ -297,7 +304,7 @@ function ProvidersStep() {
     <>
       <StepHeader
         title="Your AI tools"
-        description="Pick the tools you want. Kvistcode runs the official tool from each provider, so you get new features as soon as they ship. Nothing is installed until you press the button."
+        description={`Pick the tools you want. Kvistcode runs the official tool from each provider${isServerHost() ? " on the server" : ""}, so you get new features as soon as they ship. Nothing is installed until you press the button.`}
       />
       <div className="mb-3 flex items-center justify-between">
         <span className="text-small text-muted">
@@ -309,9 +316,11 @@ function ProvidersStep() {
             </>
           )}
         </span>
-        <Button size="sm" variant="ghost" onClick={detect} disabled={detecting}>
-          <RefreshCw className={cn(detecting && "animate-spin")} /> Re-detect
-        </Button>
+        <NeedsCommand command="detect_providers">
+          <Button size="sm" variant="ghost" onClick={detect} disabled={detecting}>
+            <RefreshCw className={cn(detecting && "animate-spin")} /> Re-detect
+          </Button>
+        </NeedsCommand>
       </div>
       <div className="space-y-2.5">
         {providers.length > 0 ? (
@@ -332,9 +341,11 @@ function ProvidersStep() {
           <div className="flex flex-col items-center rounded-xl border border-line bg-card px-4 py-8 text-center edge">
             <p className="text-[13.5px] font-medium">No tools found yet</p>
             <p className="mt-1 text-small text-muted">Kvistcode couldn't look for Claude, Codex, Grok or Gemini.</p>
-            <Button className="mt-4" variant="primary" onClick={detect}>
-              <RefreshCw /> Try again
-            </Button>
+            <NeedsCommand command="detect_providers">
+              <Button className="mt-4" variant="primary" onClick={detect}>
+                <RefreshCw /> Try again
+              </Button>
+            </NeedsCommand>
           </div>
         )}
       </div>
@@ -383,29 +394,33 @@ function ProvidersNext({ onNext }: { onNext: () => void }) {
   const states = providers.map((p) => rowState(p, runs[p.provider]));
   const action = primaryAction(states, selected.length);
   const moveOn = moveOnAction(states, action);
+  const cantInstall = action.kind === "install" && !commandAvailable("install_providers");
+  const primary = (
+    <Button
+      variant="primary"
+      disabled={action.disabled}
+      onClick={() => (action.kind === "install" ? void useInstalls.getState().start(selected) : onNext())}
+    >
+      {action.kind === "install" ? (
+        <>
+          <Download /> {action.label}
+        </>
+      ) : (
+        <>
+          {action.label} <ArrowRight />
+        </>
+      )}
+    </Button>
+  );
   return (
     <div className="flex min-w-0 items-center gap-3">
       {action.reason && <p className="min-w-0 text-right text-caption leading-snug text-muted">{action.reason}</p>}
-      {moveOn && (
+      {(moveOn || cantInstall) && (
         <Button variant="ghost" onClick={onNext}>
-          {moveOn.label}
+          {moveOn?.label ?? "Skip for now"}
         </Button>
       )}
-      <Button
-        variant="primary"
-        disabled={action.disabled}
-        onClick={() => (action.kind === "install" ? void useInstalls.getState().start(selected) : onNext())}
-      >
-        {action.kind === "install" ? (
-          <>
-            <Download /> {action.label}
-          </>
-        ) : (
-          <>
-            {action.label} <ArrowRight />
-          </>
-        )}
-      </Button>
+      {action.kind === "install" ? <NeedsCommand command="install_providers">{primary}</NeedsCommand> : primary}
     </div>
   );
 }
@@ -421,7 +436,9 @@ function AccountsStep() {
   const [checked, setChecked] = useState<string[]>([]);
   const asked = useRef(new Set<string>());
   const candidates = signInOffers(installed, providers, accounts, runs);
+  const canCheck = commandAvailable("check_account");
   useEffect(() => {
+    if (!canCheck) return;
     for (const a of candidates) {
       if (asked.current.has(a.id)) continue;
       asked.current.add(a.id);
@@ -431,8 +448,8 @@ function AccountsStep() {
         .catch(() => {})
         .finally(() => setChecked((c) => [...c, a.id]));
     }
-  }, [candidates]);
-  const checking = candidates.filter((a) => !checked.includes(a.id));
+  }, [candidates, canCheck]);
+  const checking = canCheck ? candidates.filter((a) => !checked.includes(a.id)) : [];
   const offers = candidates.filter((a) => !checking.includes(a));
   const shown = offeredFirst(accounts, candidates);
   const signedIn = accounts.filter((a) => a.status?.loggedIn).length;
@@ -446,7 +463,7 @@ function AccountsStep() {
             ? "Sign in to the tool you just installed, so your first agent can start."
             : accounts.length === 0
               ? "Add the login your agents will use: Claude, ChatGPT (Codex), Grok or Gemini."
-              : "Kvistcode found sign-ins already on this computer. Add more accounts (a second Claude Max, a work ChatGPT) and run agents on all of them at once."
+              : `Kvistcode found sign-ins already ${HERE}. Add more accounts (a second Claude Max, a work ChatGPT) and run agents on all of them at once.`
         }
       />
       {checking.length > 0 && offers.length === 0 && (
@@ -463,13 +480,15 @@ function AccountsStep() {
                   Sign in to use it. A window opens, and then your browser for the login.
                 </div>
               </div>
-              <Button
-                variant={i === 0 ? "primary" : "secondary"}
-                autoFocus={i === 0}
-                onClick={() => void startLogin(a)}
-              >
-                <LogIn /> Sign in to {PROVIDERS[a.provider].name}
-              </Button>
+              <NeedsCommand command="login_account">
+                <Button
+                  variant={i === 0 ? "primary" : "secondary"}
+                  autoFocus={i === 0}
+                  onClick={() => void startLogin(a)}
+                >
+                  <LogIn /> Sign in to {PROVIDERS[a.provider].name}
+                </Button>
+              </NeedsCommand>
             </div>
           ))}
         </div>
@@ -480,9 +499,11 @@ function AccountsStep() {
             <span className="text-small text-muted">
               <span className="text-fg tabular">{signedIn}</span> of {accounts.length} signed in
             </span>
-            <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>
-              <UserPlus /> Add account
-            </Button>
+            <NeedsCommand command="create_account">
+              <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>
+                <UserPlus /> Add account
+              </Button>
+            </NeedsCommand>
           </div>
         )}
         <div className="max-h-[300px] divide-y divide-line overflow-y-auto">
@@ -492,10 +513,12 @@ function AccountsStep() {
           {accounts.length === 0 && (
             <div className="flex flex-col items-center px-4 py-8 text-center">
               <p className="text-[13.5px] font-medium">No accounts yet</p>
-              <p className="mt-1 text-small text-muted">Nothing is signed in on this computer so far.</p>
-              <Button variant="primary" className="mt-4" onClick={() => setAdding(true)}>
-                <UserPlus /> Add account
-              </Button>
+              <p className="mt-1 text-small text-muted">Nothing is signed in {HERE} so far.</p>
+              <NeedsCommand command="create_account">
+                <Button variant="primary" className="mt-4" onClick={() => setAdding(true)}>
+                  <UserPlus /> Add account
+                </Button>
+              </NeedsCommand>
             </div>
           )}
         </div>
@@ -543,20 +566,21 @@ function PrefsStep() {
             <span className="w-9 text-caption text-muted tabular">{Math.round(volume * 100)}%</span>
             <div className="ml-auto flex gap-1">
               {(["permission", "done", "error"] as const).map((r) => (
-                <Button
-                  key={r}
-                  size="xs"
-                  variant="ghost"
-                  disabled={!s.enabled}
-                  onClick={() =>
-                    void api
-                      .previewSound(r)
-                      .catch((e) => toast.error("Couldn't play the sound", { description: errorMessage(e) }))
-                  }
-                  aria-label={`Preview ${r} sound`}
-                >
-                  <Play className="!h-3 !w-3" /> {r === "permission" ? "Approval" : r === "done" ? "Done" : "Error"}
-                </Button>
+                <NeedsCommand key={r} command="preview_sound">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={!s.enabled}
+                    onClick={() =>
+                      void api
+                        .previewSound(r)
+                        .catch((e) => toast.error("Couldn't play the sound", { description: errorMessage(e) }))
+                    }
+                    aria-label={`Preview ${r} sound`}
+                  >
+                    <Play className="!h-3 !w-3" /> {r === "permission" ? "Approval" : r === "done" ? "Done" : "Error"}
+                  </Button>
+                </NeedsCommand>
               ))}
             </div>
           </div>
@@ -723,7 +747,7 @@ function ProjectsGlimpse() {
       <div className="mt-4 flex w-full max-w-[420px] items-start gap-2 rounded-xl border border-line bg-card px-4 py-3 text-left text-small edge">
         <FolderGit2 className="mt-px h-4 w-4 shrink-0 text-steel" />
         <span className="text-muted">
-          No projects found on this computer yet. You can pick any folder when you start an agent.
+          No projects found {HERE} yet. You can pick any folder when you start an agent.
         </span>
       </div>
     );
@@ -734,8 +758,8 @@ function ProjectsGlimpse() {
         <FolderGit2 className="h-4 w-4 text-accent" />
         {found ? (
           <span>
-            <span className="font-semibold tabular">{found.length}</span> project{found.length === 1 ? "" : "s"} found
-            on this computer
+            <span className="font-semibold tabular">{found.length}</span> project{found.length === 1 ? "" : "s"} found{" "}
+            {HERE}
           </span>
         ) : (
           <span className="text-muted">Looking for your projects…</span>

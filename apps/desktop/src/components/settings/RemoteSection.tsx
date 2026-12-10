@@ -23,10 +23,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
+import { DesktopOnly, NeedsCommand } from "@/components/ui/Unavailable";
 import { useNow } from "@/hooks/useNow";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
+import { isServerHost } from "@/lib/host";
+import { forgetThisBrowser, reloadPage, unpairAllAndPairAgain, type BrowserRemoteStatus } from "@/lib/server/repair";
 import { relativeTimeLong } from "@/lib/format";
 import type {
   LanAddress,
@@ -49,7 +52,9 @@ import { CertificateNote } from "@/components/server/CertificateNote";
 
 /** How remote access stays safe, one short point each (the options' own notes say the rest). */
 const SECURITY_POINTS = [
-  "Off until you turn it on.",
+  isServerHost()
+    ? "Only this machine can connect unless kvistcode-server starts with --tailscale or --lan."
+    : "Off until you turn it on.",
   "Tailscale is the safest way in: encrypted, and only your own devices can connect.",
   "On a local network, traffic is not encrypted. Use it only on Wi-Fi you trust.",
   "Pairing codes work once and expire in 5 minutes. You can remove any paired device below.",
@@ -177,6 +182,13 @@ export function RemoteSection({ settings }: { settings: Settings }) {
   const unpair = async () => {
     setRotating(true);
     try {
+      if (isServerHost()) {
+        // This browser is signed out too: it pairs itself again with the code the server hands it.
+        const done = await unpairAllAndPairAgain();
+        if (done === "signed-out") toast.error("This browser was signed out too. Pair it again.");
+        reloadPage();
+        return;
+      }
       setStatus(await api.remoteRotateToken());
       toast.success("All devices unpaired", { description: "Scan the pairing code to pair again." });
     } catch (e) {
@@ -207,7 +219,11 @@ export function RemoteSection({ settings }: { settings: Settings }) {
         <SettingGroup>
           <SettingRow
             title="Remote access"
-            description="Runs a small web server inside Kvistcode for the mobile companion and share links."
+            description={
+              isServerHost()
+                ? "kvistcode-server always serves the web app, the mobile companion and share links."
+                : "Runs a small web server inside Kvistcode for the mobile companion and share links."
+            }
             htmlFor="remote-enabled"
           >
             {applying && (
@@ -215,59 +231,65 @@ export function RemoteSection({ settings }: { settings: Settings }) {
                 <Spinner className="h-3.5 w-3.5" /> Applying…
               </span>
             )}
-            <Switch
-              id="remote-enabled"
-              checked={remote.enabled}
-              disabled={applying}
-              onCheckedChange={(v) => void apply({ enabled: v })}
-            />
+            <DesktopOnly capability="remoteAccessSettings">
+              <Switch
+                id="remote-enabled"
+                checked={remote.enabled}
+                disabled={applying}
+                onCheckedChange={(v) => void apply({ enabled: v })}
+              />
+            </DesktopOnly>
           </SettingRow>
           <SettingRow title="Reachable from" description={REACH_HELP[reach]}>
-            <Segmented<Reach>
-              aria-label="Reachable from"
-              value={reach}
-              onChange={(v) => {
-                if (v === reach) return;
-                // Opening the server to the network is a real exposure: confirm it.
-                if (v === "lan") setConfirmLan(true);
-                else void apply({ lan: false, tailscale: v === "tailscale" });
-              }}
-              options={[
-                { value: "local", label: "This computer", disabled: applying },
-                { value: "tailscale", label: "Tailscale", disabled: applying },
-                { value: "lan", label: "Local network", disabled: applying },
-              ]}
-            />
+            <DesktopOnly capability="remoteAccessSettings">
+              <Segmented<Reach>
+                aria-label="Reachable from"
+                value={reach}
+                onChange={(v) => {
+                  if (v === reach) return;
+                  // Opening the server to the network is a real exposure: confirm it.
+                  if (v === "lan") setConfirmLan(true);
+                  else void apply({ lan: false, tailscale: v === "tailscale" });
+                }}
+                options={[
+                  { value: "local", label: "This computer", disabled: applying },
+                  { value: "tailscale", label: "Tailscale", disabled: applying },
+                  { value: "lan", label: "Local network", disabled: applying },
+                ]}
+              />
+            </DesktopOnly>
           </SettingRow>
           <SettingRow
             title="Port"
             description={portError ?? "Change it if something else on this computer already uses it."}
             htmlFor="remote-port"
           >
-            <div className="flex flex-col items-end">
-              <Input
-                id="remote-port"
-                inputMode="numeric"
-                value={port}
-                disabled={applying}
-                aria-invalid={!!portError || !!portBackendError}
-                aria-describedby={portBackendError ? fieldErrorId("port") : undefined}
-                onChange={(e) => setPort(e.target.value)}
-                onBlur={commitPort}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") commitPort();
-                  if (e.key === "Escape") {
-                    keepTyped.current = false;
-                    setPort(String(remote.port));
-                  }
-                }}
-                className={cn(
-                  "h-8 w-[96px] text-right font-mono text-small tabular",
-                  (portError || portBackendError) && "border-err/60 focus:border-err/70 focus:ring-err/15",
-                )}
-              />
-              <FieldError field="port" />
-            </div>
+            <DesktopOnly capability="remoteAccessSettings">
+              <div className="flex flex-col items-end">
+                <Input
+                  id="remote-port"
+                  inputMode="numeric"
+                  value={port}
+                  disabled={applying}
+                  aria-invalid={!!portError || !!portBackendError}
+                  aria-describedby={portBackendError ? fieldErrorId("port") : undefined}
+                  onChange={(e) => setPort(e.target.value)}
+                  onBlur={commitPort}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitPort();
+                    if (e.key === "Escape") {
+                      keepTyped.current = false;
+                      setPort(String(remote.port));
+                    }
+                  }}
+                  className={cn(
+                    "h-8 w-[96px] text-right font-mono text-small tabular",
+                    (portError || portBackendError) && "border-err/60 focus:border-err/70 focus:ring-err/15",
+                  )}
+                />
+                <FieldError field="port" />
+              </div>
+            </DesktopOnly>
           </SettingRow>
           {remote.lan && status && (status.lanAddresses.length > 1 || remote.lanAddress) && (
             <SettingRow
@@ -275,15 +297,17 @@ export function RemoteSection({ settings }: { settings: Settings }) {
               description={networkDescription(status, remote.lanAddress)}
               htmlFor="remote-network"
             >
-              <Select
-                id="remote-network"
-                aria-label="Network"
-                className="h-8 w-[240px]"
-                disabled={applying}
-                value={remote.lanAddress ?? AUTO}
-                onValueChange={(v) => void apply({ lanAddress: v === AUTO ? null : v })}
-                options={networkOptions(status.lanAddresses, remote.lanAddress)}
-              />
+              <DesktopOnly capability="remoteAccessSettings">
+                <Select
+                  id="remote-network"
+                  aria-label="Network"
+                  className="h-8 w-[240px]"
+                  disabled={applying}
+                  value={remote.lanAddress ?? AUTO}
+                  onValueChange={(v) => void apply({ lanAddress: v === AUTO ? null : v })}
+                  options={networkOptions(status.lanAddresses, remote.lanAddress)}
+                />
+              </DesktopOnly>
             </SettingRow>
           )}
         </SettingGroup>
@@ -333,6 +357,7 @@ export function RemoteSection({ settings }: { settings: Settings }) {
             )}
             <DevicesGroup
               devices={status.devices}
+              currentDeviceId={(status as BrowserRemoteStatus).currentDeviceId ?? null}
               onChanged={(st) => setStatus(st)}
               onUnpairAll={() => setConfirmUnpair(true)}
               rotating={rotating}
@@ -366,7 +391,11 @@ export function RemoteSection({ settings }: { settings: Settings }) {
         danger
         busy={rotating}
         title="Unpair all devices?"
-        description="Every paired phone and browser is signed out right away. Share links stay active."
+        description={
+          isServerHost()
+            ? "Every paired phone and browser is signed out right away. This browser pairs itself again at once. Share links stay active."
+            : "Every paired phone and browser is signed out right away. Share links stay active."
+        }
         confirmLabel="Unpair all"
         onConfirm={unpair}
       />
@@ -412,19 +441,23 @@ function ReachNote({
         </div>
         <p className="mt-0.5 text-small leading-relaxed text-muted">
           {local
-            ? 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
+            ? isServerHost()
+              ? "Right now only the computer running kvistcode-server can connect, so there is no pairing code. To use your phone, start the server with --tailscale (safest) or --lan."
+              : 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
             : "Anyone on the same Wi-Fi could read what your phone sends and receives. Use it only on a network you trust, or switch to Tailscale."}
         </p>
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={onTailscale}>
-            Use Tailscale
-          </Button>
-          {local && onLan && (
-            <Button size="sm" variant="ghost" disabled={disabled} onClick={onLan}>
-              Use local network
+        <DesktopOnly capability="remoteAccessSettings">
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" disabled={disabled} onClick={onTailscale}>
+              Use Tailscale
             </Button>
-          )}
-        </div>
+            {local && onLan && (
+              <Button size="sm" variant="ghost" disabled={disabled} onClick={onLan}>
+                Use local network
+              </Button>
+            )}
+          </div>
+        </DesktopOnly>
       </div>
     </div>
   );
@@ -605,10 +638,12 @@ function PairingCard({
         <Button size="sm" variant="secondary" onClick={() => onShow(true)}>
           <Eye /> Show pairing code
         </Button>
-        <Button size="sm" variant="ghost" disabled={rotating} onClick={onUnpair}>
-          {rotating ? <Spinner className="h-3.5 w-3.5" /> : <Unplug className="!h-3.5 !w-3.5" />}
-          Unpair all
-        </Button>
+        <NeedsCommand command="remote_rotate_token">
+          <Button size="sm" variant="ghost" disabled={rotating} onClick={onUnpair}>
+            {rotating ? <Spinner className="h-3.5 w-3.5" /> : <Unplug className="!h-3.5 !w-3.5" />}
+            Unpair all
+          </Button>
+        </NeedsCommand>
       </section>
     );
   }
@@ -662,10 +697,12 @@ function PairingCard({
             Only this computer can open it. Turn on LAN access to pair a phone.
           </p>
         )}
-        <Button size="sm" variant="danger" className="mt-3" disabled={rotating} onClick={onUnpair}>
-          {rotating ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Unplug className="!h-3.5 !w-3.5" />}
-          Unpair all devices
-        </Button>
+        <NeedsCommand command="remote_rotate_token">
+          <Button size="sm" variant="danger" className="mt-3" disabled={rotating} onClick={onUnpair}>
+            {rotating ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Unplug className="!h-3.5 !w-3.5" />}
+            Unpair all devices
+          </Button>
+        </NeedsCommand>
       </div>
     </section>
   );
@@ -738,22 +775,33 @@ function SharesGroup({ shares, enabled, onChanged }: { shares: ShareLink[]; enab
 
 function DevicesGroup({
   devices,
+  currentDeviceId,
   onChanged,
   onUnpairAll,
   rotating,
 }: {
   devices: RemoteDevice[];
+  /** The device this browser is (the UI served by kvistcode-server); null in the desktop app. */
+  currentDeviceId: string | null;
   onChanged: (status: RemoteStatus) => void;
   onUnpairAll: () => void;
   rotating: boolean;
 }) {
   const now = useNow();
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [confirmSelf, setConfirmSelf] = useState<RemoteDevice | null>(null);
 
   const revoke = async (device: RemoteDevice) => {
     setRevoking(device.id);
     try {
-      onChanged(await api.remoteRevokeDevice(device.id));
+      const status = await api.remoteRevokeDevice(device.id);
+      if (device.id === currentDeviceId) {
+        // This browser just lost access: back to the pairing screen.
+        forgetThisBrowser();
+        reloadPage();
+        return;
+      }
+      onChanged(status);
       toast("Device unpaired", { description: `${device.name} lost access immediately.` });
     } catch (e) {
       toast.error("Couldn't unpair the device", { description: errorMessage(e) });
@@ -780,33 +828,60 @@ function DevicesGroup({
                 <Smartphone className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-body font-medium">{d.name}</div>
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-body font-medium">{d.name}</span>
+                  {d.id === currentDeviceId && (
+                    <span className="shrink-0 rounded-full border border-accent/30 bg-accent/10 px-1.5 text-meta text-accent">
+                      This browser
+                    </span>
+                  )}
+                </div>
                 <div className="text-meta text-steel">
                   {d.lastSeen > 0 ? `Last seen ${relativeTimeLong(d.lastSeen, now)}` : "Not seen yet"} · paired{" "}
                   {relativeTimeLong(d.createdAt, now)}
                 </div>
               </div>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-label={`Revoke ${d.name}`}
-                disabled={revoking === d.id}
-                onClick={() => void revoke(d)}
-                className="hover:text-err"
-              >
-                {revoking === d.id ? <Spinner className="h-3.5 w-3.5" /> : <Trash2 className="!h-3.5 !w-3.5" />}
-                Revoke
-              </Button>
+              <NeedsCommand command="remote_revoke_device">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Revoke ${d.name}`}
+                  disabled={revoking === d.id}
+                  onClick={() => (d.id === currentDeviceId ? setConfirmSelf(d) : void revoke(d))}
+                  className="hover:text-err"
+                >
+                  {revoking === d.id ? <Spinner className="h-3.5 w-3.5" /> : <Trash2 className="!h-3.5 !w-3.5" />}
+                  Revoke
+                </Button>
+              </NeedsCommand>
             </div>
           ))}
           <div className="flex justify-end px-4 py-2.5">
-            <Button size="sm" variant="danger" disabled={rotating} onClick={onUnpairAll}>
-              {rotating ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Unplug className="!h-3.5 !w-3.5" />}
-              Unpair all devices
-            </Button>
+            <NeedsCommand command="remote_rotate_token">
+              <Button size="sm" variant="danger" disabled={rotating} onClick={onUnpairAll}>
+                {rotating ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Unplug className="!h-3.5 !w-3.5" />}
+                Unpair all devices
+              </Button>
+            </NeedsCommand>
           </div>
         </>
       )}
+      <ConfirmDialog
+        open={confirmSelf !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSelf(null);
+        }}
+        danger
+        busy={revoking !== null}
+        title="Sign out this browser?"
+        description="This is the browser you're using. It loses access right away; to use it again, pair it with a new code."
+        confirmLabel="Sign out this browser"
+        onConfirm={() => {
+          const d = confirmSelf;
+          setConfirmSelf(null);
+          if (d) void revoke(d);
+        }}
+      />
     </SettingGroup>
   );
 }
