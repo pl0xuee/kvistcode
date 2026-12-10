@@ -76,6 +76,18 @@ pub(crate) fn prepare(cert: Certificate) -> Result<Tls, String> {
     })
 }
 
+/// Whether rustls can serve `cert_der` with `key_der` (PKCS#8): both parse and the key is
+/// the certificate's own. The same check the server makes when it starts.
+pub fn usable(cert_der: &[u8], key_der: &[u8]) -> bool {
+    prepare(Certificate {
+        cert_der: cert_der.to_vec(),
+        key_der: key_der.to_vec(),
+        dns_names: Vec::new(),
+        renew_at: 0,
+    })
+    .is_ok()
+}
+
 /// One accepted connection on the HTTPS port.
 pub(crate) enum Accepted {
     Tls(Box<tokio_rustls::server::TlsStream<TcpStream>>),

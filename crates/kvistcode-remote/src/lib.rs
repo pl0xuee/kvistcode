@@ -128,7 +128,7 @@ const BODY_READ_TIMEOUT: Duration = Duration::from_secs(150);
 /// The unauthenticated pairing request is a few dozen bytes: it must arrive quickly, or the
 /// connection (a scarce slot for unknown hosts) is closed.
 const PAIR_BODY_LIMIT: usize = 4 * 1024;
-const PAIR_BODY_TIMEOUT: Duration = if cfg!(test) {
+pub(crate) const PAIR_BODY_TIMEOUT: Duration = if cfg!(test) {
     Duration::from_secs(1)
 } else {
     Duration::from_secs(10)

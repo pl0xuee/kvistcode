@@ -15,9 +15,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path as UrlPath, State as AxState};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Path as UrlPath, State as AxState};
+use axum::http::StatusCode;
 use axum::routing::post;
 use axum::Router;
 use kvistcode_core::triggers::{
@@ -35,6 +34,9 @@ use tracing::{info, warn};
 
 const POLL_EVERY: Duration = Duration::from_secs(120);
 const MAX_POLL_WAIT: Duration = Duration::from_secs(30 * 60);
+/// A webhook's body must arrive within this time: the same short budget as the
+/// unauthenticated pairing request (webhook senders are servers and send at once).
+const HOOK_BODY_TIMEOUT: Duration = crate::PAIR_BODY_TIMEOUT;
 
 /// Headers a sender may put the signature in.
 const SIGNATURE_HEADERS: [&str; 4] = [
@@ -375,18 +377,31 @@ fn now_ms() -> i64 {
 }
 
 pub fn router(eng: Arc<Engine>) -> Router {
+    // `hook` reads its own body, within `MAX_BODY_BYTES` and `HOOK_BODY_TIMEOUT`.
     Router::new()
         .route("/hook/{token}", post(hook))
-        .layer(DefaultBodyLimit::max(core_triggers::MAX_BODY_BYTES))
         .with_state(eng)
 }
 
 pub(crate) async fn hook(
     AxState(eng): AxState<Arc<Engine>>,
     UrlPath(token): UrlPath<String>,
-    headers: HeaderMap,
-    body: Bytes,
+    req: axum::extract::Request,
 ) -> (StatusCode, &'static str) {
+    let (parts, body) = req.into_parts();
+    let headers = parts.headers;
+    // Anyone who can reach the port may send this, so the body must arrive quickly: a slow
+    // drip would hold a connection slot.
+    let body = match tokio::time::timeout(
+        HOOK_BODY_TIMEOUT,
+        axum::body::to_bytes(body, core_triggers::MAX_BODY_BYTES),
+    )
+    .await
+    {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return (StatusCode::PAYLOAD_TOO_LARGE, "too large"),
+        Err(_) => return (StatusCode::REQUEST_TIMEOUT, "the request took too long"),
+    };
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let signatures: Vec<&str> = SIGNATURE_HEADERS.iter().filter_map(|n| header(n)).collect();
     let req = HookRequest {
@@ -552,5 +567,33 @@ mod tests {
             StatusCode::METHOD_NOT_ALLOWED
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A body that never finishes arriving is cut off, not waited on forever.
+    #[tokio::test]
+    async fn a_slow_body_times_out() {
+        struct Quiet;
+        impl kvistcode_core::EventSink for Quiet {
+            fn emit(&self, _: kvistcode_core::KvistcodeEvent) {}
+        }
+        let dir =
+            std::env::temp_dir().join(format!("kvistcode-trig-slow-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = Core::open(dir.clone(), Arc::new(Quiet)).unwrap();
+        let app = router(Arc::new(Engine::new(core)));
+        let never = futures_util::stream::pending::<Result<axum::body::Bytes, std::io::Error>>();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/hook/anything")
+            .body(Body::from_stream(never))
+            .unwrap();
+        let res = tokio::time::timeout(HOOK_BODY_TIMEOUT * 5, app.oneshot(req)).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            res.expect("the hook waited for the body forever")
+                .unwrap()
+                .status(),
+            StatusCode::REQUEST_TIMEOUT
+        );
     }
 }
