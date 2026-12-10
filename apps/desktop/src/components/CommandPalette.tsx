@@ -90,6 +90,7 @@ import { useUi, type SettingsSection } from "@/store/ui";
 import { toggleInspector } from "@/hooks/useInspectorDocked";
 import { showOrHideAgentList } from "@/hooks/useAgentListLayout";
 import { DEFAULT_SCALE, stepInterfaceScale } from "@/lib/zoom";
+import { isServerHost } from "@/lib/host";
 import { goBack, goForward } from "@/store/navHistory";
 import { shortcutOrder } from "@/store/shortcutOrder";
 import { toggleVoiceAssistant } from "@/store/voiceAssistant";
@@ -888,21 +889,26 @@ function Palette({
                     )
                   }
                 />
-                <PaletteAction
-                  icon={<ZoomIn />}
-                  label="Interface scale: larger"
-                  shortcut={caps("zoomIn")}
-                  keywords={["zoom", "bigger", "font size", "text size", "scale"]}
-                  onSelect={() => stepInterfaceScale(1)}
-                />
-                <PaletteAction
-                  icon={<ZoomOut />}
-                  label="Interface scale: smaller"
-                  shortcut={caps("zoomOut")}
-                  keywords={["zoom", "font size", "text size", "scale"]}
-                  onSelect={() => stepInterfaceScale(-1)}
-                />
-                {(settings.interfaceScale ?? DEFAULT_SCALE) !== DEFAULT_SCALE && (
+                {/* In a browser tab the browser's own zoom does this. */}
+                {!isServerHost() && (
+                  <>
+                    <PaletteAction
+                      icon={<ZoomIn />}
+                      label="Interface scale: larger"
+                      shortcut={caps("zoomIn")}
+                      keywords={["zoom", "bigger", "font size", "text size", "scale"]}
+                      onSelect={() => stepInterfaceScale(1)}
+                    />
+                    <PaletteAction
+                      icon={<ZoomOut />}
+                      label="Interface scale: smaller"
+                      shortcut={caps("zoomOut")}
+                      keywords={["zoom", "font size", "text size", "scale"]}
+                      onSelect={() => stepInterfaceScale(-1)}
+                    />
+                  </>
+                )}
+                {!isServerHost() && (settings.interfaceScale ?? DEFAULT_SCALE) !== DEFAULT_SCALE && (
                   <PaletteAction
                     icon={<Maximize />}
                     label={`Interface scale: reset to ${DEFAULT_SCALE}%`}

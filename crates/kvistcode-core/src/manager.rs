@@ -4108,18 +4108,23 @@ impl Core {
 
     /// Writes the conversation to `path`: JSON if it ends in `.json`, else Markdown.
     pub fn export_agent(&self, agent_id: &str, path: &str) -> Result<()> {
-        let agent = self.agent(agent_id)?;
-        let mut items = self.items(agent_id)?;
         let path = Path::new(path);
         let is_json = path
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let content = self.export_agent_content(agent_id, is_json)?;
+        std::fs::write(path, content).with_context(|| format!("writing {}", path.display()))?;
+        Ok(())
+    }
+
+    /// The conversation as an export file's content: JSON (pictures inline) or Markdown.
+    pub fn export_agent_content(&self, agent_id: &str, is_json: bool) -> Result<String> {
+        let agent = self.agent(agent_id)?;
+        let mut items = self.items(agent_id)?;
         if is_json {
             self.hydrate_pictures(&mut items);
         }
-        let content = export_content(&agent, &items, is_json)?;
-        std::fs::write(path, content).with_context(|| format!("writing {}", path.display()))?;
-        Ok(())
+        export_content(&agent, &items, is_json)
     }
 
     pub fn schedules(&self) -> Result<Vec<Schedule>> {

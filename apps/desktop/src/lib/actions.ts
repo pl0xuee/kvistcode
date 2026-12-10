@@ -6,6 +6,7 @@ import { useUi } from "@/store/ui";
 import { copyText } from "@/components/CopyButton";
 import { api } from "./api";
 import { capability } from "./capabilities";
+import { isServerHost } from "./host";
 import { detailsText, splitDetails } from "./ghError";
 import { tileNeighbour } from "./helpers";
 import { followProjectMove } from "./launchDefaults";
@@ -412,11 +413,13 @@ export async function exportConversation(agent: Agent) {
     if (!path) return; // cancelled
     toast.success("Conversation exported", {
       description: path,
-      // openPath reveals files in the file manager.
-      action: {
-        label: "Show in folder",
-        onClick: () => void attempt("Couldn't show the file", () => api.openPath(path)),
-      },
+      // openPath reveals files in the file manager (a browser downloaded it instead).
+      action: isServerHost()
+        ? undefined
+        : {
+            label: "Show in folder",
+            onClick: () => void attempt("Couldn't show the file", () => api.openPath(path)),
+          },
     });
   } catch (e) {
     toast.error("Export failed", { description: errorMessage(e) });
@@ -443,10 +446,12 @@ export async function saveDiagnosticsFile() {
     const path = await api.saveDiagnostics();
     toast.success("Diagnostics saved", {
       description: path,
-      action: {
-        label: "Show in folder",
-        onClick: () => void attempt("Couldn't show the file", () => api.openPath(path)),
-      },
+      action: isServerHost()
+        ? undefined
+        : {
+            label: "Show in folder",
+            onClick: () => void attempt("Couldn't show the file", () => api.openPath(path)),
+          },
     });
   } catch (e) {
     toast.error("Couldn't save diagnostics", { description: errorMessage(e) });

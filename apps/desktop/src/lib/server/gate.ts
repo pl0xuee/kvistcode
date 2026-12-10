@@ -16,9 +16,16 @@ import {
   type DeviceLevel,
   type Session,
 } from "./auth";
-import { configureServer } from "./transport";
-// Commands the browser answers itself (./browser/*.ts), registered before the app starts.
-import "./browser";
+import { configureServer, UNPAIRED_KEY } from "./transport";
+
+// Commands the browser answers itself (./browser/*.ts), registered before the app starts (they
+// listen for `onServerReady`, so before `configureServer`). Loaded apart: the desktop app's
+// bundle never runs them.
+let browserCommands: Promise<unknown> | null = null;
+function loadBrowserCommands(): Promise<unknown> {
+  browserCommands ??= import("./browser");
+  return browserCommands;
+}
 
 export type GateState =
   | { kind: "checking" }
@@ -31,6 +38,7 @@ export type GateState =
   | { kind: "offline"; message: string };
 
 const EXPIRED = "That link has expired or was revoked. Ask for a new one.";
+const UNPAIRED = "This browser's pairing was removed or has expired. Pair it again.";
 const NOT_A_LINK = "That isn't a pairing link or code from this server.";
 
 function failure(e: unknown, onUnauthorized: GateState): GateState {
@@ -41,6 +49,12 @@ function failure(e: unknown, onUnauthorized: GateState): GateState {
 /** Checks `token` and, for an owner, loads the command list. `fromLink`: not stored yet. */
 export async function connect(token: string | null, fromLink = false): Promise<GateState> {
   if (!token) return { kind: "pair", error: null };
+  try {
+    await loadBrowserCommands();
+  } catch {
+    browserCommands = null;
+    return { kind: "offline", message: "Couldn't load the app from the server." };
+  }
   let session: Session;
   try {
     session = await fetchSession(token);
@@ -89,7 +103,16 @@ export async function openServerSession(): Promise<GateState> {
   const link = takeLinkToken();
   if (link.pairCode) return pairWith(link.pairCode);
   if (link.candidate) return connect(link.candidate, true);
-  return connect(pairedToken()?.token ?? null);
+  const state = await connect(pairedToken()?.token ?? null);
+  // The server refused this browser while the app was open (see transport.ts `unpaired`).
+  let unpaired = false;
+  try {
+    unpaired = sessionStorage.getItem(UNPAIRED_KEY) === "1";
+    sessionStorage.removeItem(UNPAIRED_KEY);
+  } catch {
+    // no session storage
+  }
+  return unpaired && state.kind === "pair" && !state.error ? { kind: "pair", error: UNPAIRED } : state;
 }
 
 /** What was pasted on the pairing screen: a pairing link from this server, a code, or a token. */

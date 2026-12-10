@@ -44,7 +44,7 @@ command <TAB> chunk <TAB> class <TAB> level <TAB> note
 
 `scripts/check_contract.py` fails when: a registered command has no row, or a row names an unknown command; the row's chunk, class or level disagree with the area file that serves it (`commands/<area>.rs` belongs to one chunk, below); a `SERVED` entry has no `dispatch` arm or the other way round; `invoke.rs`'s `areas!(...)` misses a file; the generated TS file is stale. With `--release` it also fails while any row is `not-yet`. CI runs it without `--release`; the release checklist in [RELEASING.md](RELEASING.md) runs it with.
 
-Desktop-only is for what cannot make sense in a browser against a remote server: the window title, zoom, the tray badge, the desktop updater, opening a local code editor. Everything else (voice, notifications, sounds, clipboard, exports, terminals, settings) gets a browser version.
+Desktop-only is for what cannot make sense in a browser against a remote server: interface zoom (the browser has its own; CSS zoom throws popovers off), opening a local code editor. Everything else (voice, notifications, sounds, clipboard, exports, terminals, settings; the window title and tray badge become the tab's title and icon, the updater the server's) gets a browser version.
 
 ## Chunks: who owns what
 

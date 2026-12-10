@@ -9,6 +9,7 @@ import { showOrHideAgentList } from "./useAgentListLayout";
 import { isEditableTarget, isMac } from "@/lib/utils";
 import { openShortcutHelp, toggleShortcutHelp } from "@/components/shell/ShortcutHelp";
 import { stepInterfaceScale } from "@/lib/zoom";
+import { isServerHost } from "@/lib/host";
 import { useApp } from "@/store/app";
 import { goBack, goForward } from "@/store/navHistory";
 import { togglePreview } from "@/store/preview";
@@ -83,18 +84,19 @@ export function useGlobalShortcuts(enabled: boolean) {
         return;
       }
 
-      // Interface zoom works anywhere, even over a dialog.
-      if (action === "zoomIn") {
+      // Interface zoom works anywhere, even over a dialog. (In a browser tab the browser's own zoom
+      // takes these keys.)
+      if (action === "zoomIn" && !isServerHost()) {
         e.preventDefault();
         stepInterfaceScale(1);
         return;
       }
-      if (action === "zoomOut") {
+      if (action === "zoomOut" && !isServerHost()) {
         e.preventDefault();
         stepInterfaceScale(-1);
         return;
       }
-      if (action === "zoomReset") {
+      if (action === "zoomReset" && !isServerHost()) {
         e.preventDefault();
         stepInterfaceScale(0);
         return;

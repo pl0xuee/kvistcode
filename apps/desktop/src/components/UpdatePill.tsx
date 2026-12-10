@@ -4,6 +4,7 @@ import { attempt } from "@/lib/actions";
 import { useGuardedInstall } from "./settings/useGuardedInstall";
 import { api } from "@/lib/api";
 import { capability } from "@/lib/capabilities";
+import { isServerHost } from "@/lib/host";
 import { useApp } from "@/store/app";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./ui/dialog";
@@ -101,7 +102,9 @@ export function UpdatePill() {
                 />
               </div>
               <p className="mt-1.5 text-meta text-steel">
-                Kvistcode restarts automatically when the update is installed.
+                {isServerHost()
+                  ? "The server restarts into the update. This page reloads by itself."
+                  : "Kvistcode restarts automatically when the update is installed."}
               </p>
             </div>
           )}

@@ -46,16 +46,7 @@ struct PlayRequest {
     custom: Option<PathBuf>,
 }
 
-/// The user's custom sound for `reason`, if one is configured.
-pub fn custom_sound(settings: &SoundSettings, reason: AttentionReason) -> Option<PathBuf> {
-    let path = match reason {
-        AttentionReason::Permission => settings.custom_permission.as_deref(),
-        AttentionReason::Done => settings.custom_done.as_deref(),
-        AttentionReason::Error => settings.custom_error.as_deref(),
-    }?;
-    let path = path.trim();
-    (!path.is_empty()).then(|| PathBuf::from(path))
-}
+pub use kvistcode_remote::commands::platform::custom_sound;
 
 /// Custom sounds are short alerts; anything bigger is a mistake (or a device/FIFO
 /// that would never finish reading) and isn't loaded into memory.

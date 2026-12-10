@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -37,12 +38,34 @@ function lazySwaps(): Plugin {
   };
 }
 
+/**
+ * The web build plays alert sounds in the page: copy the desktop app's sound files (the same ones
+ * it plays) to `sounds/<pack>/<reason>.wav` in dist-web. The desktop build embeds them in Rust.
+ */
+function soundFiles(): Plugin {
+  return {
+    name: "kvistcode-sound-files",
+    generateBundle() {
+      for (const pack of ["soft", "glass", "classic"]) {
+        for (const reason of ["permission", "done", "error"]) {
+          const from = pack === "classic" ? `${reason}.wav` : `${pack}/${reason}.wav`;
+          this.emitFile({
+            type: "asset",
+            fileName: `sounds/${pack}/${reason}.wav`,
+            source: readFileSync(new URL(`./src-tauri/sounds/${from}`, import.meta.url)),
+          });
+        }
+      }
+    },
+  };
+}
+
 // https://v2.tauri.app/start/frontend/vite/
 // `--mode server` (npm run build:web) builds the UI kvistcode-server serves at /desktop/.
 export default defineConfig(({ mode }) => {
   const server = mode === "server";
   return {
-    plugins: [react(), tailwindcss(), ...(server ? [lazySwaps()] : [])],
+    plugins: [react(), tailwindcss(), ...(server ? [lazySwaps(), soundFiles()] : [])],
     base: server ? "/desktop/" : "/",
     define: server ? { "import.meta.env.VITE_KVISTCODE_HOST": JSON.stringify("server") } : {},
     resolve: {
