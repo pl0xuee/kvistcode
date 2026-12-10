@@ -4,6 +4,7 @@
 // Bearer token in a header (never a cookie, never the URL).
 
 import { clearPairing, type DeviceLevel } from "./auth";
+import { needsKey, sendOnce, withKey } from "./idempotency";
 
 /** What a call to a command this server doesn't serve rejects with. */
 export const NOT_AVAILABLE = "Not available in the web app yet";
@@ -74,18 +75,22 @@ export async function serverInvoke<T>(command: string, args?: Record<string, unk
   if (!c || !(command in c.commands)) throw NOT_AVAILABLE;
   if (!canInvoke(command)) throw NEEDS_FULL;
   let res: Response;
-  try {
-    res = await fetch(`/api/invoke/${encodeURIComponent(command)}`, {
+  // A new agent or a prompt carries a key, so a retry after a dropped connection runs it once.
+  const body = JSON.stringify(withKey(command, args ?? {}));
+  const post = () =>
+    fetch(`/api/invoke/${encodeURIComponent(command)}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${c.token}`,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(args ?? {}),
+      body,
       cache: "no-store",
       credentials: "omit",
     });
+  try {
+    res = await (needsKey(command) ? sendOnce(post) : post());
   } catch {
     throw "Can't reach the Kvistcode server.";
   }

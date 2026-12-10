@@ -9,7 +9,7 @@ use tauri::State;
 /// Today's spend (since local midnight) against the daily limits.
 #[tauri::command]
 pub fn budget_status(core: State<'_, Core>) -> BudgetStatus {
-    core.budget_status()
+    kvistcode_remote::commands::agents::budget_status(&core)
 }
 
 /// Answers an agent held at a spending limit: raise the limit that was hit, continue
@@ -21,7 +21,7 @@ pub async fn budget_resolve(
     agent_id: String,
     choice: BudgetChoice,
 ) -> Result<Settings, String> {
-    core.budget_resolve(&agent_id, choice)
+    kvistcode_remote::commands::agents::budget_resolve(&core, &agent_id, choice)
         .await
         .map_err(|e| format!("{e:#}"))
 }

@@ -135,7 +135,7 @@ pub async fn spawn_helper(
     prompt: String,
     attachments: Vec<Attachment>,
 ) -> CmdResult<Agent> {
-    core.spawn_helper(&parent_id, &prompt, attachments)
+    shared::agents::spawn_helper(&core, &parent_id, &prompt, attachments)
         .await
         .map_err(err)
 }
@@ -143,13 +143,17 @@ pub async fn spawn_helper(
 /// Runs a helper's sync with its main agent now.
 #[tauri::command]
 pub async fn sync_helper(core: State<'_, Core>, helper_id: String) -> CmdResult<Agent> {
-    core.sync_helper(&helper_id).await.map_err(err)
+    shared::agents::sync_helper(&core, &helper_id)
+        .await
+        .map_err(err)
 }
 
 /// Conflict fallback: the main agent is asked to integrate the helper's changes.
 #[tauri::command]
 pub async fn ask_main_to_merge(core: State<'_, Core>, helper_id: String) -> CmdResult<()> {
-    core.ask_main_to_merge(&helper_id).await.map_err(err)
+    shared::agents::ask_main_to_merge(&core, &helper_id)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -222,7 +226,7 @@ pub async fn answer_question(
 /// "Don't auto-resume this one": the agent stays stopped at its usage limit for the user.
 #[tauri::command]
 pub fn cancel_limit_resume(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
-    core.cancel_limit_resume(&agent_id).map_err(err)
+    shared::agents::cancel_limit_resume(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]
@@ -296,7 +300,7 @@ pub async fn set_agent_config(
     option_id: String,
     value: String,
 ) -> CmdResult<()> {
-    core.set_agent_config(&agent_id, &option_id, &value)
+    shared::agents::set_agent_config(&core, &agent_id, &option_id, &value)
         .await
         .map_err(err)
 }
@@ -309,16 +313,13 @@ pub fn set_agent_subagents(
     model: Option<String>,
     effort: Option<String>,
 ) -> CmdResult<kvistcode_core::Agent> {
-    core.set_agent_subagents(&agent_id, model, effort)
-        .map_err(err)
+    shared::agents::set_agent_subagents(&core, &agent_id, model, effort).map_err(err)
 }
 
 /// Composer choices remembered per provider identity (for new agents).
 #[tauri::command]
-pub fn config_defaults(
-    core: State<'_, Core>,
-) -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>> {
-    core.config_defaults()
+pub fn config_defaults(core: State<'_, Core>) -> shared::agents::ConfigDefaults {
+    shared::agents::config_defaults(&core)
 }
 
 /// Forgets remembered composer choices: one provider identity, or all.
@@ -327,9 +328,8 @@ pub fn clear_config_defaults(
     core: State<'_, Core>,
     key: Option<String>,
     clear_agents: Option<bool>,
-) -> CmdResult<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>> {
-    core.clear_config_defaults(key.as_deref(), clear_agents.unwrap_or(false))
-        .map_err(err)
+) -> CmdResult<shared::agents::ConfigDefaults> {
+    shared::agents::clear_config_defaults(&core, key.as_deref(), clear_agents).map_err(err)
 }
 
 /// Sets what new agents of one provider identity start with (an empty value forgets that option).
@@ -338,8 +338,8 @@ pub fn set_config_defaults(
     core: State<'_, Core>,
     key: String,
     values: std::collections::BTreeMap<String, String>,
-) -> CmdResult<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>> {
-    core.set_config_defaults(&key, values).map_err(err)
+) -> CmdResult<shared::agents::ConfigDefaults> {
+    shared::agents::set_config_defaults(&core, &key, values).map_err(err)
 }
 
 #[tauri::command]
@@ -351,7 +351,8 @@ pub async fn handoff_agent(
     instruction: String,
     custom_agent_id: Option<String>,
 ) -> CmdResult<Agent> {
-    core.handoff_agent(
+    shared::agents::handoff_agent(
+        &core,
         &agent_id,
         provider,
         &account_id,
@@ -369,7 +370,7 @@ pub async fn fork_agent(
     checkpoint_id: Option<String>,
     req: kvistcode_core::ForkAgentRequest,
 ) -> CmdResult<Agent> {
-    core.fork_agent(&agent_id, checkpoint_id.as_deref(), req)
+    shared::agents::fork_agent(&core, &agent_id, checkpoint_id.as_deref(), req)
         .await
         .map_err(err)
 }
@@ -380,7 +381,7 @@ pub async fn ask_side_question(
     agent_id: String,
     question: String,
 ) -> CmdResult<kvistcode_core::SideChatEntry> {
-    core.ask_side_question(&agent_id, &question)
+    shared::agents::ask_side_question(&core, &agent_id, &question)
         .await
         .map_err(err)
 }
@@ -622,7 +623,7 @@ pub async fn apply_patch(core: State<'_, Core>, agent_id: String, patch: String)
 
 #[tauri::command]
 pub async fn acknowledge_agent(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    core.acknowledge_agent(&agent_id).map_err(err)
+    shared::agents::acknowledge_agent(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]
@@ -2136,13 +2137,15 @@ pub async fn set_agent_auto_review(
     agent_id: String,
     config: Option<kvistcode_core::auto_review::AutoReviewConfig>,
 ) -> CmdResult<Agent> {
-    core.set_agent_auto_review(&agent_id, config).map_err(err)
+    shared::agents::set_agent_auto_review(&core, &agent_id, config).map_err(err)
 }
 
 /// Manually triggers (or re-runs) a cross-provider review pass for an agent.
 #[tauri::command]
 pub async fn run_auto_review(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
-    core.run_auto_review(&agent_id).await.map_err(err)
+    shared::agents::run_auto_review(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Dismisses a single finding from an agent's auto-review state.
@@ -2152,8 +2155,7 @@ pub async fn dismiss_auto_review_finding(
     agent_id: String,
     finding_id: String,
 ) -> CmdResult<Agent> {
-    core.dismiss_auto_review_finding(&agent_id, &finding_id)
-        .map_err(err)
+    shared::agents::dismiss_auto_review_finding(&core, &agent_id, &finding_id).map_err(err)
 }
 
 /// Sends chosen auto-review findings (or all when `finding_ids` is empty) back to the agent to fix.
@@ -2163,7 +2165,7 @@ pub async fn send_auto_review_findings(
     agent_id: String,
     finding_ids: Vec<String>,
 ) -> CmdResult<Agent> {
-    core.send_auto_review_findings(&agent_id, finding_ids)
+    shared::agents::send_auto_review_findings(&core, &agent_id, finding_ids)
         .await
         .map_err(err)
 }

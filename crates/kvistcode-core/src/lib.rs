@@ -44,7 +44,7 @@ pub mod worktree_hooks;
 
 mod acp;
 mod codex;
-mod config_memory;
+pub mod config_memory;
 mod db;
 pub mod files;
 pub mod gemini;

@@ -117,6 +117,26 @@ pub fn plan(
     out
 }
 
+/// Values of a permission control that still ask before acting, or only plan: Claude's and
+/// Antigravity's `default` and `plan`, Codex's `untrusted`, Grok's `ask`.
+const ASKING_VALUES: &[&str] = &["default", "ask", "untrusted", "plan"];
+
+/// Whether setting `option_id` to `value` lets an agent act without asking (Full access, Run
+/// without asking, Edit without asking, Sandbox only, any bypass). `option` is the agent's own
+/// option with that id, when it has one. Deny by default: a permission control may only be set
+/// to an asking value; any other option only to a value that doesn't look like a bypass.
+pub fn skips_asking(option: Option<&ConfigOption>, option_id: &str, value: &str) -> bool {
+    let permission = match option {
+        Some(o) => !is_rememberable(o),
+        None => is_safety_id(option_id),
+    };
+    if permission {
+        !ASKING_VALUES.contains(&value.trim().to_ascii_lowercase().as_str())
+    } else {
+        is_bypass_value(value)
+    }
+}
+
 /// The options a "kind of work" pick may set at launch.
 const REQUESTABLE: &[&str] = &["model", "effort"];
 
@@ -184,6 +204,48 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn only_asking_modes_are_safe_to_pick() {
+        let claude = opt(
+            "mode",
+            Some("mode"),
+            "default",
+            &["default", "acceptEdits", "plan", "bypassPermissions"],
+        );
+        let codex = opt(
+            "approval",
+            Some("mode"),
+            "untrusted",
+            &["on-request", "untrusted", "never", "full-access"],
+        );
+        let grok = opt("mode", Some("mode"), "ask", &["ask", "auto"]);
+        for (o, v) in [
+            (&claude, "default"),
+            (&claude, "plan"),
+            (&codex, "untrusted"),
+            (&grok, "ask"),
+        ] {
+            assert!(!skips_asking(Some(o), &o.id, v), "{v}");
+        }
+        for (o, v) in [
+            (&claude, "acceptEdits"),
+            (&claude, "bypassPermissions"),
+            (&codex, "on-request"),
+            (&codex, "never"),
+            (&codex, "full-access"),
+            (&grok, "auto"),
+        ] {
+            assert!(skips_asking(Some(o), &o.id, v), "{v}");
+        }
+        // Not one of the agent's options: judged by its id, then by the value.
+        assert!(skips_asking(None, "sandbox_mode", "workspace-write"));
+        assert!(!skips_asking(None, "sandbox_mode", "plan"));
+        let model = opt("model", Some("model"), "opus", &["opus", "sonnet"]);
+        assert!(!skips_asking(Some(&model), "model", "sonnet"));
+        assert!(skips_asking(Some(&model), "model", "yolo"));
+        assert!(!skips_asking(None, "effort", "high"));
     }
 
     #[test]
