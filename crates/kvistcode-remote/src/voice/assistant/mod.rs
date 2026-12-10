@@ -376,12 +376,24 @@ const MAX_REQUEST_CHARS: usize = 500;
 fn realtime_base() -> String {
     if cfg!(debug_assertions) {
         if let Ok(url) = std::env::var(REALTIME_BASE_URL_ENV) {
-            if url.starts_with("ws://127.0.0.1:") {
+            if is_local_fake(&url) {
                 return url;
             }
         }
     }
     protocol::REALTIME_BASE_URL.to_string()
+}
+
+/// `ws://127.0.0.1:<port>/...` and nothing else: a prefix check would let
+/// `ws://127.0.0.1:1@example.com/` through (that host is example.com).
+fn is_local_fake(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "ws"
+            && u.host_str() == Some("127.0.0.1")
+            && u.port().is_some()
+            && u.username().is_empty()
+            && u.password().is_none()
+    })
 }
 
 fn build_config(

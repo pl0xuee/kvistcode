@@ -389,12 +389,19 @@ fn read_lines(
 }
 
 /// Answers once the sign-in is no longer running, or after `max` (the browser asks again).
+/// While gh is still getting its code, also as soon as the code is there: `github_login`
+/// gives up waiting for it after [`CODE_WAIT`], and the browser then needs it from here.
 pub async fn wait_device_login(max: Duration) -> DeviceLogin {
     let Some(job) = LOGIN.lock().clone() else {
         return DeviceLogin::idle();
     };
     let mut rx = job.state.subscribe();
-    let _ = tokio::time::timeout(max.min(MAX_WAIT), rx.wait_for(|s| !s.running())).await;
+    let starting = rx.borrow().state == "starting";
+    let _ = tokio::time::timeout(
+        max.min(MAX_WAIT),
+        rx.wait_for(|s| !s.running() || (starting && s.state != "starting")),
+    )
+    .await;
     let now = rx.borrow().clone();
     now
 }
@@ -754,6 +761,36 @@ mod tests {
         assert!(end.error.unwrap().contains("error connecting"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wait_that_starts_before_the_code_answers_with_it() {
+        let _turn = LOGIN_TESTS.lock().await;
+        let (tx, _) = watch::channel(DeviceLogin::with("starting"));
+        let job = Arc::new(LoginJob {
+            state: tx,
+            cancel: Notify::new(),
+        });
+        *LOGIN.lock() = Some(job.clone());
+        // gh took longer than `CODE_WAIT` for its code: the browser is waiting here.
+        let waiting = tokio::spawn(wait_device_login(Duration::from_secs(20)));
+        while job.state.receiver_count() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        job.state.send_modify(|s| {
+            s.state = "waiting";
+            s.code = Some("AB12-CD34".into());
+        });
+        let seen = tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("answers with the code at once, not after the whole wait")
+            .unwrap();
+        assert_eq!(seen.state, "waiting");
+        assert_eq!(seen.code.as_deref(), Some("AB12-CD34"));
+        job.state
+            .send_modify(|s| *s = DeviceLogin::with("cancelled"));
     }
 
     #[cfg(unix)]

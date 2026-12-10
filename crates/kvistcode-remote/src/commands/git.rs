@@ -206,16 +206,6 @@ fn is_slice_of(diff: &str, patch: &str) -> bool {
         })
 }
 
-/// Cuts a patch sent to a browser to the phone app's size (at a file boundary), like
-/// `GET /api/agents/{id}/diff`. Returns whether it cut.
-fn cap_patch(patch: &mut String) -> bool {
-    if patch.len() <= crate::MAX_REMOTE_PATCH {
-        return false;
-    }
-    patch.truncate(crate::remote_patch_cut(patch));
-    true
-}
-
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
 
 /// The commands this area serves to the desktop web app, and the device level each needs.
@@ -265,7 +255,9 @@ struct PatchArgs {
     patch: String,
 }
 
-/// Runs one of [`SERVED`]: reads the arguments, calls the shared function, caps patches.
+/// Runs one of [`SERVED`]: reads the arguments, calls the shared function. Patches keep the
+/// desktop's caps (8 MB for an agent's diff, 4 MB for a turn's), not the phone app's 1 MB:
+/// the desktop view shows them the same way, and the answer is gzipped.
 pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer {
     let core = call.core();
     // A full device may write any file (like the window); a phone one only takes back
@@ -274,15 +266,11 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
     match command {
         "get_diff" => {
             let a: AgentArg = args(a)?;
-            let mut diff = get_diff(&core, &a.agent_id).await?;
-            diff.truncated |= cap_patch(&mut diff.patch);
-            to_json(diff)
+            to_json(get_diff(&core, &a.agent_id).await?)
         }
         "turn_diff" => {
             let a: CheckpointArgs = args(a)?;
-            let mut diff = turn_diff(&core, &a.agent_id, &a.checkpoint_id).await?;
-            diff.truncated |= cap_patch(&mut diff.patch);
-            to_json(diff)
+            to_json(turn_diff(&core, &a.agent_id, &a.checkpoint_id).await?)
         }
         "list_checkpoints" => {
             let a: AgentArg = args(a)?;
@@ -393,15 +381,6 @@ mod tests {
         assert!(!is_slice_of(&diff, &format!("{img}{b}")));
         assert!(!is_slice_of(&diff, &format!("{img}{b}{h}")));
         assert!(!is_slice_of(&diff, &format!("{img}diff --git a/b.txt")));
-    }
-
-    #[test]
-    fn browser_patches_are_capped_like_the_phone_ones() {
-        let mut small = "diff --git a/a b/a\n@@ -1 +1 @@\n+a\n".to_string();
-        assert!(!cap_patch(&mut small));
-        let mut big = small.clone() + &"+x\n".repeat(crate::MAX_REMOTE_PATCH);
-        assert!(cap_patch(&mut big));
-        assert!(big.len() <= crate::MAX_REMOTE_PATCH && big.ends_with('\n'));
     }
 
     #[cfg(unix)]
@@ -613,15 +592,17 @@ mod tests {
             assert!(ship["error"].is_null(), "{ship}");
             assert!(git(&project, &["log", "--format=%s", "main"]).contains("Add b"));
 
-            // A diff over the phone's cap is cut, and says so.
+            // A diff over the phone app's cap comes whole, as in the desktop app.
             let big: String = (0..80_000)
                 .map(|i| format!("line {i} of a big file\n"))
                 .collect();
             std::fs::write(cwd.join("big.txt"), big).unwrap();
             let (code, diff) = s.invoke("get_diff", &phone, id.clone()).await;
             ok(code, &diff);
-            assert_eq!(diff["truncated"], true);
-            assert!(diff["patch"].as_str().unwrap().len() <= crate::MAX_REMOTE_PATCH);
+            assert_eq!(diff["truncated"], false);
+            let patch = diff["patch"].as_str().unwrap();
+            assert!(patch.len() > crate::MAX_REMOTE_PATCH);
+            assert!(patch.contains("+line 79999 of a big file"));
 
             // Discarding throws the worktree away with the agent.
             let (code, body) = s.invoke("discard_worktree", &phone, id.clone()).await;

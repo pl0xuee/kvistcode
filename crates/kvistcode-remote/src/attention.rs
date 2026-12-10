@@ -225,8 +225,11 @@ impl Engine {
                     body.clone(),
                     request_id.clone(),
                 );
+                // Counted from here, so `finish_sending` waits for it too.
+                let sending = self.webhooks.sending();
                 // Settings reads and HTTP calls: keep them off the event pump.
                 tokio::task::spawn_blocking(move || {
+                    let _sending = sending;
                     this.on_attention(&agent_id, reason, &title, &body, request_id.as_deref())
                 });
             }
@@ -404,7 +407,13 @@ impl Engine {
                     };
                     let (ptitle, pbody) =
                         push_text(&settings.ntfy_detail, reason, push_title, body);
-                    push_ntfy(url.to_string(), reason, ptitle, pbody);
+                    push_ntfy(
+                        url.to_string(),
+                        reason,
+                        ptitle,
+                        pbody,
+                        self.webhooks.sending(),
+                    );
                 }
             }
         }
@@ -432,6 +441,14 @@ impl Engine {
             body,
         );
         self.webhooks.dispatch(&settings.alert_targets, &event);
+    }
+
+    /// Stopping: sends the alerts the rate limit is holding back and waits up to `timeout`
+    /// for every alert and push still on its way (blocking). False when some didn't finish;
+    /// they are cut off when the process exits.
+    pub fn finish_sending(&self, timeout: Duration) -> bool {
+        self.webhooks
+            .finish(&self.settings().alert_targets, timeout)
     }
 
     /// Settings → "Send test": pushes a test message to `url`, or to the saved ntfy URL.
@@ -619,10 +636,17 @@ fn push_text(detail: &str, reason: AttentionReason, title: &str, body: &str) -> 
     (redact_secrets(title).into_owned(), generic.to_string())
 }
 
-fn push_ntfy(url: String, reason: AttentionReason, title: String, body: String) {
+fn push_ntfy(
+    url: String,
+    reason: AttentionReason,
+    title: String,
+    body: String,
+    sending: webhooks::Sending,
+) {
     let spawned = std::thread::Builder::new()
         .name("kvistcode-ntfy".into())
         .spawn(move || {
+            let _sending = sending;
             if let Err(e) = send_ntfy(&url, reason, &title, &body) {
                 warn!("{e}");
             }

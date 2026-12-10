@@ -26,6 +26,8 @@ use tracing::{info, warn};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Total time allowed for a clean shutdown before the process exits anyway.
 const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(20);
+/// How long stopping waits for alerts still being sent.
+const ALERTS_DEADLINE: Duration = Duration::from_secs(10);
 /// How often accounts that aren't signed in are checked again (a sign-in over SSH).
 const RECHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// How long [`check_accounts`] waits for the tools to answer.
@@ -290,8 +292,15 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
             s.remote.port = port;
         }
     })?;
+    // The `--pair` socket first: a script that waits for the port can pair right away.
+    #[cfg(unix)]
+    let admin_socket = admin::bind(&data_dir)
+        .map_err(|e| warn!("`kvistcode-server --pair` won't work: {e:#}"))
+        .ok();
     remote.apply(&settings.remote).await;
     if let Some(error) = remote.status().error {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(admin::socket_path(&data_dir));
         remote.shutdown().await;
         anyhow::bail!("{error}");
     }
@@ -359,12 +368,12 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     let restart: Option<Arc<tokio::sync::Notify>> = None;
     let checks = (!args.no_tool_updates).then(|| core.clone());
     #[cfg(unix)]
-    let served = admin::serve(&data_dir, remote.clone(), checks, updater);
+    if let Some(listener) = admin_socket {
+        background.push(admin::serve(listener, remote.clone(), checks, updater));
+    }
     #[cfg(not(unix))]
-    let served = admin::serve(&data_dir, remote.clone(), checks);
-    match served {
-        Ok(task) => background.push(task),
-        Err(e) => warn!("`kvistcode-server --pair` won't work: {e:#}"),
+    if let Err(e) = admin::serve(&data_dir, remote.clone(), checks) {
+        warn!("`kvistcode-server --pair` won't work: {e:#}");
     }
 
     print_startup(&remote, &args, &settings.remote.port).await;
@@ -388,6 +397,11 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         for task in &background {
             task.abort();
         }
+        // Alerts already on their way (and those the rate limit holds back) finish meanwhile.
+        let alerts = {
+            let attention = attention.clone();
+            tokio::task::spawn_blocking(move || attention.finish_sending(ALERTS_DEADLINE))
+        };
         #[cfg(unix)]
         let _ = std::fs::remove_file(admin::socket_path(&data_dir));
         remote.shutdown().await;
@@ -400,6 +414,9 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
             .is_err()
         {
             warn!("core shutdown timed out");
+        }
+        if !matches!(alerts.await, Ok(true)) {
+            warn!("some alerts were still being sent at exit");
         }
     })
     .await;

@@ -146,7 +146,7 @@ fn unreadable(e: std::io::Error) -> ApiError {
     }
 }
 
-fn shown(p: &Path) -> String {
+pub(crate) fn shown(p: &Path) -> String {
     let s = p.to_string_lossy().into_owned();
     // Windows: `canonicalize` gives the `\\?\` form, which nobody types.
     if cfg!(windows) {

@@ -72,25 +72,33 @@ pub struct AccountCheck {
     pub reason: Option<String>,
 }
 
-/// `core` is `None` when the server was started with --no-tool-updates (no sign-in checks).
+/// Creates the socket. Done before the HTTP port opens, so whoever sees the server answer can
+/// run `--pair` at once: a request made before [`serve`] starts waits in the socket's queue.
 #[cfg(unix)]
-pub fn serve(
-    data_dir: &Path,
-    remote: Arc<Remote>,
-    core: Option<Core>,
-    updater: Option<Arc<crate::update::Updater>>,
-) -> anyhow::Result<tokio::task::JoinHandle<()>> {
+pub fn bind(data_dir: &Path) -> anyhow::Result<tokio::net::UnixListener> {
     use std::os::unix::fs::PermissionsExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-    use tokio::net::UnixListener;
 
     let path = socket_path(data_dir);
     // The data folder lock is ours, so a socket still there is left over from a crash.
     let _ = std::fs::remove_file(&path);
-    let listener = UnixListener::bind(&path)
+    let listener = tokio::net::UnixListener::bind(&path)
         .map_err(|e| anyhow::anyhow!("couldn't create {}: {e}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(tokio::spawn(async move {
+    Ok(listener)
+}
+
+/// Answers the requests on `listener` (from [`bind`]). `core` is `None` when the server was
+/// started with --no-tool-updates (no sign-in checks).
+#[cfg(unix)]
+pub fn serve(
+    listener: tokio::net::UnixListener,
+    remote: Arc<Remote>,
+    core: Option<Core>,
+    updater: Option<Arc<crate::update::Updater>>,
+) -> tokio::task::JoinHandle<()> {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    tokio::spawn(async move {
         loop {
             let Ok((stream, _)) = listener.accept().await else {
                 break;
@@ -188,7 +196,7 @@ pub fn serve(
                 let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
             });
         }
-    }))
+    })
 }
 
 /// Not available off Unix: the server runs, but a new link needs a restart.

@@ -325,3 +325,46 @@ fn an_open_data_folder_is_made_private() {
     let _server = Server::start(&scratch);
     assert_eq!(mode(&scratch.data()), 0o700);
 }
+
+#[test]
+fn pair_works_as_soon_as_the_port_answers() {
+    struct Killed(Child);
+    impl Drop for Killed {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let scratch = Scratch::new();
+    let port = free_port();
+    let _server = Killed(
+        server_command(&scratch)
+            .arg("--port")
+            .arg(port.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("starting kvistcode-server"),
+    );
+    // A script that waits for the port, then pairs (no waiting for the startup text).
+    let started = Instant::now();
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the port never opened"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        scratch.data().join("admin.sock").exists(),
+        "the --pair socket opens before the port"
+    );
+    let out = pair_command(&scratch);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let link = text.lines().find(|l| l.contains("#pair=")).expect("a link");
+    assert_eq!(
+        pair(&format!("http://127.0.0.1:{port}"), link.trim()).0,
+        200
+    );
+}

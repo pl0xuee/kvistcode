@@ -18,6 +18,8 @@ export interface Session {
   level: DeviceLevel;
   /** SHA-256 fingerprint of the server's own HTTPS certificate (`kvistcode-server --lan --https`), else null. */
   tlsFingerprint: string | null;
+  /** The server's home folder (paths show it as `~`); null for share links. */
+  home: string | null;
 }
 
 /** An HTTP failure: `status` 0 = no response at all. */
@@ -215,6 +217,7 @@ export async function fetchSession(token: string): Promise<Session> {
     headless: !!v.headless,
     level: v.level === "full" ? "full" : "phone",
     tlsFingerprint: typeof v.tlsFingerprint === "string" ? v.tlsFingerprint : null,
+    home: typeof v.home === "string" ? v.home : null,
   };
 }
 

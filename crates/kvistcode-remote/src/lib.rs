@@ -2806,6 +2806,11 @@ async fn session(
         "headless": c.remote.headless.load(std::sync::atomic::Ordering::SeqCst),
         // Over HTTPS with the server's own certificate: its fingerprint, to compare.
         "tlsFingerprint": c.remote.tls_fingerprint(),
+        // The server's home folder (paths show it as `~`), not the browser's; never for share links.
+        "home": (scope == Scope::Owner)
+            .then(kvistcode_core::providers::home_dir)
+            .flatten()
+            .map(|h| folders::shown(&h)),
     })))
 }
 
