@@ -21,6 +21,8 @@ const loadSeq = new Map<string, number>();
 async function load(agentId: string) {
   const seq = (loadSeq.get(agentId) ?? 0) + 1;
   loadSeq.set(agentId, seq);
+  const firstLoad = !known.has(agentId);
+  if (firstLoad) movedWhileLoading.delete(agentId);
   try {
     const list = await api.listCheckpoints(agentId);
     if (loadSeq.get(agentId) !== seq) return; // a newer load superseded this one
@@ -29,6 +31,9 @@ async function load(agentId: string) {
     for (const c of list.checkpoints) if (c.kind === "turn" && c.itemId) byItem[c.itemId] = c;
     useCheckpoints.setState((s) => ({ byAgent: { ...s.byAgent, [agentId]: { available: list.available, byItem } } }));
     known.add(agentId);
+    // A turn that began (or began and ended) while the first load ran may have a checkpoint
+    // the answer predates, and the watcher below only follows known agents: load again.
+    if (firstLoad && movedWhileLoading.delete(agentId)) refreshCheckpoints(agentId, 200);
   } catch {
     // Stay unknown so the next ensureCheckpoints retries; the feature just stays hidden meanwhile.
   } finally {
@@ -37,6 +42,8 @@ async function load(agentId: string) {
 }
 
 const inflight = new Set<string>();
+/** Agents whose status changed while their first load was running. */
+const movedWhileLoading = new Set<string>();
 
 /** Start tracking an agent's checkpoints (idempotent; retries after a failed first load). */
 export function ensureCheckpoints(agentId: string) {
@@ -59,7 +66,10 @@ export function refreshCheckpoints(agentId: string, delayMs = 0) {
 }
 
 let last: Record<string, string> = {};
-useApp.subscribe((s) => {
+useApp.subscribe((s, prev) => {
+  for (const id of inflight) {
+    if (!known.has(id) && s.agents[id]?.status !== prev.agents[id]?.status) movedWhileLoading.add(id);
+  }
   const next: Record<string, string> = {};
   for (const id of known) {
     const a = s.agents[id];
@@ -83,6 +93,7 @@ onAgentRemoved((id) => {
   timers.delete(id);
   loadSeq.delete(id);
   inflight.delete(id);
+  movedWhileLoading.delete(id);
   known.delete(id);
   delete last[id];
   useCheckpoints.setState((s) => {
