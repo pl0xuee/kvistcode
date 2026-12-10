@@ -23,9 +23,10 @@ use crate::window;
 // Shared with kvistcode-server (its settings checks).
 #[cfg(test)]
 use kvistcode_core::QuietHours;
+use kvistcode_remote::alerts::quiet_hours_active;
 #[cfg(test)]
 use kvistcode_remote::alerts::{parse_hhmm, validate_hhmm, validate_quiet_hours};
-use kvistcode_remote::alerts::{quiet_hours_active, validate_ntfy_url};
+use kvistcode_remote::commands::platform::{self as shared_platform, send_ntfy};
 
 const ESCALATION_TICK: Duration = Duration::from_secs(30);
 
@@ -335,21 +336,7 @@ impl Attention {
     /// Settings → "Send test": pushes a test message to `url`, or to the saved ntfy URL.
     /// Blocking (HTTP). Ok(false) when no URL is configured (nothing to test).
     pub fn test_push(&self, url: Option<&str>) -> Result<bool, String> {
-        let saved = self.settings().ntfy_url;
-        let url = url
-            .map(str::trim)
-            .filter(|u| !u.is_empty())
-            .or(saved.as_deref().map(str::trim).filter(|u| !u.is_empty()));
-        let Some(url) = url else {
-            return Ok(false);
-        };
-        send_ntfy(
-            url,
-            AttentionReason::Done,
-            "Kvistcode",
-            "Phone pushes are working. You'll hear from your fleet here.",
-        )
-        .map(|()| true)
+        shared_platform::test_push(self.settings().ntfy_url.as_deref(), url)
     }
 
     /// Every 30 s: re-ping once per approval that has waited longer than
@@ -523,10 +510,6 @@ fn flashes_taskbar(
     !window_focused && n.enabled && reason_notifies(n, reason)
 }
 
-/// Longest message body pushed to the phone (agent text can be long; the push is a
-/// nudge, the details are in the app).
-const MAX_PUSH_BODY_CHARS: usize = 200;
-
 /// What a phone push says. The ntfy server is third-party, so by default ("minimal")
 /// only generic text goes out; "full" sends the agent's text with secrets scrubbed.
 fn push_text(detail: &str, reason: AttentionReason, title: &str, body: &str) -> (String, String) {
@@ -563,143 +546,6 @@ fn push_ntfy(url: String, reason: AttentionReason, title: String, body: String) 
     if let Err(e) = spawned {
         warn!("could not spawn ntfy thread: {e}");
     }
-}
-
-/// Sends one push (blocking). Errors never contain the topic: anyone who knows it can
-/// read the pushes, so it stays out of logs and error messages.
-fn send_ntfy(url: &str, reason: AttentionReason, title: &str, body: &str) -> Result<(), String> {
-    validate_ntfy_url(url).map_err(|e| format!("ntfy push refused: {e}"))?;
-    let shown = redact_url(url);
-    let priority = match reason {
-        AttentionReason::Permission => "high",
-        AttentionReason::Error => "default",
-        AttentionReason::Done => "default",
-    };
-    let tags = match reason {
-        AttentionReason::Permission => "warning",
-        AttentionReason::Error => "x",
-        AttentionReason::Done => "white_check_mark",
-    };
-    let agent = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .tls_config(kvistcode_core::toolchain::platform_tls())
-            .timeout_global(Some(Duration::from_secs(10)))
-            // A redirect could send the message (and the topic in the URL) anywhere,
-            // including plain http.
-            .max_redirects(0)
-            .build(),
-    );
-    let response = agent
-        .post(url)
-        .header(
-            "Title",
-            header_value(&truncate_chars(title, MAX_PUSH_BODY_CHARS)),
-        )
-        .header("Priority", priority)
-        .header("Tags", tags)
-        .send(truncate_chars(body, MAX_PUSH_BODY_CHARS).as_bytes())
-        .map_err(|e| {
-            format!(
-                "ntfy push to {shown} failed: {}",
-                redact_topic(&e.to_string(), url)
-            )
-        })?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!(
-            "ntfy push to {shown} failed: the server answered {status}"
-        ));
-    }
-    Ok(())
-}
-
-/// `https://ntfy.sh/…` for logs: the topic (a shared secret) is left out.
-fn redact_url(raw: &str) -> String {
-    match tauri::Url::parse(raw.trim()) {
-        Ok(url) => format!(
-            "{}://{}/…",
-            url.scheme(),
-            url.host_str().unwrap_or_default()
-        ),
-        Err(_) => "the ntfy server".into(),
-    }
-}
-
-/// `message` with the URL's path and query (topic, token) blanked out.
-fn redact_topic(message: &str, raw: &str) -> String {
-    let mut out = message.replace(raw.trim(), &redact_url(raw));
-    if let Ok(url) = tauri::Url::parse(raw.trim()) {
-        let topic = url.path().trim_matches('/');
-        if !topic.is_empty() {
-            out = out.replace(topic, "…");
-        }
-        if let Some(query) = url.query().filter(|q| !q.is_empty()) {
-            out = out.replace(query, "…");
-        }
-        // Tokens (`?auth=…`) also on their own, raw and decoded.
-        for (_, value) in url.query_pairs() {
-            if value.len() >= 4 {
-                out = out.replace(value.as_ref(), "…");
-            }
-        }
-        for (_, value) in url
-            .query()
-            .unwrap_or_default()
-            .split('&')
-            .filter_map(|kv| kv.split_once('='))
-        {
-            if value.len() >= 4 {
-                out = out.replace(value, "…");
-            }
-        }
-    }
-    out
-}
-
-/// At most `max` characters, ending in "…" when cut.
-fn truncate_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
-}
-
-/// HTTP header values must be ASCII; ntfy accepts RFC 2047 encoded words for the rest.
-fn header_value(s: &str) -> String {
-    let clean: String = s.chars().filter(|c| !c.is_control()).collect();
-    if clean.is_ascii() {
-        clean
-    } else {
-        format!("=?UTF-8?B?{}?=", base64(clean.as_bytes()))
-    }
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        out.push(T[(n >> 18) as usize & 63] as char);
-        out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            T[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            T[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 #[cfg(test)]
@@ -819,79 +665,5 @@ mod tests {
         assert!(validate_quiet_hours(&qh).is_err());
         qh.enabled = false;
         assert!(validate_quiet_hours(&qh).is_ok());
-    }
-
-    #[test]
-    fn ntfy_urls_are_validated() {
-        for ok in [
-            "https://ntfy.sh/my-topic",
-            "https://ntfy.example.com/alerts?auth=tk_abc",
-            "http://localhost:8080/topic",
-            "http://127.0.0.1/t",
-            "http://192.168.1.20:2586/t",
-            "http://10.0.0.5/t",
-            "http://172.20.0.1/t",
-            "http://100.101.102.103/t",
-            "http://[::1]:80/t",
-            "http://[fd12::1]/t",
-            "http://nas/t",
-            "http://pi.local/t",
-            "http://ntfy.home.arpa/t",
-            "  https://ntfy.sh/padded  ",
-        ] {
-            assert!(
-                validate_ntfy_url(ok).is_ok(),
-                "{ok}: {:?}",
-                validate_ntfy_url(ok)
-            );
-        }
-        for bad in [
-            "http://ntfy.sh/topic",
-            "http://8.8.8.8/topic",
-            "http://172.32.0.1/t",
-            "https://user:pass@ntfy.sh/topic",
-            "https://user@ntfy.sh/topic",
-            "https://ntfy.sh",
-            "https://ntfy.sh/",
-            "ftp://ntfy.sh/topic",
-            "file:///etc/passwd",
-            "ntfy.sh/topic",
-            "",
-        ] {
-            assert!(validate_ntfy_url(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn ntfy_logs_never_show_the_topic() {
-        let url = "https://ntfy.sh/secret-topic?auth=tok123";
-        assert_eq!(redact_url(url), "https://ntfy.sh/…");
-        let msg = redact_topic(
-            &format!("io error connecting to {url}: refused (secret-topic, tok123)"),
-            url,
-        );
-        assert!(
-            !msg.contains("secret-topic") && !msg.contains("tok123"),
-            "{msg}"
-        );
-        assert!(msg.contains("ntfy.sh"), "{msg}");
-    }
-
-    #[test]
-    fn push_bodies_are_truncated() {
-        assert_eq!(truncate_chars("short", 200), "short");
-        let long = "é".repeat(500);
-        let cut = truncate_chars(&long, MAX_PUSH_BODY_CHARS);
-        assert_eq!(cut.chars().count(), MAX_PUSH_BODY_CHARS);
-        assert!(cut.ends_with('…'));
-    }
-
-    #[test]
-    fn rfc2047_titles() {
-        assert_eq!(header_value("Fix auth bug"), "Fix auth bug");
-        assert_eq!(base64(b"Man"), "TWFu");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"M"), "TQ==");
-        assert_eq!(header_value("é"), "=?UTF-8?B?w6k=?=");
     }
 }

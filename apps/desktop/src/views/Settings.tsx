@@ -43,6 +43,8 @@ import { AgentsSection } from "@/components/settings/AgentsSection";
 import { AlertTargets } from "@/components/settings/AlertTargets";
 import { BudgetsSection } from "@/components/settings/BudgetsSection";
 import { CustomSoundLine } from "@/components/settings/CustomSound";
+import { BrowserNotifyRow } from "@/components/settings/BrowserNotifyRow";
+import { ServerAutoUpdateRow } from "@/components/settings/ServerAutoUpdateRow";
 import { ToolsHub } from "@/components/toolkit/ToolsHub";
 import { ProviderCard } from "@/components/settings/ProviderCard";
 import { RemoteSection } from "@/components/settings/RemoteSection";
@@ -534,45 +536,48 @@ function Appearance({ settings }: { settings: Settings }) {
           />
         ))}
       </div>
-      <SettingGroup className="mt-5">
-        <SettingRow
-          title="Interface scale"
-          description={`Make the whole interface bigger or smaller. Shortcuts: ${modKey} + and ${modKey} - to change it, ${modKey} 0 to reset.`}
-          stack
-        >
-          <div className="flex w-full flex-wrap items-center gap-3">
-            <Slider
-              aria-label="Interface scale"
-              className="min-w-[140px] flex-1"
-              value={shownScale}
-              min={MIN_SCALE}
-              max={MAX_SCALE}
-              step={SCALE_STEP}
-              onValueChange={setDragScale}
-              onValueCommit={(v) => {
-                setDragScale(null);
-                void save({ interfaceScale: v });
-              }}
-            />
-            <span className="w-12 text-right font-mono text-caption tabular-nums text-fg">{shownScale}%</span>
-            <Segmented
-              size="sm"
-              aria-label="Scale presets"
-              value={String(settings.interfaceScale)}
-              onChange={(v) => void save({ interfaceScale: Number(v) })}
-              options={SCALE_PRESETS.map((p) => ({ value: String(p), label: `${p}%` }))}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={settings.interfaceScale === DEFAULT_SCALE}
-              onClick={() => void save({ interfaceScale: DEFAULT_SCALE })}
-            >
-              Reset
-            </Button>
-          </div>
-        </SettingRow>
-      </SettingGroup>
+      {/* In a browser tab the browser's own zoom does this. */}
+      {!isServerHost() && (
+        <SettingGroup className="mt-5">
+          <SettingRow
+            title="Interface scale"
+            description={`Make the whole interface bigger or smaller. Shortcuts: ${modKey} + and ${modKey} - to change it, ${modKey} 0 to reset.`}
+            stack
+          >
+            <div className="flex w-full flex-wrap items-center gap-3">
+              <Slider
+                aria-label="Interface scale"
+                className="min-w-[140px] flex-1"
+                value={shownScale}
+                min={MIN_SCALE}
+                max={MAX_SCALE}
+                step={SCALE_STEP}
+                onValueChange={setDragScale}
+                onValueCommit={(v) => {
+                  setDragScale(null);
+                  void save({ interfaceScale: v });
+                }}
+              />
+              <span className="w-12 text-right font-mono text-caption tabular-nums text-fg">{shownScale}%</span>
+              <Segmented
+                size="sm"
+                aria-label="Scale presets"
+                value={String(settings.interfaceScale)}
+                onChange={(v) => void save({ interfaceScale: Number(v) })}
+                options={SCALE_PRESETS.map((p) => ({ value: String(p), label: `${p}%` }))}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={settings.interfaceScale === DEFAULT_SCALE}
+                onClick={() => void save({ interfaceScale: DEFAULT_SCALE })}
+              >
+                Reset
+              </Button>
+            </div>
+          </SettingRow>
+        </SettingGroup>
+      )}
       <p className="mt-4 text-caption text-steel">
         Animations follow your system's reduce-motion setting automatically.
       </p>
@@ -651,7 +656,14 @@ function Sounds({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <SectionHeader title="Sounds" description="Audio cues play even when Kvistcode is in the tray." />
+      <SectionHeader
+        title="Sounds"
+        description={
+          isServerHost()
+            ? "Audio cues play in this browser tab while it is open, even in the background."
+            : "Audio cues play even when Kvistcode is in the tray."
+        }
+      />
       <div className="space-y-6">
         <SettingGroup>
           <SettingRow
@@ -706,6 +718,7 @@ function Sounds({ settings }: { settings: Settings }) {
                     path={s[ev.custom]}
                     disabled={!s.enabled}
                     eventLabel={ev.title}
+                    reason={ev.reason}
                     onChange={(path) => {
                       const cur = useApp.getState().settings;
                       return cur
@@ -800,8 +813,10 @@ function Notifications({ settings }: { settings: Settings }) {
       <div className="space-y-6">
         <SettingGroup>
           <SettingRow
-            title="Desktop notifications"
-            description="Uses your OS notification center."
+            title={isServerHost() ? "Notifications" : "Desktop notifications"}
+            description={
+              isServerHost() ? "Shown by every browser tab with Kvistcode open." : "Uses your OS notification center."
+            }
             htmlFor="ntf-enabled"
           >
             <Switch
@@ -810,6 +825,7 @@ function Notifications({ settings }: { settings: Settings }) {
               onCheckedChange={(v) => void save({ notifications: { ...n, enabled: v } })}
             />
           </SettingRow>
+          {isServerHost() && <BrowserNotifyRow />}
           {SOUND_EVENTS.map((ev) => (
             <SettingRow key={ev.key} title={ev.title} htmlFor={`ntf-${ev.key}`} className="py-3 pl-8">
               <Switch
@@ -1500,19 +1516,23 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
             </Button>
           </DesktopOnly>
         </SettingRow>
-        <SettingRow
-          title="Automatically check for updates"
-          description="Checks on launch and every few hours."
-          htmlFor="auto-upd"
-        >
-          <DesktopOnly capability="updater">
-            <Switch
-              id="auto-upd"
-              checked={settings.autoCheckUpdates}
-              onCheckedChange={(v) => void save({ autoCheckUpdates: v })}
-            />
-          </DesktopOnly>
-        </SettingRow>
+        {isServerHost() ? (
+          <ServerAutoUpdateRow />
+        ) : (
+          <SettingRow
+            title="Automatically check for updates"
+            description="Checks on launch and every few hours."
+            htmlFor="auto-upd"
+          >
+            <DesktopOnly capability="updater">
+              <Switch
+                id="auto-upd"
+                checked={settings.autoCheckUpdates}
+                onCheckedChange={(v) => void save({ autoCheckUpdates: v })}
+              />
+            </DesktopOnly>
+          </SettingRow>
+        )}
       </SettingGroup>
     </>
   );

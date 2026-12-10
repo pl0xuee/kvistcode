@@ -3,11 +3,7 @@
 
 /** Commands that stay in the desktop app, with the reason shown on their greyed-out controls. */
 export const DESKTOP_ONLY_REASONS: Readonly<Record<string, string>> = {
-  check_for_update: "The server updates itself (kvistcode-server --update).",
-  detect_editors: "Opening files in an editor works in the desktop app only.",
-  install_update: "The server updates itself (kvistcode-server --update).",
-  open_in_editor: "Opening files in an editor works in the desktop app only.",
-  set_interface_zoom: "Use your browser's zoom instead.",
-  set_needs_you_count: "The tray badge belongs to the desktop app.",
-  set_window_title: "Window titles belong to the desktop app.",
+  detect_editors: "Opening files in an editor works in the desktop app only. Use the Files tab here.",
+  open_in_editor: "Opening files in an editor works in the desktop app only. Use the Files tab here.",
+  set_interface_zoom: "Use your browser's zoom instead (Ctrl or Cmd and + or -).",
 };

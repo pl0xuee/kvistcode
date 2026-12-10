@@ -37,6 +37,7 @@ fn err(e: anyhow::Error) -> String {
 // The commands the headless server serves too are plain functions in
 // `kvistcode_remote::commands::<area>`; these wrappers only adapt them to Tauri.
 use kvistcode_remote::commands as shared;
+use kvistcode_remote::commands::platform::export_file_stem;
 use kvistcode_remote::commands::settings::Editor;
 pub use kvistcode_remote::commands::AppState;
 
@@ -1595,43 +1596,6 @@ fn export_atomically(core: &Core, agent_id: &str, path: &Path) -> anyhow::Result
     written
 }
 
-/// A file name stem from an agent title that's valid on every OS.
-fn export_file_stem(title: &str) -> String {
-    const MAX_CHARS: usize = 80;
-    let cleaned: String = title
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect();
-    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    let stem: String = collapsed.chars().take(MAX_CHARS).collect();
-    let stem = stem.trim_matches(|c: char| c == '.' || c == ' ' || c == '-');
-    if stem.is_empty() {
-        "conversation".to_string()
-    } else if is_reserved_windows_name(stem) {
-        format!("_{stem}")
-    } else {
-        stem.to_string()
-    }
-}
-
-/// Windows device names (CON, PRN, AUX, NUL, COM1–9, LPT1–9, CONIN$, CONOUT$) are
-/// reserved in any case and with any extension ("con.txt", "Nul.tar.gz"): the part
-/// before the first dot, ignoring trailing spaces, decides.
-fn is_reserved_windows_name(name: &str) -> bool {
-    let base = name.split('.').next().unwrap_or("").trim_end();
-    let upper = base.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) || ((upper.starts_with("COM") || upper.starts_with("LPT"))
-        && upper.len() == 4
-        && matches!(upper.as_bytes()[3], b'1'..=b'9'))
-}
-
 #[tauri::command]
 pub async fn list_schedules(core: State<'_, Core>) -> CmdResult<Vec<Schedule>> {
     shared::automation::list_schedules(&core).map_err(err)
@@ -1825,25 +1789,6 @@ mod tests {
         for p in ["/home/me/project", "/x/app", "/x/src.d", "/x/foo.apple"] {
             assert!(!is_bundle(Path::new(p)), "{p}");
         }
-    }
-
-    #[test]
-    fn export_file_stems() {
-        assert_eq!(export_file_stem("Fix auth bug"), "Fix auth bug");
-        assert_eq!(export_file_stem("a/b\\c: d?*"), "a-b-c- d");
-        assert_eq!(export_file_stem("  ..hidden..  "), "hidden");
-        assert_eq!(export_file_stem("line\nbreak\ttab"), "line break tab");
-        assert_eq!(export_file_stem(""), "conversation");
-        assert_eq!(export_file_stem("///"), "conversation");
-        assert_eq!(export_file_stem("con"), "_con");
-        assert_eq!(export_file_stem("COM1"), "_COM1");
-        assert_eq!(export_file_stem("CON.txt"), "_CON.txt");
-        assert_eq!(export_file_stem("nul .tar.gz"), "_nul .tar.gz");
-        assert_eq!(export_file_stem("lpt9.notes"), "_lpt9.notes");
-        assert_eq!(export_file_stem("COM0"), "COM0");
-        assert_eq!(export_file_stem("Compute"), "Compute");
-        assert_eq!(export_file_stem("console.log"), "console.log");
-        assert_eq!(export_file_stem(&"x".repeat(200)).chars().count(), 80);
     }
 }
 

@@ -20,8 +20,25 @@ export interface ServerConfig {
 
 let config: ServerConfig | null = null;
 
+const readyListeners = new Set<() => void>();
+
 export function configureServer(next: ServerConfig | null) {
   config = next;
+  if (!next) return;
+  for (const cb of [...readyListeners]) {
+    try {
+      cb();
+    } catch (e) {
+      // A browser feature that can't start (no audio, no document) must not stop the app.
+      console.warn("kvistcode: a browser feature didn't start", e);
+    }
+  }
+}
+
+/** Runs `cb` each time this browser is set up for the server (after pairing and the command list loaded). */
+export function onServerReady(cb: () => void): () => void {
+  readyListeners.add(cb);
+  return () => readyListeners.delete(cb);
 }
 
 export function serverConfig(): ServerConfig | null {
@@ -70,10 +87,18 @@ export async function whileRepairing<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Set (in this tab) when the server refused this browser's pairing, so the pairing screen can say why. */
+export const UNPAIRED_KEY = "kvistcode.unpaired";
+
 /** The paired token stopped working: forget it and start over at the pairing screen. */
 function unpaired(token: string) {
   if (repairing > 0) return;
   clearPairing(token);
+  try {
+    sessionStorage.setItem(UNPAIRED_KEY, "1");
+  } catch {
+    // The pairing screen just won't say why.
+  }
   if (typeof location !== "undefined") location.reload();
 }
 
@@ -87,9 +112,18 @@ export async function serverInvoke<T>(command: string, args?: Record<string, unk
       throw typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
     }
   }
+  return callServer<T>(command, args);
+}
+
+/**
+ * Sends `command` to the server even when the browser answers it itself: for a browser command
+ * that needs the server's half (a download it renders, a push test it sends).
+ */
+export async function callServer<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const c = config;
   if (!c || !(command in c.commands)) throw NOT_AVAILABLE;
-  if (!canInvoke(command)) throw NEEDS_FULL;
+  const need = c.commands[command];
+  if (need === "full" && c.level !== "full") throw NEEDS_FULL;
   let res: Response;
   // A new agent or a prompt carries a key, so a retry after a dropped connection runs it once.
   const body = JSON.stringify(withKey(command, args ?? {}));
@@ -169,6 +203,70 @@ export class SseParser {
   }
 }
 
+/**
+ * The event stream's connection: `offline` while it can't reach the server (it keeps retrying),
+ * `restarting` while the server installs an update and restarts (the page reloads once it is back).
+ */
+export type Connection = "online" | "offline" | "restarting";
+
+let connection: Connection = "online";
+const connectionListeners = new Set<(c: Connection) => void>();
+
+export function connectionState(): Connection {
+  return connection;
+}
+
+export function onConnection(cb: (c: Connection) => void): () => void {
+  connectionListeners.add(cb);
+  return () => connectionListeners.delete(cb);
+}
+
+function setConnection(next: Connection) {
+  if (next === connection) return;
+  connection = next;
+  for (const cb of [...connectionListeners]) cb(next);
+}
+
+/** The server is restarting into an update: say so, and reload the page once it answers again. */
+export function serverRestarting() {
+  setConnection("restarting");
+  reconnectNow();
+}
+
+let wake: (() => void) | null = null;
+
+/** Skips the wait before the next reconnect attempt (the "Retry now" button, the network coming back). */
+export function reconnectNow() {
+  wake?.();
+}
+
+/** Resolves after `ms`, or sooner on `reconnectNow`; while the tab is hidden it waits until it is shown. */
+function pause(ms: number, onTimer: (t: ReturnType<typeof setTimeout>) => void): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      wake = null;
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+      if (typeof window !== "undefined") window.removeEventListener("online", finish);
+      resolve();
+    };
+    const onVisible = () => {
+      if (!document.hidden) finish();
+    };
+    wake = finish;
+    if (typeof window !== "undefined") window.addEventListener("online", finish);
+    onTimer(
+      setTimeout(() => {
+        // No reconnect attempts while nobody looks: it resumes when the tab is shown again.
+        if (typeof document !== "undefined" && document.hidden) document.addEventListener("visibilitychange", onVisible);
+        else finish();
+      }, ms),
+    );
+  });
+}
+
 /** No bytes for this long (the server sends a heartbeat every 20 s): the stream is dead, reconnect. */
 const STALL_MS = 45_000;
 const MAX_BACKOFF_MS = 15_000;
@@ -200,6 +298,17 @@ export function onWindowEvent(event: string, cb: (payload: unknown) => void): ()
   };
 }
 
+const eventListeners = new Set<(event: unknown) => void>();
+
+/**
+ * Every core event from the server's stream, for what the browser does itself on events (the
+ * desktop app's shell does it there: sounds and notifications on `attention`).
+ */
+export function onServerEvent(cb: (event: unknown) => void): () => void {
+  eventListeners.add(cb);
+  return () => eventListeners.delete(cb);
+}
+
 /** Handles one SSE message: an event for `deliver`, a window event, or a resync request. */
 export function handleMessage(data: string, deliver: (event: unknown) => void) {
   let v: unknown;
@@ -214,7 +323,10 @@ export function handleMessage(data: string, deliver: (event: unknown) => void) {
   else if (m.type === "channel") deliverChannel(v as { id?: unknown; message?: unknown });
   else if (m.type === "window_event") {
     if (typeof m.event === "string") for (const cb of [...(windowListeners.get(m.event) ?? [])]) cb(m.payload);
-  } else deliver(v);
+  } else {
+    deliver(v);
+    for (const cb of [...eventListeners]) cb(v);
+  }
 }
 
 /**
@@ -254,6 +366,13 @@ export function serverEvents(deliver: (event: unknown) => void): () => void {
         }
         if (!res.ok || !res.body) throw new Error(`events: ${res.status}`);
         failures = 0;
+        // Back after restarting into an update: load the new version of this page.
+        if (connection === "restarting" && typeof location !== "undefined") {
+          stopped = true;
+          location.reload();
+          return;
+        }
+        setConnection("online");
         // Back after a drop: whatever happened meanwhile was missed.
         if (connectedBefore) resync();
         connectedBefore = true;
@@ -276,16 +395,17 @@ export function serverEvents(deliver: (event: unknown) => void): () => void {
       }
       if (stopped) return;
       failures++;
-      const wait = Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures, 5));
-      await new Promise<void>((resolve) => {
-        retry = setTimeout(resolve, wait);
-      });
+      if (connection !== "restarting") setConnection("offline");
+      const wait =
+        connection === "restarting" ? 1000 : Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures, 5));
+      await pause(wait, (t) => (retry = t));
     }
   };
   void run();
   return () => {
     stopped = true;
     if (retry) clearTimeout(retry);
+    reconnectNow();
     current?.abort();
   };
 }

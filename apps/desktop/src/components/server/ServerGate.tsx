@@ -3,6 +3,7 @@ import { AppMark } from "@/components/AppMark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { openPhoneView } from "@/lib/host";
+import { ConnectionBanner } from "./ConnectionBanner";
 import { openServerSession, submitPasted, type GateState } from "@/lib/server/gate";
 
 /**
@@ -18,7 +19,14 @@ export function ServerGate({ children }: { children: ReactNode }) {
   };
   useEffect(start, []);
 
-  if (state.kind === "ready") return <>{children}</>;
+  if (state.kind === "ready") {
+    return (
+      <div className="flex h-full flex-col">
+        <ConnectionBanner />
+        <div className="min-h-0 flex-1">{children}</div>
+      </div>
+    );
+  }
   return (
     <main className="flex h-screen flex-col items-center justify-center bg-base p-8 text-fg">
       <div className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
