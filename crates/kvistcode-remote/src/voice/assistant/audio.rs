@@ -299,7 +299,7 @@ impl Drop for NullGuard {
 
 #[cfg(test)]
 impl NullAudio {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (mic_tx, mic_rx) = tokio::sync::mpsc::unbounded_channel();
         NullAudio {
             speaker: SpeakerBuffer::new(),
