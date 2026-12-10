@@ -52,6 +52,8 @@ export interface TerminalSession {
   command?: string;
   /** A GitHub sign-in (`gh auth login`), not an agent account's. */
   github?: boolean;
+  /** Served by kvistcode-server: a sign-in the page walks through (link and code), not a terminal. */
+  browser?: boolean;
 }
 
 export interface NewAgentPreset {

@@ -1,29 +1,34 @@
 # Chunk E: accounts, providers and local models. Area file: crates/kvistcode-remote/src/commands/accounts.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
-detect_providers	E	not-yet	phone
-install_provider	E	not-yet	full	installs and runs programs
-install_missing	E	not-yet	full	installs and runs programs
-install_providers	E	not-yet	full	installs and runs programs
-check_tool_updates	E	not-yet	phone
-update_tool	E	not-yet	full	installs and runs programs
-list_companions	E	not-yet	phone
-install_companion	E	not-yet	full	installs and runs programs
-acp_registry_list	E	not-yet	phone
-acp_registry_prepare	E	not-yet	full	downloads and sets up an agent program
-create_account	E	not-yet	full	secrets
-update_account	E	not-yet	full	account folders and environment
-update_account_key	E	not-yet	full	secrets
-delete_account	E	not-yet	full
-check_account	E	not-yet	phone
-switch_account	E	not-yet	phone
-login_account	E	not-yet	full	runs the provider's login in a terminal: needs chunk G's terminal stream
-detect_local_servers	E	not-yet	phone
-probe_local_server	E	not-yet	full	reaches an address typed in, with its token
-probe_local_account	E	not-yet	phone
-local_hardware	E	not-yet	phone
-local_health_account	E	not-yet	phone
-local_speed_test	E	not-yet	phone
-local_unload_model	E	not-yet	phone
-local_delete_model	E	not-yet	full	deletes files on the server
-get_local_prefs	E	not-yet	phone
-set_local_prefs	E	not-yet	phone
+detect_providers	E	served	phone
+install_provider	E	adapted	full	installs and runs programs; the output streams as terminal events (task_input/task_stop instead of terminal_write/terminal_kill)
+install_missing	E	adapted	full	installs and runs programs; the output streams as terminal events
+install_providers	E	adapted	full	installs and runs programs; the output streams as terminal events
+check_tool_updates	E	served	phone
+update_tool	E	adapted	full	installs and runs programs; the output streams as terminal events
+list_companions	E	served	phone
+install_companion	E	adapted	full	runs the package manager in a terminal on the server; output as terminal events, typed input through task_input
+acp_registry_list	E	served	phone
+acp_registry_prepare	E	served	full	downloads and sets up an agent program
+create_account	E	served	full	secrets
+update_account	E	served	full	account folders and environment
+update_account_key	E	served	full	secrets: the key goes to the server's secret store and never comes back
+delete_account	E	served	full
+check_account	E	served	phone
+switch_account	E	served	phone
+login_account	E	adapted	full	signs in from the browser: the provider's no-browser sign-in runs on the server, its link and code go to the page (signin_status/signin_code/signin_cancel)
+detect_local_servers	E	served	phone
+probe_local_server	E	served	full	reaches an address typed in, with its token
+probe_local_account	E	served	phone
+local_hardware	E	served	phone
+local_health_account	E	served	phone
+local_speed_test	E	served	phone
+local_unload_model	E	served	phone
+local_delete_model	E	served	full	deletes files on the server
+get_local_prefs	E	served	phone
+set_local_prefs	E	served	phone
+task_input	E	web-only	full	types into an install running on the server (a password prompt)
+task_stop	E	web-only	full	stops an install running on the server
+signin_status	E	web-only	full	the browser sign-in: link, code and progress (waits for a change)
+signin_code	E	web-only	full	the browser sign-in: the code the provider's page showed
+signin_cancel	E	web-only	full	the browser sign-in: stop it

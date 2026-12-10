@@ -16,6 +16,7 @@ import { useApp } from "@/store/app";
 import { LocalSetup } from "@/components/local/LocalSetup";
 import { ColorSwatches } from "./ColorSwatches";
 import { onRadioGroupKeyDown } from "../ui/radioKeys";
+import { KEY_STORE } from "@/lib/server/signin";
 
 type CloudProvider = Exclude<BuiltinProvider, "local">;
 
@@ -112,7 +113,7 @@ export function AddAccountDialog({
       } else if (auth === "oauth") {
         await startLogin(acc);
       } else {
-        toast.success(`Added “${acc.name}”`, { description: "API key stored in your OS keychain." });
+        toast.success(`Added “${acc.name}”`, { description: `API key stored in ${KEY_STORE}.` });
       }
     } catch (e) {
       toast.error("Couldn't add account", { description: errorMessage(e) });
@@ -248,7 +249,7 @@ export function AddAccountDialog({
                     )}
                     <p className="mt-2 flex items-center gap-1.5 text-meta text-steel">
                       <ShieldCheck className="h-3.5 w-3.5 text-ok" />
-                      Stored in your OS keychain, only injected into this account's agents.
+                      Stored in {KEY_STORE}, only injected into this account's agents.
                     </p>
                   </div>
                 ) : (

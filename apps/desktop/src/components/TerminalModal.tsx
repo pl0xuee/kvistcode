@@ -16,6 +16,8 @@ import { useApp } from "@/store/app";
 import { companionOutcome } from "@/lib/companions";
 import { useCompanions } from "@/store/companions";
 import { useUi, type TerminalSession } from "@/store/ui";
+import { terminalControls } from "@/lib/server/signin";
+import { BrowserSignInBody } from "@/components/accounts/BrowserSignIn";
 
 type RunState = { kind: "running" } | { kind: "exited"; code: number | null };
 
@@ -56,12 +58,17 @@ export function TerminalModal() {
         if (open || !session) return;
         // Esc / click-outside: stop the process if it's still running.
         const t = transcripts.get(session.terminalId);
-        if (!t || t.exit === undefined) void api.terminalKill(session.terminalId).catch(() => {});
+        if (!t || t.exit === undefined) void terminalControls(session.terminalId).kill().catch(() => {});
         transcripts.delete(session.terminalId);
         setTerminal(null);
       }}
     >
-      {shown && <TerminalDialogBody key={shown.terminalId} session={shown} onClose={() => setTerminal(null)} />}
+      {shown &&
+        (shown.browser ? (
+          <BrowserSignInBody key={shown.terminalId} session={shown} onClose={() => setTerminal(null)} />
+        ) : (
+          <TerminalDialogBody key={shown.terminalId} session={shown} onClose={() => setTerminal(null)} />
+        ))}
     </Dialog>
   );
 }
@@ -72,6 +79,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
   const [state, setState] = useState<RunState>({ kind: "running" });
   const stateRef = useRef<RunState>(state);
   stateRef.current = state;
+  const io = terminalControls(session.terminalId);
 
   useEffect(() => {
     if (!host) return;
@@ -93,7 +101,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
     const doFit = () => {
       try {
         fit.fit();
-        void api.terminalResize(session.terminalId, term.cols, term.rows).catch(() => {});
+        void io.resize(term.cols, term.rows).catch(() => {});
       } catch {
         /* host not measurable yet */
       }
@@ -137,7 +145,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
     const dataSub = term.onData((d) => {
       if (stateRef.current.kind !== "running") return;
       // One toast per terminal (same id), so typing into a stuck process doesn't spam.
-      void api.terminalWrite(session.terminalId, d).catch((e: unknown) =>
+      void io.write(d).catch((e: unknown) =>
         toast.error("Couldn't send input to the terminal", {
           id: `term-write-${session.terminalId}`,
           description: errorMessage(e),
@@ -204,7 +212,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
 
   const close = () => {
     const wasRunning = stateRef.current.kind === "running";
-    if (wasRunning) void api.terminalKill(session.terminalId).catch(() => {});
+    if (wasRunning) void io.kill().catch(() => {});
     transcripts.delete(session.terminalId);
     // The exit handler is detached with the dialog, so a stopped install looks again here
     // (once now, once after the process has had time to go).

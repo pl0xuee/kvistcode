@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use crate::AppHandle;
 use kvistcode_core::{
-    accounts, toolchain, Account, Agent, AlertKind, Attachment, AttentionReason, Core,
-    CreateAccountRequest, CreateAgentRequest, CustomAgent, KvistcodeEvent, McpServer,
-    NavigateTarget, ProjectRefresh, Provider, ProviderInfo, Schedule, SearchResults, Settings,
-    TimelineItem, UpdateInfo,
+    toolchain, Account, Agent, AlertKind, Attachment, AttentionReason, Core, CreateAccountRequest,
+    CreateAgentRequest, CustomAgent, KvistcodeEvent, McpServer, NavigateTarget, ProjectRefresh,
+    Provider, ProviderInfo, Schedule, SearchResults, Settings, TimelineItem, UpdateInfo,
 };
 use serde::Serialize;
 use tauri::{Emitter, Manager, State};
@@ -631,7 +630,7 @@ pub async fn update_account_key(
     account_id: String,
     api_key: String,
 ) -> CmdResult<Account> {
-    core.update_account_key(&account_id, &api_key)
+    shared::accounts::update_account_key(&core, &account_id, &api_key)
         .await
         .map_err(err)
 }
@@ -855,7 +854,9 @@ pub async fn create_account(
     core: State<'_, Core>,
     req: CreateAccountRequest,
 ) -> CmdResult<Account> {
-    core.create_account(req).await.map_err(err)
+    shared::accounts::create_account(&core, req)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -865,7 +866,7 @@ pub async fn update_account(
     name: String,
     color: String,
 ) -> CmdResult<Account> {
-    core.update_account(&account_id, &name, &color).map_err(err)
+    shared::accounts::update_account(&core, &account_id, &name, &color).map_err(err)
 }
 
 #[tauri::command]
@@ -879,7 +880,7 @@ pub async fn delete_account(
         .ok()
         .and_then(|s| s.voice_assistant.account_id)
         .is_some_and(|id| id == account_id);
-    core.delete_account(&account_id).map_err(err)?;
+    shared::accounts::delete_account(&core, &account_id).map_err(err)?;
     // A live voice session must not keep using the removed account's key.
     va.stop_unless_allowed(true, voice_account);
     Ok(())
@@ -887,7 +888,9 @@ pub async fn delete_account(
 
 #[tauri::command]
 pub async fn check_account(core: State<'_, Core>, account_id: String) -> CmdResult<Account> {
-    core.check_account(&account_id).await.map_err(err)
+    shared::accounts::check_account(&core, &account_id)
+        .await
+        .map_err(err)
 }
 
 /// Runs the provider's own login flow in a PTY under the account's profile. While one
@@ -899,21 +902,13 @@ pub async fn login_account(
     terminals: State<'_, Terminals>,
     account_id: String,
 ) -> CmdResult<LoginTerminal> {
-    let account = core.account(&account_id).map_err(err)?;
-    if let Some(dir) = account.config_dir.as_deref().filter(|_| !account.is_system) {
-        std::fs::create_dir_all(dir).map_err(|e| format!("creating {dir}: {e}"))?;
-    }
-    let (program, args) =
-        accounts::login_command(account.provider, core.data_dir()).ok_or_else(|| {
-            "Custom agents handle sign-in themselves; see the agent's own documentation."
-                .to_string()
-        })?;
-    let exe = kvistcode_core::providers::resolve_program(&program).ok_or_else(|| {
-        format!(
-            "{} isn't installed. Install it from Settings → Providers, then try again.",
-            account.provider.display_name()
-        )
-    })?;
+    let shared::accounts::LoginPlan {
+        account,
+        exe,
+        args,
+        env,
+        env_remove,
+    } = shared::accounts::login_plan(&core, &account_id).map_err(err)?;
     // What the dialog shows when the sign-in prints nothing, and what the log records.
     let shown = login_command_line(&account, &exe, &args);
     info!(account = %account.id, command = %shown, "starting sign-in");
@@ -921,8 +916,8 @@ pub async fn login_account(
         program: exe.into_os_string(),
         args: args.into_iter().map(Into::into).collect(),
         // The user's own exported provider keys must not leak into this account's login.
-        env_remove: accounts::env_to_remove(&account),
-        env: accounts::account_env(&account),
+        env_remove,
+        env,
         cwd: None,
     };
     let core2 = core.inner().clone();
@@ -950,21 +945,7 @@ pub async fn login_account(
 /// then the program and arguments, quoted where they contain spaces. Never shows API keys
 /// or other credentials: only the folder variables.
 fn login_command_line(account: &Account, exe: &std::path::Path, args: &[String]) -> String {
-    fn quote(s: &str) -> String {
-        if s.is_empty() || s.contains(|c: char| c.is_whitespace() || "\"'$`\\".contains(c)) {
-            format!("'{}'", s.replace('\'', "'\\''"))
-        } else {
-            s.to_string()
-        }
-    }
-    let mut parts: Vec<String> = accounts::account_env(account)
-        .into_iter()
-        .filter(|(k, _)| k.ends_with("_DIR") || k.ends_with("_HOME"))
-        .map(|(k, v)| format!("{k}={}", quote(&v)))
-        .collect();
-    parts.push(quote(&exe.to_string_lossy()));
-    parts.extend(args.iter().map(|a| quote(a)));
-    parts.join(" ")
+    shared::accounts::login_command_line(account, exe, args)
 }
 
 /// The sign-in terminal; `reused` when a sign-in for this account was already
@@ -991,11 +972,7 @@ pub async fn detect_providers(
     core: State<'_, Core>,
     shell: State<'_, Shell>,
 ) -> CmdResult<Vec<ProviderInfo>> {
-    let providers = shell.refresh_providers().await;
-    core.emit(KvistcodeEvent::ProvidersChanged {
-        providers: providers.clone(),
-    });
-    Ok(providers)
+    Ok(shared::accounts::detect_providers(&core, &shell.providers).await)
 }
 
 /// One-click install: provisions Node.js if needed (verified download into the
@@ -1012,16 +989,10 @@ pub async fn install_provider(
     let data_dir = shell.data_dir.clone();
     // Cursor has no npm package: its own install script runs in the terminal, where
     // the person sees the command first and can answer anything it asks.
-    if provider == Provider::Cursor
-        && cfg!(unix)
-        && kvistcode_core::providers::find_cli(provider).is_none()
-    {
+    if let Some(script) = shared::accounts::terminal_install_script(provider, &data_dir) {
         let spec = SpawnSpec {
             program: "bash".into(),
-            args: vec![
-                "-c".into(),
-                kvistcode_core::providers::install_command(provider, &data_dir).into(),
-            ],
+            args: vec!["-c".into(), script.into()],
             env_remove: Vec::new(),
             env: Vec::new(),
             cwd: None,
@@ -1088,13 +1059,9 @@ pub async fn check_tool_updates(
     core: State<'_, Core>,
     shell: State<'_, Shell>,
 ) -> CmdResult<Vec<ProviderInfo>> {
-    let log: toolchain::Log = std::sync::Arc::new(|_| {});
-    toolchain::check_updates(&log).await.map_err(err)?;
-    let providers = shell.refresh_providers().await;
-    core.emit(KvistcodeEvent::ProvidersChanged {
-        providers: providers.clone(),
-    });
-    Ok(providers)
+    shared::accounts::check_tool_updates(&core, &shell.providers)
+        .await
+        .map_err(err)
 }
 
 /// Installs the newest release of a provider's agent tool (or, with `rollback`, the
@@ -1109,11 +1076,7 @@ pub async fn update_tool(
     provider: Provider,
     rollback: Option<bool>,
 ) -> CmdResult<String> {
-    let target = if rollback.unwrap_or(false) {
-        toolchain::UpdateTarget::Baseline
-    } else {
-        toolchain::UpdateTarget::Latest
-    };
+    let target = shared::accounts::update_target(rollback);
     info!(provider = provider.as_str(), ?target, "updating tool");
     let data_dir = shell.data_dir.clone();
     Ok(terminals.spawn_task(
@@ -1138,7 +1101,7 @@ fn after_install(app: AppHandle, code: Option<i32>) {
 /// each could be installed. Checked in the background; works without a network.
 #[tauri::command]
 pub async fn list_companions() -> CmdResult<Vec<kvistcode_core::companions::CompanionInfo>> {
-    Ok(kvistcode_core::companions::list().await)
+    Ok(shared::accounts::list_companions().await)
 }
 
 /// Installs one tool from the fixed list with the computer's own package manager, in a
@@ -1153,8 +1116,7 @@ pub async fn install_companion(
     id: String,
     command: String,
 ) -> CmdResult<String> {
-    let plan = kvistcode_core::companions::confirmed_plan_for(&id, &command).await?;
-    let (exe, args) = kvistcode_core::companions::run_command(&plan)?;
+    let (exe, args, plan) = shared::accounts::companion_install(&id, &command).await?;
     info!(companion = %id, command = %plan.display_command, "installing companion software");
     let spec = SpawnSpec {
         program: exe.into_os_string(),
@@ -1512,7 +1474,7 @@ pub async fn switch_account(
     agent_id: String,
     account_id: String,
 ) -> CmdResult<Agent> {
-    core.switch_account(&agent_id, &account_id)
+    shared::accounts::switch_account(&core, &agent_id, &account_id)
         .await
         .map_err(err)
 }
@@ -1631,7 +1593,7 @@ pub async fn test_custom_agent(core: State<'_, Core>, agent: CustomAgent) -> Cmd
 /// The agents listed in the official ACP Registry (fetched now, never cached).
 #[tauri::command]
 pub async fn acp_registry_list() -> CmdResult<Vec<kvistcode_core::registry::RegistryAgent>> {
-    kvistcode_core::registry::list().await.map_err(err)
+    shared::accounts::acp_registry_list().await.map_err(err)
 }
 
 /// Sets up one registry agent (Node.js, or a checksum-verified download) and returns the
@@ -1642,7 +1604,7 @@ pub async fn acp_registry_prepare(
     id: String,
     version: String,
 ) -> CmdResult<CustomAgent> {
-    kvistcode_core::registry::prepare(core.data_dir(), &id, &version)
+    shared::accounts::acp_registry_prepare(&core, &id, &version)
         .await
         .map_err(err)
 }

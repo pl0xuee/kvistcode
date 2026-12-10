@@ -395,9 +395,14 @@ const tauriApi = {
     invoke<Account>("update_account", { accountId, name, color }),
   deleteAccount: (accountId: string) => invoke<void>("delete_account", { accountId }),
   checkAccount: (accountId: string) => invoke<Account>("check_account", { accountId }),
-  /** Starts the provider's own login flow in a PTY; returns a terminal id. */
+  /**
+   * Starts the provider's own login flow in a PTY; returns a terminal id. Served by
+   * kvistcode-server, a sign-in for the page to walk through instead (`browser`; ./server/signin.ts).
+   */
   loginAccount: (accountId: string) =>
-    invoke<{ terminalId: string; reused: boolean; command: string }>("login_account", { accountId }),
+    invoke<{ terminalId: string; reused: boolean; command: string; browser?: boolean }>("login_account", {
+      accountId,
+    }),
 
   // local model servers
   /** Probes the default Ollama and LM Studio addresses. */
