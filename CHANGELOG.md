@@ -24,6 +24,7 @@ docs/RELEASING.md).
 - Accounts say why they're signed out, show "Not set up" for tools that were never installed, and have a "Check again" button. The server also re-checks signed-out accounts every 10 minutes and after an agent finishes a turn, so a sign-in done over SSH shows up by itself.
 - Phone and web app: delete agents (with a second confirmation when that would lose unsaved work), archive or delete from a row's menu without opening the agent, and archive or delete all of a project's agents from its heading.
 - Phone and web app: New agent has a folder browser for the server's folders, your recent folders, and offers to create a folder that doesn't exist yet. The agent's header has a visible Review button, and the message box puts the agent's mode first, like the desktop app.
+- Text in HTML code previews no longer disappears on a dark system theme.
 - Docs: running the server as its own unprivileged user, including how to use `systemctl --user` and read its logs from an admin account.
 
 ## v1.0.6 — 2026-12-07
