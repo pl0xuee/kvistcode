@@ -17,6 +17,7 @@ import {
   type Session,
 } from "./auth";
 import { configureServer } from "./transport";
+import { setServerCertificate } from "./certificate";
 // Commands the browser answers itself (./browser/*.ts), registered before the app starts.
 import "./browser";
 
@@ -53,6 +54,7 @@ export async function connect(token: string | null, fromLink = false): Promise<G
   }
   if (session.scope !== "owner") return { kind: "viewer" };
   if (fromLink) adoptValidatedToken(token, "owner");
+  setServerCertificate(session.tlsFingerprint);
   let level: DeviceLevel = session.level;
   try {
     const list = (await getJson("/api/invoke", token)) as {

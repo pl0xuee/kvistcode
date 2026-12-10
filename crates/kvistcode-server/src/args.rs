@@ -19,6 +19,10 @@ OPTIONS
     --port <number>     Port to listen on (default: the saved one, 47821 at first).
     --lan               Listen on this machine's private network address, so other
                         devices on the same network can connect (plain HTTP).
+    --https             With --lan: serve HTTPS with the server's own certificate (made
+                        on first use, kept in the data folder). Browsers warn once;
+                        check the fingerprint the server prints, then continue. Needed
+                        for voice and other features browsers keep to HTTPS.
     --tailscale         Listen on this machine only and publish it to your tailnet
                         with Tailscale Serve (HTTPS). Recommended away from home.
     --no-tool-updates   Don't install or update agent tools, don't check provider
@@ -52,6 +56,7 @@ pub struct Args {
     pub data_dir: Option<PathBuf>,
     pub port: Option<u16>,
     pub lan: bool,
+    pub https: bool,
     pub tailscale: bool,
     pub pair: bool,
     pub full: bool,
@@ -92,6 +97,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 );
             }
             "--lan" => out.lan = true,
+            "--https" => out.https = true,
             "--tailscale" => out.tailscale = true,
             "--pair" => out.pair = true,
             "--full" => out.full = true,
@@ -136,6 +142,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     if out.lan && out.tailscale {
         return Err("--lan and --tailscale can't be combined; pick one".into());
     }
+    if out.https && out.tailscale {
+        return Err("--tailscale is already HTTPS; --https goes with --lan".into());
+    }
+    if out.https && !out.lan {
+        return Err("--https goes with --lan".into());
+    }
     Ok(out)
 }
 
@@ -171,6 +183,18 @@ mod tests {
         assert!(p(&["--pair", "--unpair-all"]).is_err());
         assert!(p(&["--update", "--pair"]).is_err());
         assert!(p(&["--full"]).is_err(), "--full needs --pair");
+    }
+
+    #[test]
+    fn https_goes_with_lan_only() {
+        let a = p(&["--lan", "--https"]).unwrap();
+        assert!(a.lan && a.https);
+        assert!(p(&["--https", "--lan", "--port", "5000"]).unwrap().https);
+        assert!(!p(&["--lan"]).unwrap().https);
+        let alone = p(&["--https"]).unwrap_err();
+        assert!(alone.contains("--lan"), "{alone}");
+        let tailscale = p(&["--tailscale", "--https"]).unwrap_err();
+        assert!(tailscale.contains("already HTTPS"), "{tailscale}");
     }
 
     #[test]

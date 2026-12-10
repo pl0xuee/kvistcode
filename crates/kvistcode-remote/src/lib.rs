@@ -22,7 +22,8 @@
 //!   never locked out. Connections are capped per peer address, with slots kept for
 //!   peers that authenticated.
 //! - Traffic is plain HTTP; the UI explains that it is not encrypted on the local
-//!   network and recommends a VPN such as Tailscale away from home.
+//!   network and recommends a VPN such as Tailscale away from home. The headless server
+//!   can serve LAN access over HTTPS with its own self-signed certificate instead (`tls`).
 
 pub mod coalesce;
 pub mod commands;
@@ -39,6 +40,7 @@ pub mod ops;
 mod phone;
 pub mod pr_status;
 mod tailscale;
+pub mod tls;
 pub mod triggers;
 mod view;
 
@@ -449,11 +451,20 @@ struct TailscaleServe {
 
 struct Running {
     addr: SocketAddr,
+    /// Served over HTTPS (LAN access with `https` and a certificate source).
+    tls: Option<TlsInfo>,
     /// Identifies this server run; streams from an older run end when it changes.
     epoch: u64,
     settings: RemoteSettings,
     shutdown: Option<oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// What a running HTTPS server's certificate covers.
+struct TlsInfo {
+    fingerprint: String,
+    dns_names: Vec<String>,
+    renew_at: i64,
 }
 
 #[derive(Serialize, Clone)]
@@ -503,6 +514,9 @@ pub struct RemoteStatus {
     pub firewall: Option<FirewallHint>,
     /// Tailscale Serve's state, while remote access over Tailscale is on.
     pub tailscale: Option<TailscaleStatus>,
+    /// SHA-256 fingerprint of the certificate while the server runs over HTTPS with its own
+    /// (self-signed) one, to compare with what the browser shows.
+    pub tls_fingerprint: Option<String>,
 }
 
 pub struct Remote {
@@ -558,6 +572,8 @@ pub struct Remote {
     idempotency: Mutex<HashMap<String, (Instant, Option<IdemResult>)>>,
     /// The sidebar layout phones were last told about (None until the first settings pass).
     layout_seen: Mutex<Option<ProjectLayout>>,
+    /// Certificates for LAN access over HTTPS (the headless server's); `None`: plain HTTP.
+    certificates: Mutex<Option<Arc<dyn tls::CertificateSource>>>,
 }
 
 /// A finished request's status and JSON body.
@@ -746,6 +762,15 @@ fn choose_lan(list: &[LanAddress], preferred: Option<&str>) -> Option<IpAddr> {
 }
 
 fn lan_ip(settings: &RemoteSettings) -> Option<IpAddr> {
+    // Tests run LAN mode on loopback (`KVISTCODE_TEST_LAN_ADDRESS=127.0.0.1`); the variable
+    // can't name any other address.
+    if let Some(ip) = std::env::var("KVISTCODE_TEST_LAN_ADDRESS")
+        .ok()
+        .and_then(|v| v.parse::<IpAddr>().ok())
+        .filter(IpAddr::is_loopback)
+    {
+        return Some(ip);
+    }
     choose_lan(&lan_addresses(), settings.lan_address.as_deref())
 }
 
@@ -909,6 +934,7 @@ impl Remote {
             streams: Arc::new(Mutex::new(HashMap::new())),
             idempotency: Mutex::new(HashMap::new()),
             layout_seen: Mutex::new(None),
+            certificates: Mutex::new(None),
         });
         if let Some(problem) = remote.tokens_problem.lock().as_deref() {
             warn!("{problem}");
@@ -1259,7 +1285,8 @@ impl Remote {
                 return Some(url);
             }
         }
-        Some(format!("http://{}", r.addr))
+        let scheme = if r.tls.is_some() { "https" } else { "http" };
+        Some(format!("{scheme}://{}", r.addr))
     }
 
     fn tailscale_url(&self) -> Option<String> {
@@ -1278,6 +1305,18 @@ impl Remote {
     /// Offers the headless server's self-update to the web app (`/api/server-update`).
     pub fn set_updater(&self, updater: Arc<dyn ServerUpdate>) {
         *self.updater.lock() = Some(updater);
+    }
+
+    /// Where LAN access over HTTPS (`RemoteSettings::https`) gets its certificate. Without a
+    /// source (the desktop app) the server stays plain HTTP. Takes effect at the next start.
+    pub fn set_certificates(&self, source: Option<Arc<dyn tls::CertificateSource>>) {
+        *self.certificates.lock() = source;
+    }
+
+    /// The SHA-256 fingerprint of the certificate in use, while serving HTTPS.
+    pub fn tls_fingerprint(&self) -> Option<String> {
+        let running = self.running.lock();
+        Some(running.as_ref()?.tls.as_ref()?.fingerprint.clone())
     }
 
     /// The address clients use, once the server runs (the Tailscale URL when that is on).
@@ -1397,6 +1436,7 @@ impl Remote {
             lan_addresses,
             firewall,
             tailscale,
+            tls_fingerprint: self.tls_fingerprint(),
         }
     }
 
@@ -1485,6 +1525,7 @@ impl Remote {
                 && r.settings.port == settings.port
                 && r.settings.lan_address == settings.lan_address
                 && r.settings.tailscale == settings.tailscale
+                && r.settings.https == settings.https
         });
         if settings.enabled && unchanged {
             return;
@@ -1606,7 +1647,14 @@ impl Remote {
                 .map(|(s, _)| s)
                 .or(wanted.as_ref())
                 .and_then(lan_ip);
-            lan_refresh_target(running, wanted, current)
+            // A certificate about to expire is replaced by restarting with a fresh one.
+            let renew = this
+                .running
+                .lock()
+                .as_ref()
+                .filter(|r| r.tls.as_ref().is_some_and(|t| t.renew_at <= now_ms()))
+                .map(|r| r.settings.clone());
+            lan_refresh_target(running, wanted, current).or(renew)
         };
         if check(self).is_none() {
             return;
@@ -1619,7 +1667,7 @@ impl Remote {
         let Some(settings) = check(self) else {
             return;
         };
-        info!("LAN address changed or returned; (re)starting the remote server");
+        info!("LAN address or certificate changed; (re)starting the remote server");
         let was_running = self.stop_and_wait().await;
         self.start_reporting(&settings, was_running).await;
     }
@@ -1649,6 +1697,16 @@ impl Remote {
         } else {
             IpAddr::V4(Ipv4Addr::LOCALHOST)
         };
+        // HTTPS: LAN access only (Tailscale Serve already is HTTPS; loopback needs none), and
+        // only where the host makes certificates.
+        let source = self.certificates.lock().clone();
+        let tls = match source.filter(|_| settings.https && settings.lan && !settings.tailscale) {
+            Some(source) => {
+                let made = source.certificate(ip).and_then(tls::prepare);
+                Some(made.map_err(|e| format!("Couldn't set up HTTPS: {e}"))?)
+            }
+            None => None,
+        };
         let addr = SocketAddr::new(ip, settings.port);
         // The previous listener may take a moment to release the port.
         let mut attempt = 0;
@@ -1674,11 +1732,21 @@ impl Remote {
         };
         let (tx, rx) = oneshot::channel::<()>();
         let router = self.router(epoch);
+        let info = tls.as_ref().map(|t| TlsInfo {
+            fingerprint: t.fingerprint.clone(),
+            dns_names: t.dns_names.clone(),
+            renew_at: t.renew_at,
+        });
+        let https = tls.map(|t| (Arc::new(t.acceptor), format!("https://{addr}")));
+        if let Some(info) = &info {
+            info!(fingerprint = %info.fingerprint, "serving HTTPS with this server's own certificate");
+        }
         let task = self
             .handle
-            .spawn(serve(listener, router, rx, self.limiter.clone()));
+            .spawn(serve(listener, router, rx, self.limiter.clone(), https));
         *self.running.lock() = Some(Running {
             addr,
+            tls: info,
             epoch,
             settings: settings.clone(),
             shutdown: Some(tx),
@@ -1939,7 +2007,17 @@ impl Remote {
                 ))
             }
         };
-        let addr = self.running.lock().as_ref().map(|r| r.addr.ip());
+        let (addr, names, https) = match self.running.lock().as_ref() {
+            Some(r) => (
+                Some(r.addr.ip()),
+                r.tls
+                    .as_ref()
+                    .map(|t| t.dns_names.clone())
+                    .unwrap_or_default(),
+                r.tls.is_some(),
+            ),
+            None => (None, Vec::new(), false),
+        };
         let host = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
@@ -1957,8 +2035,13 @@ impl Remote {
         let via_tailscale = tailnet
             .as_deref()
             .is_some_and(|t| t.eq_ignore_ascii_case(host));
+        // Over HTTPS, the names the certificate covers work too (`https://myserver.local:port`).
+        let named = names
+            .iter()
+            .any(|n| format!("{n}:{port}").eq_ignore_ascii_case(host));
         let ok = allowed.iter().any(|a| a.eq_ignore_ascii_case(host))
             || lan.as_deref().is_some_and(|l| l == host)
+            || named
             || via_tailscale;
         if !ok {
             return Err(ApiError(
@@ -1968,7 +2051,11 @@ impl Remote {
         }
         // Browsers add `Origin` to cross-origin and POST requests: it must be us.
         if let Some(origin) = headers.get(header::ORIGIN) {
-            let scheme = if via_tailscale { "https" } else { "http" };
+            let scheme = if via_tailscale || https {
+                "https"
+            } else {
+                "http"
+            };
             let own = format!("{scheme}://{host}");
             if !origin.to_str().is_ok_and(|o| o.eq_ignore_ascii_case(&own)) {
                 return Err(ApiError(
@@ -2082,12 +2169,15 @@ fn write_private_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<
 /// Accept loop for the remote server: connections are admitted by `limiter` (total,
 /// per-address and reserved-for-authenticated caps; others are closed at once),
 /// request headers within `HEADER_READ_TIMEOUT`. On shutdown, stops accepting and lets open
-/// connections finish (live streams end via the generation bump).
+/// connections finish (live streams end via the generation bump). With `https` (its
+/// acceptor and the server's `https://` address) connections are TLS, and plain HTTP gets a
+/// redirect there.
 async fn serve(
     listener: tokio::net::TcpListener,
     router: Router,
     mut shutdown: oneshot::Receiver<()>,
     limiter: Arc<ConnLimiter>,
+    https: Option<(Arc<tokio_rustls::TlsAcceptor>, String)>,
 ) {
     use tower::ServiceExt;
 
@@ -2112,8 +2202,9 @@ async fn serve(
             continue;
         };
         let router = router.clone();
-        let mut closing = closing_rx.clone();
+        let closing = closing_rx.clone();
         let permit = Arc::new(permit);
+        let https = https.clone();
         connections.spawn(async move {
             let _permit = permit.clone();
             let service = hyper::service::service_fn(
@@ -2123,20 +2214,21 @@ async fn serve(
                     router.clone().oneshot(req)
                 },
             );
-            let conn = hyper::server::conn::http1::Builder::new()
-                .timer(hyper_util::rt::TokioTimer::new())
-                .header_read_timeout(HEADER_READ_TIMEOUT)
-                .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
-            tokio::pin!(conn);
-            tokio::select! {
-                _ = conn.as_mut() => {}
-                () = async {
-                    // The returned guard must not live across the await below.
-                    let _ = closing.wait_for(|c| *c).await;
-                } => {
-                    conn.as_mut().graceful_shutdown();
-                    let _ = conn.await;
+            let Some((acceptor, base)) = https else {
+                return drive(stream, service, closing).await;
+            };
+            match tls::accept(stream, &acceptor, HEADER_READ_TIMEOUT).await {
+                tls::Accepted::Tls(stream) => drive(*stream, service, closing).await,
+                tls::Accepted::Plain(stream) => {
+                    let redirect = hyper::service::service_fn(
+                        move |req: axum::extract::Request<hyper::body::Incoming>| {
+                            let res = tls::to_https(&base, req.method(), req.uri());
+                            std::future::ready(Ok::<_, Infallible>(res))
+                        },
+                    );
+                    drive(stream, redirect, closing).await
                 }
+                tls::Accepted::Closed => {}
             }
         });
         while connections.try_join_next().is_some() {}
@@ -2144,6 +2236,35 @@ async fn serve(
     drop(listener);
     let _ = closing_tx.send(true);
     while connections.join_next().await.is_some() {}
+}
+
+/// Serves HTTP/1.1 on one connection until it ends, or gracefully once `closing` is set.
+async fn drive<I, S>(io: I, service: S, mut closing: watch::Receiver<bool>)
+where
+    I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    S: hyper::service::Service<
+            axum::extract::Request<hyper::body::Incoming>,
+            Response = Response,
+            Error = Infallible,
+        > + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    let conn = hyper::server::conn::http1::Builder::new()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(HEADER_READ_TIMEOUT)
+        .serve_connection(hyper_util::rt::TokioIo::new(io), service);
+    tokio::pin!(conn);
+    tokio::select! {
+        _ = conn.as_mut() => {}
+        () = async {
+            // The returned guard must not live across the await below.
+            let _ = closing.wait_for(|c| *c).await;
+        } => {
+            conn.as_mut().graceful_shutdown();
+            let _ = conn.await;
+        }
+    }
 }
 
 // ---- HTTP plumbing ------------------------------------------------------------------
@@ -2590,6 +2711,8 @@ async fn session(
         "level": c.remote.device_level(&token),
         "version": c.remote.version,
         "headless": c.remote.headless.load(std::sync::atomic::Ordering::SeqCst),
+        // Over HTTPS with the server's own certificate: its fingerprint, to compare.
+        "tlsFingerprint": c.remote.tls_fingerprint(),
     })))
 }
 

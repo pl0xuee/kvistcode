@@ -7,6 +7,7 @@
 # Options (after `sh -s --` when piping):
 #   --tailscale     reach it from your devices over Tailscale (default when Tailscale is running)
 #   --lan           reach it from your home network (plain HTTP; trusted networks only)
+#   --https         with --lan: HTTPS with the server's own certificate (lets browsers use voice)
 #   --local         this machine only (use an SSH tunnel from elsewhere)
 #   --no-service    don't set up start-on-boot
 #   --uninstall     stop and remove it (your data folder is kept)
@@ -22,6 +23,7 @@ BIN="$BIN_DIR/kvistcode-server"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT="$UNIT_DIR/kvistcode-server.service"
 MODE=auto
+HTTPS=0
 SERVICE=1
 UNINSTALL=0
 
@@ -34,12 +36,20 @@ for arg in "$@"; do
     --tailscale) MODE=tailscale ;;
     --lan) MODE=lan ;;
     --local) MODE=local ;;
+    --https) HTTPS=1 ;;
     --no-service) SERVICE=0 ;;
     --uninstall) UNINSTALL=1 ;;
-    -h | --help) sed -n '2,16p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,17p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option '$arg' (see --help)" ;;
   esac
 done
+# --https only goes with --lan (Tailscale is already HTTPS), so on its own it means --lan.
+if [ "$HTTPS" = 1 ]; then
+  case "$MODE" in
+    auto | lan) MODE=lan ;;
+    *) die "--https goes with --lan (--tailscale is already HTTPS)" ;;
+  esac
+fi
 
 has() { command -v "$1" >/dev/null 2>&1; }
 have_user_systemd() { has systemctl && systemctl --user show-environment >/dev/null 2>&1; }
@@ -144,7 +154,9 @@ if [ "$MODE" = auto ]; then
   if [ -f "$UNIT" ]; then
     # Keep what the last install chose.
     if grep -q -- '--tailscale' "$UNIT"; then MODE=tailscale
-    elif grep -q -- '--lan' "$UNIT"; then MODE=lan
+    elif grep -q -- '--lan' "$UNIT"; then
+      MODE=lan
+      grep -q -- '--https' "$UNIT" && HTTPS=1
     else MODE=local; fi
   elif has tailscale && tailscale status >/dev/null 2>&1; then
     MODE=tailscale
@@ -155,6 +167,7 @@ fi
 FLAGS=""
 [ "$MODE" = tailscale ] && FLAGS=" --tailscale"
 [ "$MODE" = lan ] && FLAGS=" --lan"
+[ "$MODE" = lan ] && [ "$HTTPS" = 1 ] && FLAGS="$FLAGS --https"
 
 # ---- start on boot ------------------------------------------------------------------
 STARTED=0
@@ -227,7 +240,15 @@ fi
 step "Next steps"
 case "$MODE" in
   tailscale) say "Open the link on any device signed in to your tailnet." ;;
-  lan) say "Open the link on a device on the same network. Plain HTTP: only use this on a network you trust." ;;
+  lan)
+    if [ "$HTTPS" = 1 ]; then
+      say "Open the link on a device on the same network. The browser warns about the certificate once:"
+      say "check that the fingerprint it shows matches the one above before you continue."
+    else
+      say "Open the link on a device on the same network. Plain HTTP: only use this on a network you trust."
+      say "(Run this again with --https for HTTPS, which browsers need for voice.)"
+    fi
+    ;;
   local)
     say "It only listens on this machine. From your computer, open a tunnel first:"
     say "    ssh -L 47821:127.0.0.1:47821 $(id -un)@$(hostname)"

@@ -16,6 +16,8 @@ export interface Session {
   headless: boolean;
   /** Owners only: what the device was paired for ("phone" if the server doesn't say). */
   level: DeviceLevel;
+  /** SHA-256 fingerprint of the server's own HTTPS certificate (`kvistcode-server --lan --https`), else null. */
+  tlsFingerprint: string | null;
 }
 
 /** An HTTP failure: `status` 0 = no response at all. */
@@ -212,6 +214,7 @@ export async function fetchSession(token: string): Promise<Session> {
     version: v.version ?? "",
     headless: !!v.headless,
     level: v.level === "full" ? "full" : "phone",
+    tlsFingerprint: typeof v.tlsFingerprint === "string" ? v.tlsFingerprint : null,
   };
 }
 

@@ -9,6 +9,7 @@ mod banner;
 mod lock;
 mod maintenance;
 mod signin;
+mod tls;
 #[cfg(unix)]
 mod update;
 
@@ -63,6 +64,9 @@ fn main() {
                     "{}",
                     banner::pairing(&link.url, link.expires_at, args.data_dir.as_deref())
                 );
+                if let Some(fingerprint) = &link.fingerprint {
+                    print!("\n{}", banner::fingerprint(fingerprint));
+                }
                 if args.full {
                     println!("This link gives full access: pair only a device you trust.");
                 }
@@ -224,6 +228,8 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         handle.clone(),
     );
     remote.set_headless(true);
+    // `--https`: LAN access with the server's own certificate, kept in the data folder.
+    remote.set_certificates(Some(Arc::new(tls::Store::new(&data_dir))));
     // Wakes the tool maintenance when an agent needs a tool that isn't installed yet.
     // (--no-tool-updates installs nothing.)
     let install_now = (!args.no_tool_updates).then(|| Arc::new(tokio::sync::Notify::new()));
@@ -271,6 +277,7 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         s.remote.enabled = true;
         s.remote.lan = args.lan;
         s.remote.tailscale = args.tailscale;
+        s.remote.https = args.https;
         if let Some(port) = args.port {
             s.remote.port = port;
         }
@@ -434,6 +441,10 @@ async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
     match status.url.as_deref() {
         Some(url) => println!("Address: {url}"),
         None => println!("Address: not available yet (port {port})"),
+    }
+    if let Some(fingerprint) = &status.tls_fingerprint {
+        println!();
+        print!("{}", banner::fingerprint(fingerprint));
     }
     if let Some(ts) = status.tailscale.as_ref().filter(|t| t.url.is_none()) {
         if let Some(message) = ts.message.as_deref().filter(|m| !m.is_empty()) {

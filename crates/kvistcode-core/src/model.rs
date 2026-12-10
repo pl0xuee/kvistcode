@@ -1597,6 +1597,9 @@ pub struct RemoteSettings {
     /// The network address to listen on for LAN access (one of this computer's own);
     /// `None` picks automatically (Wi-Fi/Ethernet before Tailscale before other VPNs).
     pub lan_address: Option<String>,
+    /// LAN access over HTTPS with a self-signed certificate (`kvistcode-server --lan --https`).
+    /// Only the headless server makes certificates; the desktop app ignores it.
+    pub https: bool,
 }
 
 impl Default for RemoteSettings {
@@ -1607,6 +1610,7 @@ impl Default for RemoteSettings {
             port: 47821,
             tailscale: false,
             lan_address: None,
+            https: false,
         }
     }
 }

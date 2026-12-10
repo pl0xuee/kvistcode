@@ -35,6 +35,7 @@ curl -fsSL https://github.com/pl0xuee/kvistcode/releases/latest/download/kvistco
 | --- | --- |
 | `--tailscale` | Your devices on your tailnet, anywhere, over HTTPS. Recommended. |
 | `--lan` | Devices on the same home network (plain HTTP: only on a network you trust). |
+| `--lan --https` | The same, over HTTPS with the server's own certificate, which browsers need for voice. The browser warns once: check that the fingerprint it shows matches the one the installer printed. See [HEADLESS.md](HEADLESS.md#https-on-your-home-network---lan---https). |
 | `--local` | The server only. From your computer use `ssh -L 47821:127.0.0.1:47821 you@server`, then open the link. |
 
 ## 2. Pair your browser
@@ -128,7 +129,7 @@ A few things work differently from a shell you got with `sudo -iu`:
 | See what it is doing | `journalctl --user -u kvistcode-server -e` |
 | Restart it | `systemctl --user restart kvistcode-server` |
 | Stop it | `systemctl --user stop kvistcode-server` (and `disable` to keep it off after a reboot) |
-| Change how it is reached | Run the install command again with `--tailscale`, `--lan` or `--local` |
+| Change how it is reached | Run the install command again with `--tailscale`, `--lan` (or `--lan --https`) or `--local` |
 | Uninstall | Run the install command with `--uninstall` (your agents and history are kept in `~/.local/share/kvistcode-server`) |
 
 ## Updates

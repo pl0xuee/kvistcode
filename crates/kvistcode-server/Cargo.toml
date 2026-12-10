@@ -22,12 +22,18 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 tracing-appender = "0.2"
 qrcode = "0.15"
 parking_lot.workspace = true
+# `--https`: a self-signed certificate made on first use (ring, no OpenSSL).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+gethostname = "1"
+time = { version = "0.3", default-features = false }
+serde = { workspace = true }
+base64 = "0.23"
 
 # Self-update (src/update.rs): download, verify the signature, unpack.
 [target.'cfg(unix)'.dependencies]
 ureq = { version = "3", features = ["platform-verifier"] }
 minisign-verify = "0.3"
-base64 = "0.23"
 flate2 = "1"
 tar = "0.4"
 
