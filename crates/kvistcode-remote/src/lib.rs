@@ -3201,12 +3201,12 @@ fn delete_error(e: anyhow::Error) -> ApiError {
 }
 
 /// Patch text sent to the phone at most (the file list is always complete).
-const MAX_REMOTE_PATCH: usize = 1024 * 1024;
+pub(crate) const MAX_REMOTE_PATCH: usize = 1024 * 1024;
 
 /// Where to cut a patch longer than `MAX_REMOTE_PATCH`: before the last file that
 /// doesn't fit whole (mid-file only when the first file alone is too big, then at a
 /// line end).
-fn remote_patch_cut(patch: &str) -> usize {
+pub(crate) fn remote_patch_cut(patch: &str) -> usize {
     let mut cap = MAX_REMOTE_PATCH.min(patch.len());
     while !patch.is_char_boundary(cap) {
         cap -= 1;
