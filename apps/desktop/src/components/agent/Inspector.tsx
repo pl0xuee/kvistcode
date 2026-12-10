@@ -31,6 +31,7 @@ import { useMinimal } from "@/hooks/useLook";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { capability } from "@/lib/capabilities";
 import { agentCostText, formatTokens } from "@/lib/format";
 import { agentHasBranch } from "@/lib/pr";
 import type { Account, Agent } from "@/lib/types";
@@ -51,6 +52,7 @@ import { openToolkit } from "@/store/toolkit";
 import { AutoReviewBadge } from "../review/AutoReviewPanel";
 import { Switch } from "../ui/switch";
 import { Button } from "../ui/button";
+import { Unavailable } from "../ui/Unavailable";
 import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/misc";
 import { Tooltip } from "../ui/tooltip";
@@ -692,6 +694,17 @@ function CompactRow({ agent }: { agent: Agent }) {
 
 function OpenInEditorButton({ path }: { path: string }) {
   const { preferred } = useEditors();
+  const editor = capability("openInEditor");
+  if (!editor.available) {
+    return (
+      <Unavailable reason={editor.reason}>
+        <Button size="xs" variant="ghost">
+          <Code2 className="!h-3.5 !w-3.5" />
+          Open in editor
+        </Button>
+      </Unavailable>
+    );
+  }
   if (!preferred) return null;
   return (
     <Button size="xs" variant="ghost" onClick={() => void openPathInEditor(path)}>
@@ -703,6 +716,17 @@ function OpenInEditorButton({ path }: { path: string }) {
 
 function OpenInEditorCardRow({ path, className }: { path: string; className: string }) {
   const { preferred } = useEditors();
+  const editor = capability("openInEditor");
+  if (!editor.available) {
+    return (
+      <Unavailable reason={editor.reason} className="flex">
+        <button type="button" className={className}>
+          <Code2 />
+          Open in editor
+        </button>
+      </Unavailable>
+    );
+  }
   if (!preferred) return null;
   return (
     <button type="button" className={className} onClick={() => void openPathInEditor(path)}>

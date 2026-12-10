@@ -9,7 +9,9 @@ Parses every `invoke("name", {keys})` in apps/desktop/src/lib/api.ts and every
   * argument key mismatches (camelCase of the Rust parameter, honoring
     `rename_all`; Option<_> parameters may be omitted; State/AppHandle/Window
     parameters are not arguments, a Channel is),
-  * an `KvistcodeApi` method in api.ts that mock.ts does not implement.
+  * an `KvistcodeApi` method in api.ts that mock.ts does not implement,
+  * a registered command missing from scripts/web_commands.tsv (how it reaches the
+    desktop web app kvistcode-server serves), or disagreeing with invoke.rs SERVED.
 
 Usage: python3 scripts/check_contract.py
 """
@@ -178,6 +180,45 @@ try:
 except ValueError as e:
     errors.append(f"could not parse api/mock objects: {e}")
 
+# ---- the desktop web app: every command classified ------------------------
+# scripts/web_commands.tsv says how each command reaches the web app kvistcode-server
+# serves; invoke.rs SERVED is what the server actually answers.
+
+WEB = ROOT / "scripts/web_commands.tsv"
+INVOKE = ROOT / "crates/kvistcode-remote/src/invoke.rs"
+CLASSES = {"served", "adapted", "desktop-only", "not-yet"}
+
+web: dict[str, str] = {}
+for n, line in enumerate(WEB.read_text().splitlines(), 1):
+    if not line.strip() or line.startswith("#"):
+        continue
+    cols = line.split("\t")
+    name, cls = cols[0].strip(), (cols[1].strip() if len(cols) > 1 else "")
+    if cls not in CLASSES:
+        errors.append(f"web_commands.tsv:{n}: `{name}` has class `{cls}` (want one of {sorted(CLASSES)})")
+    if name in web:
+        errors.append(f"web_commands.tsv:{n}: `{name}` is listed twice")
+    web[name] = cls
+
+for name in sorted(registered - set(web)):
+    errors.append(f"`{name}` is not classified in scripts/web_commands.tsv (served / adapted / desktop-only / not-yet)")
+for name in sorted(set(web) - registered):
+    errors.append(f"scripts/web_commands.tsv lists `{name}`, which is not a registered command")
+
+inv = INVOKE.read_text()
+served_at = inv.index("pub(crate) const SERVED")
+served_block = inv[served_at : inv.index("];", served_at)]
+served = set(re.findall(r'\("(\w+)",\s*(?:DeviceLevel::)?(?:Phone|Full)\)', served_block))
+if len(served) < 5:
+    errors.append(f"parsed only {len(served)} commands from invoke.rs SERVED; parser out of date?")
+for name in sorted(served - registered):
+    errors.append(f"invoke.rs serves `{name}`, which the desktop app does not register")
+for name, cls in sorted(web.items()):
+    if cls in ("served", "adapted") and name not in served:
+        errors.append(f"web_commands.tsv marks `{name}` {cls}, but invoke.rs SERVED does not have it")
+    if cls in ("desktop-only", "not-yet") and name in served:
+        errors.append(f"invoke.rs serves `{name}`, but web_commands.tsv marks it {cls}")
+
 for w in warnings:
     print(f"warning: {w}")
 if errors:
@@ -185,4 +226,5 @@ if errors:
     for e in errors:
         print(f"  - {e}", file=sys.stderr)
     sys.exit(1)
-print(f"contract ok: {len(used)} invoked commands, {len(registered)} registered, {len(commands)} defined")
+counts = {c: sum(1 for v in web.values() if v == c) for c in sorted(CLASSES)}
+print(f"contract ok: {len(used)} invoked commands, {len(registered)} registered, {len(commands)} defined; web app: {counts}")

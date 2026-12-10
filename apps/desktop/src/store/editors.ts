@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { capability } from "@/lib/capabilities";
 import { resolveFileRefPath, toRelativeWorkspacePath, type FileLineRef } from "@/lib/fileLinks";
 import type { EditorInfo } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
@@ -23,6 +24,11 @@ export const useEditorsStore = create<EditorsState>((set, get) => ({
   load: async (force = false) => {
     const s = get();
     if ((s.loaded && !force) || s.loading) return s.editors;
+    // No editors to open on the server from someone's browser: links fall back to the Files tab.
+    if (!capability("openInEditor").available) {
+      set({ loaded: true });
+      return s.editors;
+    }
     set({ loading: true });
     try {
       const editors = await api.detectEditors();
@@ -67,6 +73,11 @@ export async function openPathInEditor(
   path: string,
   opts?: { editorId?: string | null; line?: number | null; column?: number | null; remember?: boolean },
 ): Promise<boolean> {
+  const editor = capability("openInEditor");
+  if (!editor.available) {
+    toast.info(editor.reason);
+    return false;
+  }
   try {
     const used = await api.openInEditor(path, {
       editorId: opts?.editorId ?? null,

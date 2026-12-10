@@ -67,6 +67,7 @@ import {
   stopAgent,
 } from "@/lib/actions";
 import { orderedAgents } from "@/lib/agents";
+import { capability } from "@/lib/capabilities";
 import { EMPTY_LAYOUT } from "@/lib/projectLayout";
 import { api } from "@/lib/api";
 import { isLightTheme, THEMES } from "@/lib/themes";
@@ -779,12 +780,14 @@ function Palette({
                 keywords={["welcome", "intro", "onboarding", "what's new", "help"]}
                 onSelect={() => run(() => openTour())}
               />
-              <PaletteAction
-                icon={<Sparkles />}
-                label="Check for updates"
-                keywords={["update", "version", "upgrade"]}
-                onSelect={() => run(() => void checkForUpdates())}
-              />
+              {capability("updater").available && (
+                <PaletteAction
+                  icon={<Sparkles />}
+                  label="Check for updates"
+                  keywords={["update", "version", "upgrade"]}
+                  onSelect={() => run(() => void checkForUpdates())}
+                />
+              )}
               <PaletteAction
                 icon={<PanelRight />}
                 label={ui.look !== "classic" ? "Toggle details" : "Toggle inspector"}

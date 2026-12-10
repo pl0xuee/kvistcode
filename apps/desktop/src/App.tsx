@@ -23,6 +23,7 @@ import { installNavHistory } from "@/store/navHistory";
 import { api } from "@/lib/api";
 import { setSingleKeyShortcuts } from "@/lib/approvalKeys";
 import { applyDevLinks } from "@/lib/devlinks";
+import { isServerHost } from "@/lib/host";
 import { applyLook } from "@/lib/look";
 import { cacheThemeChoice, isLightTheme } from "@/lib/themes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
@@ -171,7 +172,9 @@ export function App() {
     api.setFocus(focusTarget).catch(() => {});
   }, [focusTarget, booted]);
 
-  useGlobalShortcuts(booted && settings?.onboarded === true);
+  // Setup (providers, accounts) isn't served to the browser yet: kvistcode-server skips it.
+  const onboarded = settings?.onboarded === true || isServerHost();
+  useGlobalShortcuts(booted && onboarded);
   usePrPolling();
 
   return (
@@ -184,7 +187,7 @@ export function App() {
                 <TitleBar minimal />
                 <BootScreen error={bootError} />
               </>
-            ) : settings && !settings.onboarded ? (
+            ) : settings && !onboarded ? (
               <>
                 <TitleBar minimal />
                 <Suspense fallback={<div className="flex-1" />}>

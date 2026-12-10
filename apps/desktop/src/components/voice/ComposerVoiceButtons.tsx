@@ -4,6 +4,7 @@ import { DictateButton } from "@/components/DictateButton";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
+import { DesktopOnly } from "@/components/ui/Unavailable";
 import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { isLive } from "@/lib/voiceAssistant";
 import { cn } from "@/lib/utils";
@@ -44,7 +45,9 @@ export function ComposerVoiceButtons({
       )}
     >
       <DictateButton onText={onText} round />
-      <VoiceAssistantComposerButton />
+      <DesktopOnly capability="voice">
+        <VoiceAssistantComposerButton />
+      </DesktopOnly>
     </div>
   );
 }

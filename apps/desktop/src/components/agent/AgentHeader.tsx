@@ -42,6 +42,7 @@ import { editStats } from "./editStats";
 import { headerFold } from "./headerFold";
 import { canCompact, compactContext, contextRatio } from "./compact";
 import { api } from "@/lib/api";
+import { capability } from "@/lib/capabilities";
 import { CUSTOM_ACCOUNT_ID, PROVIDERS } from "@/lib/providers";
 import type { Agent, CustomAgent, Provider } from "@/lib/types";
 import { basename, cn, modKey } from "@/lib/utils";
@@ -560,6 +561,11 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
+              {!capability("openInEditor").available && (
+                <DropdownMenuItem disabled>
+                  <Code2 /> Open in editor (desktop app only)
+                </DropdownMenuItem>
+              )}
               {preferredEditor && (
                 <DropdownMenuItem onSelect={() => void openPathInEditor(agent.cwd)}>
                   <Code2 /> Open in {preferredEditor.name}
