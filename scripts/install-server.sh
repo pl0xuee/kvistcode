@@ -44,6 +44,29 @@ done
 has() { command -v "$1" >/dev/null 2>&1; }
 have_user_systemd() { has systemctl && systemctl --user show-environment >/dev/null 2>&1; }
 
+ME=$(id -un)
+MY_UID=$(id -u)
+# Under `sudo -iu <user>` there's no login session, so `systemctl --user` can't find the
+# user's bus by itself. Point it there when the user's systemd is running (lingering on).
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$MY_UID" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$MY_UID"
+fi
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+fi
+# Installing for a dedicated user from an admin account (sudo -iu <user>).
+OTHER_USER=0
+[ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "$ME" ] && OTHER_USER=1
+
+# Commands that differ when the server runs as its own user.
+own_user_hints() {
+  say "It runs as '$ME'. From your admin account:"
+  say "  keep it running without a login:  sudo loginctl enable-linger $ME"
+  say "  manage it:  sudo -iu $ME env XDG_RUNTIME_DIR=/run/user/$MY_UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$MY_UID/bus systemctl --user status kvistcode-server"
+  say "              (or 'sudo machinectl shell $ME@', then systemctl --user ...)"
+  say "  read its log:  sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service -e"
+}
+
 if [ "$UNINSTALL" = 1 ]; then
   step "Removing kvistcode-server"
   if have_user_systemd && [ -f "$UNIT" ]; then
@@ -146,6 +169,8 @@ Wants=network-online.target
 
 [Service]
 ExecStart=$BIN$FLAGS
+# A service's PATH is bare; tools you install yourself usually go to ~/.local/bin.
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Restart=on-failure
 TimeoutStopSec=30
 
@@ -161,6 +186,13 @@ EOF
       say "Note: run 'sudo loginctl enable-linger $(id -un)' so it keeps running after you log out."
   fi
   STARTED=1
+  if [ "$OTHER_USER" = 1 ]; then own_user_hints; fi
+elif [ "$SERVICE" = 1 ] && [ -d /run/systemd/system ] && { [ "$OTHER_USER" = 1 ] || [ ! -d "/run/user/$MY_UID" ]; }; then
+  # systemd runs the machine, but this user's own systemd isn't running (no login, no linger).
+  say "Couldn't reach $ME's systemd (no login session), so it won't start on boot yet."
+  say "Turn on lingering from an admin account, then run this again:"
+  say "  sudo loginctl enable-linger $ME"
+  own_user_hints
 elif [ "$SERVICE" = 1 ]; then
   say "No systemd user session here, so it won't start on boot by itself."
 fi
@@ -180,7 +212,11 @@ if [ "$STARTED" = 1 ]; then
     printf '%s\n' "$link"
   else
     say "The server is starting; get a pairing link in a moment with: kvistcode-server --pair"
-    say "If it doesn't come up, see: journalctl --user -u kvistcode-server -e"
+    if [ "$OTHER_USER" = 1 ]; then
+      say "If it doesn't come up, see: sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service -e"
+    else
+      say "If it doesn't come up, see: journalctl --user -u kvistcode-server -e"
+    fi
   fi
 else
   step "Start it"
@@ -198,7 +234,7 @@ case "$MODE" in
     say "then open the link. (Install Tailscale and run this again to skip the tunnel.)"
     ;;
 esac
-say "Install and sign in to the agent tools you use on this machine once (Claude Code: 'claude' then /login; Codex: 'codex login'); see the guide."
+say "Sign in to the agent tools you use, once: kvistcode-server --sign-in claude (or codex, gemini); see the guide."
 if [ "$UPDATING" = 1 ]; then
   say "Updated to $VERSION. Your agents and settings are kept."
 fi

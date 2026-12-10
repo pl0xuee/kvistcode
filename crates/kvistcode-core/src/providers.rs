@@ -218,6 +218,50 @@ fn merge_paths(login: Vec<PathBuf>, inherited: Vec<PathBuf>, extra: Vec<PathBuf>
     parts
 }
 
+/// The usual install folders for agent CLIs, per user and system-wide: what
+/// [`augment_path_cached`] adds to PATH at startup and [`resolve_program`] also looks in
+/// at lookup time (for a service's bare PATH, or a tool installed after startup).
+fn usual_bin_dirs() -> Vec<PathBuf> {
+    usual_bin_dirs_in(home_dir().as_deref(), mise_shims_dir())
+}
+
+fn usual_bin_dirs_in(home: Option<&Path>, mise_shims: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = home {
+        dirs.extend([
+            home.join(".local/bin"),
+            home.join(".claude/local"),
+            home.join(".npm-global/bin"),
+            home.join(".bun/bin"),
+        ]);
+    }
+    dirs.extend(mise_shims);
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+    } else {
+        dirs.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+        ]);
+    }
+    dirs
+}
+
+/// `path` followed by the entries of `extra` it doesn't already have.
+fn with_extra_dirs(path: &std::ffi::OsStr, extra: Vec<PathBuf>) -> Option<std::ffi::OsString> {
+    let mut parts: Vec<PathBuf> = std::env::split_paths(path)
+        .filter(|d| !d.as_os_str().is_empty())
+        .collect();
+    for dir in extra {
+        if !parts.contains(&dir) {
+            parts.push(dir);
+        }
+    }
+    std::env::join_paths(parts).ok()
+}
+
 pub fn augment_path() {
     let _ = augment_path_cached(None);
 }
@@ -277,28 +321,7 @@ pub fn augment_path_cached(cache_dir: Option<&Path>) -> bool {
     #[cfg(not(unix))]
     let (login, refresh): (Vec<PathBuf>, bool) = (Vec::new(), false);
 
-    let mut extra = Vec::new();
-    if let Some(home) = home_dir() {
-        extra.extend([
-            home.join(".local/bin"),
-            home.join(".claude/local"),
-            home.join(".npm-global/bin"),
-            home.join(".bun/bin"),
-            home.join(".local/share/mise/shims"),
-        ]);
-    }
-    if cfg!(windows) {
-        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
-            extra.push(PathBuf::from(appdata).join("npm"));
-        }
-    } else {
-        extra.extend([
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/usr/local/bin"),
-        ]);
-    }
-
-    let parts = merge_paths(login, inherited, extra);
+    let parts = merge_paths(login, inherited, usual_bin_dirs());
     if let Ok(joined) = std::env::join_paths(parts) {
         std::env::set_var("PATH", joined);
     }
@@ -354,6 +377,34 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+static HEADLESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks this process as the headless server (no Settings window), which changes how
+/// some messages tell people to fix things.
+pub fn set_headless(on: bool) {
+    HEADLESS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_headless() -> bool {
+    HEADLESS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The error for a tool that isn't installed: the desktop app installs it from
+/// Settings, the server installs it by itself shortly.
+fn not_installed(tool: &str) -> anyhow::Error {
+    not_installed_message(tool, is_headless())
+}
+
+fn not_installed_message(tool: &str, headless: bool) -> anyhow::Error {
+    if headless {
+        anyhow::anyhow!(
+            "{tool} isn't installed on this server yet. Kvistcode installs it by itself in a minute or two; send your message again then."
+        )
+    } else {
+        anyhow::anyhow!("{tool} is not installed. Install it from Settings → Providers.")
+    }
+}
 
 /// Tells this module where Kvistcode's own tools live (set once at startup), so
 /// [`find_cli`] can prefer Kvistcode's copies of the agent CLIs.
@@ -444,20 +495,29 @@ fn mise_shims_dir() -> Option<PathBuf> {
 /// Finds `name` on PATH like `which`, but never picks a mise launcher script (see
 /// [`is_mise_wrapper`]) when anything else is available: the next match on PATH, or the
 /// mise shim, is used instead. A launcher is only returned when it is all there is.
+/// The usual install folders ([`usual_bin_dirs`]) are searched after PATH, so e.g. a
+/// `~/.local/bin/claude` is found under a service's bare PATH, or when it was installed
+/// after Kvistcode started.
 pub fn resolve_program(name: &str) -> Option<PathBuf> {
     // A full path (the bundled Claude Code) is used as given.
     if Path::new(name).is_absolute() {
         return Path::new(name).is_file().then(|| PathBuf::from(name));
     }
-    let path = std::env::var_os("PATH")?;
+    let path = lookup_path()?;
     let cwd = std::env::current_dir().unwrap_or_default();
     resolve_program_in(name, &path, &cwd, mise_shims_dir().as_deref())
+}
+
+/// PATH, then the usual install folders it misses.
+fn lookup_path() -> Option<std::ffi::OsString> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    with_extra_dirs(&path, usual_bin_dirs())
 }
 
 /// Like [`resolve_program`], but on the person's own PATH: Kvistcode's private Node and
 /// agent CLIs are skipped, so finding one there doesn't mean the tool is installed.
 pub fn resolve_user_program(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    let path = lookup_path()?;
     let own = std::env::split_paths(&path).filter(|p| !crate::toolchain::is_managed_path(p));
     let path = std::env::join_paths(own).ok()?;
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -543,37 +603,24 @@ pub fn launch_spec_for_account(
     match provider {
         Provider::Claude => {
             if claude_binary(data_dir).is_none() {
-                anyhow::bail!(
-                    "Claude Code is not installed. Install it from Settings → Providers."
-                );
+                return Err(not_installed("Claude Code"));
             }
-            let entry = claude_adapter_entry(data_dir).ok_or_else(|| {
-                anyhow::anyhow!("The Claude ACP adapter is not installed. Install it from Settings → Providers.")
-            })?;
+            let entry = claude_adapter_entry(data_dir)
+                .ok_or_else(|| not_installed("The Claude ACP adapter"))?;
             let node = find_node()
                 .ok_or_else(|| anyhow::anyhow!("Node.js is required for the Claude adapter."))?;
             Ok((node, vec![entry.to_string_lossy().into_owned()]))
         }
         Provider::Codex => {
-            let cli = find_cli(Provider::Codex).ok_or_else(|| {
-                anyhow::anyhow!("Codex CLI is not installed. Install it from Settings → Providers.")
-            })?;
+            let cli = find_cli(Provider::Codex).ok_or_else(|| not_installed("Codex CLI"))?;
             Ok((cli, vec!["app-server".into()]))
         }
         Provider::Grok => {
-            let cli = find_cli(Provider::Grok).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Grok Build is not installed. Install it from Settings → Providers."
-                )
-            })?;
+            let cli = find_cli(Provider::Grok).ok_or_else(|| not_installed("Grok Build"))?;
             Ok((cli, vec!["agent".into(), "stdio".into()]))
         }
         Provider::Gemini => {
-            let cli = find_cli(Provider::Gemini).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Antigravity CLI is not installed. Install it from Settings → Providers."
-                )
-            })?;
+            let cli = find_cli(Provider::Gemini).ok_or_else(|| not_installed("Antigravity CLI"))?;
             let profile = account
                 .and_then(crate::gemini::config_dir)
                 .or_else(|| std::env::var_os("KVISTCODE_GEMINI_PROFILE").map(PathBuf::from))
@@ -585,16 +632,20 @@ pub fn launch_spec_for_account(
             Ok((cli, crate::gemini::acp_args(&profile)))
         }
         Provider::Opencode => {
-            let cli = find_cli(Provider::Opencode).ok_or_else(|| {
-                anyhow::anyhow!("OpenCode is not installed. Install it from Settings → Providers.")
-            })?;
+            let cli = find_cli(Provider::Opencode).ok_or_else(|| not_installed("OpenCode"))?;
             Ok((cli, opencode_acp_args()))
         }
         Provider::Cursor => {
+            // Kvistcode doesn't install Cursor itself (its installer is a shell script).
             let cli = find_cli(Provider::Cursor).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Cursor CLI is not installed. Install it from Settings → Providers."
-                )
+                if is_headless() {
+                    anyhow::anyhow!(
+                        "Cursor CLI isn't installed on this server. Install it there: {}",
+                        install_command(Provider::Cursor, data_dir)
+                    )
+                } else {
+                    not_installed("Cursor CLI")
+                }
             })?;
             Ok((cli, cursor_acp_args()))
         }
@@ -839,6 +890,85 @@ __KVISTCODE_PATH__/y",
             None
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A service's PATH is often bare (`/usr/bin:/bin`): a tool in `~/.local/bin` is still
+    /// found at lookup time, even one installed after startup, and PATH keeps priority.
+    #[cfg(unix)]
+    #[test]
+    fn usual_install_folders_are_searched_after_path() {
+        let root = crate::testutil::scratch("usual-dirs");
+        let _ = std::fs::remove_dir_all(&root);
+        let home = root.join("home");
+        let shims = home.join(".local/share/mise/shims");
+        let dirs = usual_bin_dirs_in(Some(&home), Some(shims.clone()));
+        for d in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin"] {
+            assert!(dirs.contains(&home.join(d)), "{d}");
+        }
+        assert!(dirs.contains(&shims));
+        assert!(usual_bin_dirs_in(None, None)
+            .iter()
+            .all(|d| !d.starts_with(&home)));
+
+        let bare = root.join("usr-bin");
+        std::fs::create_dir_all(&bare).unwrap();
+        let path = std::env::join_paths([&bare]).unwrap();
+        let cwd = root.clone();
+        // Missing everywhere, then installed after "startup": found without a restart.
+        let lookup = with_extra_dirs(&path, dirs.clone()).unwrap();
+        assert_eq!(resolve_program_in("claude", &lookup, &cwd, None), None);
+        let local = script(&home.join(".local/bin"), "claude", "#!/bin/sh\nexit 0\n");
+        assert_eq!(
+            resolve_program_in("claude", &lookup, &cwd, None),
+            Some(local.clone())
+        );
+        // A copy on PATH wins over the usual folders.
+        let system = script(&bare, "claude", "#!/bin/sh\nexit 0\n");
+        assert_eq!(
+            resolve_program_in("claude", &lookup, &cwd, None),
+            Some(system.clone())
+        );
+        std::fs::remove_file(&system).unwrap();
+        // A mise launcher in ~/.local/bin still gives way to the shim.
+        let wrapper = script(
+            &home.join(".local/bin"),
+            "codex",
+            "#!/bin/bash\nmise use -g codex\nexec mise x codex -- codex \"$@\"\n",
+        );
+        let shim = script(&shims, "codex", "#!/bin/sh\nexit 0\n");
+        assert!(is_mise_wrapper(&wrapper));
+        assert_eq!(
+            resolve_program_in("codex", &lookup, &cwd, Some(&shims)),
+            Some(shim)
+        );
+        // Folders already on PATH aren't repeated; empty entries are dropped.
+        let with_local = std::env::join_paths([bare.clone(), home.join(".local/bin")]).unwrap();
+        let joined = with_extra_dirs(&with_local, dirs.clone()).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+        assert_eq!(parts[..2], [bare.clone(), home.join(".local/bin")]);
+        assert_eq!(
+            parts
+                .iter()
+                .filter(|p| **p == home.join(".local/bin"))
+                .count(),
+            1
+        );
+        let with_empty = std::ffi::OsString::from(format!("{}::", bare.display()));
+        let joined = with_extra_dirs(&with_empty, Vec::new()).unwrap();
+        assert_eq!(joined, bare.as_os_str());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_tool_wording_depends_on_headless() {
+        let desktop = not_installed_message("Codex CLI", false).to_string();
+        assert_eq!(
+            desktop,
+            "Codex CLI is not installed. Install it from Settings → Providers."
+        );
+        let server = not_installed_message("Codex CLI", true).to_string();
+        assert!(server.starts_with("Codex CLI isn't installed on this server yet."));
+        assert!(!server.contains("Settings"));
     }
 
     #[test]

@@ -40,6 +40,7 @@ fn main() {
         println!("kvistcode-server {VERSION}");
         return;
     }
+    kvistcode_core::providers::set_headless(true);
     let data_dir = match args.data_dir.clone().or_else(default_data_dir) {
         Some(d) => d,
         None => fail("couldn't find a data folder; pass --data-dir"),

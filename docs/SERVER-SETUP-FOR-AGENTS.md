@@ -4,7 +4,7 @@ You are a coding agent asked to install `kvistcode-server` on a Linux machine fo
 
 ## Ground rules
 
-- **Run everything as the person's normal user, never as root.** Agents started by the server run commands as that user. If you are root, stop and ask the person which user to set it up for.
+- **Run everything as the person's normal user, never as root.** Agents started by the server run commands as that user. If you are root, stop and ask the person which user to set it up for. If they want a dedicated user for it, follow "Run it as its own user" in SERVER-SETUP.md (it needs `sudo` for `useradd` and `loginctl enable-linger`, and `systemctl --user` from `sudo -iu` needs `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set; logs are read with `sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service`).
 - **Ask before any `sudo`.** Steps that may need it are marked. Everything else works without it.
 - **Never print, log or paste secrets.** That covers provider tokens, `~/.local/share/kvistcode-server/secrets.json` and `remote.json`. The pairing link is a one-time secret: give it to the person and don't put it anywhere else (files, commits, issue trackers).
 - **Don't open the server to the internet.** No `--lan` on a machine with a public IP, no port forwarding, no firewall changes, no reverse proxy, unless the person explicitly asks and understands that a paired browser can run commands as their user.
@@ -81,16 +81,15 @@ Give the person the link it prints, and the QR code if they're looking at your t
 
 ## 5. Agent tools and logins
 
-Find out which providers the person uses. For each one that isn't installed, offer to install it:
+Find out which providers the person uses. For each one, the person runs (in a terminal they control, since it asks for input):
 
 ```sh
-# Claude Code
-curl -fsSL https://claude.ai/install.sh | bash
-# Codex (needs Node.js)
-npm install -g @openai/codex
+~/.local/bin/kvistcode-server --sign-in claude    # or codex, gemini
 ```
 
-The person then signs in with `claude` → `/login`, or `codex login`. These print a URL for them to open. Don't complete the login yourself.
+It installs Kvistcode's own copy of the tool if missing, prints a URL for them to open (some tools then ask for a code back), and then has the running server check the account again. Don't complete the login yourself.
+
+The tools' own logins still work (`claude` → `/login`, `codex login`, or for Gemini `NO_BROWSER=true ~/.local/share/kvistcode-server/runtime/agy/agy` followed by `touch ~/.gemini/antigravity-cli/kvistcode-authenticated`). Tools the person installs in `~/.local/bin` are found by the service; anywhere else needs `Environment=PATH=...` in a drop-in (`systemctl --user edit kvistcode-server`).
 
 From then on, Kvistcode keeps its own copies of these tools up to date.
 

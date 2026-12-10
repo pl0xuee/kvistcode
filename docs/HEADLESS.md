@@ -51,6 +51,7 @@ It prints the address, a one-time pairing link and a QR code, then keeps running
 | `--tailscale` | Reachable from your tailnet over HTTPS through Tailscale Serve. |
 | `--pair` | Print a new pairing link for the server that is already running. |
 | `--unpair-all` | Sign out every paired browser and phone (and share link) of the running server. |
+| `--sign-in <claude\|codex\|gemini>` | Sign in to a tool from this terminal (installs Kvistcode's copy first if needed), then tell the running server to check the account again. |
 | `--update` | Update now: asks the running server to install the latest version, or replaces the binary if none is running. |
 | `--no-auto-update` | Tell you about new versions but don't install them by itself. |
 | `--no-tool-updates` | Don't install agent tools, don't check sign-ins, don't update itself, don't run a login shell for PATH. For tests and sandboxes. |
@@ -81,16 +82,26 @@ Do not put the plain HTTP port on the public internet.
 
 ## Signing in to providers
 
-The server has no window, so sign in on the box with each tool's own login, over SSH:
+The server has no window, so sign in on the box over SSH. The easy way:
+
+```sh
+kvistcode-server --sign-in claude     # or codex, gemini
+```
+
+It installs Kvistcode's own copy of the tool if it's missing, runs the tool's sign-in without a browser (it prints a link to open on any device, and may ask for a code back), and then has the running server check the account again. Each tool's own login works too:
 
 ```sh
 claude          # then /login
 codex login
+NO_BROWSER=true ~/.local/share/kvistcode-server/runtime/agy/agy   # Gemini (Antigravity CLI)
+touch ~/.gemini/antigravity-cli/kvistcode-authenticated          # after the Gemini sign-in
 ```
 
 Each provider's "System" account uses that login, so agents pick it up on the next start. The phone app cannot add accounts, including API-key accounts: it has no screen or route for that. Add API-key accounts in the desktop app, or set the key in the tool's own config on the server.
 
 Agent tools that Kvistcode installs itself are kept under the data folder and updated in the background (not with `--no-tool-updates`).
+
+Tools you install yourself are looked up on PATH and then in `~/.local/bin`, `~/.claude/local`, `~/.npm-global/bin`, `~/.bun/bin` and mise's shims, each time they're needed, so one installed while the server runs is found without a restart. For anywhere else, set `Environment=PATH=...` in a drop-in (`systemctl --user edit kvistcode-server`).
 
 ## Run it as a service (systemd user unit)
 
@@ -104,6 +115,7 @@ Wants=network-online.target
 
 [Service]
 ExecStart=%h/.local/bin/kvistcode-server --tailscale
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Restart=on-failure
 TimeoutStopSec=30
 
@@ -120,7 +132,7 @@ journalctl --user -u kvistcode-server  # the pairing link is printed here at eac
 
 To get a new link later: `kvistcode-server --pair`.
 
-The agents run as your user with your files. A user unit is deliberate: don't run it as root.
+The agents run as your user with your files. A user unit is deliberate: don't run it as root. To keep it away from your own files, give it a user of its own; see "Run it as its own user" in [SERVER-SETUP.md](SERVER-SETUP.md) for lingering, `systemctl --user` from `sudo -iu`, and reading its log (`sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service`).
 
 ## Where things live
 

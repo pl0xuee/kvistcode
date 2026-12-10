@@ -51,7 +51,17 @@ On a phone, use "Add to Home Screen" for an app-like icon.
 
 ## 3. Sign in to your agents
 
-The server has no window, so install and sign in to the agent tools you use once on the server, over SSH. For example:
+The server has no window, so sign in to the agent tools you use once on the server, over SSH. The easy way is one command per tool:
+
+```sh
+kvistcode-server --sign-in claude     # Claude Code
+kvistcode-server --sign-in codex      # Codex (ChatGPT)
+kvistcode-server --sign-in gemini     # Gemini (Antigravity CLI)
+```
+
+Each one installs Kvistcode's own copy of the tool if it's missing, then runs the tool's sign-in in your terminal: it prints a link to open on any device; sign in there (some tools then give you a code to paste back into the terminal). When it's done, the running server checks the account again, so the browser shows it signed in.
+
+Rather use the tools yourself? That works too:
 
 ```sh
 # Claude Code
@@ -61,17 +71,58 @@ claude          # type /login and follow the link
 # Codex (ChatGPT); needs Node.js
 npm install -g @openai/codex
 codex login
+
+# Gemini: Kvistcode's copy of the Antigravity CLI, without a browser
+NO_BROWSER=true ~/.local/share/kvistcode-server/runtime/agy/agy
+# once signed in, quit it and tell Kvistcode:
+touch ~/.gemini/antigravity-cli/kvistcode-authenticated
 ```
+
+(The Antigravity CLI is at `runtime/agy/agy` in the data folder; it's there once a Gemini agent exists or after `--sign-in gemini`.) Then press **Check again** on the account in the browser, or restart the server.
 
 After that, Kvistcode keeps its own up-to-date copy of each tool you use, and agents pick up your login the next time they start.
 
+Tools you install yourself are found in `~/.local/bin` (and `~/.npm-global/bin`, `~/.bun/bin`, mise's shims), even if you install them while the server runs. Somewhere else? Add it to the service's PATH with a drop-in: run `systemctl --user edit kvistcode-server`, add
+
+```ini
+[Service]
+Environment=PATH=/opt/mytools/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+```
+
+then `systemctl --user restart kvistcode-server`.
+
 That's it. Start an agent from the browser with **New**.
+
+## Run it as its own user (optional)
+
+On a shared home server it's safer to give Kvistcode a user of its own, so agents can only touch that user's files. From your admin account:
+
+```sh
+sudo useradd --create-home --shell /bin/bash kvistcode
+sudo loginctl enable-linger kvistcode     # its service runs without anyone logged in
+sudo -iu kvistcode                        # a shell as that user
+```
+
+In that shell, run the install command from step 1 (it finds the user's systemd by itself) and the sign-in commands from step 3. Its data folder is `/home/kvistcode/.local/share/kvistcode-server`.
+
+A few things work differently from a shell you got with `sudo -iu`:
+
+- `systemctl --user` says "Failed to connect to bus". Point it at the user's session first:
+
+  ```sh
+  export XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus
+  systemctl --user status kvistcode-server
+  ```
+
+  Or use `sudo machinectl shell kvistcode@` instead of `sudo -iu`, where it works as usual.
+- Read its log from your admin account with `sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service -e`. (`journalctl --user-unit` as root shows root's own services, so it's empty.)
 
 ## Everyday use
 
 | To | Do |
 | --- | --- |
 | Pair another device | `kvistcode-server --pair` |
+| Sign in to a tool again | `kvistcode-server --sign-in claude` (or `codex`, `gemini`) |
 | Sign out every device (lost phone) | `kvistcode-server --unpair-all`, then pair the ones you keep again |
 | Update now | `kvistcode-server --update`, or **Settings → Update** in the browser |
 | See what it is doing | `journalctl --user -u kvistcode-server -e` |
@@ -97,7 +148,8 @@ Don't want automatic updates? Add `--no-auto-update` to the `ExecStart=` line in
   - The link may have expired: get a new one with `--pair`.
 - **It stops when I log out.** Run `sudo loginctl enable-linger $USER` once.
 - **"can't update itself"**: it was installed somewhere your user can't write, like `/usr/local/bin`. Run the install command again; it moves it to `~/.local/bin`.
-- **An agent says it isn't signed in, or the provider is missing.** Install and sign in on the server as in step 3, then start the agent again.
+- **An agent says it isn't signed in, or the provider is missing.** Sign in on the server as in step 3 (`kvistcode-server --sign-in <tool>`), then start the agent again. A tool that's missing is installed by Kvistcode a minute or two after you add an agent for it.
+- **An account shows signed out, but the tool says you're signed in.** The service may not find a tool you installed yourself: see the PATH note at the end of step 3.
 
 More detail, including security notes, where data lives and building from source: [HEADLESS.md](HEADLESS.md).
 
