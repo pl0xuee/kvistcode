@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.0 — 2026-12-09
 
 - **The full desktop app in your browser.** `kvistcode-server` now serves the same interface as the desktop app at its address: projects, agents, Review, Settings, first-run setup, schedules, triggers, Mission Control, the terminal, scripts, previews, pull requests and GitHub issues, accounts and tool installs, local models, voice, notifications and alert sounds. The phone app stays as it is. Features that only make sense on a desktop show greyed out with the reason.
 - Pairing levels: a browser paired with `kvistcode-server --pair` can work with agents in any mode, review and commit. Running commands, terminals, hooks, keys and tokens need a browser paired with `kvistcode-server --pair --full`; with phone access, MCP addresses, webhook addresses and keys stay hidden, and the Files tab won't open the home folder, Kvistcode's data folder or key stores.
