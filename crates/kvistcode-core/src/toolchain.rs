@@ -676,18 +676,56 @@ static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Installs whatever this provider is missing and verifies the result.
 pub async fn install(provider: Provider, data_dir: &Path, log: Log) -> anyhow::Result<()> {
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     sweep_scratch(data_dir);
     install_unlocked(provider, data_dir, log).await
 }
 
-async fn lock_installs(log: &Log) -> tokio::sync::MutexGuard<'static, ()> {
-    match INSTALL_LOCK.try_lock() {
+/// Held while installing: the in-process lock, and an OS file lock in the runtime dir so
+/// another process on the same data folder (`kvistcode-server --sign-in` next to a running
+/// server) waits too. The OS drops the file lock if the process dies.
+struct InstallGuard {
+    _file: Option<std::fs::File>,
+    _guard: tokio::sync::MutexGuard<'static, ()>,
+}
+
+fn install_lock_file(data_dir: &Path) -> std::io::Result<std::fs::File> {
+    let dir = runtime_dir(data_dir);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".install.lock"))
+}
+
+async fn lock_installs(data_dir: &Path, log: &Log) -> InstallGuard {
+    let guard = match INSTALL_LOCK.try_lock() {
         Ok(guard) => guard,
         Err(_) => {
             log("! Another install is running; waiting for it to finish…");
             INSTALL_LOCK.lock().await
         }
+    };
+    // Without the file (a read-only folder) the install itself fails and says why.
+    let file = match install_lock_file(data_dir) {
+        Ok(file) => match file.try_lock() {
+            Ok(()) => Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                log("! Another Kvistcode is installing in this folder; waiting for it to finish…");
+                tokio::task::spawn_blocking(move || file.lock().map(|()| file))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+            }
+            Err(std::fs::TryLockError::Error(_)) => None,
+        },
+        Err(_) => None,
+    };
+    InstallGuard {
+        _file: file,
+        _guard: guard,
     }
 }
 
@@ -860,7 +898,7 @@ fn install_agy(data_dir: &Path, log: &Log) -> anyhow::Result<()> {
 /// Makes sure `npx` will work for an ACP Registry agent: uses the person's Node.js when it is
 /// new enough, else downloads Kvistcode's own private copy.
 pub async fn ensure_node(data_dir: &Path, log: Log) -> anyhow::Result<()> {
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     sweep_scratch(data_dir);
     ensure_npm(data_dir, &log).await.map(|_| ())
 }
@@ -879,7 +917,7 @@ pub async fn install_registry_binary(
     cmd: &Path,
     log: Log,
 ) -> anyhow::Result<PathBuf> {
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     let (dir, id, url, sha, cmd) = (
         data_dir.to_path_buf(),
         id.to_string(),
@@ -1350,7 +1388,7 @@ pub async fn update(
     target: UpdateTarget,
     log: Log,
 ) -> anyhow::Result<()> {
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     sweep_scratch(data_dir);
     let name = provider.display_name();
     let (pkg, baseline) = tool_package(provider)
@@ -1408,7 +1446,7 @@ pub async fn update(
 
 /// Installs everything missing for all providers; keeps going past failures.
 pub async fn install_missing(data_dir: &Path, log: Log) -> anyhow::Result<()> {
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     sweep_scratch(data_dir);
     let mut failed = Vec::new();
     let mut any = false;
@@ -1466,7 +1504,7 @@ pub async fn install_set(
     on_each: impl Fn(Provider) + Send,
 ) -> anyhow::Result<()> {
     let plan = plan_set(requested)?;
-    let _guard = lock_installs(&log).await;
+    let _guard = lock_installs(data_dir, &log).await;
     sweep_scratch(data_dir);
     let setup = tokio::sync::Mutex::new(NodeSetup::default());
     run_set(plan, &log, on_each, |provider| {
@@ -1886,6 +1924,40 @@ mod install_set_tests {
             "✗ Claude: something went wrong"
         );
         assert_eq!(Provider::Codex.display_name(), "ChatGPT (Codex)");
+    }
+
+    #[tokio::test]
+    async fn another_process_installing_in_the_folder_is_waited_for() {
+        let data = crate::testutil::scratch("install-lock");
+        // Stands in for another process (`--sign-in` next to the server): its own open file.
+        let other = install_lock_file(&data).unwrap();
+        other.lock().unwrap();
+        let said = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let s = said.clone();
+        let log: Log = Arc::new(move |l: &str| s.lock().unwrap().push(l.to_string()));
+        let dir = data.clone();
+        let waiting = tokio::spawn(async move {
+            let _guard = lock_installs(&dir, &log).await;
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(!waiting.is_finished(), "waits while the other one installs");
+        assert!(
+            said.lock()
+                .unwrap()
+                .iter()
+                .any(|l| l.contains("Another Kvistcode is installing")),
+            "{:?}",
+            said.lock().unwrap()
+        );
+        other.unlock().unwrap();
+        drop(other);
+        tokio::time::timeout(std::time::Duration::from_secs(20), waiting)
+            .await
+            .expect("goes on once the other one is done")
+            .unwrap();
+        // Taken and released again: the next install doesn't wait.
+        let quiet: Log = Arc::new(|_| {});
+        drop(lock_installs(&data, &quiet).await);
     }
 }
 

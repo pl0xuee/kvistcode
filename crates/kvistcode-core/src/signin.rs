@@ -150,11 +150,31 @@ pub fn plain_text(raw: &str) -> String {
     out
 }
 
+/// Where the escape sequence that `text` ends in the middle of starts, if it does (the
+/// rest comes with the next read): output read in pieces keeps it whole for [`plain_text`].
+pub fn unfinished_escape(text: &str) -> Option<usize> {
+    let at = text.rfind('\x1b')?;
+    let rest = &text.as_bytes()[at + 1..];
+    let finished = match rest.first() {
+        None => false,
+        // CSI: ends with a byte in @..~
+        Some(b'[') => rest[1..].iter().any(|b| (0x40..=0x7e).contains(b)),
+        // OSC, DCS, PM, APC: end with BEL (an ESC \ ending is the last ESC itself).
+        Some(b']' | b'P' | b'^' | b'_') => rest[1..].contains(&0x07),
+        Some(b'(' | b')' | b'*' | b'+') => rest.len() >= 2,
+        Some(_) => true,
+    };
+    (!finished).then_some(at)
+}
+
 /// What a sign-in printed so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     /// The sign-in link to open.
     pub url: Option<String>,
+    /// How sure it is that `url` is the sign-in link (see [`find_for`]): 2 on the tool's
+    /// own sign-in site, 1 when it looks like a sign-in link, 0 for any other link.
+    pub url_rank: u8,
     /// A one-time code to type into the page (device sign-in).
     pub device_code: Option<String>,
     /// The tool asks for a code to be pasted back.
@@ -162,14 +182,69 @@ pub struct Found {
 }
 
 /// Reads the sign-in link, a device code and whether a code is asked for out of `text`
-/// (plain text: see [`plain_text`]).
+/// (plain text: see [`plain_text`]). Any link will do when none looks like a sign-in.
 pub fn find(text: &str) -> Found {
-    let urls = urls(text);
-    let url = urls
-        .iter()
-        .find(|u| looks_like_sign_in(u))
-        .or_else(|| urls.first())
-        .cloned();
+    found(None, text)
+}
+
+/// [`find`] for `provider`'s own sign-in: a link on its sign-in site comes first, and for a
+/// tool whose sign-in site is known, a link that doesn't look like a sign-in (an update
+/// notice, the docs) is never taken for it.
+pub fn find_for(provider: Provider, text: &str) -> Found {
+    found(Some(provider), text)
+}
+
+/// The sites a tool's sign-in link is on (and their subdomains).
+fn sign_in_hosts(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Claude => &["claude.ai", "claude.com", "anthropic.com"],
+        Provider::Codex => &["openai.com", "chatgpt.com"],
+        Provider::Gemini => &["accounts.google.com"],
+        _ => &[],
+    }
+}
+
+/// The host of an https link, lowercase.
+fn https_host(url: &str) -> Option<String> {
+    let rest = url
+        .get(..8)?
+        .eq_ignore_ascii_case("https://")
+        .then(|| &url[8..])?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = authority.rsplit('@').next()?.split(':').next()?;
+    Some(host.to_ascii_lowercase())
+}
+
+fn link_rank(provider: Option<Provider>, url: &str) -> u8 {
+    if !looks_like_sign_in(url) {
+        return 0;
+    }
+    let own = provider.zip(https_host(url)).is_some_and(|(p, host)| {
+        sign_in_hosts(p)
+            .iter()
+            .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+    });
+    if own {
+        2
+    } else {
+        1
+    }
+}
+
+fn found(provider: Option<Provider>, text: &str) -> Found {
+    let known = provider.is_some_and(|p| !sign_in_hosts(p).is_empty());
+    let (url, url_rank) = urls(text)
+        .into_iter()
+        .map(|u| {
+            let rank = link_rank(provider, &u);
+            (u, rank)
+        })
+        .filter(|(_, rank)| *rank > 0 || !known)
+        // The best one, the first of those.
+        .fold((None, 0), |best, (u, rank)| match best {
+            (Some(_), r) if r >= rank => best,
+            _ => (Some(u), rank),
+        });
     let lower = text.to_lowercase();
     let asks_for_code = [
         "paste code",
@@ -184,6 +259,7 @@ pub fn find(text: &str) -> Found {
     .any(|p| lower.contains(p));
     Found {
         url,
+        url_rank,
         device_code: device_code(text),
         asks_for_code,
     }
@@ -305,6 +381,74 @@ mod tests {
                 .as_deref(),
             Some("WXYZ-1234")
         );
+    }
+
+    #[test]
+    fn a_tools_own_sign_in_link_wins_over_other_links() {
+        let text = "Update available: https://github.com/o/t/releases/latest\nHelp: https://example.com/login-help\nOpen https://claude.ai/oauth/authorize?x=1 \n";
+        let f = find_for(Provider::Claude, text);
+        assert_eq!(
+            f.url.as_deref(),
+            Some("https://claude.ai/oauth/authorize?x=1")
+        );
+        assert_eq!(f.url_rank, 2);
+        // A known tool never takes a link that isn't a sign-in for one.
+        let f = find_for(
+            Provider::Codex,
+            "Update: https://github.com/o/t/releases/latest\n",
+        );
+        assert_eq!(f.url, None);
+        // Not its site, but it looks like a sign-in: still shown.
+        let f = find_for(Provider::Codex, "Open https://login.example.com/x \n");
+        assert_eq!(f.url.as_deref(), Some("https://login.example.com/x"));
+        assert_eq!(f.url_rank, 1);
+        // A tool whose output isn't known: any link, ranked lowest.
+        let f = find_for(
+            Provider::Grok,
+            "See https://github.com/o/t/releases/latest\n",
+        );
+        assert_eq!(f.url_rank, 0);
+        assert!(f.url.is_some());
+        // Look-alike hosts aren't the tool's site.
+        for fake in [
+            "https://claude.ai.evil.example/oauth",
+            "https://evil.example/oauth?claude.ai",
+            "https://claude.ai@evil.example/oauth",
+            "http://claude.ai/oauth",
+        ] {
+            assert_eq!(link_rank(Some(Provider::Claude), fake), 1, "{fake}");
+        }
+        assert_eq!(
+            link_rank(
+                Some(Provider::Codex),
+                "https://auth.openai.com/codex/device"
+            ),
+            2
+        );
+    }
+
+    #[test]
+    fn escape_sequences_cut_off_at_the_end_are_found() {
+        for cut in [
+            "a\x1b",
+            "a\x1b[",
+            "a\x1b[9",
+            "a\x1b]8;;https://x",
+            "a\x1b(",
+            "a\x1bP1",
+        ] {
+            assert_eq!(unfinished_escape(cut), Some(1), "{cut:?}");
+        }
+        for whole in [
+            "abc",
+            "a\x1b[94mX",
+            "a\x1b]8;;https://x\x07text",
+            "a\x1b]8;;\x1b\\",
+            "a\x1b(B",
+            "a\x1b7",
+        ] {
+            assert_eq!(unfinished_escape(whole), None, "{whole:?}");
+        }
     }
 
     #[test]

@@ -391,15 +391,21 @@ pub fn is_headless() -> bool {
 }
 
 /// The error for a tool that isn't installed: the desktop app installs it from
-/// Settings, the server installs it by itself shortly.
+/// Settings, the server installs it by itself shortly (unless started with
+/// `--no-tool-updates`, which sets `KVISTCODE_NO_TOOL_UPDATES=1`: then nothing installs it).
 fn not_installed(tool: &str) -> anyhow::Error {
-    not_installed_message(tool, is_headless())
+    let server_installs = std::env::var_os("KVISTCODE_NO_TOOL_UPDATES").is_none_or(|v| v != "1");
+    not_installed_message(tool, is_headless(), server_installs)
 }
 
-fn not_installed_message(tool: &str, headless: bool) -> anyhow::Error {
-    if headless {
+fn not_installed_message(tool: &str, headless: bool, server_installs: bool) -> anyhow::Error {
+    if headless && server_installs {
         anyhow::anyhow!(
-            "{tool} isn't installed on this server yet. Kvistcode installs it by itself in a minute or two; send your message again then."
+            "{tool} isn't installed on this server yet. Kvistcode installs it by itself; send your message again in a few minutes."
+        )
+    } else if headless {
+        anyhow::anyhow!(
+            "{tool} isn't installed on this server, and the server was started with --no-tool-updates, so Kvistcode won't install it. Install it on the server, or restart the server without --no-tool-updates."
         )
     } else {
         anyhow::anyhow!("{tool} is not installed. Install it from Settings → Providers.")
@@ -961,14 +967,20 @@ __KVISTCODE_PATH__/y",
 
     #[test]
     fn missing_tool_wording_depends_on_headless() {
-        let desktop = not_installed_message("Codex CLI", false).to_string();
+        let desktop = not_installed_message("Codex CLI", false, true).to_string();
         assert_eq!(
             desktop,
             "Codex CLI is not installed. Install it from Settings → Providers."
         );
-        let server = not_installed_message("Codex CLI", true).to_string();
+        let server = not_installed_message("Codex CLI", true, true).to_string();
         assert!(server.starts_with("Codex CLI isn't installed on this server yet."));
+        assert!(server.contains("installs it by itself"));
         assert!(!server.contains("Settings"));
+        // Started with --no-tool-updates: nothing installs it, so it mustn't promise to.
+        let frozen = not_installed_message("Codex CLI", true, false).to_string();
+        assert!(!frozen.contains("by itself"), "{frozen}");
+        assert!(frozen.contains("--no-tool-updates"), "{frozen}");
+        assert!(!frozen.contains("Settings"));
     }
 
     #[test]

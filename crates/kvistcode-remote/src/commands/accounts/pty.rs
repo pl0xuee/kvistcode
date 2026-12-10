@@ -16,6 +16,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 /// Largest single write (a paste); bigger input is refused.
 pub(crate) const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// How long each polite signal gets before the next, harsher one.
+#[cfg(unix)]
 const KILL_GRACE: Duration = Duration::from_millis(1500);
 
 /// What to run.
@@ -33,6 +34,8 @@ pub(crate) struct Spec {
 /// A running (or finished) process in a pseudo-terminal.
 pub(crate) struct Pty {
     input: mpsc::SyncSender<Vec<u8>>,
+    /// Its process group is signalled on stop (Windows kills it through `killer`).
+    #[cfg(unix)]
     pid: Option<u32>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     exited: Arc<AtomicBool>,
@@ -94,6 +97,7 @@ impl Pty {
         let exited = Arc::new(AtomicBool::new(false));
         let pty = Arc::new(Pty {
             input,
+            #[cfg(unix)]
             pid: child.process_id(),
             killer: Mutex::new(child.clone_killer()),
             exited: exited.clone(),
