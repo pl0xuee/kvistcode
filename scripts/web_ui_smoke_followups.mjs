@@ -295,6 +295,9 @@ await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.b
 check(await js("navigator.clipboard === undefined"), "no navigator.clipboard (as over plain HTTP)");
 await openAgent("Claude mock");
 await waitFor("the agent's message", `!!${visible("button", "Copy message")}`);
+// The view slides in after the reload: click once nothing finite is animating.
+await waitFor("animations to settle", "document.getAnimations().every(a => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)", 5000);
+await sleep(100);
 await mouseAt(visible("button", "Copy message"));
 await waitFor("Copied", `!!${visible("button", "Copied")}`, 3000).catch(() => null);
 const copiedMsg = await js("window.__copied.at(-1) ?? ''");

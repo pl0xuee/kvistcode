@@ -83,6 +83,11 @@ export async function startStack(opts) {
     KVISTCODE_GROK_COMMAND: `python3 ${mockAcp}`,
     ...(opts.env ?? {}),
   };
+  // Chrome's own temp folder sits at a short path: its lock socket (TMPDIR/.org.chromium.*/
+  // SingletonSocket) must fit the 107-byte Unix socket limit, which a long runner TMPDIR plus the
+  // scratch name overflows ("timed out waiting for Chrome").
+  mkdirSync(join(homedir(), ".cache"), { recursive: true });
+  const chromeTmp = mkdtempSync(join(homedir(), ".cache", "kvc-"));
   const serverCmd = [bin, "--data-dir", data, "--port", String(serverPort), "--no-tool-updates", ...(opts.serverArgs ?? [])];
   const serverLog = join(scratch, "server.log");
   const pids = new Set();
@@ -111,6 +116,7 @@ export async function startStack(opts) {
     sleepSync(200);
     if (process.env.KVT_SMOKE_KEEP) console.log(`scratch kept: ${scratch}`);
     else rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    rmSync(chromeTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   process.on("exit", (code) => {
     if (code) serverLogTail({ serverLog });
@@ -161,7 +167,7 @@ export async function startStack(opts) {
       ...(opts.chromeArgs ?? []),
       "about:blank",
     ],
-    { env, detached: true, stdio: "ignore" },
+    { env: { ...env, TMPDIR: chromeTmp }, detached: true, stdio: "ignore" },
   );
   chrome.unref();
   pids.add(chrome.pid);
