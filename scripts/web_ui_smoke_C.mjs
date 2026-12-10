@@ -17,10 +17,11 @@
 //
 // Exits non-zero on a failed step, a 4xx/5xx from /api/invoke the flow didn't expect, or a page error.
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = 48160;
@@ -190,7 +191,7 @@ let stopping = false;
 function cleanup() {
   stopping = true;
   for (const c of children) if (c.exitCode === null) c.kill("SIGTERM"); // by pid, never by pattern
-  if (!keep) setTimeout(() => rmSync(scratch, { recursive: true, force: true }), 500);
+  if (!keep) setTimeout(() => removeDir(scratch), 500);
 }
 process.on("exit", () => {
   stopping = true;
@@ -534,7 +535,8 @@ async function main() {
   });
   if (!soloAgent.id) throw new Error(`create_agent: ${JSON.stringify(soloAgent)}`);
   await click("Ship it,", "the second agent in the sidebar");
-  await waitFor("the agent view", "document.body.innerText.includes('Ship it')");
+  // The header, not the sidebar (which lists it already): a slow runner still shows the last agent.
+  await waitFor("the agent view", "[...document.querySelectorAll('h1')].some(h => h.innerText.trim() === 'Ship it')");
   await sleep(300);
   await click("Review");
   await waitFor("the review sheet", `!!${visible("[role=dialog] button", "More actions")}`);

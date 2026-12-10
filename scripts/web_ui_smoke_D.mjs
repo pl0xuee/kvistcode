@@ -14,10 +14,11 @@
 //
 // Ports 48180 (server) and 48181 (Chrome DevTools).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER_PORT = 48180;
@@ -59,7 +60,7 @@ async function cleanup() {
   await Promise.race([Promise.all(exited), new Promise((r) => setTimeout(r, 10000))]);
   for (const c of running) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   await new Promise((r) => setTimeout(r, 300));
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  removeDir(scratch);
 }
 process.on("exit", () => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");

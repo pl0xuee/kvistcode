@@ -212,6 +212,9 @@ async function mouseAt(expr) {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
+// never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });

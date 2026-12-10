@@ -12,9 +12,10 @@
 //   node scripts/web_ui_smoke_I.mjs [server port] [cdp port] [screenshot.png]
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const [serverPort = "48281", cdpPort = "48282", shotPath = join(root, "target/web-ui-I.png")] = process.argv.slice(2);
@@ -48,7 +49,7 @@ function cleanup() {
 }
 process.on("exit", () => {
   cleanup();
-  rmSync(scratch, { recursive: true, force: true });
+  removeDir(scratch);
 });
 function check(ok, what) {
   console.log(`  ${ok ? "ok  " : "FAIL"} ${what}`);

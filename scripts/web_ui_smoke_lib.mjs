@@ -33,6 +33,25 @@ function findChrome() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A blocking sleep, for the exit handler (it can't await).
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/**
+ * Removes a scratch folder without ever failing the run: Chrome's helper processes can still be
+ * writing into its profile for a moment after the browser itself exits (ENOTEMPTY on a slow
+ * machine). Retries for a few seconds, then leaves it with a note.
+ */
+export function removeDir(dir) {
+  for (let i = 0; ; i++) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      return;
+    } catch (e) {
+      if (i >= 15) {
+        console.log(`couldn't remove ${dir}: ${e.code ?? e}`);
+        return;
+      }
+      sleepSync(300);
+    }
+  }
+}
 const alive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -115,8 +134,8 @@ export async function startStack(opts) {
     for (const pid of pids) if (alive(pid)) killGroup(pid, "SIGKILL");
     sleepSync(200);
     if (process.env.KVT_SMOKE_KEEP) console.log(`scratch kept: ${scratch}`);
-    else rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    rmSync(chromeTmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    else removeDir(scratch);
+    removeDir(chromeTmp);
   }
   process.on("exit", (code) => {
     if (code) serverLogTail({ serverLog });

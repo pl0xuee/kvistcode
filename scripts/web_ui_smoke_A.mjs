@@ -10,9 +10,10 @@
 // Defaults: target/debug/kvistcode-server (after `npm run build:web` in apps/desktop) and target/.
 // Ports 48100 (server) and 48101 (Chrome). Needs google-chrome-stable or chromium on PATH.
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const bin = resolve(process.argv[2] ?? join(repo, "target/debug/kvistcode-server"));
@@ -188,6 +189,9 @@ async function main() {
 
   await send("Runtime.enable");
   await send("Page.enable");
+  // The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
+  // never covers the flow.
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
   await send("Network.enable");
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -359,6 +363,6 @@ try {
 } finally {
   stopAll();
   await sleep(500);
-  rmSync(scratch, { recursive: true, force: true });
+  removeDir(scratch);
 }
 process.exit(code);

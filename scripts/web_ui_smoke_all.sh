@@ -79,6 +79,8 @@ for n in "${names[@]}"; do
   else
     results+=("$(printf '%-5s %-5s %4ss  exit %s, log: %s' "$n" FAIL "$took" "$rc" "${logs#"$root"/}/$n.log")")
     failed=1
+    # The error first: a timeout message can carry a page dump longer than the tail.
+    grep -m 5 -E '^(Error|.*Error:|.*timed out|\s*FAIL\b)' "$logs/$n.log" | cut -c1-300 | sed 's/^/   ! /'
     tail -n 40 "$logs/$n.log" | sed 's/^/   /'
   fi
 done

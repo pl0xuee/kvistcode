@@ -10,9 +10,10 @@
 //
 //   node scripts/web_ui_smoke_B1.mjs [server-port=48120] [cdp-port=48121] [screenshot=target/web-ui-B1.png]
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const [
@@ -75,18 +76,13 @@ async function finish(code) {
         }),
     ),
   );
-  rmSync(scratch, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 200,
-  });
+  removeDir(scratch);
   process.exit(code);
 }
 // A failed top-level await may exit without finish(): never leave the server or Chrome running.
 process.on("exit", () => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  removeDir(scratch);
 });
 
 const srv = spawn(
@@ -346,6 +342,9 @@ async function allowPermissions(agentId) {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
+// never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", {

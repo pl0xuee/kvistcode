@@ -67,7 +67,11 @@ async function waitFor(what, expr, ms = 20000) {
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) {
+      const page = await js("location.href + ' | ' + document.body.innerText.replace(/\\s+/g, ' ').slice(0, 1500)").catch(() => "?");
+      console.log(`page: ${page}`);
+      throw new Error(`timed out waiting for ${what}`);
+    }
     await sleep(250);
   }
 }
@@ -124,6 +128,9 @@ async function showTerminalPanel() {
 
 await send("Runtime.enable");
 await send("Page.enable");
+// The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
+// never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -156,7 +163,9 @@ if (await js("[...document.querySelectorAll('button')].find(b => (b.getAttribute
 await js("document.querySelector('textarea').focus()");
 await send("Input.insertText", { text: "Hello from chunk G" });
 await sleep(200);
-await clickLabel("Start agent");
+// A slow machine may still be loading the account or the folder: only an enabled button starts.
+await waitFor("Start agent to be enabled", "[...document.querySelectorAll('button')].some(b => b.offsetParent && !b.disabled && ((b.getAttribute('aria-label') || '').startsWith('Start agent') || b.innerText.trim().startsWith('Start agent')))");
+if (!(await clickLabel("Start agent"))) throw new Error("no Start agent button");
 await waitFor("the agent to start", "document.body.innerText.includes('Hello from chunk G') && !document.body.innerText.includes('Start agent')");
 const answered = await waitFor(
   "the reply or a permission card",

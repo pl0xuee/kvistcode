@@ -8,10 +8,11 @@
 //
 // Over the Chrome DevTools Protocol with Node 22+'s WebSocket, like scripts/web_ui_smoke.mjs.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeDir } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const shotPath = resolve(process.argv[2] ?? join(root, "target/web-ui-E.png"));
@@ -93,7 +94,7 @@ async function cleanUp() {
         }),
     ),
   );
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  removeDir(scratch);
 }
 async function finish(code) {
   await cleanUp().catch((e) => console.log(`cleanup: ${e}`));
@@ -102,7 +103,7 @@ async function finish(code) {
 // A failed top-level await exits without the handler below: never leave the server or Chrome running.
 process.on("exit", () => {
   for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  removeDir(scratch);
 });
 process.on("unhandledRejection", (e) => {
   console.log(e instanceof Error ? e.stack : e);
@@ -216,6 +217,9 @@ const text = () => js("document.body.innerText");
 
 await send("Runtime.enable");
 await send("Page.enable");
+// The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
+// never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
