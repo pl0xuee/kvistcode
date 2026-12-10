@@ -13,21 +13,31 @@
 //   - the browser keeps its own zoom keys (CSS zoom throws popovers off, so there is none)
 // Screenshots: <shot> (the update pill) and <shot minus .png>-notifications.png.
 //
-// Environment (the server must already run with the ACP mock as Grok and --no-tool-updates):
-//   CDP_PORT       headless Chrome's debugging port (temp profile, --password-store=basic --use-mock-keychain)
-//   URL            a `kvistcode-server --pair --full` link
-//   PHONE_TOKEN    a phone-level device token (from a `--pair` link, exchanged by the caller)
-//   PROJECT        a scratch folder for the agents
-//   SHOT           where the screenshot goes (target/web-ui-H.png)
-//   SERVER_PID     the server's pid, SERVER_CMD its command line as a JSON array (restarted here,
-//                  by pid only); the new pid is written to SERVER_PID_FILE
-//   DOWNLOADS      a scratch folder for downloads
-import { spawn } from "node:child_process";
-import { openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+// Starts its own scratch server (the ACP mock as Grok, --no-tool-updates) and headless Chrome with
+// a temp profile (scripts/web_ui_smoke_lib.mjs); the server is stopped and restarted here by pid,
+// and everything is stopped and removed at the end. Needs `npm run build:web` in apps/desktop,
+// then `cargo build -p kvistcode-server`.
+//
+// node scripts/web_ui_smoke_H.mjs [server port=48260] [cdp port=48261] [shot=target/web-ui-H.png]
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { root, startStack } from "./web_ui_smoke_lib.mjs";
 
-const env = process.env;
-const [port, url, phoneToken, project, shotPath] = [env.CDP_PORT, env.URL, env.PHONE_TOKEN, env.PROJECT, env.SHOT];
+const [serverPort = "48260", cdpPort = "48261", shotPath = join(root, "target/web-ui-H.png")] = process.argv.slice(2);
+const stack = await startStack({ name: "H", serverPort, cdpPort, chromeArgs: ["--autoplay-policy=no-user-gesture-required"] });
+writeFileSync(join(stack.project, "README.md"), "hello\n");
+const env = { DOWNLOADS: join(stack.scratch, "downloads") };
+mkdirSync(env.DOWNLOADS);
+const port = stack.cdpPort;
+const project = stack.project;
+const url = stack.pair(true);
 const origin = new URL(url).origin;
+// A phone-level device token: a `--pair` link's code, exchanged here.
+const phoneToken = await (async () => {
+  const code = decodeURIComponent(new URL(stack.pair(false)).hash.replace(/^#pair=/, ""));
+  const res = await fetch(`${origin}/api/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, deviceName: "smoke phone" }) });
+  return (await res.json()).token;
+})();
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -209,6 +219,9 @@ await send("Page.addScriptToEvaluateOnNewDocument", { source: `${RECORD_NOTIFICA
 
 step("open the pairing link (full access)");
 await send("Page.navigate", { url });
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
 await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await js("document.body.innerText.includes('Quick tour')")) {
   await clickLabel("Skip tour");
@@ -339,28 +352,10 @@ step(`screenshot: ${shotPath}`);
 step("the server goes away, then comes back");
 await key("Escape", "Escape", 27);
 await js("window.__marker = 'before'");
-const startServer = () => {
-  const [cmd, ...args] = JSON.parse(env.SERVER_CMD);
-  const log = openSync(`${env.DOWNLOADS}/../server-restart.log`, "a");
-  const child = spawn(cmd, args, { detached: true, stdio: ["ignore", log, log], env: process.env });
-  child.unref();
-  writeFileSync(env.SERVER_PID_FILE, String(child.pid));
-  return child.pid;
-};
-let serverPid = Number(env.SERVER_PID);
-const stopServer = async () => {
-  process.kill(serverPid, "SIGTERM");
-  const until = Date.now() + 15000;
-  while (Date.now() < until) {
-    try {
-      process.kill(serverPid, 0);
-      await sleep(200);
-    } catch {
-      return;
-    }
-  }
-  process.kill(serverPid, "SIGKILL");
-};
+// Same command line, environment and data dir; stopped and started by pid (the lib tracks it).
+const startServer = () => stack.startServer();
+let serverPid = stack.serverPid;
+const stopServer = () => stack.stopServer();
 await stopServer();
 await waitFor("the offline banner", "document.body.innerText.includes(\"Can't reach the Kvistcode server\")", 30000);
 check(true, "the offline banner shows while the server is down");

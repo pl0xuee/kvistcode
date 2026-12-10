@@ -26,6 +26,9 @@ import { playSound } from "./sounds";
 
 let focusedAgent: string | null = null;
 const escalations = new Escalations();
+// Each agent's folder as the events bring it: the store applies events a frame (or, hidden, up to
+// a second) later, so an agent that asks right after it starts isn't in the store yet.
+const projectPaths = new Map<string, string>();
 
 function pageFocused(): boolean {
   return typeof document !== "undefined" && !document.hidden && document.hasFocus();
@@ -53,7 +56,7 @@ function alert(
   if (notifies(settings.notifications, reason)) {
     const agent = useApp.getState().agents[agentId];
     showBrowserNotification({
-      title: titleWithProject(title, projectName(agent?.projectPath ?? "")),
+      title: titleWithProject(title, projectName(agent?.projectPath ?? projectPaths.get(agentId) ?? "")),
       body,
       tag: `${agentId}:${reason}`,
       requestId,
@@ -65,6 +68,8 @@ function alert(
 
 function onEvent(raw: unknown) {
   const e = raw as KvistcodeEvent;
+  if (e.type === "agent_updated") projectPaths.set(e.agent.id, e.agent.projectPath);
+  else if (e.type === "agent_removed") projectPaths.delete(e.agentId);
   if (e.type === "attention") {
     if (e.reason === "permission") escalations.asked(e.agentId, e.requestId, Date.now());
     const soft = e.reason === "done" && isResumedBody(e.body);

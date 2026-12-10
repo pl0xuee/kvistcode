@@ -2,24 +2,37 @@
 // Chrome DevTools Protocol (no dependencies: Node 22+'s WebSocket). Chunk B2: diffs, reverting
 // a file and undoing it, the secrets question, commit, merge, pushing the base branch to a local
 // bare remote, checkpoints and a turn's diff, discarding the worktree; and a phone-level device
-// that can't write a made-up patch. Setup, for example:
+// that can't write a made-up patch. Starts its own scratch server (the ACP mock as Grok) and
+// headless Chrome (scripts/web_ui_smoke_lib.mjs), with a git project whose "origin" is a local
+// bare repo, and stops both by pid at the end. Needs `npm run build:web` in apps/desktop, then
+// `cargo build -p kvistcode-server`.
 //
-//   S=$(mktemp -d -p ~/.cache kvt-b2.XXXX)
-//   git init -q --bare $S/remote.git && git init -q -b main $S/project   # + a first commit,
-//   git -C $S/project remote add origin $S/remote.git && git -C $S/project push -u origin main
-//   KVISTCODE_SECRETS=memory KVISTCODE_GROK_COMMAND="python3 crates/kvistcode-core/tests/mock_acp.py" \
-//     target/debug/kvistcode-server --data-dir $S/data --port 48140 --no-tool-updates &
-//   google-chrome-stable --headless=new --remote-debugging-port=48141 --user-data-dir=$S/chrome \
-//     --password-store=basic --use-mock-keychain about:blank &
-//   kvistcode-server --data-dir $S/data --pair --full     # link 1
-//   kvistcode-server --data-dir $S/data --pair            # link 2 (phone level)
-//
-// node scripts/web_ui_smoke_B2.mjs <cdp-port> <full pairing link> <phone pairing link> <project dir> <screenshot.png>
+// node scripts/web_ui_smoke_B2.mjs [server port=48140] [cdp port=48141] [screenshot=target/web-ui-B2.png]
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { root, startStack } from "./web_ui_smoke_lib.mjs";
 
-const [port, fullLink, phoneLink, project, shotPath] = process.argv.slice(2);
+const [serverPort = "48140", cdpPort = "48141", shotPath = join(root, "target/web-ui-B2.png")] = process.argv.slice(2);
+const stack = await startStack({ name: "B2", serverPort, cdpPort });
+const { project } = stack;
+const port = stack.cdpPort;
+// The project: one commit on main, pushed to a bare "origin" next to it.
+{
+  const g = (...args) => execFileSync("git", ["-c", "init.defaultBranch=main", ...args], { env: stack.env, stdio: "ignore" });
+  g("init", "-q", "--bare", join(project, "..", "remote.git"));
+  g("init", "-q", project);
+  g("-C", project, "config", "user.name", "Test");
+  g("-C", project, "config", "user.email", "test@kvistcode.invalid");
+  g("-C", project, "config", "commit.gpgsign", "false");
+  writeFileSync(join(project, "a.txt"), "one\ntwo\nthree\n");
+  g("-C", project, "add", ".");
+  g("-C", project, "commit", "-q", "-m", "first");
+  g("-C", project, "remote", "add", "origin", join(project, "..", "remote.git"));
+  g("-C", project, "push", "-q", "-u", "origin", "main");
+}
+const fullLink = stack.pair(true);
+const phoneLink = stack.pair(false);
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -99,7 +112,7 @@ async function confirmWith(title, label) {
   );
   await clickLabel(label, true);
 }
-const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env: stack.env }).trim();
 const page = (expr) => js(expr);
 const invoke = (command, args) =>
   page(`fetch('/api/invoke/${command}', { method: 'POST', headers: { Authorization: 'Bearer ' + localStorage.getItem('armada.token'), 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(args))} }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))`);
@@ -112,7 +125,10 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, de
 
 step("pair with full access");
 await send("Page.navigate", { url: fullLink });
-await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
+await waitFor("the desktop UI","location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 // The tour opens a moment later on a first visit; this check is not about it.
 await js("localStorage.setItem('kvistcode.tour.v1', '1')");
 await sleep(1500);
@@ -237,4 +253,4 @@ const unique = [...new Set(problems)];
 console.log(unique.length ? `problems:\n  ${unique.join("\n  ")}` : "no page errors");
 console.log(failures.length ? `FAILED: ${failures.join("; ")}` : "all checks passed");
 ws.close();
-process.exit(failures.length ? 1 : 0);
+process.exit(failures.length || unique.length ? 1 : 0);

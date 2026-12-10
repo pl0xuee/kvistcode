@@ -11,7 +11,7 @@
 //
 // The CDP harness is the minimum copied from scripts/web_ui_smoke.mjs (it exports nothing).
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, ftruncateSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, ftruncateSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,8 @@ await until("the server", async () => (await fetch(`${base}/desktop/`)).ok).catc
   console.log(serverLog);
   throw e;
 });
+// `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
+await until("the admin socket", async () => existsSync(join(data, "admin.sock")));
 step(`server up at ${base}`);
 
 function pairLink(full) {
@@ -217,6 +219,9 @@ await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, dev
 const link = pairLink(true);
 step(`open ${link.replace(/pair=.*/, "pair=…")}`);
 await send("Page.navigate", { url: link });
+// A fresh server starts with setup (onboarding): skip it.
+await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)", 30000);
+if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
 await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 step(`paired (full), secure context: ${await js("isSecureContext")}`);
 // The first-run tour opens a moment after the page; it would cover the composer.

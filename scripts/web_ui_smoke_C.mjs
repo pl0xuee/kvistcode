@@ -215,6 +215,11 @@ async function main() {
       await sleep(200);
     }
   }
+  // `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
+  for (let i = 0; !existsSync(join(scratch, "data", "admin.sock")); i++) {
+    if (i > 100) throw new Error("the server never opened its admin socket");
+    await sleep(200);
+  }
   const pairLink = (full) => {
     const out = execFileSync(SERVER, ["--data-dir", join(scratch, "data"), "--pair", ...(full ? ["--full"] : [])], {
       env,
@@ -364,7 +369,14 @@ async function main() {
   async function sheetMenu(item) {
     await click(...SHEET_MORE);
     if (!(await waitFor("the menu", `!!${visible(BUTTONS, item)}`, 3000).catch(() => false))) await click(...SHEET_MORE);
-    await click(item);
+    // The menu zooms in: click once its item has stopped moving, and again if the click was lost.
+    for (let i = 0; i < 3; i++) {
+      await waitFor(`${item} to settle`, `new Promise(r => { const e = ${visible(BUTTONS, item)}; if (!e) return r(false); const a = e.getBoundingClientRect(); requestAnimationFrame(() => requestAnimationFrame(() => { const b = e.getBoundingClientRect(); r(a.x === b.x && a.y === b.y && a.width === b.width); })); })`, 5000);
+      await click(item);
+      if (await waitFor("the menu to close", `!document.querySelector('[role=menu]')`, 3000).catch(() => false)) return;
+      if (!(await js(`!!${visible(BUTTONS, item)}`))) await click(...SHEET_MORE);
+    }
+    throw new Error(`the "${item}" menu item didn't take the click`);
   }
   const text = () => js("document.body.innerText");
   async function shot(path) {
@@ -403,6 +415,9 @@ async function main() {
   const full = pairLink(true)[0];
   step("open the full pairing link");
   await send("Page.navigate", { url: full });
+  // A fresh server starts with setup (onboarding): skip it.
+  await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
+  if (await js("document.body.innerText.includes('Skip setup')")) await click("Skip setup");
   await waitFor("the desktop UI", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
   if (await js("document.body.innerText.includes('Quick tour')")) {
     await click("Skip tour");

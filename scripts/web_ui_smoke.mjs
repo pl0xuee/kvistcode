@@ -1,18 +1,20 @@
 // Drives the desktop web UI served by kvistcode-server through a real browser, over the
 // Chrome DevTools Protocol (no dependencies: Node 22+'s WebSocket). One session, so the page
-// keeps focus and CSS animations run. Needs a server whose Grok command is the ACP mock and a
-// headless Chrome with a temp profile, for example:
+// keeps focus and CSS animations run. Starts its own scratch server (the ACP mock as Grok,
+// memory secrets, no tool updates, a temp HOME and data dir) and a headless Chrome with a temp
+// profile (scripts/web_ui_smoke_lib.mjs), pairs with `kvistcode-server --pair`, and stops both
+// by pid at the end. Needs `npm run build:web` in apps/desktop, then `cargo build -p kvistcode-server`.
 //
-//   KVISTCODE_SECRETS=memory KVISTCODE_GROK_COMMAND="python3 crates/kvistcode-core/tests/mock_acp.py" \
-//     target/debug/kvistcode-server --data-dir $SCRATCH/data --port 47931 --no-tool-updates &
-//   google-chrome-stable --headless=new --remote-debugging-port=9333 --user-data-dir=$SCRATCH/chrome \
-//     --password-store=basic --use-mock-keychain about:blank &
-//   kvistcode-server --data-dir $SCRATCH/data --pair          # the link below
-//
-// node scripts/web_ui_smoke.mjs <cdp-port> <pairing link or server URL> <project dir> <screenshot.png>
+// node scripts/web_ui_smoke.mjs [server port=48080] [cdp port=48081] [screenshot=target/web-ui-base.png]
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { root, startStack } from "./web_ui_smoke_lib.mjs";
 
-const [port, url, project, shotPath] = process.argv.slice(2);
+const [serverPort = "48080", cdpPort = "48081", shotPath = join(root, "target/web-ui-base.png")] = process.argv.slice(2);
+const stack = await startStack({ name: "base", serverPort, cdpPort });
+const port = stack.cdpPort;
+const url = stack.pair(false);
+const project = stack.project;
 const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
 const ws = new WebSocket(list.find((t) => t.type === "page").webSocketDebuggerUrl);
 await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -173,4 +175,4 @@ const windowControls = await js("[...document.querySelectorAll('button')].filter
 step(`window controls shown: ${windowControls}`);
 console.log(problems.length ? `problems:\n  ${[...new Set(problems)].join("\n  ")}` : "no page errors");
 ws.close();
-process.exit(0);
+process.exit(problems.length ? 1 : 0);

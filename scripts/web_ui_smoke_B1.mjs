@@ -10,7 +10,7 @@
 //
 //   node scripts/web_ui_smoke_B1.mjs [server-port=48120] [cdp-port=48121] [screenshot=target/web-ui-B1.png]
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -83,6 +83,11 @@ async function finish(code) {
   });
   process.exit(code);
 }
+// A failed top-level await may exit without finish(): never leave the server or Chrome running.
+process.on("exit", () => {
+  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+});
 
 const srv = spawn(
   server,
@@ -103,6 +108,14 @@ for (let i = 0; ; i++) {
     break;
   if (i > 200 || srv.exitCode !== null) {
     console.error("the server didn't start");
+    await finish(1);
+  }
+  await sleep(100);
+}
+// `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
+for (let i = 0; !existsSync(join(data, "admin.sock")); i++) {
+  if (i > 200) {
+    console.error("the server never opened its admin socket");
     await finish(1);
   }
   await sleep(100);
@@ -293,6 +306,16 @@ async function skipTour() {
 }
 async function open(link) {
   await send("Page.navigate", { url: link });
+  // A fresh server starts with setup (onboarding): skip it.
+  await waitFor(
+    "the desktop UI or setup",
+    "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)",
+  );
+  if (await js("document.body.innerText.includes('Skip setup')")) {
+    await js(
+      "[...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('Skip setup')).click()",
+    );
+  }
   await waitFor(
     "the desktop UI",
     "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')",
