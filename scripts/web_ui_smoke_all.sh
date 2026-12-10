@@ -4,7 +4,7 @@
 # its own scratch server and headless Chrome on its own ports and removes them at the end; a
 # failure doesn't stop the run. Exits non-zero if any script failed.
 #
-#   scripts/web_ui_smoke_all.sh [--build] [name ...]     names: base A B1 B2 C D E F G H I J
+#   scripts/web_ui_smoke_all.sh [--build] [name ...]     names: base A B1 B2 C D E F G H I J followups
 #
 # --build first runs `npm ci && npm run build` in apps/remote, `npm ci && npm run build:web` in
 # apps/desktop and `cargo build -p kvistcode-server` (it embeds both web apps). Needs Node 22+,
@@ -26,7 +26,7 @@ for a in "$@"; do
     *) names+=("$a") ;;
   esac
 done
-[ ${#names[@]} -eq 0 ] && names=(base A B1 B2 C D E F G H I J)
+[ ${#names[@]} -eq 0 ] && names=(base A B1 B2 C D E F G H I J followups)
 
 # A private temp folder (the system /tmp can fill up), removed at the end.
 mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"

@@ -503,6 +503,16 @@ const answered = await waitFor(
   true,
 );
 step(`side answer in: ${!!answered}`);
+// The dock must still show the question, with an answer rather than an error.
+const dock = await js(
+  "(() => { const b = [...document.querySelectorAll('span')].find(s => s.textContent.trim() === '/btw'); const e = b?.parentElement?.parentElement; return e ? e.innerText : ''; })()",
+);
+step(`side answer: ${JSON.stringify(dock.slice(0, 120))}`);
+if (!answered) problems.push("the side answer never came in");
+else if (!dock.includes("what is this project?"))
+  problems.push("the side question isn't shown in its dock");
+else if (/Couldn't answer|Thinking \(read-only\)/.test(dock))
+  problems.push(`the side question wasn't answered: ${dock}`);
 await skipTour();
 const panes = await js(
   "[...document.querySelectorAll('textarea')].filter(t => t.offsetParent).length",

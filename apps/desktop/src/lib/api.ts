@@ -279,8 +279,12 @@ const tauriApi = {
     invoke<SideChatEntry>("ask_side_question", { agentId, question }),
   /** Move the agent (and its session) to another account of the same provider. */
   switchAccount: (agentId: string, accountId: string) => invoke<Agent>("switch_account", { agentId, accountId }),
-  /** Shows a native save dialog (Markdown or JSON) and writes the transcript; returns the saved path, or null if cancelled. */
-  exportAgent: (agentId: string) => invoke<string | null>("export_agent", { agentId }),
+  /**
+   * Shows a native save dialog (Markdown or JSON) and writes the transcript; returns the saved path, or null if cancelled.
+   * Served by kvistcode-server the browser downloads it instead: Markdown, or JSON with `format: "json"`.
+   */
+  exportAgent: (agentId: string, format?: "json") =>
+    invoke<string | null>("export_agent", { agentId, format }),
   /** A plain-text diagnostics report for bug reports (secrets, emails and tokens removed; home shown as ~). */
   diagnostics: () => invoke<string>("diagnostics"),
   /** Writes the diagnostics report to the Downloads folder, reveals it and returns its path. */

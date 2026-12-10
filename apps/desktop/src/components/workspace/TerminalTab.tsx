@@ -4,6 +4,7 @@ import { CornerDownLeft, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { insertIntoDraft } from "@/components/agent/drafts";
+import { copyText } from "@/components/CopyButton";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
@@ -225,7 +226,7 @@ function XtermView({ term: session, agentId }: { term: WsTerm; agentId: string }
       const pasteCombo = isMac ? e.metaKey && k === "v" : e.ctrlKey && e.shiftKey && k === "v";
       if (copyCombo) {
         if (term.hasSelection()) {
-          void navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+          void copyText(term.getSelection());
           term.clearSelection();
         }
         e.preventDefault();

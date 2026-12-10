@@ -86,6 +86,11 @@ Dependencies between chunks: `github_login` (C) and `login_account` (E) run in a
 - **In the UI.** A control that calls a `full` command: `NeedsCommand` (it greys out with the re-pairing hint for a `phone` browser). A setting `update_settings` only takes from `full` browsers: `NeedsFullAccess` around the control and `NeedsFullAccessNote` above the group (both in `components/ui/Unavailable.tsx`, from `fullAccessState()`). Settings kvistcode-server owns are `DesktopOnly` with the `desktopShell` (tray, launch at login, global shortcuts) or `remoteAccessSettings` (its start flags) capability.
 - **Paths come from the server.** A browser can't pick a folder on the server: use D's folder browser, and validate paths in the core as the desktop does (project and worktree folders only).
 
+## Known limits
+
+- **Previews of apps with a client-side router.** A preview lives at `/preview/<cap>/` on the server's origin, and the page sees that in `location.pathname` (the proxy rewrites addresses the page asks for, not the address it reads back). A router that matches on the full path (React Router without `basename`, Vue Router's `createWebHistory()` without a base) finds no route and shows its 404 page; links it builds with `history.pushState` drop the prefix, so a reload lands outside the preview. Hash routing works, and so does setting the router's base from `location.pathname` up to the second `/` after `preview`. The desktop app gives each preview its own origin, so it doesn't have this limit.
+- **Code previews (HTML artifacts)** load `/desktop/artifact.html`, a page with its own CSP (inline scripts and styles, `data:`/`blob:` images, no network) that renders the document from its URL fragment. The fragment never reaches the server. The frame is sandboxed without `allow-same-origin`, so the artifact can't read the web app's storage. The desktop app uses its own `kvartifact:` scheme for the same thing.
+
 ## Testing
 
 - **Rust, over real HTTP.** Each area tests its commands in its own `#[cfg(test)] mod tests` with the shared harness in `invoke_tests.rs` (see `automation.rs`):

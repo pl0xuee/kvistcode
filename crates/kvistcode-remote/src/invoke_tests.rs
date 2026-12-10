@@ -371,7 +371,11 @@ async fn the_desktop_ui_is_only_for_the_headless_server() {
         send("GET", format!("{}/desktop/", s.base), "", "").await.0,
         404
     );
+    let artifact = format!("{}/desktop/artifact.html", s.base);
+    assert_eq!(send("GET", artifact.clone(), "", "").await.0, 404);
     s.remote.set_headless(true);
+    // The previews' frame (no token needed: it holds nothing, and runs sandboxed).
+    assert_eq!(send("GET", artifact, "", "").await.0, 200);
     let (code, _) = send("GET", format!("{}/desktop/", s.base), "", "").await;
     assert_eq!(code, if desktop_ui::available() { 200 } else { 404 });
     assert_eq!(

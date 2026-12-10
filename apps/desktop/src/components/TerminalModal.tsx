@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { CopyButton } from "@/components/CopyButton";
+import { CopyButton, copyText } from "@/components/CopyButton";
 import { Spinner } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { attachTerminal } from "@/lib/terminal-bus";
@@ -123,7 +123,7 @@ function TerminalDialogBody({ session, onClose }: { session: TerminalSession; on
       const pasteCombo = isMac ? e.metaKey && k === "v" : e.ctrlKey && e.shiftKey && k === "v";
       if (copyCombo) {
         if (term.hasSelection()) {
-          void navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+          void copyText(term.getSelection());
           term.clearSelection();
         }
         e.preventDefault();

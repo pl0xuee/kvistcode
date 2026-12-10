@@ -1481,20 +1481,27 @@ pub async fn switch_account(
 
 /// Asks where to save (native dialog, shown by the backend so the webview never picks
 /// a write target), then writes the transcript: JSON for `.json`, else Markdown.
-/// Returns the saved path, or `None` if the user cancelled.
+/// Returns the saved path, or `None` if the user cancelled. `format: "json"` (the web app's
+/// "Download JSON") only suggests a `.json` name here; the picked extension decides.
 #[tauri::command]
 pub async fn export_agent(
     app: AppHandle,
     core: State<'_, Core>,
     agent_id: String,
+    format: Option<String>,
 ) -> CmdResult<Option<String>> {
     let agent = core.agent(&agent_id).map_err(err)?;
+    let ext = if format.as_deref() == Some("json") {
+        "json"
+    } else {
+        "md"
+    };
     let (tx, rx) = tokio::sync::oneshot::channel();
     let mut dialog = app
         .dialog()
         .file()
         .set_title("Export conversation")
-        .set_file_name(format!("{}.md", export_file_stem(&agent.title)))
+        .set_file_name(format!("{}.{ext}", export_file_stem(&agent.title)))
         .add_filter("Markdown", &["md"])
         .add_filter("JSON", &["json"]);
     if let Some(window) = crate::window::main_window(&app) {

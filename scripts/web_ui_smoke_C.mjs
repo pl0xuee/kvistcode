@@ -9,8 +9,7 @@
 //   - the PR chip's Fix CI and review prompts, merge from the chip
 //   - the issues list, and starting an agent from an issue
 //   - publishing a second project (gh repo create) from the GitHub dialog
-// The Review sheet keeps its GitHub actions off until the diff loads; while the server doesn't
-// serve get_diff (chunk B), the page gets a stand-in diff through CDP. Nothing else is faked.
+// The Review sheet keeps its GitHub actions off until the diff loads: the server's own get_diff.
 // Screenshots: target/web-ui-C.png (issues list), target/web-ui-C-login.png, target/web-ui-C-pr.png.
 //
 //   npm --prefix apps/desktop run build:web && cargo build -p kvistcode-server
@@ -257,9 +256,8 @@ async function main() {
   const outside = await asPhone("github_issues", { path: scratch });
   if (outside.status !== 403) throw new Error(`phone issues outside a project: ${outside.status}`);
   step("phone device: issues of a folder that isn't a project refused (403)");
-  // The Review sheet keeps its GitHub and pull request actions off until the diff loads, and
-  // the diff (get_diff) is chunk B's. Until the server serves it, the page gets a stand-in.
-  const diffServed = !!listed.commands.get_diff;
+  // The Review sheet keeps its GitHub and pull request actions off until the diff loads.
+  if (!listed.commands.get_diff) throw new Error("get_diff isn't served");
 
   start(
     CHROME,
@@ -309,24 +307,6 @@ async function main() {
       problems.push(`exception: ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`);
     } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
       problems.push(`console.error: ${m.params.args.map((a) => a.value ?? a.description).join(" ")}`);
-    } else if (m.method === "Fetch.requestPaused") {
-      // The command list the page reads at start (it calls only what's listed), plus get_diff;
-      // and get_diff itself, answered with one commit ahead and nothing uncommitted.
-      const { requestId, request } = m.params;
-      const answer = async () => {
-        let body = { files: [], patch: "", ahead: 1, uncommitted: 0, truncated: false, lfs: null };
-        if (!request.url.endsWith("/get_diff")) {
-          body = await (await fetch(request.url, { headers: request.headers })).json();
-          body.commands.get_diff = "phone";
-        }
-        await send("Fetch.fulfillRequest", {
-          requestId,
-          responseCode: 200,
-          responseHeaders: [{ name: "Content-Type", value: "application/json" }],
-          body: Buffer.from(JSON.stringify(body)).toString("base64"),
-        });
-      };
-      answer().catch((e) => problems.push(`stand-in diff: ${e.message}`));
     } else if (m.method === "Network.responseReceived" && m.params.response.url.includes("/api/invoke/") && m.params.response.status >= 400) {
       const name = m.params.response.url.split("/api/invoke/")[1];
       if (!expected.has(name)) problems.push(`${m.params.response.status} ${name}`);
@@ -365,18 +345,21 @@ async function main() {
   }
   // The review sheet's own menu (the agent header behind it has a "More actions" too).
   const SHEET_MORE = ["More actions", "the review sheet's More menu", "[role=dialog] button"];
-  // Headless Chrome sometimes drops the first click after a sheet or dialog opens or closes: try twice.
+  // Sheets, dialogs and menus animate in and out; a click during the animation can miss. Wait for
+  // every finite animation on the page to finish (spinners and pulses run forever: skip those).
+  const settled = () =>
+    waitFor(
+      "the animations to settle",
+      "Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))).then(() => true)",
+      5000,
+    );
   async function sheetMenu(item) {
+    await settled();
     await click(...SHEET_MORE);
-    if (!(await waitFor("the menu", `!!${visible(BUTTONS, item)}`, 3000).catch(() => false))) await click(...SHEET_MORE);
-    // The menu zooms in: click once its item has stopped moving, and again if the click was lost.
-    for (let i = 0; i < 3; i++) {
-      await waitFor(`${item} to settle`, `new Promise(r => { const e = ${visible(BUTTONS, item)}; if (!e) return r(false); const a = e.getBoundingClientRect(); requestAnimationFrame(() => requestAnimationFrame(() => { const b = e.getBoundingClientRect(); r(a.x === b.x && a.y === b.y && a.width === b.width); })); })`, 5000);
-      await click(item);
-      if (await waitFor("the menu to close", `!document.querySelector('[role=menu]')`, 3000).catch(() => false)) return;
-      if (!(await js(`!!${visible(BUTTONS, item)}`))) await click(...SHEET_MORE);
-    }
-    throw new Error(`the "${item}" menu item didn't take the click`);
+    await waitFor("the menu", `!!${visible(BUTTONS, item)}`, 5000);
+    await settled();
+    await click(item);
+    await waitFor("the menu to close", `!document.querySelector('[role=menu]')`, 5000);
   }
   const text = () => js("document.body.innerText");
   async function shot(path) {
@@ -396,15 +379,6 @@ async function main() {
   await send("Runtime.enable");
   await send("Page.enable");
   await send("Network.enable");
-  if (!diffServed) {
-    await send("Fetch.enable", {
-      patterns: [
-        { urlPattern: "*/api/invoke", requestStage: "Request" },
-        { urlPattern: "*/api/invoke/get_diff", requestStage: "Request" },
-      ],
-    });
-    step("get_diff isn't served yet (chunk B): the page gets a stand-in diff with one commit");
-  }
   await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 
@@ -463,8 +437,7 @@ async function main() {
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await waitFor("the GitHub dialog to close", "!document.body.innerText.includes('Git is connected')");
 
-  // Open a pull request. (Let the dialog's close animation finish; the first click can land on it.)
-  await sleep(500);
+  // Open a pull request.
   await sheetMenu("Open pull request…");
   await waitFor("the pull request form", `!!${visible("button", "Create pull request")}`);
   await waitFor("the sign-in toast to go", "!document.body.innerText.includes('Signed in to GitHub as')", 15000).catch(() => {});
@@ -496,12 +469,9 @@ async function main() {
   const review = await invoke("pr_review_prompt", { agentId: agent.id, includeOutside: false });
   if (!review.text?.includes("say hello to the world")) throw new Error(`review prompt: ${JSON.stringify(review)}`);
   step("review prompt has the review comment");
+  await settled();
   if (!(await mouseAt(CHIP))) throw new Error("no PR chip to click");
   const popover = "[data-radix-popper-content-wrapper] button";
-  if (!(await waitFor("the PR chip's popover", `!!${visible(popover, "Fix CI")}`, 2000).catch(() => false))) {
-    step("(chip: second click)");
-    await mouseAt(CHIP);
-  }
   await waitFor("the PR chip's popover", `!!${visible(popover, "Fix CI")}`, 5000).catch(async () => {
     await shot(join(ROOT, "target/web-ui-C-chip.png"));
     console.log(await js("JSON.stringify({ body: document.body.getAttribute('style'), at: (() => { const r = " + CHIP + ".getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e?.outerHTML.slice(0, 200); })() })"));
@@ -510,17 +480,21 @@ async function main() {
   const chipMenu = await js(`[...document.querySelectorAll(${JSON.stringify(popover)})].filter(e => e.offsetParent).map(e => e.innerText.trim() || e.getAttribute('aria-label')).filter(Boolean).join(' | ')`);
   step(`PR chip opens: ${chipMenu}`);
   {
+    await settled();
     await click("Fix CI", "Fix CI in the PR chip", popover);
     await waitFor("the Fix CI prompt", "[...document.querySelectorAll('textarea')].some(t => t.value.includes('assertion failed'))", 20000);
     step("Fix CI: the editable prompt opened with the failing log");
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await sleep(400);
   }
   // Merge from the chip: CI is failing, so the dialog asks to "Merge anyway".
+  await settled();
   await mouseAt(CHIP);
-  if (!(await waitFor("the PR chip's popover", `!!${visible(popover, "Merge…")}`, 2000).catch(() => false))) await mouseAt(CHIP);
+  await waitFor("the PR chip's popover", `!!${visible(popover, "Merge…")}`, 5000);
+  await settled();
   await click("Merge…", "Merge… in the PR chip", popover);
+  await waitFor("the merge dialog", `!!${visible("[role=dialog] button", "Merge anyway")}`);
+  await settled();
   await click("Merge anyway", "the merge dialog's Merge anyway", "[role=dialog] button");
   await waitFor("the merge to finish", "/Pull request #7 \\w+ into main/.test(document.body.innerText)", 30000);
   if (!existsSync(join(ghState, "merged"))) throw new Error("gh didn't merge");

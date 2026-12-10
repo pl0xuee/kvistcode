@@ -1,6 +1,7 @@
 import { Check, Copy, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { copyText } from "@/components/CopyButton";
 import { api } from "@/lib/api";
 import { baseSyncLine, pushCommand } from "@/lib/gitResults";
 import type { BaseBranchStatus } from "@/lib/types";
@@ -60,10 +61,9 @@ export function PushBaseNotice({
     }
   };
   const copy = () =>
-    void navigator.clipboard
-      .writeText(command)
-      .then(() => toast.success("Copied", { description: command }))
-      .catch(() => toast.error("Couldn't copy to the clipboard"));
+    void copyText(command).then((ok) =>
+      ok ? toast.success("Copied", { description: command }) : toast.error("Couldn't copy to the clipboard"),
+    );
 
   if (pushed && status.upstream && status.ahead === 0) {
     return (

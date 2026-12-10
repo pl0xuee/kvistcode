@@ -120,7 +120,55 @@ pub(crate) async fn file(
     Path(path): Path<String>,
     headers: HeaderMap,
 ) -> Response {
+    if path == ARTIFACT_PAGE {
+        if !c.remote.headless.load(std::sync::atomic::Ordering::SeqCst) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return artifact_page();
+    }
     serve(&c, &path, &headers)
+}
+
+/// The frame for HTML/SVG previews of code blocks (`artifactSrc` in apps/desktop/src/lib/artifact.ts),
+/// the browser's stand-in for the desktop app's `kvartifact:` scheme. A `data:` or `srcdoc` frame
+/// would inherit the page's CSP, which forbids inline scripts, so a preview could never run
+/// anything; this page carries the previews' own CSP instead (no network at all, inline script
+/// and style). The document travels in the URL fragment, which never reaches the server; the
+/// script below writes it in. The frame stays `sandbox="allow-scripts"` (opaque origin: no
+/// token, no storage of this site).
+const ARTIFACT_PAGE: &str = "artifact.html";
+
+/// `ARTIFACT_CSP` in artifact.ts (and the desktop app's `artifact_protocol.rs`), framed by this
+/// server's pages only.
+const ARTIFACT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
+     img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; \
+     frame-ancestors 'self'";
+
+/// Decodes the fragment (base64url of UTF-8) and replaces this document with it, after the parse
+/// so `document.open` starts a fresh one (the CSP above stays with it).
+const ARTIFACT_HTML: &str = r#"<!doctype html><meta charset="utf-8"><script>setTimeout(function(){try{var h=location.hash.slice(1).replace(/-/g,"+").replace(/_/g,"/");if(!h)return;var b=atob(h+"===".slice((h.length+3)%4)),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);var d=new TextDecoder().decode(u);document.open();document.write(d);document.close()}catch(e){}},0)</script>"#;
+
+fn artifact_page() -> Response {
+    let mut res = (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        ARTIFACT_HTML,
+    )
+        .into_response();
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(ARTIFACT_CSP),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    res
 }
 
 /// `/desktop` → `/desktop/` (relative asset URLs need the slash).
@@ -150,5 +198,20 @@ mod tests {
             assert!(find("index.html").is_some());
         }
         assert!(find("../Cargo.toml").is_none());
+    }
+
+    #[test]
+    fn the_artifact_frame_carries_its_own_csp() {
+        let res = artifact_page();
+        assert_eq!(res.status(), StatusCode::OK);
+        let h = res.headers();
+        let csp = h[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        // Inline scripts run, nothing reaches the network, only this server may frame it.
+        assert!(csp.starts_with("default-src 'none'; script-src 'unsafe-inline';"));
+        assert!(!csp.contains("connect-src"));
+        assert!(csp.ends_with("frame-ancestors 'self'"));
+        assert!(h.get(header::X_FRAME_OPTIONS).is_none());
+        // The document comes from the fragment, never from the request.
+        assert!(ARTIFACT_HTML.contains("location.hash"));
     }
 }
