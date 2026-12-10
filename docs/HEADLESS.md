@@ -12,7 +12,7 @@ For a step-by-step guide (and a note you can give an AI agent to do it for you),
 curl -fsSL https://github.com/pl0xuee/kvistcode/releases/latest/download/kvistcode-server-install.sh | sh
 ```
 
-It downloads the server for your machine (x86_64 or ARM64), checks the download, installs it to `~/.local/bin`, sets up the systemd user unit below, starts it and prints a pairing link. Add `--tailscale`, `--lan` or `--local` to choose how it is reached, `--no-service` to skip start-on-boot, or `--uninstall` to remove it. Running it again updates the server and keeps your choice.
+It downloads the server for your machine (x86_64 or ARM64), checks the download, installs it to `~/.local/bin`, sets up the systemd user unit below, starts it and prints a pairing link. Add `--tailscale`, `--lan` or `--local` to choose how it is reached (`--https` with `--lan` for HTTPS on your home network), `--no-service` to skip start-on-boot, or `--uninstall` to remove it. Running it again updates the server and keeps your choice.
 
 To install by hand, download `kvistcode-server-<version>-linux-<arch>.tar.gz` and its `.sha256` from the [releases page](https://github.com/pl0xuee/kvistcode/releases/latest), check it with `sha256sum -c`, and copy `kvistcode-server` to `~/.local/bin`. It needs a Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
 
@@ -50,6 +50,7 @@ It prints the address, a one-time pairing link and a QR code, then keeps running
 | `--data-dir <path>` | Where the server keeps its data. Default: `kvistcode-server` in your user data folder (`~/.local/share/kvistcode-server` on Linux). It is never the desktop app's folder. |
 | `--port <n>` | Port to listen on. Default: the saved one, 47821 at first. |
 | `--lan` | Also reachable from your private network (plain HTTP). |
+| `--https` | With `--lan`: serve HTTPS with the server's own certificate instead (see below). Refused with `--tailscale`, which is already HTTPS. |
 | `--tailscale` | Reachable from your tailnet over HTTPS through Tailscale Serve. |
 | `--pair` | Print a new pairing link for the server that is already running. |
 | `--full` | With `--pair`: the link pairs with full access (settings that can run commands on the server). |
@@ -79,11 +80,21 @@ Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all`
 
 ## Reaching it: LAN or Tailscale
 
-- **Same network (home).** `--lan` listens on the machine's private address. Traffic is plain HTTP, so use it only on a network you trust.
+- **Same network (home).** `--lan` listens on the machine's private address. Traffic is plain HTTP, so use it only on a network you trust. Add `--https` for HTTPS (below).
 - **Away from home: use Tailscale.** `--tailscale` keeps the server on loopback and publishes it to your tailnet over HTTPS with Tailscale Serve. Nothing is opened to the internet. Install and sign in to Tailscale on the server and on the device first.
 - **SSH tunnel.** `ssh -L 47821:127.0.0.1:47821 you@server` and open `http://localhost:47821`. Use the same port on both sides: the server only accepts requests addressed to its own port.
 
 Do not put the plain HTTP port on the public internet.
+
+### HTTPS on your home network (`--lan --https`)
+
+Browsers only allow the microphone (voice), and a few other features, on HTTPS pages, and they mark plain HTTP pages "Not secure". `kvistcode-server --lan --https` serves everything over HTTPS: the phone app, the desktop UI, live updates and pairing. Pairing links and QR codes then start with `https://`.
+
+No certificate authority will sign a certificate for a private address, so the server makes its own the first time: valid for 2 years, for the LAN address, the machine's name, `<name>.local` and `localhost`. It keeps it in `tls/` in the data folder (the private key is mode 0600) and reuses it across restarts. It makes a new one when the LAN address changes and a month before it expires; the fingerprint changes when it does.
+
+The server prints the certificate's SHA-256 fingerprint at startup and with every `--pair`. The browser warns about the certificate the first time you open the link. **Check the fingerprint once:** open the certificate details from the warning (or the padlock), compare its SHA-256 fingerprint with the one the server printed, and only continue if they match. The app also shows it (Settings > About, or "This device" in the phone app), but that copy comes from the server itself, so compare with your terminal, not with the app.
+
+Plain `http://` requests to the port are redirected to `https://`. The server doesn't send HSTS, so switching back to plain `--lan` keeps working. A browser paired over plain HTTP is a different site to the browser after the switch: pair it again with `kvistcode-server --pair`.
 
 ## Signing in to providers
 
@@ -148,6 +159,7 @@ All in the data folder (mode 0700):
 | `armada.db` | Agents, sessions and history (the file name is kept from the old app name). |
 | `secrets.json` | Provider keys and tokens, one file, mode 0600, written atomically. Used because most servers have no OS keychain. |
 | `remote.json` | Paired browsers (only a hash of each token), mode 0600. |
+| `tls/` | With `--lan --https`: the server's own certificate (`cert.pem`) and its private key (`key.pem`, mode 0600). Delete the folder to get a new one. |
 | `logs/` | Size-capped logs. Secrets are redacted. |
 | `server.lock` | Held while the server runs; a second server on the same folder refuses to start. |
 | `admin.sock` | The private socket `--pair` uses (mode 0600). |
@@ -159,7 +171,7 @@ Back up the whole folder to move the server. Set `KVISTCODE_LOG` (a tracing filt
 - Only one server per data folder. Two servers would corrupt each other's database, so the lock is exclusive.
 - Pairing links are single use and last 5 minutes. The server prints them to its output, so under systemd they land in the journal: anyone who can read your journal in those 5 minutes could pair first. If that matters, run `kvistcode-server --pair` from your own terminal instead. Device tokens are stored hashed.
 - The data folder must belong to you; the server makes it private (0700) and refuses to start if it can't.
-- `--lan` serves plain HTTP. Use it only on a network you trust; anywhere else use `--tailscale`.
+- `--lan` serves plain HTTP. Use it only on a network you trust; anywhere else use `--tailscale`. With `--https` the traffic is encrypted, and once you've checked the fingerprint, nobody on the network can read or change it without the browser warning again. What it can't do: protect a first visit where you click through the warning without checking, or stand in for a certificate authority (every browser warns once). See [SECURITY.md](../SECURITY.md).
 - Requests must carry the server's own Host and Origin, which blocks DNS rebinding and other websites from driving it.
 - `secrets.json` is plain JSON protected by file permissions only, like `~/.ssh`. Anyone who can read your home folder can read it. Use disk encryption on a machine you don't physically control.
 - A paired browser can start agents that run commands and edit files as your user. Treat pairing like giving someone a shell.

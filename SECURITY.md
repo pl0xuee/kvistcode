@@ -22,7 +22,17 @@ Kvistcode is a small open-source project, so there is no guaranteed response tim
 - Approval handling: an agent doing something that should have asked you first.
 - The command channel between the UI and the app (Tauri commands, the local preview proxy, the remote-control server).
 
-Out of scope: vulnerabilities in the agents themselves (Claude Code, Codex, Grok Build, Ollama and so on; report those to their vendors), attacks that need an already compromised computer or account, exposing the phone companion's port to the internet against the documentation's advice, and missing hardening on a network you chose to trust (the local-network mode is plain HTTP by design; Tailscale mode uses HTTPS).
+Out of scope: vulnerabilities in the agents themselves (Claude Code, Codex, Grok Build, Ollama and so on; report those to their vendors), attacks that need an already compromised computer or account, exposing the phone companion's port to the internet against the documentation's advice, and missing hardening on a network you chose to trust (the local-network mode is plain HTTP by design unless you add `--https`; Tailscale mode uses HTTPS).
+
+## HTTPS with the server's own certificate
+
+`kvistcode-server --lan --https` encrypts the connection with a certificate the server signs itself, because no certificate authority signs one for a private address.
+
+- **What it protects against.** Someone on the same network reading the traffic (tokens, prompts, code) or changing it, once you've checked the certificate's SHA-256 fingerprint against the one the server printed. After that the browser warns again if anyone presents a different certificate.
+- **What it doesn't.** A first visit where you click through the browser's warning without checking: an attacker already on your network could then present their own certificate. The fingerprint the web app shows comes from the server it's connected to, so it can't vouch for itself; compare with the server's terminal output. And it's no certificate authority: every browser warns once, and a new certificate (a new LAN address, or renewal every 2 years) needs checking again.
+- The private key stays in the data folder with mode 0600. The server never sends HSTS.
+
+For access from outside your home, use Tailscale (`--tailscale`), whose certificates browsers trust.
 
 ## Supported versions
 

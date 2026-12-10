@@ -5,7 +5,8 @@
 //! port, nothing for a browser or another machine to reach, and only the folder's owner can
 //! open it (the folder is `0700`, the socket `0600`). Connect, write one command line
 //! (`pair`, `unpair-all`, `update` or `check-accounts`), read one JSON line back, done.
-//! `pair` answers `{"url": ..., "expiresAt": ...}`, `unpair-all` answers `{"ok": true}`,
+//! `pair` answers `{"url": ..., "expiresAt": ..., "fingerprint": <HTTPS certificate's> | null}`,
+//! `unpair-all` answers `{"ok": true}`,
 //! `update` answers `{"installed": "<version>" | null}` once it is downloaded and installed,
 //! `check-accounts` answers `{"accounts": [{"provider", "name", "signedIn", "reason"}]}` once
 //! every account was checked again, and any can answer `{"error": ...}`.
@@ -57,6 +58,8 @@ impl Command {
 pub struct PairingLink {
     pub url: String,
     pub expires_at: i64,
+    /// The HTTPS certificate's SHA-256 fingerprint (`--https`).
+    pub fingerprint: Option<String>,
 }
 
 /// One account as the running server sees it after `check-accounts`.
@@ -114,9 +117,11 @@ pub fn serve(
                         } else {
                             kvistcode_remote::DeviceLevel::Phone
                         }) {
-                            Some((url, expires_at)) => {
-                                serde_json::json!({ "url": url, "expiresAt": expires_at })
-                            }
+                            Some((url, expires_at)) => serde_json::json!({
+                                "url": url,
+                                "expiresAt": expires_at,
+                                "fingerprint": remote.tls_fingerprint(),
+                            }),
                             None => serde_json::json!({
                                 "error": "The server isn't ready to pair yet (is Tailscale still starting?). Try again in a moment."
                             }),
@@ -248,6 +253,7 @@ pub fn request(data_dir: &Path, full: bool) -> Result<PairingLink, String> {
         (Some(url), Some(expires_at)) => Ok(PairingLink {
             url: url.to_string(),
             expires_at,
+            fingerprint: v["fingerprint"].as_str().map(str::to_string),
         }),
         _ => Err("the server sent an answer that isn't understood".into()),
     }

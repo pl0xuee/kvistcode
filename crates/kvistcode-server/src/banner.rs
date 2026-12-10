@@ -41,9 +41,26 @@ pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>) -> String
     out
 }
 
+/// The HTTPS certificate's fingerprint, and what to do with it.
+pub fn fingerprint(fingerprint: &str) -> String {
+    format!(
+        "HTTPS certificate fingerprint (SHA-256):\n\n  {fingerprint}\n\n\
+         The server made this certificate itself, so your browser warns about it the first time.\n\
+         Check that the fingerprint in the browser's certificate details matches, then continue.\n"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fingerprint_text_says_what_to_compare() {
+        let text = fingerprint("AB:CD");
+        assert!(text.contains("SHA-256"));
+        assert!(text.contains("\n  AB:CD\n"));
+        assert!(text.contains("matches"));
+    }
 
     #[test]
     fn qr_is_drawn_for_a_pairing_link() {

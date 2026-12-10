@@ -1042,6 +1042,8 @@ export interface RemoteStatus {
   firewall: { name: string; command: string } | null;
   /** Tailscale Serve, while remote access over Tailscale is on. */
   tailscale: TailscaleStatus | null;
+  /** SHA-256 fingerprint of the server's own HTTPS certificate (`kvistcode-server --lan --https`). */
+  tlsFingerprint?: string | null;
 }
 
 export interface TailscaleStatus {

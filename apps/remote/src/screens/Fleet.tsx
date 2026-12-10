@@ -26,6 +26,7 @@ import { ConversationSearch } from "@/components/ConversationSearch";
 import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
 import { ServerUpdateRow } from "@/components/ServerUpdateRow";
+import { CertificateRow } from "@/components/CertificateRow";
 import { EmptyState, ErrorState } from "./States";
 import { hw, isHeadless, WEB_UI_KEY } from "@/lib/host";
 
@@ -573,6 +574,11 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           </Row>
         )}
       </dl>
+      {session?.tlsFingerprint && (
+        <div className="border-t border-line/70">
+          <CertificateRow fingerprint={session.tlsFingerprint} />
+        </div>
+      )}
       {isHeadless() && session?.scope === "owner" && (
         <div className="border-t border-line/70">
           <ServerUpdateRow />

@@ -78,6 +78,8 @@ import { Switch } from "@/components/ui/switch";
 import { checkForUpdates, copyDiagnostics, saveDiagnosticsFile } from "@/lib/actions";
 import { capability } from "@/lib/capabilities";
 import { isServerHost, openPhoneView } from "@/lib/host";
+import { serverCertificate } from "@/lib/server/certificate";
+import { CertificateNote } from "@/components/server/CertificateNote";
 import { DesktopOnly } from "@/components/ui/Unavailable";
 import { useGuardedInstall } from "@/components/settings/useGuardedInstall";
 import { ShortcutsEditor } from "@/components/settings/ShortcutsEditor";
@@ -1501,6 +1503,7 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
 function About() {
   const version = useApp((s) => s.version);
   const platform = useApp((s) => s.platform);
+  const certificate = isServerHost() ? serverCertificate() : null;
 
   return (
     <>
@@ -1551,6 +1554,7 @@ function About() {
           )}
         </div>
       </div>
+      {certificate && <CertificateNote fingerprint={certificate} className="mb-8" />}
 
       <Spot id="diagnostics">
         <SettingGroup title="Diagnostics" className="mb-8">

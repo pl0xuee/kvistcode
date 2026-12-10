@@ -45,6 +45,7 @@ import { FieldError } from "./FieldError";
 import { fieldErrorId, saveSettingsPatch, useFieldError } from "./settingsErrors";
 import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
+import { CertificateNote } from "@/components/server/CertificateNote";
 
 /** How remote access stays safe, one short point each (the options' own notes say the rest). */
 const SECURITY_POINTS = [
@@ -309,7 +310,8 @@ export function RemoteSection({ settings }: { settings: Settings }) {
                 onLan={() => setConfirmLan(true)}
               />
             )}
-            {status.running && reach === "lan" && (
+            {status.running && status.tlsFingerprint && <CertificateNote fingerprint={status.tlsFingerprint} />}
+            {status.running && reach === "lan" && !status.tlsFingerprint && (
               <ReachNote
                 kind="lan"
                 disabled={applying}

@@ -151,6 +151,8 @@ export interface Session {
   version: string;
   /** Talking to the windowless `kvistcode-server` rather than the desktop app (absent on older servers). */
   headless?: boolean;
+  /** SHA-256 fingerprint of the server's own HTTPS certificate (`kvistcode-server --lan --https`). */
+  tlsFingerprint?: string | null;
 }
 
 export interface StateSnapshot {
