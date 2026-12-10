@@ -1620,6 +1620,8 @@ export interface TriggerWebhookStatus {
   port: number;
   running: boolean;
   error: string | null;
+  /** kvistcode-server reached over the LAN or Tailscale: its address, where it takes webhooks too. */
+  reachableAt?: string;
 }
 
 export interface TriggersView {

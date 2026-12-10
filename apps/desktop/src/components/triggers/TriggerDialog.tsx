@@ -2,11 +2,13 @@ import { Check, Copy, FolderOpen, GitBranch, RefreshCw, TriangleAlert, Zap } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { skipAskingReason } from "@/lib/server/fullAccess";
 import { PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import type { Provider, Trigger, TriggerSource, TriggerWebhookInfo } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { pickFolder } from "@/lib/window";
 import { useApp } from "@/store/app";
+import { copyText } from "../CopyButton";
 import { ProviderGlyph } from "../ProviderGlyph";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
@@ -15,6 +17,7 @@ import { Spinner } from "../ui/misc";
 import { Segmented } from "../ui/segmented";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { NeedsCommand, Unavailable } from "../ui/Unavailable";
 import { authHelp, defaultAccount, SOURCE_HELP, SOURCE_LABEL, starterPrompt } from "./triggers";
 
 /** Create/edit dialog. `trigger === null` closes it; an object with `id: ""` creates. */
@@ -338,15 +341,17 @@ function TriggerForm({
         </div>
 
         <div className="rounded-xl border border-line bg-base/40 px-3 py-2.5">
-          <label className="flex items-center gap-2 text-small text-fg">
-            <Switch
-              checked={draft.runWithoutAsking}
-              onCheckedChange={(v) => set("runWithoutAsking", v)}
-              aria-label="Run without asking"
-            />
-            <Zap className={cn("h-3.5 w-3.5", draft.runWithoutAsking ? "text-warn" : "text-steel")} />
-            Run without asking
-          </label>
+          <SkipAskingGate reason={draft.runWithoutAsking ? undefined : skipAskingReason(initial.runWithoutAsking)}>
+            <label className="flex items-center gap-2 text-small text-fg">
+              <Switch
+                checked={draft.runWithoutAsking}
+                onCheckedChange={(v) => set("runWithoutAsking", v)}
+                aria-label="Run without asking"
+              />
+              <Zap className={cn("h-3.5 w-3.5", draft.runWithoutAsking ? "text-warn" : "text-steel")} />
+              Run without asking
+            </label>
+          </SkipAskingGate>
           <p role="note" className={cn("mt-1.5 text-meta", draft.runWithoutAsking ? "text-warn" : "text-steel")}>
             {draft.runWithoutAsking
               ? "The agent edits files and runs commands on its own, driven by text from outside. Someone who can send this trigger an event can steer it. Only use it for events you trust."
@@ -381,10 +386,7 @@ function WebhookDetails({ trigger, listenerOn }: { trigger: Trigger; listenerOn:
     }
   };
   const copy = (text: string, what: string) => {
-    void navigator.clipboard.writeText(text).then(
-      () => toast.success(`${what} copied`),
-      () => toast.error("Couldn't copy"),
-    );
+    void copyText(text).then((ok) => (ok ? toast.success(`${what} copied`) : toast.error("Couldn't copy")));
   };
   const regenerate = async () => {
     setBusy(true);
@@ -425,8 +427,9 @@ function WebhookDetails({ trigger, listenerOn }: { trigger: Trigger; listenerOn:
             }
           />
           <p className="text-meta text-steel">
-            The listener only accepts connections from this computer. To receive events from the internet, point a tunnel
-            you control (Tailscale Funnel, Cloudflare Tunnel) at this address.
+            {info.url.startsWith("http://127.0.0.1:")
+              ? "The listener only accepts connections from this computer. To receive events from the internet, point a tunnel you control (Tailscale Funnel, Cloudflare Tunnel) at this address."
+              : "This is the server's own address, so senders on the same network can reach it. To receive events from the internet, point a tunnel you control (Tailscale Funnel, Cloudflare Tunnel) at it."}
           </p>
         </>
       ) : (
@@ -434,13 +437,17 @@ function WebhookDetails({ trigger, listenerOn }: { trigger: Trigger; listenerOn:
       )}
       <div className="flex gap-2">
         {!info && (
-          <Button size="sm" variant="secondary" onClick={() => void load()}>
-            Show address and secret
-          </Button>
+          <NeedsCommand command="trigger_webhook_info">
+            <Button size="sm" variant="secondary" onClick={() => void load()}>
+              Show address and secret
+            </Button>
+          </NeedsCommand>
         )}
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void regenerate()}>
-          <RefreshCw className="!h-3.5 !w-3.5" /> Make new ones
-        </Button>
+        <NeedsCommand command="regenerate_trigger_webhook">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void regenerate()}>
+            <RefreshCw className="!h-3.5 !w-3.5" /> Make new ones
+          </Button>
+        </NeedsCommand>
       </div>
     </div>
   );
@@ -473,4 +480,9 @@ function Field({
       </div>
     </div>
   );
+}
+
+/** `children` as is, or greyed out with `reason` (turning on "Run without asking" needs full access here). */
+function SkipAskingGate({ reason, children }: { reason: string | undefined; children: React.ReactNode }) {
+  return reason ? <Unavailable reason={reason}>{children}</Unavailable> : <>{children}</>;
 }

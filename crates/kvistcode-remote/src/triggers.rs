@@ -364,6 +364,7 @@ impl Engine {
                 port,
                 running: l.port.is_some(),
                 error: l.error.clone(),
+                reachable_at: None,
             },
         }
     }
@@ -380,7 +381,7 @@ pub fn router(eng: Arc<Engine>) -> Router {
         .with_state(eng)
 }
 
-async fn hook(
+pub(crate) async fn hook(
     AxState(eng): AxState<Arc<Engine>>,
     UrlPath(token): UrlPath<String>,
     headers: HeaderMap,
@@ -427,6 +428,10 @@ pub struct WebhookStatus {
     /// The listener is accepting connections right now.
     pub running: bool,
     pub error: Option<String>,
+    /// The headless server's own address, where it also takes webhooks (LAN or Tailscale;
+    /// see `commands::automation::hook_route`). Never set in the desktop app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reachable_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -1790,6 +1790,8 @@ impl Remote {
             .route("/icon.png", get(icon))
             .route("/icon-192.png", get(icon_192))
             .route("/icon-512.png", get(icon_512))
+            // Webhook triggers at the headless server's own address (its own checks; see there).
+            .route("/hook/{token}", commands::automation::hook_route())
             // Unauthenticated by design (it trades a one-time code for a token).
             .route(
                 "/api/pair",
