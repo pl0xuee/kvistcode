@@ -14,6 +14,7 @@ import {
   type ShotResult,
 } from "@/lib/previewBridge";
 import { devUrlFromPage } from "@/lib/previewNav";
+import { errorMessage } from "@/lib/utils";
 
 /** How long after the page loads the agent may take to say hello before the tools count as unavailable. */
 const AGENT_WAIT_MS = 5000;
@@ -40,7 +41,7 @@ export interface Session {
   origin: string;
   /** Where the dev server's `/` is: the proxy's origin, or the server's origin plus `/preview/<secret>`. */
   base: string;
-  /** The `targetOrigin` messages to the page are posted with. */
+  /** The `targetOrigin` messages to the page are posted with ("*" for a sandboxed preview: see `parentMessage`). */
   target: string;
   token: string;
   simulated: boolean;
@@ -50,7 +51,8 @@ export interface Session {
  * The session for a started proxy. The desktop app's proxy listens on its own loopback port (`url`
  * is absolute). Served by kvistcode-server (`mounted`), the page is at `/preview/<secret>/` on the
  * server's own origin, sandboxed into an opaque origin: its messages come from "null", and only "*"
- * reaches it (the iframe is sandboxed too, so nothing in it ever has the app's origin).
+ * reaches it (the iframe is sandboxed too, so nothing in it ever has the app's origin). "*" reaches
+ * whatever else the frame may have been sent to as well, so those messages never carry the token.
  */
 export function previewSession(
   info: { url: string; token: string; simulated?: boolean },
@@ -67,8 +69,37 @@ export function previewSession(
   return { key, origin: u.origin, base: u.origin, target: u.origin, token: info.token, simulated };
 }
 
+/**
+ * A message to the page. Posted with "*" (a sandboxed preview on kvistcode-server), it would reach any
+ * page the frame has been sent to, so it carries no token: the agent there knows the app by its origin
+ * (see preview-agent/agent.js), and only the agent's own messages carry the token, posted to the app's
+ * origin alone. The desktop app posts to the proxy's exact origin, with the token the agent checks.
+ */
+export function parentMessage(s: Session, msg: Record<string, unknown>): Record<string, unknown> {
+  return s.target === "*"
+    ? { kvistcode: "preview-parent", ...msg }
+    : { kvistcode: "preview-parent", token: s.token, ...msg };
+}
+
 /** Served by kvistcode-server: the browser's own localhost isn't the server's, so pages always go through the proxy. */
 const MOUNTED = host === "server";
+
+/**
+ * Why the page can't be shown, or null. Only served by kvistcode-server, where a page can only be
+ * shown through the server's preview proxy: an address it can't front (https), or a proxy that didn't
+ * start (`startError`, for the current `targetKey`). The desktop app loads the page directly then.
+ */
+export function previewBlocked(
+  mounted: boolean,
+  url: string | null,
+  targetKey: string,
+  startError: { key: string; message: string } | null,
+): string | null {
+  if (!mounted || !url) return null;
+  if (!targetKey) return "In a browser, only http:// addresses on the computer running Kvistcode can be previewed.";
+  if (startError?.key === targetKey) return startError.message;
+  return null;
+}
 
 export interface PageHandlers {
   picked: (info: PickedElement) => void;
@@ -95,6 +126,7 @@ export function usePreviewPage(opts: {
   const { agentId, url, enabled, frameKey } = opts;
   const [session, setSession] = useState<Session | null>(null);
   const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<{ key: string; message: string } | null>(null);
   const [agent, setAgent] = useState<"waiting" | "ready" | "unavailable">("waiting");
   const [entries, setEntries] = useState<ConsoleEntry[]>([]);
   const [inspecting, setInspecting] = useState(false);
@@ -132,12 +164,15 @@ export function usePreviewPage(opts: {
         token = info.token;
         if (cancelled) return;
         setSession(previewSession(info, targetKey, MOUNTED));
+        setStartError(null);
         setStarting(false);
       })
-      .catch(() => {
-        // No proxy (e.g. the port can't be opened): the page still previews, without the tools.
+      .catch((e: unknown) => {
+        // No proxy (e.g. the port can't be opened): on the desktop the page still previews, without
+        // the tools. Served by kvistcode-server there is no page without it, so the pane says why.
         if (!cancelled) {
           setSession(null);
+          setStartError({ key: targetKey, message: errorMessage(e) });
           setStarting(false);
         }
       });
@@ -162,6 +197,7 @@ export function usePreviewPage(opts: {
     }
   }
   const frameReady = !!url && (!targetKey || !starting);
+  const blocked = previewBlocked(MOUNTED, url, targetKey, startError);
   const tools: PageTools = !targetKey
     ? "off"
     : starting
@@ -178,7 +214,7 @@ export function usePreviewPage(opts: {
     const s = sessionRef.current;
     const win = iframeRef.current?.contentWindow;
     if (!s || !win) return false;
-    win.postMessage({ kvistcode: "preview-parent", token: s.token, ...msg }, s.target);
+    win.postMessage(parentMessage(s, msg), s.target);
     return true;
   }, []);
 
@@ -206,8 +242,9 @@ export function usePreviewPage(opts: {
       if (!ev) return;
       switch (ev.type) {
         case "hello":
-          // A new document: hand over the token (only to the proxy origin), forget the old page's problems.
-          (e.source as Window).postMessage({ kvistcode: "preview-parent", token: session.token, cmd: "init" }, session.target);
+          // A new document: start the link (with the token only to the proxy's exact origin, see
+          // `parentMessage`), forget the old page's problems.
+          (e.source as Window).postMessage(parentMessage(session, { cmd: "init" }), session.target);
           setEntries([]);
           setInspecting(false);
           break;
@@ -287,5 +324,5 @@ export function usePreviewPage(opts: {
   /** Back / forward inside the page (its own session history). */
   const navigate = useCallback((dir: "back" | "forward") => send({ cmd: "history", dir }), [send]);
 
-  return { iframeRef, frameSrc, proxyBase: session?.base ?? "", frameReady, tools, simulated: !!session?.simulated, entries, clear, inspecting, inspect, screenshot, navigate, onFrameLoad, canBack: history.canBack, canForward: history.canForward };
+  return { iframeRef, frameSrc, proxyBase: session?.base ?? "", frameReady, blocked, tools, simulated: !!session?.simulated, entries, clear, inspecting, inspect, screenshot, navigate, onFrameLoad, canBack: history.canBack, canForward: history.canForward };
 }

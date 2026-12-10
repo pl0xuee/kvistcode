@@ -45,6 +45,7 @@ import { openExternal } from "@/lib/external";
 import { effectiveLoopbackUrl, parseLoopbackUrl, urlPort } from "@/lib/ports";
 import { formatErrorsSummary, formatPicked, shotToAttachment, type ShotResult } from "@/lib/previewBridge";
 import { projectUrl, rememberProjectUrl } from "@/lib/previewMemory";
+import { FullAccessNotice, needsFullAccess } from "@/lib/server/NeedsFullAccess";
 import type { Agent } from "@/lib/types";
 import { modKey } from "@/lib/utils";
 import { closePreview, markPreviewSeen, patchPreview, previewOf, usePreview } from "@/store/preview";
@@ -266,10 +267,15 @@ export function PreviewTab({
     }
     return true;
   };
+  // Served by kvistcode-server, pages only show through its preview proxy, which needs full access.
+  const fullOnly = needsFullAccess("preview_proxy_start");
+  const cantShow = fullOnly || !!page.blocked;
   const toolsReady = page.tools === "ready";
   const toolsWhy =
     page.tools === "off"
-      ? prefs.tools
+      ? cantShow
+        ? "The page can't be shown here"
+        : prefs.tools
         ? "Page tools need an http:// localhost address"
         : "Page tools are off (More menu)"
       : page.tools === "unavailable"
@@ -665,6 +671,14 @@ export function PreviewTab({
               <SquareTerminal className="!h-3 !w-3" /> Open terminal
             </Button>
           </Empty>
+        ) : fullOnly ? (
+          <FullAccessNotice what="show preview pages from the server" />
+        ) : page.blocked ? (
+          <Empty
+            icon={<TriangleAlert className="h-5 w-5 text-warn" />}
+            title="Can't preview this address here"
+            body={page.blocked}
+          />
         ) : probe === "down" ? (
           <Empty
             icon={<TriangleAlert className="h-5 w-5 text-warn" />}
@@ -710,7 +724,7 @@ export function PreviewTab({
           )
         ) : null}
 
-        {url && probe !== "down" && !(probe === "up" && page.frameReady && loaded) && (
+        {url && !cantShow && probe !== "down" && !(probe === "up" && page.frameReady && loaded) && (
           <div
             className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-base/80 backdrop-blur-[2px]"
             role="status"

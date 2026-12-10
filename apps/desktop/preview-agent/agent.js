@@ -19,6 +19,14 @@ import { toJpeg, toPng } from "html-to-image";
   // never appears in the file in the app). A page that merely frames the proxy (any website can) does not
   // know it, so it can neither adopt the "app" role nor read the page through screenshots.
   var KEY = "__KVISTCODE_PREVIEW_KEY__";
+  // Served by kvistcode-server, the proxy swaps this one for the preview's address (`/preview/<secret>`;
+  // left as is on the desktop, where it matches no path). The page then sits on the web app's own origin
+  // but runs in an opaque one, so the app can only post to it with "*", which whatever else ends up in
+  // the frame would hear too. So there the app never sends KEY: the agent knows the app by its origin
+  // (only the web app itself has the server's origin; the page and anything in the frame are "null") and
+  // posts only to that origin. (Tested against the page's path so the minifier can't fold it away.)
+  var MOUNT = "__KVISTCODE_PREVIEW_MOUNT__";
+  var appOrigin = String(location.pathname || "").indexOf(MOUNT + "/") === 0 ? location.origin : null;
   var token = null; // adopted from the app's first message, which must carry KEY
   var parentOrigin = null;
   var queue = []; // events produced before the app answered
@@ -37,7 +45,7 @@ import { toJpeg, toPng } from "html-to-image";
       if (msg.type !== "hello") return;
       // The handshake carries no secret and nothing about the page, so it may go to any embedder.
       try {
-        W.parent.postMessage(msg, "*");
+        W.parent.postMessage(msg, appOrigin || "*");
       } catch (_) {}
       return;
     }
@@ -483,10 +491,10 @@ import { toJpeg, toPng } from "html-to-image";
   // ---- parent link --------------------------------------------------------------------------------
   W.addEventListener("message", function (e) {
     var d = e.data;
-    if (e.source !== W.parent || !d || d.kvistcode !== "preview-parent" || typeof d.token !== "string") return;
-    if (d.token !== KEY) return;
+    if (e.source !== W.parent || !d || d.kvistcode !== "preview-parent") return;
+    if (appOrigin ? e.origin !== appOrigin : d.token !== KEY) return;
     if (token === null) {
-      token = d.token;
+      token = KEY;
       parentOrigin = e.origin;
       post({ type: "ready", url: location.href, title: clip(document.title, 200) });
       var q = queue;
@@ -496,7 +504,6 @@ import { toJpeg, toPng } from "html-to-image";
       sendNav();
       return;
     }
-    if (d.token !== token) return;
     switch (d.cmd) {
       case "screenshot":
         replyShot(String(d.id || ""), shotViewport());

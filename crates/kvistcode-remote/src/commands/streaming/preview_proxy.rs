@@ -51,6 +51,11 @@ const AGENT_PATH: &str = "/__kvistcode/preview-agent.js";
 /// Stands for the session secret inside `AGENT_JS`; replaced when the script is served, so only a
 /// page on the proxy's own origin can read it (a site that merely frames the proxy cannot).
 const AGENT_KEY_PLACEHOLDER: &str = "__KVISTCODE_PREVIEW_KEY__";
+/// Stands for a mounted preview's address (`/preview/<cap>`) inside `AGENT_JS`; left as is on the
+/// desktop (it matches no path there).
+/// There the page is in an opaque origin the app can only reach with `"*"`, so the app never sends the
+/// secret: the agent knows the app by its origin (the server's own) and posts only to it.
+const AGENT_MOUNT_PLACEHOLDER: &str = "__KVISTCODE_PREVIEW_MOUNT__";
 const SCRIPT_TAG: &str = "<script src=\"/__kvistcode/preview-agent.js\"></script>";
 /// Where previews on the headless server's origin live: `/preview/<cap>/...`.
 pub const MOUNT_ROOT: &str = "/preview/";
@@ -152,7 +157,8 @@ pub fn parse_target(raw: &str) -> Result<Target, String> {
 pub struct ProxyInfo {
     /// Where the iframe should load (the target's path on the proxy origin).
     pub url: String,
-    /// Per-session secret. The page never sees it before the app sends it over postMessage.
+    /// Per-session secret. The page never sees it before the app sends it over postMessage (on the
+    /// desktop; on the server the app never sends it, see `AGENT_MOUNT_PLACEHOLDER`).
     pub token: String,
 }
 
@@ -568,9 +574,13 @@ async fn stopped(mut stop: watch::Receiver<bool>) {
 }
 
 /// The preview agent for one proxy session, bound to the secret the app holds: the agent ignores
-/// any parent frame that doesn't present it.
-fn agent_script(token: &str) -> String {
-    AGENT_JS.replace(AGENT_KEY_PLACEHOLDER, token)
+/// any parent frame that doesn't present it (on the server, `mount`: any parent not on its origin).
+fn agent_script(token: &str, mount: Option<&str>) -> String {
+    let js = AGENT_JS.replace(AGENT_KEY_PLACEHOLDER, token);
+    match mount {
+        Some(prefix) => js.replace(AGENT_MOUNT_PLACEHOLDER, prefix),
+        None => js,
+    }
 }
 
 async fn serve(listener: TcpListener, ctx: Arc<Ctx>, mut stop: watch::Receiver<bool>) {
@@ -638,8 +648,12 @@ async fn route(ctx: Arc<Ctx>, req: Request<Incoming>) -> Response<Body> {
 /// Answers one request for the page (its path relative to the proxy's root).
 async fn serve_page(ctx: &Ctx, req: Request<Incoming>) -> Response<Body> {
     if req.uri().path() == AGENT_PATH {
+        let mount = match &ctx.at {
+            At::Port(_) => None,
+            At::Path(prefix) => Some(prefix.as_str()),
+        };
         let mut r = Response::new(
-            Full::new(Bytes::from(agent_script(&ctx.token)))
+            Full::new(Bytes::from(agent_script(&ctx.token, mount)))
                 .map_err(|n| match n {})
                 .boxed(),
         );
@@ -668,6 +682,70 @@ const HOP: &[&str] = &[
     "transfer-encoding",
     "upgrade",
 ];
+
+/// Response headers that act on the whole origin (or host), not just the page. A mounted preview is on
+/// the server's own origin, so they would reach the web app: wipe its storage (and with it the device
+/// token), pin the host to HTTPS, send its requests' addresses to a report collector, widen a service
+/// worker's scope... A mounted preview drops them.
+const ORIGIN_WIDE: &[&str] = &[
+    "clear-site-data",
+    "strict-transport-security",
+    "alt-svc",
+    "nel",
+    "report-to",
+    "reporting-endpoints",
+    "service-worker-allowed",
+    "origin-agent-cluster",
+    "set-login",
+    "expect-ct",
+    "public-key-pins",
+    "public-key-pins-report-only",
+];
+
+/// Keeps a mounted preview's response headers to the preview: drops [`ORIGIN_WIDE`] ones and moves
+/// its cookies under the preview's address (see [`mount_cookie`]).
+fn scope_to_mount(h: &mut HeaderMap, prefix: &str) {
+    for name in ORIGIN_WIDE {
+        h.remove(*name);
+    }
+    let cookies: Vec<HeaderValue> = h
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|v| HeaderValue::from_str(&mount_cookie(v, prefix)).ok())
+        .collect();
+    h.remove(header::SET_COOKIE);
+    for c in cookies {
+        h.append(header::SET_COOKIE, c);
+    }
+}
+
+/// A dev server's cookie, kept to its own preview: an explicit `Path` moves under the preview's
+/// address and `Domain` goes (host only), so it never reaches the server's own routes or another
+/// preview. Without a `Path` the browser's default is already inside the preview.
+fn mount_cookie(cookie: &str, prefix: &str) -> String {
+    let mut attrs = cookie.split(';');
+    let mut out = attrs.next().unwrap_or("").trim().to_string();
+    for a in attrs.map(str::trim).filter(|a| !a.is_empty()) {
+        let (name, value) = a.split_once('=').unwrap_or((a, ""));
+        match name.trim().to_ascii_lowercase().as_str() {
+            "domain" => {}
+            "path" => {
+                let value = value.trim();
+                out.push_str("; Path=");
+                out.push_str(prefix);
+                if value.starts_with('/') && value != "/" {
+                    out.push_str(value);
+                }
+            }
+            _ => {
+                out.push_str("; ");
+                out.push_str(a);
+            }
+        }
+    }
+    out
+}
 
 fn is_upgrade(h: &HeaderMap) -> bool {
     let conn = h
@@ -827,6 +905,9 @@ async fn forward(ctx: &Ctx, mut req: Request<Incoming>) -> Result<Response<Body>
         let mut out = Response::new(Empty::<Bytes>::new().map_err(|n| match n {}).boxed());
         *out.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
         *out.headers_mut() = res.headers().clone();
+        if let At::Path(prefix) = &ctx.at {
+            scope_to_mount(out.headers_mut(), prefix);
+        }
         if let Some(cu) = client_up {
             // Ends with the proxy (or when either side closes), so no tunnel outlives it.
             let stop = ctx.stop.clone();
@@ -855,6 +936,9 @@ async fn forward(ctx: &Ctx, mut req: Request<Incoming>) -> Result<Response<Body>
     }
     for k in drop_names {
         rp.headers.remove(k);
+    }
+    if let At::Path(prefix) = &ctx.at {
+        scope_to_mount(&mut rp.headers, prefix);
     }
     if let Some(loc) = rp
         .headers
@@ -1687,8 +1771,8 @@ mod tests {
             AGENT_JS.contains(AGENT_KEY_PLACEHOLDER),
             "preview-agent.js lacks the key placeholder: rebuild it"
         );
-        let a = agent_script("aaaa");
-        let b = agent_script("bbbb");
+        let a = agent_script("aaaa", None);
+        let b = agent_script("bbbb", None);
         assert!(a.contains("aaaa") && !a.contains(AGENT_KEY_PLACEHOLDER));
         assert_ne!(a, b);
     }
@@ -1708,6 +1792,205 @@ mod tests {
                 "preview-agent.js lacks {needle}: rebuild it"
             );
         }
+    }
+
+    /// On the server the agent knows the app by origin, so it is told the preview's address.
+    #[test]
+    fn mounted_agent_knows_its_address() {
+        assert!(
+            AGENT_JS.contains(AGENT_MOUNT_PLACEHOLDER),
+            "preview-agent.js lacks the mount placeholder: rebuild it"
+        );
+        // The desktop's copy keeps the placeholder, which matches no page's path.
+        assert_eq!(
+            agent_script("k", None),
+            AGENT_JS.replace(AGENT_KEY_PLACEHOLDER, "k")
+        );
+        let mounted = agent_script("k", Some("/preview/abc"));
+        assert!(!mounted.contains(AGENT_MOUNT_PLACEHOLDER));
+        assert!(mounted.contains("/preview/abc/"));
+    }
+
+    /// The headless server's routes, reduced to its previews: a port answering with `mounts`.
+    async fn mount_server(mounts: Arc<Mounts>) -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let mounts = mounts.clone();
+                tokio::spawn(async move {
+                    let svc = service_fn(move |req| {
+                        let mounts = mounts.clone();
+                        async move {
+                            Ok::<_, Infallible>(match mounts.handle(req).await {
+                                Ok(r) => r,
+                                Err(_) => text(StatusCode::NOT_FOUND, "a server route"),
+                            })
+                        }
+                    });
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(s), svc)
+                        .with_upgrades()
+                        .await;
+                });
+            }
+        });
+        port
+    }
+
+    /// What a dev server may answer with that acts on a whole origin, plus some that don't.
+    const NOISY: &[(&str, &str)] = &[
+        ("clear-site-data", "\"cache\", \"cookies\", \"storage\""),
+        (
+            "strict-transport-security",
+            "max-age=31536000; includeSubDomains",
+        ),
+        ("alt-svc", "h3=\":443\""),
+        ("nel", "{\"report_to\":\"x\",\"max_age\":1}"),
+        ("report-to", "{\"group\":\"x\"}"),
+        ("service-worker-allowed", "/"),
+        ("set-cookie", "sid=1; Path=/; Domain=localhost; HttpOnly"),
+        ("set-cookie", "pref=dark; path=/admin; SameSite=Lax"),
+        ("set-cookie", "plain=1"),
+        ("link", "</style.css>; rel=preload; as=style"),
+        ("x-dev", "kept"),
+    ];
+
+    /// Header lines of a lowercased response head, as (name, value).
+    fn lines(h: &str) -> Vec<(String, String)> {
+        h.split("\r\n")
+            .filter_map(|l| l.split_once(':'))
+            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn mounted_previews_keep_origin_wide_headers_off_the_server() {
+        // A dev server whose page answers with all of NOISY.
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let up = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let svc = service_fn(|_req: Request<Incoming>| async {
+                        let mut r = Response::builder().header("content-type", "text/html");
+                        for (k, v) in NOISY {
+                            r = r.header(*k, *v);
+                        }
+                        Ok::<_, Infallible>(r.body(Full::new(Bytes::from(PAGE))).unwrap())
+                    });
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(TokioIo::new(s), svc)
+                        .await;
+                });
+            }
+        });
+        // And one whose websocket handshake does.
+        let wl = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ws_up = wl.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            use tokio_tungstenite::tungstenite::handshake::server::{
+                ErrorResponse, Request as WsReq, Response as WsRes,
+            };
+            while let Ok((s, _)) = wl.accept().await {
+                tokio::spawn(async move {
+                    let add = |_: &WsReq, mut res: WsRes| -> Result<WsRes, ErrorResponse> {
+                        for (k, v) in NOISY {
+                            res.headers_mut().append(*k, v.parse().unwrap());
+                        }
+                        Ok(res)
+                    };
+                    let mut ws = tokio_tungstenite::accept_hdr_async(s, add).await.unwrap();
+                    while let Some(Ok(m)) = ws.next().await {
+                        if m.is_text() {
+                            ws.send(m).await.unwrap();
+                        }
+                    }
+                });
+            }
+        });
+
+        let mounts = Arc::new(Mounts::default());
+        let server = mount_server(mounts.clone()).await;
+        let info = mounts
+            .start("agent-noisy", &format!("http://localhost:{up}/"))
+            .unwrap();
+        let prefix = info.url.trim_end_matches('/').to_string();
+        let (st, h, body) = get(server, "127.0.0.1", "GET", &info.url, "", "").await;
+        assert!(st.contains("200"), "{st}");
+        assert!(String::from_utf8_lossy(&body).contains("hi"));
+        let check = |h: &str| {
+            let got = lines(h);
+            for name in ORIGIN_WIDE {
+                assert!(
+                    got.iter().all(|(k, _)| k != name),
+                    "{name} reached the server's origin: {h}"
+                );
+            }
+            let cookies: Vec<&str> = got
+                .iter()
+                .filter(|(k, _)| k == "set-cookie")
+                .map(|(_, v)| v.as_str())
+                .collect();
+            assert_eq!(
+                cookies,
+                [
+                    format!("sid=1; path={prefix}; httponly"),
+                    format!("pref=dark; path={prefix}/admin; samesite=lax"),
+                    "plain=1".to_string(),
+                ],
+                "{h}"
+            );
+            assert!(got.contains(&("x-dev".into(), "kept".into())), "{h}");
+        };
+        check(&h);
+        assert!(lines(&h).iter().any(|(k, _)| k == "link"), "{h}");
+
+        // The same over a websocket handshake (the 101 bypasses the usual response path).
+        let ws_info = mounts
+            .start("agent-noisy-ws", &format!("http://localhost:{ws_up}/"))
+            .unwrap();
+        let ws_prefix = ws_info.url.trim_end_matches('/').to_string();
+        let (mut ws, resp) =
+            tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{server}{ws_prefix}/hmr"))
+                .await
+                .unwrap();
+        assert_eq!(resp.status(), 101);
+        let head: String = resp
+            .headers()
+            .iter()
+            .map(|(k, v)| format!("{k}: {}\r\n", v.to_str().unwrap()))
+            .collect::<String>()
+            .to_ascii_lowercase()
+            .replace(&ws_prefix, &prefix);
+        check(&head);
+        ws.send("ping".into()).await.unwrap();
+        assert_eq!(
+            ws.next()
+                .await
+                .unwrap()
+                .unwrap()
+                .into_text()
+                .unwrap()
+                .as_str(),
+            "ping"
+        );
+
+        // The desktop proxy has its own origin: it passes them through as before.
+        let proxies = PreviewProxies::default();
+        let d = proxies
+            .start("agent-noisy", &format!("http://localhost:{up}/"))
+            .await
+            .unwrap();
+        let p = proxy_port(&d);
+        let (_, h, _) = get(p, &format!("127.0.0.1:{p}"), "GET", "/", "", "").await;
+        let got = lines(&h);
+        for (k, v) in NOISY {
+            let want = (k.to_string(), v.to_ascii_lowercase());
+            assert!(got.contains(&want), "{k} must pass on the desktop: {h}");
+        }
+        proxies.stop("agent-noisy", None);
+        mounts.stop_all();
     }
 
     /// runs a proxy in front of a real dev server and prints its URL (used to check Vite HMR).
