@@ -24,6 +24,10 @@ OPTIONS
                         startup. For tests and sandboxes (also KVISTCODE_NO_TOOL_UPDATES=1).
     --pair              Print a new pairing link for the server already running on
                         this data folder, and exit.
+    --full              With --pair: the link pairs with full access, for settings
+                        that can run commands on this machine (agent commands,
+                        MCP servers, terminals). Without it a device gets everyday
+                        access: agents, prompts, approvals.
     --unpair-all        Sign out every browser and phone paired with the server
                         running on this data folder, and exit. Pair again with --pair.
     --update            Update to the latest version now. A running server installs it
@@ -45,6 +49,7 @@ pub struct Args {
     pub lan: bool,
     pub tailscale: bool,
     pub pair: bool,
+    pub full: bool,
     pub unpair_all: bool,
     pub update: bool,
     pub no_auto_update: bool,
@@ -83,6 +88,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--lan" => out.lan = true,
             "--tailscale" => out.tailscale = true,
             "--pair" => out.pair = true,
+            "--full" => out.full = true,
             "--unpair-all" => out.unpair_all = true,
             "--update" => out.update = true,
             "--no-auto-update" => out.no_auto_update = true,
@@ -102,6 +108,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         > 1
     {
         return Err("--pair, --unpair-all and --update can't be combined; pick one".into());
+    }
+    if out.full && !out.pair {
+        return Err("--full only goes with --pair".into());
     }
     if out.lan && out.tailscale {
         return Err("--lan and --tailscale can't be combined; pick one".into());
@@ -126,6 +135,9 @@ mod tests {
         assert!(p(&["--unpair-all"]).unwrap().unpair_all);
         assert!(p(&["--update"]).unwrap().update);
         assert!(p(&["--no-auto-update"]).unwrap().no_auto_update);
+        let full = p(&["--pair", "--full"]).unwrap();
+        assert!(full.pair && full.full);
+        assert!(!p(&["--pair"]).unwrap().full);
     }
 
     #[test]
@@ -137,5 +149,6 @@ mod tests {
         assert!(p(&["--nope"]).is_err());
         assert!(p(&["--pair", "--unpair-all"]).is_err());
         assert!(p(&["--update", "--pair"]).is_err());
+        assert!(p(&["--full"]).is_err(), "--full needs --pair");
     }
 }

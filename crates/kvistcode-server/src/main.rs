@@ -46,11 +46,16 @@ fn main() {
     };
 
     if args.pair {
-        match admin::request(&data_dir) {
-            Ok(link) => print!(
-                "{}",
-                banner::pairing(&link.url, link.expires_at, args.data_dir.as_deref())
-            ),
+        match admin::request(&data_dir, args.full) {
+            Ok(link) => {
+                print!(
+                    "{}",
+                    banner::pairing(&link.url, link.expires_at, args.data_dir.as_deref())
+                );
+                if args.full {
+                    println!("This link gives full access: pair only a device you trust.");
+                }
+            }
             Err(e) => fail(&e),
         }
         return;

@@ -1,0 +1,364 @@
+//! The desktop web app's routes over real HTTP: `/api/invoke` (allowlist, scopes, device
+//! levels, redaction), its event stream and the device level's storage.
+
+use super::*;
+use kvistcode_core::{EventSink, Settings};
+use std::io::BufRead;
+
+struct NullSink;
+impl EventSink for NullSink {
+    fn emit(&self, _: KvistcodeEvent) {}
+}
+
+struct Running {
+    remote: Arc<Remote>,
+    core: Core,
+    base: String,
+    dir: PathBuf,
+}
+
+impl Running {
+    async fn start() -> Running {
+        // Settings writes may store secrets: never in the real keychain.
+        std::env::set_var("KVISTCODE_SECRETS", "memory");
+        let dir = std::env::temp_dir().join(format!("kvistcode-invoke-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let core = Core::open(dir.join("core"), Arc::new(NullSink)).unwrap();
+        let remote = Remote::new(
+            core.clone(),
+            "0.0.0".into(),
+            dir.join("data"),
+            tokio::runtime::Handle::current(),
+        );
+        // A free port can be taken by a parallel test between probing and binding; retry.
+        let mut port = 0;
+        for _ in 0..5 {
+            port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            remote
+                .apply(&RemoteSettings {
+                    enabled: true,
+                    lan: false,
+                    port,
+                    ..Default::default()
+                })
+                .await;
+            if remote.status().running {
+                break;
+            }
+        }
+        assert!(remote.status().running, "{:?}", remote.status().error);
+        Running {
+            remote,
+            core,
+            base: format!("http://127.0.0.1:{port}"),
+            dir,
+        }
+    }
+
+    fn device(&self, level: DeviceLevel) -> String {
+        self.remote
+            .add_device_with_level("Laptop", level)
+            .map_err(|e| e.1)
+            .unwrap()
+    }
+
+    fn share(&self) -> String {
+        let token = new_token();
+        self.remote.tokens.lock().shares.push(Share {
+            token: String::new(),
+            token_hash: hash_token(&token),
+            agent_id: "a1".into(),
+            created_at: 1,
+            expires_at: now_ms() + 60_000,
+        });
+        token
+    }
+
+    async fn post(&self, path: &str, token: &str, body: &str) -> (u16, Value) {
+        send("POST", format!("{}{path}", self.base), token, body).await
+    }
+
+    async fn get(&self, path: &str, token: &str) -> (u16, Value) {
+        send("GET", format!("{}{path}", self.base), token, "").await
+    }
+
+    async fn stop(self) {
+        self.remote.shutdown().await;
+        self.core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn send(method: &'static str, url: String, token: &str, body: &str) -> (u16, Value) {
+    let auth = format!("Bearer {token}");
+    let body = body.to_string();
+    tokio::task::spawn_blocking(move || {
+        let agent = ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(Duration::from_secs(20)))
+                .build(),
+        );
+        let mut res = if method == "GET" {
+            agent.get(&url).header("Authorization", &auth).call()
+        } else {
+            agent
+                .post(&url)
+                .header("Authorization", &auth)
+                .header("Content-Type", "application/json")
+                .send(body.as_bytes())
+        }
+        .unwrap();
+        let status = res.status().as_u16();
+        let text = res.body_mut().read_to_string().unwrap_or_default();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn invoke_serves_only_the_allowlist() {
+    let s = Running::start().await;
+    let token = s.device(DeviceLevel::Phone);
+
+    let (code, body) = s.post("/api/invoke/get_state", &token, "").await;
+    assert_eq!(code, 200, "{body}");
+    assert!(body["agents"].is_array() && body["settings"].is_object());
+
+    // Anything not in the table is refused, whether it exists in the desktop app or not.
+    for command in [
+        "update_settings",
+        "terminal_spawn",
+        "nope",
+        "test_full_only_x",
+    ] {
+        let (code, body) = s
+            .post(&format!("/api/invoke/{command}"), &token, "{}")
+            .await;
+        assert_eq!(code, 404, "{command}: {body}");
+        assert!(body["error"].as_str().unwrap().contains("isn't available"));
+    }
+
+    // The list says what this device may call.
+    let (code, body) = s.get("/api/invoke", &token).await;
+    assert_eq!(code, 200);
+    assert_eq!(body["level"], "phone");
+    assert_eq!(body["commands"]["send_prompt"], "phone");
+    assert!(body["commands"].get("update_settings").is_none());
+
+    // No token, a wrong token: refused before anything runs.
+    assert_eq!(s.post("/api/invoke/get_state", "", "").await.0, 401);
+    assert_eq!(
+        s.post("/api/invoke/get_state", &new_token(), "").await.0,
+        401
+    );
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn share_links_can_never_invoke() {
+    let s = Running::start().await;
+    let viewer = s.share();
+    for path in ["/api/invoke/get_state", "/api/invoke/mark_read"] {
+        let (code, body) = s.post(path, &viewer, r#"{"agentId":"a1"}"#).await;
+        assert_eq!(code, 403, "{path}: {body}");
+    }
+    assert_eq!(s.get("/api/invoke", &viewer).await.0, 403);
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn full_only_commands_refuse_phone_devices() {
+    let s = Running::start().await;
+    let phone = s.device(DeviceLevel::Phone);
+    let full = s.device(DeviceLevel::Full);
+    let (code, body) = s.post("/api/invoke/test_full_only", &phone, "{}").await;
+    assert_eq!(code, 403, "{body}");
+    assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+    let (code, body) = s.post("/api/invoke/test_full_only", &full, "{}").await;
+    assert_eq!((code, body), (200, json!("ran")));
+    assert_eq!(s.get("/api/invoke", &full).await.1["level"], "full");
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn invoke_errors_are_redacted() {
+    let s = Running::start().await;
+    let token = s.device(DeviceLevel::Phone);
+    let key = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    // serde quotes the value it couldn't read.
+    let (code, body) = s
+        .post(
+            "/api/invoke/list_items",
+            &token,
+            &json!({ "agentId": "x", "limit": key }).to_string(),
+        )
+        .await;
+    assert_eq!(code, 400, "{body}");
+    assert!(!body.to_string().contains(key), "{body}");
+
+    // Errors from the core quote what they were given.
+    let (code, body) = s
+        .post(
+            "/api/invoke/rename_agent",
+            &token,
+            &json!({ "agentId": key, "name": "x" }).to_string(),
+        )
+        .await;
+    assert!(code >= 400, "{body}");
+    assert!(!body.to_string().contains(key), "{body}");
+
+    // Not JSON, not an object.
+    assert_eq!(s.post("/api/invoke/get_state", &token, "{").await.0, 400);
+    assert_eq!(s.post("/api/invoke/get_state", &token, "[1]").await.0, 400);
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn get_state_masks_secrets() {
+    let s = Running::start().await;
+    let token = s.device(DeviceLevel::Phone);
+    s.core
+        .update_settings(|st| st.ntfy_url = Some("https://ntfy.sh/my-private-topic".into()))
+        .unwrap();
+    let (code, body) = s.post("/api/invoke/get_state", &token, "").await;
+    assert_eq!(code, 200);
+    assert!(!body.to_string().contains("my-private-topic"), "{body}");
+    assert_eq!(body["settings"]["ntfyUrl"], commands::MASKED);
+    s.stop().await;
+}
+
+/// Opens an event stream and waits until the server has subscribed it.
+async fn stream(url: String, token: &str) -> tokio::sync::mpsc::UnboundedReceiver<String> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (ready, connected) = tokio::sync::oneshot::channel();
+    let auth = format!("Bearer {token}");
+    std::thread::spawn(move || {
+        let res = ureq::get(&url)
+            .header("Authorization", &auth)
+            .call()
+            .unwrap();
+        let _ = ready.send(());
+        let reader = std::io::BufReader::new(res.into_body().into_reader());
+        for line in reader.lines().map_while(Result::ok) {
+            if let Some(data) = line.strip_prefix("data: ") {
+                if tx.send(data.to_string()).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    connected.await.unwrap();
+    rx
+}
+
+/// Data lines up to and including the first that contains `until`.
+async fn read_until(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
+    until: &str,
+) -> Vec<String> {
+    let mut seen = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(line) = rx.recv().await {
+            let done = line.contains(until);
+            seen.push(line);
+            if done {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the event never came");
+    seen
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_desktop_stream_gets_masked_settings_and_phones_none() {
+    let s = Running::start().await;
+    let token = s.device(DeviceLevel::Phone);
+    let mut desktop = stream(format!("{}/api/events?ui=desktop", s.base), &token).await;
+    let mut phone = stream(format!("{}/api/events", s.base), &token).await;
+    let settings = Settings {
+        ntfy_url: Some("https://ntfy.sh/my-private-topic".into()),
+        ..Settings::default()
+    };
+    s.remote.publish(&KvistcodeEvent::SettingsChanged {
+        settings: Box::new(settings),
+        revision: 7,
+    });
+    s.remote.publish(&KvistcodeEvent::AgentRemoved {
+        agent_id: "gone".into(),
+    });
+    let got = read_until(&mut desktop, "settings_changed").await;
+    let line = got.last().unwrap();
+    assert!(!line.contains("my-private-topic"), "{line}");
+    assert!(line.contains(commands::MASKED));
+    let got = read_until(&mut phone, "gone").await;
+    assert!(
+        got.iter().all(|l| !l.contains("settings_changed")),
+        "{got:?}"
+    );
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn devices_paired_before_levels_load_as_phone_and_full_codes_pair_full() {
+    // remote.json as an older version wrote it: no `level`.
+    let old = json!({
+        "devices": [{
+            "id": "d1", "name": "Phone", "tokenHash": hash_token("old-token"),
+            "createdAt": 1, "lastSeen": 2
+        }]
+    });
+    let tokens: Tokens = serde_json::from_value(old).unwrap();
+    assert_eq!(tokens.devices[0].level, DeviceLevel::Phone);
+    let saved = serde_json::to_value(&tokens).unwrap();
+    assert_eq!(saved["devices"][0]["level"], "phone");
+
+    let s = Running::start().await;
+    s.remote.tokens.lock().devices.extend(tokens.devices);
+    assert_eq!(s.remote.device_level("old-token"), Some(DeviceLevel::Phone));
+
+    // A `--pair --full` code yields a full device; a plain one a phone device.
+    for (level, want) in [(DeviceLevel::Full, "full"), (DeviceLevel::Phone, "phone")] {
+        let (url, _) = s.remote.pairing_link_for(level).unwrap();
+        let code = url.rsplit("#pair=").next().unwrap().to_string();
+        let (status, body) = send(
+            "POST",
+            format!("{}/api/pair", s.base),
+            "",
+            &json!({ "code": code, "deviceName": "Laptop" }).to_string(),
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        let token = body["token"].as_str().unwrap();
+        assert_eq!(s.get("/api/session", token).await.1["level"], want);
+    }
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_desktop_ui_is_only_for_the_headless_server() {
+    let s = Running::start().await;
+    // The desktop app's own phone server never serves it.
+    assert_eq!(
+        send("GET", format!("{}/desktop/", s.base), "", "").await.0,
+        404
+    );
+    s.remote.set_headless(true);
+    let (code, _) = send("GET", format!("{}/desktop/", s.base), "", "").await;
+    assert_eq!(code, if desktop_ui::available() { 200 } else { 404 });
+    assert_eq!(
+        send("GET", format!("{}/desktop/../Cargo.toml", s.base), "", "")
+            .await
+            .0,
+        404
+    );
+    s.stop().await;
+}

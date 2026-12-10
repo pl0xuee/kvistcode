@@ -27,6 +27,8 @@ pub fn socket_path(data_dir: &Path) -> PathBuf {
 pub enum Command {
     /// A fresh pairing link.
     Pair,
+    /// A fresh pairing link with full access (`--pair --full`).
+    PairFull,
     /// Sign out every paired browser and phone.
     UnpairAll,
     /// Install the latest version and restart once idle.
@@ -38,6 +40,7 @@ impl Command {
     fn word(self) -> &'static str {
         match self {
             Command::Pair => "pair",
+            Command::PairFull => "pair-full",
             Command::UnpairAll => "unpair-all",
             Command::Update => "update",
         }
@@ -87,14 +90,20 @@ pub fn serve(
                     return;
                 }
                 let reply = match line.trim() {
-                    "pair" => match remote.pairing_link() {
-                        Some((url, expires_at)) => {
-                            serde_json::json!({ "url": url, "expiresAt": expires_at })
+                    word @ ("pair" | "pair-full") => {
+                        match remote.pairing_link_for(if word == "pair-full" {
+                            kvistcode_remote::DeviceLevel::Full
+                        } else {
+                            kvistcode_remote::DeviceLevel::Phone
+                        }) {
+                            Some((url, expires_at)) => {
+                                serde_json::json!({ "url": url, "expiresAt": expires_at })
+                            }
+                            None => serde_json::json!({
+                                "error": "The server isn't ready to pair yet (is Tailscale still starting?). Try again in a moment."
+                            }),
                         }
-                        None => serde_json::json!({
-                            "error": "The server isn't ready to pair yet (is Tailscale still starting?). Try again in a moment."
-                        }),
-                    },
+                    }
                     "unpair-all" => {
                         // Read-only share links too: this is the "I lost a device" switch.
                         for share in remote.status().shares {
@@ -173,8 +182,15 @@ fn ask(data_dir: &Path, command: Command) -> Result<serde_json::Value, String> {
 
 /// Asks the server running on `data_dir` for a pairing link.
 #[cfg(unix)]
-pub fn request(data_dir: &Path) -> Result<PairingLink, String> {
-    let v = ask(data_dir, Command::Pair)?;
+pub fn request(data_dir: &Path, full: bool) -> Result<PairingLink, String> {
+    let v = ask(
+        data_dir,
+        if full {
+            Command::PairFull
+        } else {
+            Command::Pair
+        },
+    )?;
     match (v["url"].as_str(), v["expiresAt"].as_i64()) {
         (Some(url), Some(expires_at)) => Ok(PairingLink {
             url: url.to_string(),
@@ -185,7 +201,7 @@ pub fn request(data_dir: &Path) -> Result<PairingLink, String> {
 }
 
 #[cfg(not(unix))]
-pub fn request(_: &Path) -> Result<PairingLink, String> {
+pub fn request(_: &Path, _: bool) -> Result<PairingLink, String> {
     Err("`--pair` isn't supported on this system. Restart the server to get a new link.".into())
 }
 

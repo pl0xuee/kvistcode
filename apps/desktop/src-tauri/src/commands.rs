@@ -37,33 +37,12 @@ fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AppState {
-    pub agents: Vec<Agent>,
-    pub accounts: Vec<Account>,
-    pub providers: Vec<ProviderInfo>,
-    pub settings: Settings,
-    /// The revision of `settings` (see `update_settings`).
-    pub settings_revision: u64,
-    pub version: String,
-    pub platform: &'static str,
-}
-
-fn platform() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "macos"
-    } else if cfg!(target_os = "windows") {
-        "windows"
-    } else {
-        "linux"
-    }
-}
+// The commands the headless server serves too are plain functions in
+// `kvistcode_remote::commands`; these wrappers only adapt them to Tauri.
+use kvistcode_remote::commands as shared;
+pub use kvistcode_remote::commands::AppState;
 
 // ---- state -------------------------------------------------------------------
-
-/// How long `get_state` waits for the provider check before answering without it.
-const PROVIDERS_BOOT_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 #[tauri::command]
 pub async fn get_state(
@@ -71,24 +50,11 @@ pub async fn get_state(
     core: State<'_, Core>,
     shell: State<'_, Shell>,
 ) -> CmdResult<AppState> {
-    let (settings, settings_revision) = core.settings_with_revision();
-    Ok(AppState {
-        agents: core.agents().map_err(err)?,
-        accounts: core.accounts().map_err(err)?,
-        // Detection runs every CLI's --version, which can be slow: the window doesn't wait
-        // for it past a short while. The setup task sends ProvidersChanged when it ends.
-        providers: tokio::time::timeout(PROVIDERS_BOOT_WAIT, shell.providers())
-            .await
-            .unwrap_or_default(),
-        settings,
-        settings_revision,
-        version: app.package_info().version.to_string(),
-        platform: platform(),
-    })
+    let version = app.package_info().version.to_string();
+    shared::get_state(&core, &shell.providers, &version)
+        .await
+        .map_err(err)
 }
-
-/// Most items returned per page.
-const MAX_PAGE: usize = 2000;
 
 /// An agent's timeline: everything, or with `limit`, the last `limit` items before
 /// `before_seq` (oldest first) for tail-first loading.
@@ -99,14 +65,9 @@ pub async fn list_items(
     before_seq: Option<i64>,
     limit: Option<usize>,
 ) -> CmdResult<Vec<TimelineItem>> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || match limit {
-        Some(limit) => core.items_page(&agent_id, before_seq, limit.clamp(1, MAX_PAGE)),
-        None => core.items(&agent_id),
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(err)
+    shared::list_items(&core, agent_id, before_seq, limit)
+        .await
+        .map_err(err)
 }
 
 /// How a Claude "Workflow" run is going (per agent: status, tool calls, latest action),
@@ -118,10 +79,8 @@ pub async fn workflow_progress(
     agent_id: String,
     tool_call_id: String,
 ) -> CmdResult<kvistcode_core::workflow::WorkflowProgress> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.workflow_progress(&agent_id, &tool_call_id))
+    shared::workflow_progress(&core, agent_id, tool_call_id)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
@@ -132,11 +91,7 @@ pub async fn background_tasks(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<kvistcode_core::background::BackgroundTasks> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.background_tasks(&agent_id))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(err)
+    shared::background_tasks(&core, agent_id).await.map_err(err)
 }
 
 /// Full-text search over every conversation, archived ones included, grouped by agent.
@@ -145,10 +100,8 @@ pub async fn search_conversations(
     core: State<'_, Core>,
     query: String,
 ) -> CmdResult<SearchResults> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.search_conversations(&query))
+    shared::search_conversations(&core, query)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
@@ -156,12 +109,7 @@ pub async fn search_conversations(
 
 #[tauri::command]
 pub async fn create_agent(core: State<'_, Core>, req: CreateAgentRequest) -> CmdResult<Agent> {
-    let agent = core.create_agent(req).await.map_err(err)?;
-    // The agent's path: `~` already expanded.
-    if let Err(e) = remember_project(&core, &agent.project_path) {
-        warn!("could not update recent projects: {e:#}");
-    }
-    Ok(agent)
+    shared::create_agent(&core, req).await.map_err(err)
 }
 
 #[tauri::command]
@@ -172,15 +120,9 @@ pub async fn send_prompt(
     attachments: Option<Vec<Attachment>>,
     deliver: Option<bool>,
 ) -> CmdResult<()> {
-    let attachments = attachments.unwrap_or_default();
-    // `deliver`: while the agent works, hand the message to the running turn (see
-    // `Core::deliver_prompt`) instead of queueing it behind the turn.
-    if deliver.unwrap_or(false) {
-        core.deliver_prompt(&agent_id, &text, attachments).await
-    } else {
-        core.send_prompt(&agent_id, &text, attachments).await
-    }
-    .map_err(err)
+    shared::send_prompt(&core, &agent_id, &text, attachments, deliver)
+        .await
+        .map_err(err)
 }
 
 /// Starts a helper agent for `parent_id` right away (the main agent is busy).
@@ -210,7 +152,7 @@ pub async fn ask_main_to_merge(core: State<'_, Core>, helper_id: String) -> CmdR
 
 #[tauri::command]
 pub async fn cancel_turn(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    core.cancel_turn(&agent_id).await.map_err(err)
+    shared::cancel_turn(&core, &agent_id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -219,7 +161,7 @@ pub async fn remove_queued(
     agent_id: String,
     queued_id: String,
 ) -> CmdResult<Option<kvistcode_core::RemovedPrompt>> {
-    core.remove_queued(&agent_id, &queued_id).map_err(err)
+    shared::remove_queued(&core, &agent_id, &queued_id).map_err(err)
 }
 
 #[tauri::command]
@@ -229,7 +171,7 @@ pub async fn send_queued_now(
     queued_id: String,
     interrupt: Option<bool>,
 ) -> CmdResult<()> {
-    core.send_queued_now(&agent_id, &queued_id, interrupt.unwrap_or(false))
+    shared::send_queued_now(&core, &agent_id, &queued_id, interrupt)
         .await
         .map_err(err)
 }
@@ -237,13 +179,13 @@ pub async fn send_queued_now(
 /// Unpauses the queue and runs its next message if the agent is idle.
 #[tauri::command]
 pub async fn resume_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    core.resume_queue(&agent_id).await.map_err(err)
+    shared::resume_queue(&core, &agent_id).await.map_err(err)
 }
 
 /// Drops every queued message; returns how many were removed.
 #[tauri::command]
 pub async fn clear_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<usize> {
-    core.clear_queue(&agent_id).map_err(err)
+    shared::clear_queue(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]
@@ -253,7 +195,7 @@ pub async fn respond_permission(
     request_id: String,
     option_id: String,
 ) -> CmdResult<()> {
-    core.respond_permission(&agent_id, &request_id, &option_id)
+    shared::respond_permission(&core, &agent_id, &request_id, &option_id)
         .await
         .map_err(err)
 }
@@ -266,7 +208,7 @@ pub async fn answer_question(
     request_id: String,
     answers: Option<serde_json::Map<String, serde_json::Value>>,
 ) -> CmdResult<()> {
-    core.answer_question(&agent_id, &request_id, answers)
+    shared::answer_question(&core, &agent_id, &request_id, answers)
         .await
         .map_err(err)
 }
@@ -283,14 +225,14 @@ pub async fn resume_agent(
     agent_id: String,
     auto_continue: bool,
 ) -> CmdResult<()> {
-    core.resume_agent(&agent_id, auto_continue)
+    shared::resume_agent(&core, &agent_id, auto_continue)
         .await
         .map_err(err)
 }
 
 #[tauri::command]
 pub async fn stop_agent(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    core.stop_agent(&agent_id).await.map_err(err)
+    shared::stop_agent(&core, &agent_id).await.map_err(err)
 }
 
 #[tauri::command]
@@ -303,14 +245,14 @@ pub async fn delete_agent(
     remove_worktree: bool,
     force: Option<bool>,
 ) -> CmdResult<()> {
-    core.delete_agent(&agent_id, remove_worktree, force.unwrap_or(false))
+    shared::delete_agent(&core, &agent_id, remove_worktree, force)
         .await
         .map_err(err)
 }
 
 #[tauri::command]
 pub async fn rename_agent(core: State<'_, Core>, agent_id: String, title: String) -> CmdResult<()> {
-    core.rename_agent(&agent_id, &title).map_err(err)
+    shared::rename_agent(&core, &agent_id, &title).map_err(err)
 }
 
 /// Re-points projects whose folder moved; returns what it moved and what it couldn't find.
@@ -331,12 +273,12 @@ pub async fn archive_agent(
     agent_id: String,
     archived: bool,
 ) -> CmdResult<()> {
-    core.archive_agent(&agent_id, archived).map_err(err)
+    shared::archive_agent(&core, &agent_id, archived).map_err(err)
 }
 
 #[tauri::command]
 pub async fn mark_read(core: State<'_, Core>, agent_id: String) -> CmdResult<()> {
-    core.mark_read(&agent_id).map_err(err)
+    shared::mark_read(&core, &agent_id).map_err(err)
 }
 
 #[tauri::command]

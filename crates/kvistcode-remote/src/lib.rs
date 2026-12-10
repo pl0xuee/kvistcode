@@ -25,9 +25,14 @@
 //!   network and recommends a VPN such as Tailscale away from home.
 
 pub mod coalesce;
+pub mod commands;
+mod desktop_ui;
 pub mod gh_errors;
 pub mod git_review;
 pub mod github;
+mod invoke;
+#[cfg(test)]
+mod invoke_tests;
 pub mod log_writer;
 pub mod ops;
 mod phone;
@@ -36,6 +41,7 @@ mod tailscale;
 pub mod triggers;
 mod view;
 
+pub use invoke::DeviceLevel;
 pub use tailscale::{TailscaleState, TailscaleStatus};
 
 use std::collections::HashMap;
@@ -185,6 +191,10 @@ struct Device {
     token_hash: String,
     created_at: i64,
     last_seen: i64,
+    /// What the device may do with the desktop web app (devices paired before levels
+    /// existed load as `phone`, today's behaviour).
+    #[serde(default)]
+    level: DeviceLevel,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -227,6 +237,7 @@ impl Tokens {
                     token_hash: hash,
                     created_at: now,
                     last_seen: 0,
+                    level: DeviceLevel::Phone,
                 });
             }
             self.owner.clear();
@@ -258,6 +269,8 @@ struct PairingCode {
     qr_svg: Option<String>,
     expires: Instant,
     expires_at_ms: i64,
+    /// What the device that spends it may do.
+    level: DeviceLevel,
 }
 
 /// Decides which connections the server accepts: a total cap, a per-address cap,
@@ -462,6 +475,7 @@ pub struct DeviceInfo {
     pub created_at: i64,
     /// Unix ms of the last request; 0 = never seen since pairing.
     pub last_seen: i64,
+    pub level: DeviceLevel,
 }
 
 #[derive(Serialize)]
@@ -526,6 +540,11 @@ pub struct Remote {
     failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     /// The pairing code on display.
     pairing: Mutex<Option<PairingCode>>,
+    /// A pairing code for a `full` device (`kvistcode-server --pair --full`); kept apart so
+    /// asking for one doesn't replace the phone code on display.
+    full_pairing: Mutex<Option<PairingCode>>,
+    /// The agent CLIs found on this machine, for `get_state` over `/api/invoke`.
+    providers: commands::ProviderCache,
     /// Tailscale Serve for the running server (when the user chose Tailscale).
     tailscale: Mutex<TailscaleServe>,
     /// One `tailscale` CLI conversation at a time.
@@ -881,6 +900,8 @@ impl Remote {
             persist: std::sync::atomic::AtomicBool::new(loaded.persist),
             failures: Mutex::new(HashMap::new()),
             pairing: Mutex::new(None),
+            full_pairing: Mutex::new(None),
+            providers: commands::ProviderCache::new(data_dir.clone()),
             tailscale: Mutex::new(TailscaleServe::default()),
             tailscale_lock: tokio::sync::Mutex::new(()),
             limiter: ConnLimiter::standard(),
@@ -930,9 +951,24 @@ impl Remote {
             KvistcodeEvent::AgentUpdated { agent } if agent.archived => {
                 self.drop_shares_for(&agent.id)
             }
+            // Keeps `get_state` over `/api/invoke` current without detecting again.
+            KvistcodeEvent::ProvidersChanged { providers } => self.providers.set(providers.clone()),
             _ => {}
         }
         if self.events.receiver_count() == 0 {
+            return;
+        }
+        if let Some(json) = desktop_only_event(event) {
+            let agent_id = match event {
+                KvistcodeEvent::SideChatUpdated { entry } => Some(entry.agent_id.clone()),
+                _ => None,
+            };
+            let _ = self.events.send(Arc::new(Published {
+                agent_id,
+                kind: PublishedKind::DesktopOnly,
+                json,
+                desktop_json: None,
+            }));
             return;
         }
         let relevant = matches!(
@@ -965,6 +1001,19 @@ impl Remote {
                 }
                 _ => serde_json::to_string(event),
             };
+            // The desktop web app shows the whole account (as the window does), minus any
+            // password in a local server's address.
+            let desktop_json = match event {
+                KvistcodeEvent::AccountUpdated { account } => {
+                    let mut account = account.clone();
+                    if let Some(local) = account.local.as_mut() {
+                        local.base_url =
+                            kvistcode_core::redact::redact_secrets(&local.base_url).into_owned();
+                    }
+                    serde_json::to_string(&KvistcodeEvent::AccountUpdated { account }).ok()
+                }
+                _ => None,
+            };
             if let Ok(json) = json {
                 let agent_id = match event {
                     KvistcodeEvent::AgentUpdated { agent } => Some(agent.id.clone()),
@@ -983,6 +1032,7 @@ impl Remote {
                     agent_id,
                     kind,
                     json,
+                    desktop_json,
                 }));
             }
         }
@@ -1002,8 +1052,10 @@ impl Remote {
         let json = json!({ "type": "project_layout", "projectLayout": layout }).to_string();
         let _ = self.events.send(Arc::new(Published {
             agent_id: None,
-            kind: PublishedKind::Other,
+            // The desktop web app follows the layout through `settings_changed`.
+            kind: PublishedKind::PhoneOnly,
             json,
+            desktop_json: None,
         }));
     }
 
@@ -1035,7 +1087,19 @@ impl Remote {
     /// The code on display for `base`, minting a fresh one when there is none, it
     /// expired, was used, or the server address changed. Returns (url, qr, expiry).
     fn pairing_for(&self, base: &str) -> (String, Option<String>, i64) {
-        let mut slot = self.pairing.lock();
+        self.pairing_for_level(base, DeviceLevel::Phone)
+    }
+
+    fn pairing_slot(&self, level: DeviceLevel) -> &Mutex<Option<PairingCode>> {
+        match level {
+            DeviceLevel::Phone => &self.pairing,
+            DeviceLevel::Full => &self.full_pairing,
+        }
+    }
+
+    /// `pairing_for`, for a device of `level`.
+    fn pairing_for_level(&self, base: &str, level: DeviceLevel) -> (String, Option<String>, i64) {
+        let mut slot = self.pairing_slot(level).lock();
         if let Some(c) = slot.as_ref() {
             if c.base == base && c.expires > Instant::now() {
                 return (c.url.clone(), c.qr_svg.clone(), c.expires_at_ms);
@@ -1059,6 +1123,7 @@ impl Remote {
             qr_svg: qr_svg.clone(),
             expires: Instant::now() + PAIRING_TTL,
             expires_at_ms,
+            level,
         });
         (url, qr_svg, expires_at_ms)
     }
@@ -1066,7 +1131,16 @@ impl Remote {
     /// Spends `code` if it is the live pairing code (single use, constant time). The spent
     /// code is handed back so it can be restored.
     fn take_pairing(&self, code: &str) -> Option<PairingCode> {
-        let mut slot = self.pairing.lock();
+        self.take_pairing_in(&self.pairing, code)
+            .or_else(|| self.take_pairing_in(&self.full_pairing, code))
+    }
+
+    fn take_pairing_in(
+        &self,
+        slot: &Mutex<Option<PairingCode>>,
+        code: &str,
+    ) -> Option<PairingCode> {
+        let mut slot = slot.lock();
         let given = hash_token(code.trim());
         let ok = slot.as_ref().is_some_and(|c| {
             let same = constant_time_eq(&given, &c.hash);
@@ -1080,14 +1154,19 @@ impl Remote {
 
     /// Gives back a code `take_pairing` spent, unless a newer one has been minted since.
     fn restore_pairing(&self, code: PairingCode) {
-        let mut slot = self.pairing.lock();
+        let mut slot = self.pairing_slot(code.level).lock();
         if slot.is_none() {
             *slot = Some(code);
         }
     }
 
     /// Registers a device and returns its token (shown to the phone once).
+    #[cfg(test)]
     fn add_device(&self, name: &str) -> Result<String, ApiError> {
+        self.add_device_with_level(name, DeviceLevel::Phone)
+    }
+
+    fn add_device_with_level(&self, name: &str, level: DeviceLevel) -> Result<String, ApiError> {
         let token = new_token();
         {
             let mut tokens = self.tokens.lock();
@@ -1104,6 +1183,7 @@ impl Remote {
                 token_hash: hash_token(&token),
                 created_at: now_ms(),
                 last_seen: now_ms(),
+                level,
             });
         }
         self.save_tokens();
@@ -1204,6 +1284,11 @@ impl Remote {
     /// A pairing link that works now (see `pairing_for`): its URL and when it expires (unix
     /// ms). `None` while the server isn't running, or Tailscale isn't ready yet.
     pub fn pairing_link(&self) -> Option<(String, i64)> {
+        self.pairing_link_for(DeviceLevel::Phone)
+    }
+
+    /// `pairing_link`, for a device of `level` (`full`: `kvistcode-server --pair --full`).
+    pub fn pairing_link_for(&self, level: DeviceLevel) -> Option<(String, i64)> {
         if !self.persist.load(std::sync::atomic::Ordering::SeqCst) {
             return None;
         }
@@ -1216,7 +1301,7 @@ impl Remote {
             return None;
         }
         let base = self.base_url()?;
-        let (url, _, expires_at) = self.pairing_for(&base);
+        let (url, _, expires_at) = self.pairing_for_level(&base, level);
         Some((url, expires_at))
     }
 
@@ -1286,6 +1371,7 @@ impl Remote {
                 name: d.name.clone(),
                 created_at: d.created_at,
                 last_seen: d.last_seen,
+                level: d.level,
             })
             .collect();
         RemoteStatus {
@@ -1318,6 +1404,7 @@ impl Remote {
             tokens.owner.clear();
         }
         *self.pairing.lock() = None;
+        *self.full_pairing.lock() = None;
         // An explicit unpair replaces even an unreadable file.
         self.persist
             .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1601,6 +1688,7 @@ impl Remote {
     pub fn stop(&self) -> Option<tokio::task::JoinHandle<()>> {
         let mut running = self.running.lock().take()?;
         *self.pairing.lock() = None;
+        *self.full_pairing.lock() = None;
         if let Some(tx) = running.shutdown.take() {
             let _ = tx.send(());
         }
@@ -1670,12 +1758,15 @@ impl Remote {
             .route("/api/server-update/check", post(server_update_check))
             .route("/api/permissions", get(permissions))
             .route("/api/events", get(events))
+            .route("/api/invoke", get(invoke::list))
             .layer(DefaultBodyLimit::max(MAX_REMOTE_BODY))
             // Prompts may carry photos/screenshots from the phone.
             .merge(
                 Router::new()
                     .route("/api/agents", post(create_agent))
                     .route("/api/agents/{id}/prompt", post(prompt))
+                    // The guard applies each command's own limit (see `body_limit`).
+                    .route("/api/invoke/{command}", post(invoke::invoke))
                     .layer(DefaultBodyLimit::max(MAX_REMOTE_UPLOAD)),
             )
             // Authenticate before any body is read.
@@ -1683,6 +1774,11 @@ impl Remote {
         Router::new()
             .route("/", get(index))
             .route("/index.html", get(index))
+            // The desktop UI for wide screens (headless server only; 404 otherwise).
+            .route("/desktop", get(desktop_ui::redirect))
+            .route("/desktop/", get(desktop_ui::index))
+            .route("/desktop/index.html", get(desktop_ui::index))
+            .route("/desktop/{*path}", get(desktop_ui::file))
             .route("/manifest.webmanifest", get(manifest))
             .route("/icon.png", get(icon))
             .route("/icon-192.png", get(icon_192))
@@ -1725,6 +1821,21 @@ impl Remote {
             .iter()
             .find(|s| s.expires_at > now && constant_time_eq(&hash, &s.token_hash))
             .map(|s| Scope::Viewer(s.agent_id.clone()))
+    }
+
+    /// The level of the paired device holding `token` (`None` for share links and unknown
+    /// tokens).
+    fn device_level(&self, token: &str) -> Option<DeviceLevel> {
+        if token.is_empty() {
+            return None;
+        }
+        let hash = hash_token(token);
+        self.tokens
+            .lock()
+            .devices
+            .iter()
+            .find(|d| constant_time_eq(&hash, &d.token_hash))
+            .map(|d| d.level)
     }
 
     /// Counts a failed attempt from `ip`: 401, or 429 once it has failed too often.
@@ -2082,7 +2193,10 @@ fn body_limit(method: &axum::http::Method, path: &str, scope: &Scope) -> Option<
             || path
                 .strip_prefix("/api/agents/")
                 .and_then(|rest| rest.strip_suffix("/prompt"))
-                .is_some_and(|id| !id.is_empty() && !id.contains('/')));
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+            || path
+                .strip_prefix("/api/invoke/")
+                .is_some_and(|command| invoke::UPLOADS.contains(&command)));
     Some(if upload {
         MAX_REMOTE_UPLOAD
     } else {
@@ -2262,9 +2376,15 @@ fn visible(scope: &Scope, agent_id: &str) -> Result<(), ApiError> {
 fn headless_html() -> &'static str {
     static HTML: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     HTML.get_or_init(|| {
+        // Wide screens get the desktop UI when this build carries it.
+        let pick = if desktop_ui::available() {
+            desktop_ui::PICK_UI
+        } else {
+            ""
+        };
         REMOTE_HTML.replacen(
             "<head>",
-            "<head><meta name=\"kvistcode-host\" content=\"server\">",
+            &format!("<head><meta name=\"kvistcode-host\" content=\"server\">{pick}"),
             1,
         )
     })
@@ -2434,7 +2554,7 @@ async fn pair(
             "That pairing code didn't work or has expired. Show a fresh QR code in Kvistcode.",
         ));
     };
-    let token = match remote.add_device(&body.device_name) {
+    let token = match remote.add_device_with_level(&body.device_name, spent.level) {
         Ok(token) => token,
         Err(e) => {
             // A full device list says so; the code stays good once a device is removed.
@@ -2451,7 +2571,7 @@ async fn session(
     ConnectInfo(peer): Peer,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let scope = c.auth(&peer, &headers)?;
+    let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
     let (name, agent_id) = match &scope {
         Scope::Owner => ("owner", None),
         Scope::Viewer(id) => ("viewer", Some(id.clone())),
@@ -2459,6 +2579,8 @@ async fn session(
     Ok(Json(json!({
         "scope": name,
         "agentId": agent_id,
+        // What this device may do with the desktop web app (`null` for share links).
+        "level": c.remote.device_level(&token),
         "version": c.remote.version,
         "headless": c.remote.headless.load(std::sync::atomic::Ordering::SeqCst),
     })))
@@ -3328,6 +3450,8 @@ struct Published {
     agent_id: Option<String>,
     kind: PublishedKind,
     json: String,
+    /// What desktop web app streams get instead of `json`, when it differs.
+    desktop_json: Option<String>,
 }
 
 #[derive(PartialEq)]
@@ -3335,6 +3459,32 @@ enum PublishedKind {
     AgentUpdated,
     AgentRemoved,
     Other,
+    /// Only for paired devices' desktop web app streams (`/api/events?ui=desktop`).
+    DesktopOnly,
+    /// Only for the phone app.
+    PhoneOnly,
+}
+
+/// The events only the desktop web app gets (the phone app has no use for them), as sent:
+/// settings with their secret values masked. Terminal, navigation and app update events
+/// stay with the desktop app's own window.
+fn desktop_only_event(event: &KvistcodeEvent) -> Option<String> {
+    match event {
+        KvistcodeEvent::SettingsChanged { settings, revision } => {
+            let mut settings = settings.clone();
+            commands::mask_settings(&mut settings);
+            serde_json::to_string(&KvistcodeEvent::SettingsChanged {
+                settings,
+                revision: *revision,
+            })
+            .ok()
+        }
+        KvistcodeEvent::ProvidersChanged { .. }
+        | KvistcodeEvent::ScheduleUpdated { .. }
+        | KvistcodeEvent::ScheduleRemoved { .. }
+        | KvistcodeEvent::SideChatUpdated { .. } => serde_json::to_string(event).ok(),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -3396,6 +3546,8 @@ struct Stream_ {
     epoch: u64,
     token: String,
     scope: Scope,
+    /// A paired device's desktop web app (`?ui=desktop`): every event the window gets.
+    desktop: bool,
     /// What a viewer sees paths relative to.
     roots: Vec<String>,
 }
@@ -3420,9 +3572,22 @@ impl Stream_ {
                 msg = self.rx.recv() => match msg {
                     Ok(event) => {
                         let Scope::Viewer(id) = &self.scope else {
+                            if self.desktop {
+                                if event.kind == PublishedKind::PhoneOnly {
+                                    continue;
+                                }
+                                return Some(
+                                    event.desktop_json.clone().unwrap_or_else(|| event.json.clone()),
+                                );
+                            }
+                            if event.kind == PublishedKind::DesktopOnly {
+                                continue;
+                            }
                             return Some(event.json.clone());
                         };
-                        if event.agent_id.as_deref() != Some(id.as_str()) {
+                        if event.agent_id.as_deref() != Some(id.as_str())
+                            || matches!(event.kind, PublishedKind::DesktopOnly | PublishedKind::PhoneOnly)
+                        {
                             continue;
                         }
                         match event.kind {
@@ -3434,7 +3599,9 @@ impl Stream_ {
                                 return Some(v.to_string());
                             }
                             // Messages and a tool outline only; no streamed text or output.
-                            PublishedKind::Other => {
+                            PublishedKind::Other
+                            | PublishedKind::DesktopOnly
+                            | PublishedKind::PhoneOnly => {
                                 if let Some(msg) = view::project_event(&event.json, &self.roots) {
                                     return Some(msg);
                                 }
@@ -3451,9 +3618,17 @@ impl Stream_ {
     }
 }
 
+#[derive(Deserialize)]
+struct EventsQuery {
+    /// `desktop`: the desktop web app's stream (every event the window gets).
+    #[serde(default)]
+    ui: Option<String>,
+}
+
 async fn events(
     State(c): State<Ctx>,
     ConnectInfo(peer): Peer,
+    Query(query): Query<EventsQuery>,
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
     // Subscribe before authorizing: a revoke that lands in between bumps the
@@ -3493,6 +3668,7 @@ async fn events(
         remote: c.remote.clone(),
         epoch: c.epoch,
         token,
+        desktop: scope == Scope::Owner && query.ui.as_deref() == Some("desktop"),
         scope,
         roots,
     };
@@ -4632,6 +4808,7 @@ mod tests {
             token_hash: hash_token("tok"),
             created_at: 1,
             last_seen: 2,
+            level: DeviceLevel::Phone,
         });
 
         // Saved atomically, owner-only, no temp files left behind.
