@@ -4,14 +4,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::AppHandle;
 use kvistcode_core::worktree_hooks::WorktreeSetupStatus;
 use kvistcode_core::{
     Agent, AgentStatus, Core, CreateAgentRequest, ItemBody, Provider, TimelineItem, ToolStatus,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use tauri::Manager;
 
 use super::news::{self, Feed, Kind};
 use super::session::{
@@ -30,7 +28,8 @@ const DUPLICATE_WINDOW: Duration = Duration::from_secs(120);
 
 #[derive(Clone)]
 pub struct KvistcodeTools {
-    app: AppHandle,
+    /// The host's pull request lookup.
+    pr: super::PrLookup,
     core: Core,
     sink: Arc<dyn VaSink>,
     /// What the window shows, as last reported by the UI.
@@ -45,14 +44,14 @@ pub struct KvistcodeTools {
 
 impl KvistcodeTools {
     pub fn new(
-        app: AppHandle,
+        pr: super::PrLookup,
         core: Core,
         sink: Arc<dyn VaSink>,
         screen: Arc<Mutex<super::ScreenContext>>,
         news: Arc<Mutex<Feed>>,
     ) -> Self {
         KvistcodeTools {
-            app,
+            pr,
             core,
             sink,
             screen,
@@ -578,19 +577,16 @@ impl KvistcodeTools {
             })
             .take(3)
             .collect();
-        let pr = match self.app.try_state::<crate::pr_status::PrCache>() {
-            Some(cache) if agent.branch.is_some() => {
-                match tokio::time::timeout(Duration::from_secs(3), cache.status(&agent, false))
-                    .await
-                {
-                    Ok(s) => s.pr.map(|p| {
-                        json!({ "number": p.number, "state": p.state, "review": p.review,
-                                "mergeable": p.mergeable, "checks": p.summary })
-                    }),
-                    Err(_) => None,
-                }
+        let pr = if agent.branch.is_some() {
+            match tokio::time::timeout(Duration::from_secs(3), (self.pr)(agent.clone())).await {
+                Ok(Some(s)) => s.pr.map(|p| {
+                    json!({ "number": p.number, "state": p.state, "review": p.review,
+                            "mergeable": p.mergeable, "checks": p.summary })
+                }),
+                _ => None,
             }
-            _ => None,
+        } else {
+            None
         };
         ok(json!({
             "number": self.agent_number(&agent.id),
@@ -767,7 +763,7 @@ impl KvistcodeTools {
                             .lock()
                             .push((key, Instant::now(), agent.id.clone()));
                         if let Err(e) =
-                            kvistcode_remote::ops::remember_project(&host.core, &agent.project_path)
+                            crate::ops::remember_project(&host.core, &agent.project_path)
                         {
                             tracing::warn!("could not update recent projects: {e:#}");
                         }

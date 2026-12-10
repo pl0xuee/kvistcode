@@ -229,7 +229,7 @@ impl SessionLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice_assistant::protocol::{CachedDetails, InputDetails, OutputDetails};
+    use crate::voice::assistant::protocol::{CachedDetails, InputDetails, OutputDetails};
 
     #[test]
     fn estimates_cost() {

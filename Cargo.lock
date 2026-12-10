@@ -2719,7 +2719,6 @@ dependencies = [
  "ureq",
  "uuid",
  "which",
- "whisper-rs",
  "zbus 6.6.0",
 ]
 
@@ -2745,12 +2744,14 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tokio",
+ "tokio-tungstenite",
  "tower",
  "tower-http 0.7.1",
  "tracing",
  "ureq",
  "uuid",
  "which",
+ "whisper-rs",
 ]
 
 [[package]]

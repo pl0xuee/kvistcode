@@ -1,33 +1,24 @@
 //! Voice dictation: microphone capture (cpal), local speech-to-text (whisper.cpp via
 //! whisper-rs) and the model download commands. Audio stays in memory and on this
-//! device: nothing is written to disk and nothing is sent anywhere.
+//! device: nothing is written to disk and nothing is sent anywhere. The speech model and
+//! the downloads are shared with the server (`kvistcode_remote::voice::dictation`).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::AppHandle;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use kvistcode_core::voice::{self, ModelInfo};
+use kvistcode_core::voice;
 use kvistcode_core::Core;
+use kvistcode_remote::voice::dictation::SpeechEngine;
+pub use kvistcode_remote::voice::dictation::{Transcript, VoiceStatus};
 use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{Emitter, State};
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 use crate::commands::CmdResult;
 use crate::state::Shell;
-
-/// The model is dropped from memory after this long without a dictation.
-const MODEL_IDLE_UNLOAD: Duration = Duration::from_secs(10 * 60);
-/// Recordings shorter than this are treated as accidental clicks.
-const MIN_SAMPLES_16K: usize = voice::WHISPER_SAMPLE_RATE as usize * 3 / 10;
-
-struct Loaded {
-    model_id: String,
-    ctx: Arc<WhisperContext>,
-    last_used: Instant,
-}
 
 struct Recording {
     stop: Arc<AtomicBool>,
@@ -98,16 +89,19 @@ struct Captured {
 #[derive(Default)]
 pub struct Dictation {
     recording: Mutex<Slot<Recording>>,
-    model: Arc<Mutex<Option<Loaded>>>,
-    download: Mutex<Option<(String, Arc<AtomicBool>)>>,
-    transcribing: Arc<AtomicBool>,
-    reaper_started: AtomicBool,
+    engine: OnceLock<Arc<SpeechEngine>>,
 }
 
 impl Dictation {
     /// The microphone is opening or recording for dictation.
     pub fn is_recording(&self) -> bool {
         !matches!(*self.recording.lock(), Slot::Idle)
+    }
+
+    /// The speech model of this app's data folder (kept loaded between dictations).
+    fn engine(&self, shell: &Shell) -> &Arc<SpeechEngine> {
+        self.engine
+            .get_or_init(|| SpeechEngine::shared(&shell.data_dir))
     }
 }
 
@@ -120,34 +114,11 @@ pub struct InputDevice {
     pub is_default: bool,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VoiceStatus {
-    pub models: Vec<ModelInfo>,
-    pub languages: Vec<(&'static str, &'static str)>,
-    pub max_recording_secs: u32,
-    /// The model id picked in settings, and whether it is downloaded.
-    pub model: String,
-    pub ready: bool,
-    pub downloading: Option<String>,
-}
-
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LevelEvent {
     level: f32,
     elapsed_ms: u64,
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DownloadEvent {
-    id: String,
-    done: u64,
-    total: u64,
-    /// "progress" | "done" | "error" | "cancelled"
-    state: &'static str,
-    error: Option<String>,
 }
 
 // ---- status & devices ------------------------------------------------------------
@@ -158,19 +129,9 @@ pub fn voice_status(
     shell: State<'_, Shell>,
     dict: State<'_, Dictation>,
 ) -> CmdResult<VoiceStatus> {
-    let settings = core.settings().map_err(|e| format!("{e:#}"))?;
-    let models = voice::model_infos(&shell.data_dir);
-    let ready = models
-        .iter()
-        .any(|m| m.id == settings.voice.model && m.installed);
-    Ok(VoiceStatus {
-        models,
-        languages: voice::LANGUAGES.to_vec(),
-        max_recording_secs: voice::MAX_RECORDING_SECS,
-        model: settings.voice.model,
-        ready,
-        downloading: dict.download.lock().as_ref().map(|(id, _)| id.clone()),
-    })
+    dict.engine(&shell)
+        .status(&core)
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -204,67 +165,23 @@ pub async fn voice_download_model(
     dict: State<'_, Dictation>,
     id: String,
 ) -> CmdResult<()> {
-    let spec = voice::require_model(&id).map_err(|e| e.to_string())?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut slot = dict.download.lock();
-        if slot.is_some() {
-            return Err("A model is already downloading".into());
-        }
-        *slot = Some((id.clone(), cancel.clone()));
-    }
-    let data_dir = shell.data_dir.clone();
     let emit_app = app.clone();
-    let emit_id = id.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        voice::download_model(&data_dir, spec, &cancel, |done, total| {
-            let _ = emit_app.emit(
-                "voice-download",
-                DownloadEvent {
-                    id: emit_id.clone(),
-                    done,
-                    total,
-                    state: "progress",
-                    error: None,
-                },
-            );
+    let outcome = dict
+        .engine(&shell)
+        .download(&id, move |event| {
+            let _ = emit_app.emit("voice-download", event);
         })
-    })
-    .await;
-    *dict.download.lock() = None;
-
-    let outcome: Result<(), anyhow::Error> = match result {
-        Ok(r) => r,
-        Err(e) => Err(anyhow::anyhow!("{e}")),
-    };
-    let cancelled = outcome.as_ref().err().is_some_and(voice::is_cancelled);
-    let (state, error) = match &outcome {
-        Ok(()) => ("done", None),
-        Err(_) if cancelled => ("cancelled", None),
-        Err(e) => ("error", Some(format!("{e:#}"))),
-    };
-    let _ = app.emit(
-        "voice-download",
-        DownloadEvent {
-            id,
-            done: if state == "done" { spec.size_bytes } else { 0 },
-            total: spec.size_bytes,
-            state,
-            error,
-        },
-    );
+        .await;
     if outcome.is_ok() {
         // The wake phrase may have been waiting for this model.
         crate::wake::apply(&app);
     }
-    outcome.map_err(|e| format!("{e:#}"))
+    outcome
 }
 
 #[tauri::command]
-pub fn voice_cancel_download(dict: State<'_, Dictation>) {
-    if let Some((_, cancel)) = dict.download.lock().as_ref() {
-        cancel.store(true, Ordering::Relaxed);
-    }
+pub fn voice_cancel_download(shell: State<'_, Shell>, dict: State<'_, Dictation>) {
+    dict.engine(&shell).cancel_download();
 }
 
 #[tauri::command]
@@ -274,17 +191,7 @@ pub fn voice_delete_model(
     dict: State<'_, Dictation>,
     id: String,
 ) -> CmdResult<()> {
-    let spec = voice::require_model(&id).map_err(|e| e.to_string())?;
-    if dict.transcribing.load(Ordering::Relaxed) {
-        return Err("Wait for the current transcription to finish".into());
-    }
-    {
-        let mut loaded = dict.model.lock();
-        if loaded.as_ref().is_some_and(|l| l.model_id == id) {
-            *loaded = None;
-        }
-    }
-    voice::delete_model(&shell.data_dir, spec).map_err(|e| format!("{e:#}"))?;
+    dict.engine(&shell).delete(&id)?;
     // The wake phrase moves to another model, or says it needs one.
     crate::wake::apply(&app);
     Ok(())
@@ -498,6 +405,7 @@ fn run_capture(
 pub async fn voice_start(
     app: AppHandle,
     core: State<'_, Core>,
+    shell: State<'_, Shell>,
     dict: State<'_, Dictation>,
 ) -> CmdResult<()> {
     let device = core
@@ -505,7 +413,7 @@ pub async fn voice_start(
         .map_err(|e| format!("{e:#}"))?
         .voice
         .input_device;
-    if dict.transcribing.load(Ordering::Relaxed) {
+    if dict.engine(&shell).is_transcribing() {
         return Err("Still transcribing the previous recording".into());
     }
     let stop = Arc::new(AtomicBool::new(false));
@@ -589,82 +497,6 @@ pub async fn voice_cancel(dict: State<'_, Dictation>) -> CmdResult<()> {
 
 // ---- transcription ---------------------------------------------------------------
 
-fn start_reaper(model: Arc<Mutex<Option<Loaded>>>, busy: Arc<AtomicBool>) {
-    let _ = std::thread::Builder::new()
-        .name("kvistcode-dictation-reaper".into())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(30));
-            if busy.load(Ordering::Relaxed) {
-                continue;
-            }
-            let mut slot = model.lock();
-            if slot
-                .as_ref()
-                .is_some_and(|l| l.last_used.elapsed() >= MODEL_IDLE_UNLOAD)
-            {
-                *slot = None;
-                tracing::info!("dictation model unloaded after idling");
-            }
-        });
-}
-
-fn clean_transcript(raw: &str) -> String {
-    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-    // Whisper marks non-speech as "[BLANK_AUDIO]", "(silence)", "[Music]" and the like.
-    let bracketed = (text.starts_with('[') && text.ends_with(']'))
-        || (text.starts_with('(') && text.ends_with(')'))
-        || (text.starts_with('*') && text.ends_with('*'));
-    if bracketed {
-        String::new()
-    } else {
-        text
-    }
-}
-
-fn transcribe(
-    ctx: &WhisperContext,
-    audio: &[f32],
-    language: Option<&str>,
-) -> Result<String, String> {
-    let mut state = ctx
-        .create_state()
-        .map_err(|e| format!("Couldn't start the speech model: {e}"))?;
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .clamp(1, 8);
-    params.set_n_threads(threads as i32);
-    params.set_language(Some(language.unwrap_or("auto")));
-    params.set_translate(false);
-    params.set_no_context(true);
-    params.set_suppress_blank(true);
-    params.set_suppress_nst(true);
-    params.set_print_special(false);
-    params.set_print_progress(false);
-    params.set_print_realtime(false);
-    params.set_print_timestamps(false);
-    state
-        .full(params, audio)
-        .map_err(|e| format!("Transcription failed: {e}"))?;
-    let mut text = String::new();
-    for i in 0..state.full_n_segments() {
-        if let Some(seg) = state.get_segment(i) {
-            if let Ok(s) = seg.to_str_lossy() {
-                text.push_str(&s);
-            }
-        }
-    }
-    Ok(clean_transcript(&text))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Transcript {
-    pub text: String,
-    pub auto_send: bool,
-}
-
 #[tauri::command]
 pub async fn voice_stop(
     core: State<'_, Core>,
@@ -673,77 +505,12 @@ pub async fn voice_stop(
 ) -> CmdResult<Transcript> {
     let voice_settings = core.settings().map_err(|e| format!("{e:#}"))?.voice;
     let captured = finish_recording(&dict).await?;
-    let auto_send = voice_settings.auto_send;
     let Some(captured) = captured else {
-        return Ok(Transcript {
-            text: String::new(),
-            auto_send: false,
-        });
+        return Ok(Transcript::empty());
     };
-    let spec = voice::require_model(&voice_settings.model).map_err(|e| e.to_string())?;
-    let path = voice::model_path(&shell.data_dir, spec);
-    if !voice::is_installed(&shell.data_dir, spec) {
-        return Err("The dictation model isn't downloaded yet".into());
-    }
-
-    if !dict.reaper_started.swap(true, Ordering::Relaxed) {
-        start_reaper(dict.model.clone(), dict.transcribing.clone());
-    }
-    let model = dict.model.clone();
-    let busy = dict.transcribing.clone();
-    busy.store(true, Ordering::Relaxed);
-    let language = if !spec.multilingual {
-        Some("en".to_string())
-    } else if voice_settings.language == "auto" {
-        None
-    } else {
-        Some(voice_settings.language.clone())
-    };
-    let model_id = spec.id.to_string();
-    let data_dir = shell.data_dir.clone();
-
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let audio =
-            voice::resample_to_16k(&voice::downmix(&captured.mono, 1), captured.sample_rate);
-        if audio.len() < MIN_SAMPLES_16K {
-            return Ok(String::new());
-        }
-        let ctx = {
-            let mut slot = model.lock();
-            match slot.as_mut() {
-                Some(l) if l.model_id == model_id => {
-                    l.last_used = Instant::now();
-                    l.ctx.clone()
-                }
-                _ => {
-                    *slot = None;
-                    voice::verify_once(&data_dir, spec).map_err(|e| format!("{e:#}"))?;
-                    let ctx = Arc::new(
-                        WhisperContext::new_with_params(&path, WhisperContextParameters::default())
-                            .map_err(|e| format!("Couldn't load the speech model: {e}"))?,
-                    );
-                    *slot = Some(Loaded {
-                        model_id: model_id.clone(),
-                        ctx: ctx.clone(),
-                        last_used: Instant::now(),
-                    });
-                    ctx
-                }
-            }
-        };
-        let text = transcribe(&ctx, &audio, language.as_deref());
-        if let Some(l) = model.lock().as_mut() {
-            l.last_used = Instant::now();
-        }
-        text
-    })
-    .await;
-    busy.store(false, Ordering::Relaxed);
-    let text = result.map_err(|e| e.to_string())??;
-    Ok(Transcript {
-        auto_send: auto_send && !text.is_empty(),
-        text,
-    })
+    dict.engine(&shell)
+        .transcribe(&voice_settings, captured.mono, captured.sample_rate)
+        .await
 }
 
 #[cfg(test)]
@@ -778,34 +545,6 @@ mod tests {
     }
 
     use super::*;
-
-    #[test]
-    fn non_speech_markers_are_dropped() {
-        assert_eq!(clean_transcript(" [BLANK_AUDIO] "), "");
-        assert_eq!(clean_transcript("(silence)"), "");
-        assert_eq!(clean_transcript("  hello \n world "), "hello world");
-        assert_eq!(clean_transcript("Use [x] here"), "Use [x] here");
-    }
-
-    /// Needs a model: KVISTCODE_TEST_WHISPER_MODEL=/path/ggml-tiny.en.bin and a 16 kHz
-    /// mono 16-bit WAV in KVISTCODE_TEST_WAV. Run with `-- --ignored`.
-    #[test]
-    #[ignore]
-    fn transcribes_a_wav() {
-        let model = std::env::var("KVISTCODE_TEST_WHISPER_MODEL").expect("model path");
-        let wav = std::fs::read(std::env::var("KVISTCODE_TEST_WAV").expect("wav path")).unwrap();
-        let samples: Vec<f32> = wav[44..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|b| i16::from_le_bytes(*b) as f32 / 32768.0)
-            .collect();
-        let ctx =
-            WhisperContext::new_with_params(&model, WhisperContextParameters::default()).unwrap();
-        let text = transcribe(&ctx, &samples, Some("en")).unwrap();
-        println!("TRANSCRIPT: {text}");
-        assert!(!text.is_empty());
-    }
 
     /// Needs a sound server/device; enumerates only, never records.
     /// Run with `cargo test -p kvistcode-desktop -- --ignored --nocapture enumerates_input_devices`.

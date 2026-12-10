@@ -41,6 +41,7 @@ pub mod pr_status;
 mod tailscale;
 pub mod triggers;
 mod view;
+pub mod voice;
 
 pub use invoke::DeviceLevel;
 pub use tailscale::{TailscaleState, TailscaleStatus};
