@@ -32,6 +32,8 @@ const HIDDEN: &str = "\u{2022}\u{2022}\u{2022}\u{2022}";
 const LOG_MAX: usize = 24_000;
 /// The most output kept for finding the link and code (the oldest part: they come first).
 const SCAN_MAX: usize = 64_000;
+/// Longest escape sequence held back for the rest (one that never ends goes through).
+const ESCAPE_MAX: usize = 4096;
 /// Longest code the page may send.
 const MAX_CODE: usize = 4096;
 /// How long a finished sign-in can still be read.
@@ -127,11 +129,15 @@ fn flow_name(flow: Flow) -> &'static str {
 pub(crate) struct State {
     view: View,
     flow: Flow,
+    provider: Provider,
+    /// How sure it is that `view.url` is the sign-in link (see `signin::find_for`): a
+    /// better one printed later replaces it.
+    url_rank: u8,
     /// Plain output from the start, for finding the link and code.
     scan: String,
     /// Codes sent so far: hidden from the output.
     sent: Vec<String>,
-    /// Bytes of a character split between two reads.
+    /// Bytes of a character or escape sequence split between two reads.
     partial: Vec<u8>,
 }
 
@@ -156,6 +162,8 @@ impl State {
                 version: 0,
             },
             flow,
+            provider,
+            url_rank: 0,
             scan: String::new(),
             sent: Vec::new(),
             partial: Vec::new(),
@@ -189,12 +197,19 @@ impl State {
     /// Bytes the tool printed.
     pub fn output(&mut self, bytes: &[u8]) {
         self.partial.extend_from_slice(bytes);
-        let valid = match std::str::from_utf8(&self.partial) {
+        let mut valid = match std::str::from_utf8(&self.partial) {
             Ok(s) => s.len(),
             // A split character waits for the rest; anything else invalid is replaced.
             Err(e) if e.error_len().is_none() => e.valid_up_to(),
             Err(_) => self.partial.len(),
         };
+        // So does a split escape sequence: cut in two, its pieces would end up in the text.
+        if let Ok(text) = std::str::from_utf8(&self.partial[..valid]) {
+            if let Some(at) = signin::unfinished_escape(text).filter(|at| valid - at <= ESCAPE_MAX)
+            {
+                valid = at;
+            }
+        }
         let chunk: Vec<u8> = self.partial.drain(..valid).collect();
         let text = signin::plain_text(&String::from_utf8_lossy(&chunk));
         if text.is_empty() {
@@ -204,9 +219,10 @@ impl State {
             self.scan.push_str(&text);
             // A link or code is read once something follows it: the rest may still come.
             let ended = self.scan.rfind(char::is_whitespace).unwrap_or(0);
-            let found = signin::find(&self.scan[..ended]);
-            if self.view.url.is_none() {
+            let found = signin::find_for(self.provider, &self.scan[..ended]);
+            if found.url.is_some() && (self.view.url.is_none() || found.url_rank > self.url_rank) {
                 self.view.url = found.url;
+                self.url_rank = found.url_rank;
             }
             if self.view.device_code.is_none() {
                 self.view.device_code = found.device_code;
@@ -494,6 +510,30 @@ fn plan_for(account: &Account, data_dir: &std::path::Path) -> Result<Plan> {
     })
 }
 
+/// The sign-in running for `account_id` (no controls), or a new one, registered: under one
+/// lock, so two requests at once never start two sign-ins for the same account.
+fn running_or_new(
+    account_id: &str,
+    provider: Provider,
+) -> (Arc<Session>, Option<mpsc::UnboundedReceiver<Control>>) {
+    let mut sessions = SESSIONS.lock();
+    if let Some(s) = sessions
+        .values()
+        .find(|s| s.account_id == account_id && s.running())
+    {
+        return (s.clone(), None);
+    }
+    let id = format!("{PREFIX}{}", uuid::Uuid::new_v4());
+    let (session, control) = Session::new(State::new(
+        &id,
+        account_id,
+        provider,
+        signin::tool_name(provider).to_string(),
+    ));
+    sessions.insert(id, session.clone());
+    (session, Some(control))
+}
+
 /// Starts the sign-in for `account_id`, or returns the one already running for it (`true`).
 pub(crate) async fn start(remote: &Arc<Remote>, account_id: &str) -> Result<(View, bool)> {
     let core = remote.core();
@@ -501,23 +541,11 @@ pub(crate) async fn start(remote: &Arc<Remote>, account_id: &str) -> Result<(Vie
     if matches!(account.provider, Provider::Custom | Provider::Local) {
         bail!("Custom agents handle sign-in themselves; see the agent's own documentation.");
     }
-    {
-        let sessions = SESSIONS.lock();
-        if let Some(s) = sessions
-            .values()
-            .find(|s| s.account_id == account_id && s.running())
-        {
-            return Ok((s.view(), true));
-        }
-    }
-    let id = format!("{PREFIX}{}", uuid::Uuid::new_v4());
-    let (session, control) = Session::new(State::new(
-        &id,
-        account_id,
-        account.provider,
-        signin::tool_name(account.provider).to_string(),
-    ));
-    SESSIONS.lock().insert(id.clone(), session.clone());
+    let (session, control) = match running_or_new(account_id, account.provider) {
+        (session, Some(control)) => (session, control),
+        (running, None) => return Ok((running.view(), true)),
+    };
+    let id = session.view().id;
     info!(account = %account.id, signin = %id, "starting a sign-in from the web app");
     let remote = remote.clone();
     let s = session.clone();
@@ -763,6 +791,89 @@ mod tests {
             s.output(b"0123456789\n");
         }
         assert!(s.view().log.len() <= LOG_MAX);
+    }
+
+    #[test]
+    fn a_real_sign_in_link_replaces_an_earlier_other_link() {
+        let mut s = state(Provider::Grok);
+        s.output(b"Update: https://github.com/o/t/releases/latest\n");
+        assert_eq!(
+            s.view().url.as_deref(),
+            Some("https://github.com/o/t/releases/latest"),
+            "an unknown tool's only link is shown for now"
+        );
+        s.output(b"Open https://auth.example.com/device \n");
+        assert_eq!(
+            s.view().url.as_deref(),
+            Some("https://auth.example.com/device")
+        );
+        s.output(b"Docs: https://github.com/o/t/releases/latest\n");
+        assert_eq!(
+            s.view().url.as_deref(),
+            Some("https://auth.example.com/device"),
+            "a worse link never replaces it"
+        );
+        // A tool whose sign-in site is known never shows another link at all.
+        let mut s = state(Provider::Codex);
+        s.output(b"Update available: https://github.com/openai/codex/releases/latest\n");
+        assert_eq!(s.view().url, None);
+        assert_eq!(s.phase(), Phase::Starting);
+        s.output(b"1. Open https://auth.openai.com/codex/device\n");
+        assert_eq!(
+            s.view().url.as_deref(),
+            Some("https://auth.openai.com/codex/device")
+        );
+        assert_eq!(s.phase(), Phase::Waiting);
+    }
+
+    #[test]
+    fn escape_sequences_split_between_reads_are_read_whole() {
+        // Claude's OSC 8 link, cut right after its start.
+        let mut s = state(Provider::Claude);
+        s.output(b"visit:\r\n\x1b]");
+        s.output(b"8;;https://claude.ai/oauth/authorize?x=1\x07https://claude.ai/oauth/authorize?x=1\x1b]8;;\x07\r\n");
+        assert_eq!(
+            s.view().url.as_deref(),
+            Some("https://claude.ai/oauth/authorize?x=1")
+        );
+        assert!(!s.view().log.contains("8;;"), "{:?}", s.view().log);
+        // Codex's coloured device code, cut inside the colour.
+        let mut s = state(Provider::Codex);
+        s.output(b"2. Enter this one-time code\n   \x1b[9");
+        s.output(b"4mWXYZ-12345\x1b[0m\n");
+        assert_eq!(s.view().device_code.as_deref(), Some("WXYZ-12345"));
+        // One that never ends doesn't hold the output back for ever.
+        let mut s = state(Provider::Grok);
+        s.output(b"\x1b]0;");
+        s.output(&[b'x'; ESCAPE_MAX + 10]);
+        s.output(b"\nafter\n");
+        assert!(s.view().log.contains("after"), "{:?}", s.view().log);
+    }
+
+    #[test]
+    fn requests_at_once_start_one_sign_in_per_account() {
+        // The gap is tiny: many rounds, each with threads spinning up to the same moment.
+        for _ in 0..200 {
+            let account = format!("acc-race-{}", uuid::Uuid::new_v4());
+            let go = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let threads: Vec<_> = (0..8)
+                .map(|_| {
+                    let (account, go) = (account.clone(), go.clone());
+                    std::thread::spawn(move || {
+                        while !go.load(std::sync::atomic::Ordering::Acquire) {
+                            std::hint::spin_loop();
+                        }
+                        let (session, control) = running_or_new(&account, Provider::Codex);
+                        (session.view().id, control.is_some())
+                    })
+                })
+                .collect();
+            go.store(true, std::sync::atomic::Ordering::Release);
+            let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+            SESSIONS.lock().retain(|_, s| s.account_id != account);
+            assert_eq!(results.iter().filter(|(_, new)| *new).count(), 1);
+            assert!(results.windows(2).all(|w| w[0].0 == w[1].0), "{results:?}");
+        }
     }
 
     #[test]
