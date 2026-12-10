@@ -47,8 +47,24 @@ export function basename(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
+// In a browser (the UI served by kvistcode-server) paths are the server's: `~` is its home
+// folder, which it sends, never this computer's. `undefined`: the desktop app.
+let serverHome: string | null | undefined;
+
+/** The server's home folder, from its session (null: don't shorten paths). */
+export function setServerHome(home: string | null): void {
+  const h = home?.replace(/[\\/]+$/, "") ?? "";
+  serverHome = h || null;
+}
+
 /** Shorten a home-relative path for display. */
 export function prettyPath(path: string): string {
+  if (serverHome !== undefined) {
+    const h = serverHome;
+    if (!h || !path.startsWith(h)) return path;
+    const rest = path.slice(h.length);
+    return rest === "" || /^[\\/]/.test(rest) ? `~${rest}` : path;
+  }
   return path.replace(/^\/(home|Users)\/[^/]+/, "~").replace(/^[A-Z]:\\Users\\[^\\]+/i, "~");
 }
 

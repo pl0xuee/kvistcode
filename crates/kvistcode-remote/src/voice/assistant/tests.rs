@@ -1745,3 +1745,18 @@ async fn server_error_messages_are_shown_without_secrets() {
     assert!(shown.iter().any(|m| m.starts_with("bad key")));
     assert!(shown.iter().all(|m| !m.contains("abcdefghijklmnop")));
 }
+
+#[test]
+fn only_a_loopback_fake_can_stand_in_for_the_realtime_api() {
+    assert!(super::is_local_fake("ws://127.0.0.1:4100/v1/realtime"));
+    for url in [
+        "ws://127.0.0.1:1@example.com/v1/realtime",
+        "ws://127.0.0.1@example.com:80/",
+        "wss://127.0.0.1:4100/",
+        "ws://127.0.0.1.example.com:4100/",
+        "ws://localhost:4100/",
+        "ws://10.0.0.1:4100/",
+    ] {
+        assert!(!super::is_local_fake(url), "{url}");
+    }
+}

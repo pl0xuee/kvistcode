@@ -404,3 +404,19 @@ async fn the_desktop_app_serves_only_the_phone_api() {
     assert_eq!(s.get("/api/invoke", &token).await.0, 200);
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_gives_owners_the_servers_home_folder() {
+    let s = Running::start().await;
+    let phone = s.device(DeviceLevel::Phone);
+    // The web UI shows paths under the server's home as `~` (the server runs with its own HOME).
+    let home = kvistcode_core::providers::home_dir().map(|h| folders::shown(&h));
+    let (code, body) = s.get("/api/session", &phone).await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["home"].as_str(), home.as_deref());
+    // Read-only share links don't learn it.
+    let (code, body) = s.get("/api/session", &s.share()).await;
+    assert_eq!(code, 200, "{body}");
+    assert!(body["home"].is_null(), "{body}");
+    s.stop().await;
+}

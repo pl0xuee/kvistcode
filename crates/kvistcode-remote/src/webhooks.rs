@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use kvistcode_core::redact::redact_secrets;
 use kvistcode_core::{AlertKind, AlertTarget, AttentionReason};
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
 use tracing::{debug, warn};
 
@@ -463,13 +463,76 @@ impl Coalescer {
 
 // ---- the hub ------------------------------------------------------------------
 
+/// Alerts still being sent (on their own threads), so a server that stops can let them
+/// finish instead of cutting a request off halfway.
+#[derive(Default)]
+pub struct InFlight {
+    count: Mutex<usize>,
+    idle: Condvar,
+}
+
+impl InFlight {
+    /// Counts one send until the returned guard is dropped.
+    pub fn start(self: &Arc<Self>) -> Sending {
+        *self.count.lock() += 1;
+        Sending(self.clone())
+    }
+
+    /// Waits until no send is running, at most `timeout`. True when none is.
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut count = self.count.lock();
+        while *count > 0 {
+            if self.idle.wait_until(&mut count, deadline).timed_out() {
+                return *count == 0;
+            }
+        }
+        true
+    }
+}
+
+/// One send in progress (see [`InFlight::start`]).
+pub struct Sending(Arc<InFlight>);
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        let mut count = self.0.count.lock();
+        *count -= 1;
+        if *count == 0 {
+            self.0.idle.notify_all();
+        }
+    }
+}
+
 /// Routes alerts to the targets that want them.
 #[derive(Default)]
 pub struct Hub {
     coalescers: Mutex<HashMap<String, Arc<Mutex<Coalescer>>>>,
+    in_flight: Arc<InFlight>,
 }
 
 impl Hub {
+    /// Counts one alert send (a phone push, say) until the guard is dropped.
+    pub fn sending(&self) -> Sending {
+        self.in_flight.start()
+    }
+
+    /// Stopping: sends what the rate limit is holding back for `targets` now, then waits up
+    /// to `timeout` for every send still running. True when they all finished.
+    pub fn finish(&self, targets: &[AlertTarget], timeout: Duration) -> bool {
+        for target in targets {
+            if !target.enabled || validate_url(target.kind, &target.url).is_err() {
+                continue;
+            }
+            let coalescer = self.coalescers.lock().get(&target.id).cloned();
+            let held = coalescer.and_then(|c| c.lock().flush(Instant::now()));
+            if let Some(batch) = held {
+                spawn_send(target.clone(), batch, self.sending());
+            }
+        }
+        self.in_flight.wait(timeout)
+    }
+
     /// Hands `event` to every enabled target that wants it. Returns at once; the
     /// requests run on their own threads.
     pub fn dispatch(&self, targets: &[AlertTarget], event: &AlertEvent) {
@@ -489,13 +552,17 @@ impl Hub {
                 .clone();
             let offer = coalescer.lock().offer(Instant::now(), event.clone());
             match offer {
-                Offer::Send(batch) => spawn_send(target.clone(), batch),
+                Offer::Send(batch) => spawn_send(target.clone(), batch, self.sending()),
                 Offer::FlushAfter(wait) => {
                     let target = target.clone();
+                    let in_flight = self.in_flight.clone();
                     let spawned = std::thread::Builder::new()
                         .name("kvistcode-alert-flush".into())
                         .spawn(move || {
                             std::thread::sleep(wait);
+                            // Counted before taking the batch: `finish` either takes it
+                            // first (nothing left here) or waits for this send.
+                            let _sending = in_flight.start();
                             let batch = coalescer.lock().flush(Instant::now());
                             if let Some(batch) = batch {
                                 send_batch(&target, &batch);
@@ -515,10 +582,13 @@ impl Hub {
     }
 }
 
-fn spawn_send(target: AlertTarget, batch: Vec<AlertEvent>) {
+fn spawn_send(target: AlertTarget, batch: Vec<AlertEvent>, sending: Sending) {
     let spawned = std::thread::Builder::new()
         .name("kvistcode-alert".into())
-        .spawn(move || send_batch(&target, &batch));
+        .spawn(move || {
+            let _sending = sending;
+            send_batch(&target, &batch)
+        });
     if let Err(e) = spawned {
         warn!("could not spawn the alert thread: {e}");
     }
@@ -886,5 +956,38 @@ mod tests {
         send_test(AlertKind::Webhook, &url).unwrap();
         let sent: Value = serde_json::from_str(&bodies.lock()[0]).unwrap();
         assert_eq!(sent["event"], "test");
+    }
+
+    #[test]
+    fn stopping_sends_held_alerts_and_waits_for_them() {
+        let (url, bodies) = serve(&[200, 200]);
+        let hub = Hub::default();
+        let target = AlertTarget {
+            id: "t".into(),
+            kind: AlertKind::Webhook,
+            url,
+            enabled: true,
+            events: AlertEvents {
+                needs_you: true,
+                finished: true,
+                failed: true,
+                budget: true,
+            },
+            ..Default::default()
+        };
+        let targets = std::slice::from_ref(&target);
+        // The first goes at once; the second is held for the gap (15 s).
+        hub.dispatch(targets, &ev(Event::Finished, "First", "x"));
+        hub.dispatch(targets, &ev(Event::Failed, "Second", "y"));
+        assert!(hub.finish(targets, Duration::from_secs(20)));
+        let seen = bodies.lock().clone();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen.iter().any(|b| b.contains("Second")), "{seen:?}");
+
+        // A send still running is waited for, up to the timeout.
+        let sending = hub.sending();
+        assert!(!hub.finish(&[], Duration::from_millis(50)));
+        drop(sending);
+        assert!(hub.finish(&[], Duration::from_millis(50)));
     }
 }
