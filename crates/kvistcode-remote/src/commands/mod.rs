@@ -42,6 +42,8 @@ use anyhow::Result;
 use kvistcode_core::{providers, Account, Agent, ProviderInfo, Settings};
 use serde::Serialize;
 
+use crate::invoke::DeviceLevel;
+
 /// What the window loads at start (`get_state`).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,10 +63,12 @@ pub struct AppState {
 pub const MASKED: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
 
 impl AppState {
-    /// Hides what must not leave the machine: secret values in the settings, and passwords in
-    /// local model server addresses. API keys never are in here (they stay in the keychain).
-    pub fn mask_secrets(&mut self) {
-        mask_settings(&mut self.settings);
+    /// Hides what must not leave the machine: secret values in the settings (for a `phone`
+    /// device also MCP server addresses and command arguments, see [`mask_settings_for`]), and
+    /// passwords in local model server addresses. API keys never are in here (they stay in the
+    /// keychain).
+    pub fn mask_secrets(&mut self, level: DeviceLevel) {
+        mask_settings_for(&mut self.settings, level);
         for account in &mut self.accounts {
             if let Some(local) = account.local.as_mut() {
                 local.base_url =
@@ -74,15 +78,32 @@ impl AppState {
     }
 }
 
+/// Replaces every secret value in `settings` with [`MASKED`], as a `phone` device gets them
+/// (see [`mask_settings_for`]).
+pub fn mask_settings(settings: &mut Settings) {
+    mask_settings_for(settings, DeviceLevel::Phone);
+}
+
 /// Replaces every secret value in `settings` with [`MASKED`]: MCP server environment and
 /// header values, custom agent environment values, alert webhook URLs and the ntfy topic URL.
-/// Names (keys) stay, so the settings screen can still list them.
-pub fn mask_settings(settings: &mut Settings) {
+/// For a `phone` device also what often carries a token: MCP server addresses (all but the
+/// scheme and host, see [`mask_server_url`]) and the arguments of MCP servers and custom
+/// agents ([`mask_args`]). Names (keys) stay, so the settings screen can still list them.
+pub fn mask_settings_for(settings: &mut Settings, level: DeviceLevel) {
     let mask = |v: &mut String| {
         if !v.is_empty() {
             *v = MASKED.to_string();
         }
     };
+    if level != DeviceLevel::Full {
+        for server in &mut settings.mcp_servers {
+            server.url = mask_server_url(&server.url);
+            server.args = mask_args(&server.args);
+        }
+        for agent in &mut settings.custom_agents {
+            agent.args = mask_args(&agent.args);
+        }
+    }
     for server in &mut settings.mcp_servers {
         server.env.iter_mut().for_each(|kv| mask(&mut kv.value));
         server.headers.iter_mut().for_each(|kv| mask(&mut kv.value));
@@ -96,6 +117,44 @@ pub fn mask_settings(settings: &mut Settings) {
     if let Some(url) = settings.ntfy_url.as_mut() {
         mask(url);
     }
+}
+
+/// An MCP server address as a `phone` device sees it: `https://host/` plus [`MASKED`] when
+/// it has a path, query, fragment or user name or password (where hosted servers put the
+/// key). An address with only a scheme and host stays as it is; one that doesn't parse is
+/// masked whole.
+pub fn mask_server_url(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return raw.to_string();
+    }
+    let Ok(url) = url::Url::parse(raw.trim()) else {
+        return MASKED.to_string();
+    };
+    let host = url.host_str().unwrap_or_default();
+    let bare = url.path().trim_matches('/').is_empty()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    if bare && !host.is_empty() {
+        return raw.to_string();
+    }
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    format!("{}://{host}{port}/{MASKED}", url.scheme())
+}
+
+/// Command arguments as a `phone` device sees them: each non-empty one [`MASKED`] (a token
+/// is as often a bare argument as a `--token=` one).
+pub fn mask_args(args: &[String]) -> Vec<String> {
+    args.iter()
+        .map(|a| {
+            if a.is_empty() {
+                String::new()
+            } else {
+                MASKED.to_string()
+            }
+        })
+        .collect()
 }
 
 pub fn platform() -> &'static str {
@@ -206,5 +265,67 @@ mod tests {
             "an empty value stays empty"
         );
         assert_eq!(s.custom_agents[0].env[0].name, "API_KEY");
+    }
+
+    /// Hosted MCP servers often take the key in the address and local ones as an argument: a
+    /// phone device sees neither; a full one sees both (it may read secrets anyway).
+    #[test]
+    fn phones_get_mcp_addresses_and_arguments_masked() {
+        let mut s = Settings::default();
+        s.mcp_servers.push(McpServer {
+            name: "hosted".into(),
+            url: "https://mcp.example.com/sse?api_key=sk-live-abc".into(),
+            args: vec!["--token".into(), "ghp_xxx".into(), String::new()],
+            ..serde_json::from_value(serde_json::json!({})).unwrap()
+        });
+        s.mcp_servers.push(McpServer {
+            url: "https://mcp.example.com:8443/mcp/path-secret/sse".into(),
+            ..serde_json::from_value(serde_json::json!({})).unwrap()
+        });
+        s.mcp_servers.push(McpServer {
+            url: "https://user:pw-secret@mcp.example.com".into(),
+            ..serde_json::from_value(serde_json::json!({})).unwrap()
+        });
+        s.mcp_servers.push(McpServer {
+            url: "http://localhost:3000".into(),
+            ..serde_json::from_value(serde_json::json!({})).unwrap()
+        });
+        s.custom_agents.push(CustomAgent {
+            args: vec!["--api-key=agent-secret".into()],
+            ..serde_json::from_value(serde_json::json!({})).unwrap()
+        });
+
+        let mut full = s.clone();
+        mask_settings_for(&mut full, DeviceLevel::Full);
+        assert_eq!(full.mcp_servers[0].url, s.mcp_servers[0].url);
+        assert_eq!(full.mcp_servers[0].args, s.mcp_servers[0].args);
+        assert_eq!(full.custom_agents[0].args, s.custom_agents[0].args);
+
+        let mut phone = s.clone();
+        mask_settings(&mut phone);
+        let json = serde_json::to_string(&phone).unwrap();
+        for secret in [
+            "sk-live-abc",
+            "ghp_xxx",
+            "path-secret",
+            "pw-secret",
+            "agent-secret",
+        ] {
+            assert!(!json.contains(secret), "{secret} leaked: {json}");
+        }
+        // Which servers exist, and where, still shows.
+        assert_eq!(phone.mcp_servers[0].name, "hosted");
+        assert_eq!(
+            phone.mcp_servers[0].url,
+            format!("https://mcp.example.com/{MASKED}")
+        );
+        assert_eq!(
+            phone.mcp_servers[1].url,
+            format!("https://mcp.example.com:8443/{MASKED}")
+        );
+        assert_eq!(phone.mcp_servers[3].url, "http://localhost:3000");
+        assert_eq!(phone.mcp_servers[0].args, [MASKED, MASKED, ""]);
+        assert_eq!(mask_server_url("not a url"), MASKED);
+        assert_eq!(mask_server_url(""), "");
     }
 }

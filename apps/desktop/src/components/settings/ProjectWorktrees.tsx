@@ -9,7 +9,7 @@ import { useApp } from "@/store/app";
 import { Button } from "../ui/button";
 import { Input, Label, Textarea } from "../ui/input";
 import { Badge, Spinner } from "../ui/misc";
-import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
+import { NeedsCommand, NeedsFullAccessNote } from "@/components/ui/Unavailable";
 
 const SOURCE_LABELS: Record<string, string> = {
   kvistcode_json: ".kvistcode.json",
@@ -294,20 +294,22 @@ export function ProjectWorktrees({ project }: { project: string }) {
                     </>
                   )}
                 </div>
-                {repo.trusted ? (
-                  <Button size="sm" variant="ghost" disabled={trustBusy} onClick={() => void setTrust(null)}>
-                    Revoke trust
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={trustBusy}
-                    onClick={() => void setTrust(repo.scriptHash)}
-                  >
-                    Trust repo commands
-                  </Button>
-                )}
+                <NeedsCommand command="set_worktree_hooks_trust">
+                  {repo.trusted ? (
+                    <Button size="sm" variant="ghost" disabled={trustBusy} onClick={() => void setTrust(null)}>
+                      Revoke trust
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={trustBusy}
+                      onClick={() => void setTrust(repo.scriptHash)}
+                    >
+                      Trust repo commands
+                    </Button>
+                  )}
+                </NeedsCommand>
               </div>
             )}
           </div>

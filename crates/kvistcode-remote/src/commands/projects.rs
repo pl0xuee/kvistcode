@@ -20,6 +20,8 @@ use super::blocking;
 use crate::folders;
 use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, Served};
 use crate::invoke::{DeviceLevel, DeviceLevel::Full, DeviceLevel::Phone};
+use crate::ApiError;
+use axum::http::StatusCode;
 
 // ---- projects ------------------------------------------------------------------
 
@@ -376,6 +378,108 @@ fn mask_config(mut config: ProjectConfig, level: DeviceLevel) -> ProjectConfig {
     config
 }
 
+/// Where keys and logins are kept, relative to the home folder.
+const CREDENTIAL_PATHS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    ".password-store",
+    ".claude",
+    ".claude.json",
+    ".codex",
+    ".gemini",
+    ".grok",
+    ".config/gh",
+    ".config/gcloud",
+    ".config/git/credentials",
+    ".local/share/keyrings",
+];
+
+/// Kvistcode's own data folders, relative to the home folder (the desktop app's and the
+/// server's default ones, which may not be this server's `--data-dir`).
+const DATA_PATHS: &[&str] = &[
+    ".local/share/dev.armada.app",
+    ".local/share/kvistcode-server",
+    "Library/Application Support/dev.armada.app",
+    "Library/Application Support/kvistcode-server",
+    "AppData/Roaming/dev.armada.app",
+    "AppData/Roaming/kvistcode-server",
+];
+
+/// Whether a `phone` device is refused the Files tab of an agent working in `cwd` (and, with
+/// `file`, that file in it). An agent's folder is the device's own choice, so it could
+/// otherwise read the secrets it is shown masked: refused are the home folder itself, a data
+/// folder or one holding it, anything in a data folder but its worktrees, and the places
+/// keys and logins are kept. Paths are canonical.
+fn phone_files_refused(
+    cwd: &Path,
+    file: Option<&Path>,
+    data_dirs: &[PathBuf],
+    home: Option<&Path>,
+) -> bool {
+    if home == Some(cwd) {
+        return true;
+    }
+    let in_data = |p: &Path| {
+        data_dirs
+            .iter()
+            .any(|d| p.starts_with(d) && !p.starts_with(d.join("worktrees")))
+    };
+    let credential = |p: &Path| {
+        home.is_some_and(|h| {
+            CREDENTIAL_PATHS.iter().any(|rel| {
+                let at = h.join(rel);
+                p.starts_with(at.canonicalize().unwrap_or(at))
+            })
+        })
+    };
+    data_dirs.iter().any(|d| d.starts_with(cwd))
+        || in_data(cwd)
+        || credential(cwd)
+        || file.is_some_and(|f| in_data(f) || credential(f))
+}
+
+/// Refuses a `phone` device the Files tab of an agent whose folder is (or holds) where the
+/// server keeps secrets, keys or logins (see [`phone_files_refused`]). Full devices may.
+fn check_phone_files(call: &Call<'_>, agent_id: &str, rel: Option<&str>) -> Result<(), ApiError> {
+    if call.level == Full {
+        return Ok(());
+    }
+    let core = call.core();
+    // An unknown agent or a missing file: the command's own error says so.
+    let Some(cwd) = core
+        .agent(agent_id)
+        .ok()
+        .and_then(|a| Path::new(&a.cwd).canonicalize().ok())
+    else {
+        return Ok(());
+    };
+    let home = providers::home_dir().and_then(|h| h.canonicalize().ok());
+    let mut data_dirs: Vec<PathBuf> = core.data_dir().canonicalize().into_iter().collect();
+    if let Some(h) = &home {
+        data_dirs.extend(
+            DATA_PATHS
+                .iter()
+                .filter_map(|rel| h.join(rel).canonicalize().ok()),
+        );
+    }
+    let file = rel.and_then(|r| cwd.join(r).canonicalize().ok());
+    if phone_files_refused(&cwd, file.as_deref(), &data_dirs, home.as_deref()) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Files in your home folder, Kvistcode's data folder or where keys are kept need a browser paired with full access: run `kvistcode-server --pair --full` and open its link.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Runs one of [`SERVED`]: reads the arguments, calls the shared function, masks the result.
 pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer {
     let core = call.core();
@@ -401,10 +505,12 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "list_workspace_files" => {
             let a: AgentArg = args(a)?;
+            check_phone_files(call, &a.agent_id, None)?;
             to_json(list_workspace_files(&core, &a.agent_id).await?)
         }
         "read_workspace_file" => {
             let a: AgentPathArgs = args(a)?;
+            check_phone_files(call, &a.agent_id, Some(&a.path))?;
             to_json(read_workspace_file(&core, a.agent_id, a.path).await?)
         }
         "read_image" => {
@@ -717,6 +823,102 @@ mod tests {
         let viewer = s.share();
         let listing = json!({ "path": p(&base) });
         assert_eq!(s.invoke("list_dirs", &viewer, listing).await.0, 403);
+        s.stop().await;
+    }
+
+    #[test]
+    fn phones_may_not_open_the_home_folder_data_folders_or_key_stores() {
+        use super::phone_files_refused as refused;
+        let home = Path::new("/h");
+        let data = [PathBuf::from("/h/.local/share/kv")];
+        let ok = |cwd: &str, file: Option<&str>| {
+            !refused(Path::new(cwd), file.map(Path::new), &data, Some(home))
+        };
+        assert!(ok("/h/code/app", None));
+        assert!(ok("/h/code/app", Some("/h/code/app/src/main.rs")));
+        // Worktrees live in the data folder and are projects like any other.
+        assert!(ok(
+            "/h/.local/share/kv/worktrees/app-1",
+            Some("/h/.local/share/kv/worktrees/app-1/README.md")
+        ));
+        assert!(!ok("/h", None), "the home folder");
+        assert!(!ok(
+            "/h/.local/share/kv",
+            Some("/h/.local/share/kv/secrets.json")
+        ));
+        assert!(!ok("/h/.local", None), "holds the data folder");
+        assert!(!ok("/", None));
+        assert!(!ok("/h/.local/share/kv/profiles", None));
+        assert!(!ok("/h/.ssh", Some("/h/.ssh/id_ed25519")));
+        assert!(!ok("/h/.config", Some("/h/.config/gh/hosts.yml")));
+        assert!(ok("/h/.config", Some("/h/.config/app/settings.toml")));
+    }
+
+    /// An agent's folder is the device's own choice: one in the data folder (where the server
+    /// keeps secrets.json) or holding it doesn't open the secrets to a phone device.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn phones_cant_read_the_data_folder_through_the_files_tab() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let full = s.device(DeviceLevel::Full);
+        let mock = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kvistcode-core/tests/mock_acp.py"
+        );
+        std::env::set_var("KVISTCODE_GROK_COMMAND", format!("python3 {mock}"));
+        let account = s
+            .core
+            .accounts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.provider == kvistcode_core::Provider::Grok)
+            .unwrap();
+        let agent_in = |folder: &Path| kvistcode_core::CreateAgentRequest {
+            provider: kvistcode_core::Provider::Grok,
+            account_id: account.id.clone(),
+            project_path: p(folder),
+            prompt: String::new(),
+            title: None,
+            worktree: false,
+            model: None,
+            group_id: None,
+            custom_agent_id: None,
+            permission_mode: None,
+            attachments: vec![],
+            config_choices: Default::default(),
+        };
+        let data = s.core.data_dir().to_path_buf();
+        std::fs::write(data.join("secrets.json"), r#"{"key":"sk-data-secret"}"#).unwrap();
+        let in_data = s.core.create_agent(agent_in(&data)).await.unwrap();
+        let above = s.core.create_agent(agent_in(&s.dir)).await.unwrap();
+        let root = project(&s);
+        std::fs::write(root.join("notes.md"), "hello").unwrap();
+        let normal = s.core.create_agent(agent_in(&root)).await.unwrap();
+
+        for (agent, path) in [
+            (&in_data.id, "secrets.json"),
+            (&above.id, "core/secrets.json"),
+        ] {
+            let read = json!({ "agentId": agent, "path": path });
+            let (code, body) = s.invoke("read_workspace_file", &phone, read.clone()).await;
+            assert_eq!(code, 403, "{body}");
+            assert!(!body.to_string().contains("sk-data-secret"), "{body}");
+            assert!(body["error"].as_str().unwrap().contains("--pair --full"));
+            let list = json!({ "agentId": agent });
+            assert_eq!(s.invoke("list_workspace_files", &phone, list).await.0, 403);
+            // A full device may (it may read secrets anyway).
+            let (code, body) = s.invoke("read_workspace_file", &full, read).await;
+            assert_eq!(code, 200, "{body}");
+        }
+        // A normal project's Files tab works from a phone.
+        let list = json!({ "agentId": normal.id });
+        let (code, body) = s.invoke("list_workspace_files", &phone, list).await;
+        assert_eq!(code, 200, "{body}");
+        let read = json!({ "agentId": normal.id, "path": "notes.md" });
+        let (code, body) = s.invoke("read_workspace_file", &phone, read).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["content"], "hello");
         s.stop().await;
     }
 }

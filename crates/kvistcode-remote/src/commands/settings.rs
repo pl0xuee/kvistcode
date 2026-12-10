@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
-use kvistcode_core::{AlertKind, Core, KeyValue, KvistcodeEvent, Settings};
+use kvistcode_core::{AlertKind, Core, CustomAgent, KeyValue, KvistcodeEvent, McpServer, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -281,12 +281,11 @@ fn keep_full_only(next: &mut Settings, stored: &Settings) {
 pub fn unmask_settings(next: &mut Settings, stored: &Settings) {
     for server in &mut next.mcp_servers {
         let old = stored.mcp_servers.iter().find(|s| s.id == server.id);
-        unmask_pairs(&mut server.env, old.map(|s| s.env.as_slice()));
-        unmask_pairs(&mut server.headers, old.map(|s| s.headers.as_slice()));
+        unmask_mcp_server(server, old);
     }
     for agent in &mut next.custom_agents {
         let old = stored.custom_agents.iter().find(|a| a.id == agent.id);
-        unmask_pairs(&mut agent.env, old.map(|a| a.env.as_slice()));
+        unmask_custom_agent(agent, old);
     }
     for target in &mut next.alert_targets {
         if target.url == MASKED {
@@ -301,6 +300,60 @@ pub fn unmask_settings(next: &mut Settings, stored: &Settings) {
     if next.ntfy_url.as_deref() == Some(MASKED) {
         next.ntfy_url = stored.ntfy_url.clone();
     }
+}
+
+/// An MCP server a browser sent back, with the stored values (of the saved server with the
+/// same id) put back wherever it sent the masked form: environment and header values, the
+/// address and the arguments (masked for `phone` devices).
+fn unmask_mcp_server(server: &mut McpServer, stored: Option<&McpServer>) {
+    unmask_pairs(&mut server.env, stored.map(|s| s.env.as_slice()));
+    unmask_pairs(&mut server.headers, stored.map(|s| s.headers.as_slice()));
+    unmask_url(&mut server.url, stored.map(|s| s.url.as_str()));
+    unmask_args(&mut server.args, stored.map(|s| s.args.as_slice()));
+}
+
+/// An MCP server address sent back in its masked form stands for the stored one; a masked
+/// address that isn't the stored one's becomes empty (never stored).
+pub(crate) fn unmask_url(url: &mut String, stored: Option<&str>) {
+    if url.contains(MASKED) {
+        *url = stored
+            .filter(|s| super::mask_server_url(s) == *url)
+            .map(str::to_string)
+            .unwrap_or_default();
+    }
+}
+
+/// A custom agent a browser sent back, with the stored environment values and arguments put
+/// back where it sent the masked form.
+fn unmask_custom_agent(agent: &mut CustomAgent, stored: Option<&CustomAgent>) {
+    unmask_pairs(&mut agent.env, stored.map(|a| a.env.as_slice()));
+    unmask_args(&mut agent.args, stored.map(|a| a.args.as_slice()));
+}
+
+/// Arguments sent back exactly as masked stand for the stored ones. Otherwise a masked one
+/// takes the stored argument at its place, and one with none is dropped (never stored).
+pub(crate) fn unmask_args(args: &mut Vec<String>, stored: Option<&[String]>) {
+    if !args.iter().any(|a| a.contains(MASKED)) {
+        return;
+    }
+    let stored = stored.unwrap_or_default();
+    if *args == super::mask_args(stored) {
+        *args = stored.to_vec();
+        return;
+    }
+    *args = std::mem::take(args)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, a)| {
+            if !a.contains(MASKED) {
+                Some(a)
+            } else if a == MASKED {
+                stored.get(i).cloned()
+            } else {
+                None
+            }
+        })
+        .collect();
 }
 
 /// Masked values in `pairs` take the stored value of the same name, or else of the entry at
@@ -515,19 +568,19 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
     match command {
         "get_state" => {
             let mut state = get_state(&call.core(), &remote.providers, &remote.version).await?;
-            state.mask_secrets();
+            state.mask_secrets(call.level);
             to_json(state)
         }
         "update_settings" => {
             let a: UpdateSettingsArgs = args(a)?;
             let mut saved =
                 update_settings_from_browser(remote, a.settings, a.base_rev, call.level).await?;
-            super::mask_settings(&mut saved.settings);
+            super::mask_settings_for(&mut saved.settings, call.level);
             to_json(saved)
         }
         "apply_token_saver" => {
             let mut settings = apply_token_saver(&call.core())?;
-            super::mask_settings(&mut settings);
+            super::mask_settings_for(&mut settings, call.level);
             to_json(settings)
         }
         "output_filter_stats" => to_json(output_filter_stats(&call.core())),
@@ -580,13 +633,24 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
     }
 }
 
-/// The events of this area the desktop web app gets and the phone app doesn't, as sent.
+/// The events of this area the desktop web app gets and the phone app doesn't, as sent (to a
+/// `phone` device; see [`full_desktop_event`]).
 pub(crate) fn desktop_event(event: &KvistcodeEvent) -> Option<String> {
+    settings_event(event, Phone)
+}
+
+/// What a `full` device's desktop web app gets instead of [`desktop_event`], when it differs:
+/// the settings with MCP server addresses and arguments in clear, like its `get_state`.
+pub(crate) fn full_desktop_event(event: &KvistcodeEvent) -> Option<String> {
+    settings_event(event, Full)
+}
+
+fn settings_event(event: &KvistcodeEvent, level: DeviceLevel) -> Option<String> {
     match event {
         // With their secret values masked, like `get_state`.
         KvistcodeEvent::SettingsChanged { settings, revision } => {
             let mut settings = settings.clone();
-            super::mask_settings(&mut settings);
+            super::mask_settings_for(&mut settings, level);
             serde_json::to_string(&KvistcodeEvent::SettingsChanged {
                 settings,
                 revision: *revision,
@@ -1238,6 +1302,139 @@ mod tests {
             assert!(request.starts_with("POST /private-topic"), "{request}");
             assert!(!body.to_string().contains("private-topic"), "{body}");
         }
+        s.stop().await;
+    }
+
+    /// Hosted MCP servers often take the key in the address, local ones as an argument.
+    fn with_command_secrets(s: &mut Settings) {
+        let more: Settings = serde_json::from_value(json!({
+            "mcpServers": [{
+                "id": "m1", "name": "Hosted", "enabled": true, "transport": "http",
+                "command": "", "args": [], "env": [], "headers": [],
+                "url": "https://mcp.example.com/sse?api_key=url-secret"
+            }, {
+                "id": "m2", "name": "Local", "enabled": true, "transport": "stdio",
+                "command": "gh-mcp", "args": ["--token", "arg-secret"], "env": [],
+                "url": "", "headers": []
+            }],
+            "customAgents": [{
+                "id": "c1", "name": "Mine", "command": "my-agent",
+                "args": ["--key=agent-arg-secret"], "env": []
+            }]
+        }))
+        .unwrap();
+        s.mcp_servers = more.mcp_servers;
+        s.custom_agents = more.custom_agents;
+    }
+
+    const COMMAND_SECRETS: &[&str] = &["url-secret", "arg-secret", "agent-arg-secret"];
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn phones_get_mcp_addresses_and_arguments_masked_and_saving_keeps_them() {
+        let s = Running::start().await;
+        s.core.update_settings(with_command_secrets).unwrap();
+        let stored = s.core.settings().unwrap();
+
+        // A phone sees which servers there are and where, not the keys.
+        let phone = s.device(Phone);
+        let (mut copy, rev) = browser_copy(&s, &phone).await;
+        for secret in COMMAND_SECRETS {
+            assert!(
+                !copy.to_string().contains(secret),
+                "{secret} leaked: {copy}"
+            );
+        }
+        assert_eq!(copy["mcpServers"][0]["name"], "Hosted");
+        assert_eq!(copy["mcpServers"][0]["transport"], "http");
+        assert_eq!(
+            copy["mcpServers"][0]["url"],
+            format!("https://mcp.example.com/{MASKED}")
+        );
+        assert_eq!(copy["mcpServers"][1]["args"], json!([MASKED, MASKED]));
+
+        // Saving something else from the phone is no change to the servers, and keeps them.
+        copy["theme"] = json!("light");
+        let (code, body) = save(&s, &phone, &copy, rev).await;
+        assert_eq!(code, 200, "{body}");
+        for secret in COMMAND_SECRETS {
+            assert!(
+                !body.to_string().contains(secret),
+                "{secret} leaked: {body}"
+            );
+        }
+        let now = s.core.settings().unwrap();
+        assert_eq!(now.theme, "light");
+        assert_eq!(now.mcp_servers[0].url, stored.mcp_servers[0].url);
+        assert_eq!(now.mcp_servers[1].args, stored.mcp_servers[1].args);
+        assert_eq!(now.custom_agents[0].args, stored.custom_agents[0].args);
+
+        // A full browser sees them in clear (it may read secrets anyway)...
+        let full = s.device(Full);
+        let (mut copy, rev) = browser_copy(&s, &full).await;
+        assert_eq!(
+            copy["mcpServers"][0]["url"],
+            stored.mcp_servers[0].url.as_str()
+        );
+        assert_eq!(copy["mcpServers"][1]["args"][1], "arg-secret");
+        // ...and a masked copy it sends back (an older phone-level copy, say) still stands
+        // for the stored values; a masked argument with nothing behind it is dropped.
+        copy["mcpServers"][0]["url"] = json!(format!("https://mcp.example.com/{MASKED}"));
+        copy["mcpServers"][1]["args"] = json!([MASKED, MASKED]);
+        copy["customAgents"][0]["args"] = json!([MASKED, MASKED, "--typed"]);
+        let (code, body) = save(&s, &full, &copy, rev).await;
+        assert_eq!(code, 200, "{body}");
+        let now = s.core.settings().unwrap();
+        assert_eq!(now.mcp_servers[0].url, stored.mcp_servers[0].url);
+        assert_eq!(now.mcp_servers[1].args, stored.mcp_servers[1].args);
+        assert_eq!(
+            now.custom_agents[0].args,
+            ["--key=agent-arg-secret", "--typed"]
+        );
+        assert!(!serde_json::to_string(&now).unwrap().contains(MASKED));
+        s.stop().await;
+    }
+
+    #[test]
+    fn a_masked_address_for_another_server_is_never_stored() {
+        let mut url = format!("https://other.example.com/{MASKED}");
+        super::unmask_url(&mut url, Some("https://mcp.example.com/sse?k=secret"));
+        assert_eq!(url, "");
+        let mut url = format!("https://mcp.example.com/{MASKED}");
+        super::unmask_url(&mut url, None);
+        assert_eq!(url, "");
+        let mut url = "https://typed.example.com/new".to_string();
+        super::unmask_url(&mut url, Some("https://mcp.example.com/sse?k=secret"));
+        assert_eq!(url, "https://typed.example.com/new");
+    }
+
+    /// The settings event follows the stream's level, like `get_state`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_settings_event_masks_mcp_addresses_for_phones_only() {
+        use crate::invoke_tests::{read_until, stream};
+        let s = Running::start().await;
+        let phone = s.device(Phone);
+        let full = s.device(Full);
+        let mut phone_stream = stream(format!("{}/api/events?ui=desktop", s.base), &phone).await;
+        let mut full_stream = stream(format!("{}/api/events?ui=desktop", s.base), &full).await;
+        let mut settings = Settings::default();
+        with_command_secrets(&mut settings);
+        s.remote
+            .publish(&kvistcode_core::KvistcodeEvent::SettingsChanged {
+                settings: Box::new(settings),
+                revision: 9,
+            });
+        let line = read_until(&mut phone_stream, "settings_changed").await;
+        let line = line.last().unwrap();
+        for secret in COMMAND_SECRETS {
+            assert!(!line.contains(secret), "{secret} leaked: {line}");
+        }
+        assert!(line.contains("mcp.example.com"), "{line}");
+        let line = read_until(&mut full_stream, "settings_changed").await;
+        let line = line.last().unwrap();
+        assert!(
+            line.contains("url-secret") && line.contains("arg-secret"),
+            "{line}"
+        );
         s.stop().await;
     }
 }

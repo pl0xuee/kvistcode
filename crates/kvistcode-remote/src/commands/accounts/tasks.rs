@@ -47,6 +47,7 @@ pub(crate) fn publish(remote: &Remote, event: &KvistcodeEvent) {
             kind: crate::PublishedKind::DesktopOnly,
             json,
             desktop_json: None,
+            full_json: None,
         }));
     }
 }

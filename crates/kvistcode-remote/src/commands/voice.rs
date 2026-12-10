@@ -115,6 +115,7 @@ fn window_event(remote: &Remote, event: &str, payload: impl Serialize) {
         kind: PublishedKind::DesktopOnly,
         json,
         desktop_json: None,
+        full_json: None,
     }));
 }
 

@@ -27,6 +27,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::settings::{unmask_args, unmask_url};
 use super::{blocking, MASKED};
 use crate::invoke::DeviceLevel::{self, Full, Phone};
 use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, Served, UNIT};
@@ -585,11 +586,9 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "test_custom_agent" => {
             let CustomAgentArgs { mut agent } = args(a)?;
             let settings = core.settings()?;
-            if let Some(saved) = settings.custom_agents.iter().find(|c| c.id == agent.id) {
-                unmask(&mut agent.env, &saved.env);
-            } else {
-                unmask(&mut agent.env, &[]);
-            }
+            let saved = settings.custom_agents.iter().find(|c| c.id == agent.id);
+            unmask(&mut agent.env, saved.map_or(&[], |s| &s.env));
+            unmask_args(&mut agent.args, saved.map(|s| s.args.as_slice()));
             to_json(test_custom_agent(&core, agent).await?)
         }
         "test_mcp_server" => {
@@ -598,6 +597,8 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let saved = settings.mcp_servers.iter().find(|s| s.id == server.id);
             unmask(&mut server.env, saved.map_or(&[], |s| &s.env));
             unmask(&mut server.headers, saved.map_or(&[], |s| &s.headers));
+            unmask_url(&mut server.url, saved.map(|s| s.url.as_str()));
+            unmask_args(&mut server.args, saved.map(|s| s.args.as_slice()));
             to_json(test_mcp_server(&core, server).await?)
         }
         _ => Err(not_served()),

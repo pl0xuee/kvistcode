@@ -64,7 +64,9 @@ const SECURITY_POINTS = [
 type Reach = "local" | "tailscale" | "lan";
 
 const REACH_HELP: Record<Reach, string> = {
-  local: "Only this computer can connect (localhost).",
+  local: isServerHost()
+    ? "Only the computer running kvistcode-server can connect (localhost)."
+    : "Only this computer can connect (localhost).",
   tailscale: "Your devices on Tailscale, from anywhere. Encrypted; nothing is opened on your network.",
   lan: "Phones and computers on this Wi-Fi. Not encrypted.",
 };
@@ -252,7 +254,7 @@ export function RemoteSection({ settings }: { settings: Settings }) {
                   else void apply({ lan: false, tailscale: v === "tailscale" });
                 }}
                 options={[
-                  { value: "local", label: "This computer", disabled: applying },
+                  { value: "local", label: isServerHost() ? "Server only" : "This computer", disabled: applying },
                   { value: "tailscale", label: "Tailscale", disabled: applying },
                   { value: "lan", label: "Local network", disabled: applying },
                 ]}
@@ -261,7 +263,12 @@ export function RemoteSection({ settings }: { settings: Settings }) {
           </SettingRow>
           <SettingRow
             title="Port"
-            description={portError ?? "Change it if something else on this computer already uses it."}
+            description={
+              portError ??
+              (isServerHost()
+                ? "Set with kvistcode-server --port. Change it if something else on the server's computer already uses it."
+                : "Change it if something else on this computer already uses it.")
+            }
             htmlFor="remote-port"
           >
             <DesktopOnly capability="remoteAccessSettings">
@@ -413,7 +420,9 @@ function networkDescription(status: RemoteStatus, saved: string | null | undefin
   if (saved && !status.lanAddresses.some((a) => a.ip === saved)) {
     return "The address you picked isn't connected, so Kvistcode is using the best one available.";
   }
-  return "Which of this computer's addresses phones on your network connect to.";
+  return isServerHost()
+    ? "Which of the server's addresses phones on your network connect to."
+    : "Which of this computer's addresses phones on your network connect to.";
 }
 
 /**
@@ -469,7 +478,9 @@ function FirewallCard({ firewall }: { firewall: NonNullable<RemoteStatus["firewa
     <div role="note" className="flex gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3">
       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
       <div className="min-w-0 flex-1">
-        <div className="text-body font-medium">This computer's firewall may block your phone</div>
+        <div className="text-body font-medium">
+          {isServerHost() ? "The server's firewall may block your phone" : "This computer's firewall may block your phone"}
+        </div>
         <p className="mt-0.5 text-small leading-relaxed text-muted">
           {firewall.name} is on and doesn't allow Kvistcode's port, so a phone that scans the code waits on a blank
           page. Allow devices on your network by running this in a terminal:
@@ -529,7 +540,7 @@ function StatusCard({ status, starting }: { status: RemoteStatus; starting: bool
         <span className="selectable min-w-0 truncate font-mono text-caption text-fg/90">{status.url}</span>
       )}
       <span className="ml-auto text-caption text-steel">
-        {status.lan || status.tailscale?.state === "on" ? lanLabel(status) : "This computer only"}
+        {status.lan || status.tailscale?.state === "on" ? lanLabel(status) : isServerHost() ? "Server only" : "This computer only"}
       </span>
     </div>
   );
@@ -560,7 +571,9 @@ function TailscaleCard({ tailscale, onRecheck }: { tailscale: TailscaleStatus; o
     tailscale.state === "notInstalled"
       ? "Install Tailscale"
       : tailscale.state === "notConnected"
-        ? "Connect Tailscale on this computer"
+        ? isServerHost()
+          ? "Connect Tailscale on the server"
+          : "Connect Tailscale on this computer"
         : tailscale.state === "needsOperator"
           ? "Let Kvistcode use Tailscale Serve"
           : tailscale.state === "needsHttps"
@@ -694,7 +707,9 @@ function PairingCard({
         </div>
         {!status.lan && !status.tailscale && (
           <p className="mt-2 text-caption text-steel">
-            Only this computer can open it. Turn on LAN access to pair a phone.
+            {isServerHost()
+              ? "Only the computer running kvistcode-server can open it. Start it with --tailscale or --lan to pair a phone."
+              : "Only this computer can open it. Turn on LAN access to pair a phone."}
           </p>
         )}
         <NeedsCommand command="remote_rotate_token">

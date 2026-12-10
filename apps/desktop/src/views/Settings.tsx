@@ -48,6 +48,7 @@ import { ServerAutoUpdateRow } from "@/components/settings/ServerAutoUpdateRow";
 import { ToolsHub } from "@/components/toolkit/ToolsHub";
 import { ProviderCard } from "@/components/settings/ProviderCard";
 import { RemoteSection } from "@/components/settings/RemoteSection";
+import { ntfyUrlValid } from "@/lib/ntfy";
 import { VoiceSection } from "@/components/settings/VoiceSection";
 import { VoiceAssistantSection } from "@/components/settings/VoiceAssistantSection";
 import { SectionHeader, SettingGroup, SettingRow } from "@/components/settings/SettingRow";
@@ -943,7 +944,8 @@ function PhonePush({ settings }: { settings: Settings }) {
   useEffect(() => {
     if (!keepNtfy.current) setNtfy(settings.ntfyUrl ?? "");
   }, [settings.ntfyUrl]);
-  const ntfyValid = ntfy.trim() === "" || /^https?:\/\/\S+$/i.test(ntfy.trim());
+  // The server shows a saved URL masked: that is a valid, saved one (a test push uses it).
+  const ntfyValid = ntfyUrlValid(ntfy);
   const ntfyError = useFieldError("ntfy");
   const [push, setPush] = useState<{ state: "idle" | "sending" | "sent" } | { state: "error"; message: string }>({
     state: "idle",
