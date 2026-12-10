@@ -1,22 +1,24 @@
 # Chunk D: projects and their files. Area file: crates/kvistcode-remote/src/commands/projects.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
-discover_projects	D	not-yet	phone
-refresh_projects	D	not-yet	phone
-relocate_project	D	not-yet	phone	the new folder comes from the server's folder browser
-default_projects_folder	D	not-yet	phone
-create_project	D	not-yet	phone
-is_git_repo	D	not-yet	phone
-list_files	D	not-yet	phone
-list_workspace_files	D	not-yet	phone
-read_workspace_file	D	not-yet	phone
-read_image	D	not-yet	phone
-read_picture	D	not-yet	phone
-project_config	D	not-yet	phone
-project_save_rules	D	not-yet	full	changes what agents may run without asking
-instructions_read	D	not-yet	phone
-instructions_save	D	not-yet	phone
-skills_list	D	not-yet	phone
-skills_read	D	not-yet	phone
-skills_create	D	not-yet	phone
-skills_toggles	D	not-yet	phone
-skills_set_enabled	D	not-yet	phone
+discover_projects	D	served	phone
+refresh_projects	D	served	phone
+relocate_project	D	served	phone	the new folder comes from the server's folder browser (list_dirs)
+default_projects_folder	D	served	phone
+create_project	D	served	phone
+is_git_repo	D	served	phone
+list_files	D	served	phone
+list_workspace_files	D	served	phone
+read_workspace_file	D	served	phone
+read_image	D	served	phone
+read_picture	D	served	phone
+project_config	D	served	phone
+project_save_rules	D	served	full	changes what agents may run without asking
+instructions_read	D	served	phone
+instructions_save	D	served	phone
+skills_list	D	served	phone
+skills_read	D	served	phone
+skills_create	D	served	phone
+skills_toggles	D	served	phone
+skills_set_enabled	D	served	phone
+list_dirs	D	web-only	phone	the folder browser that stands in for the folder dialog: folders on the server, never files (the phone app's /api/folders)
+create_dir	D	web-only	phone	"New folder" in the server's folder browser

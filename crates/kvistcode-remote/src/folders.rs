@@ -35,7 +35,14 @@ pub(super) async fn list(
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
-    let path = match q.path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+    let hidden = matches!(q.hidden.as_deref(), Some("1" | "true"));
+    list_dirs(q.path, hidden).await.map(Json)
+}
+
+/// The folders in `path` (the home folder when it is missing or empty), hidden ones too
+/// with `hidden`. Shared by `GET /api/folders` and the desktop web app's `list_dirs`.
+pub(crate) async fn list_dirs(path: Option<String>, hidden: bool) -> Result<Value, ApiError> {
+    let path = match path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => absolute(p)?,
         None => home_dir().ok_or_else(|| {
             ApiError(
@@ -44,7 +51,6 @@ pub(super) async fn list(
             )
         })?,
     };
-    let hidden = matches!(q.hidden.as_deref(), Some("1" | "true"));
     blocking(move || listing(&path, hidden)).await
 }
 
@@ -63,7 +69,13 @@ pub(super) async fn create(
     Json(body): Json<CreateBody>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
-    let path = absolute(body.path.trim())?;
+    create_dir(body.path).await.map(Json)
+}
+
+/// Creates the folder `path` (and any missing parents), then lists it. Shared by
+/// `POST /api/folders` and the desktop web app's `create_dir`.
+pub(crate) async fn create_dir(path: String) -> Result<Value, ApiError> {
+    let path = absolute(path.trim())?;
     blocking(move || {
         if path.exists() && !path.is_dir() {
             return Err(not_a_folder());
@@ -85,16 +97,13 @@ pub(super) async fn create(
 
 async fn blocking(
     f: impl FnOnce() -> Result<Value, ApiError> + Send + 'static,
-) -> Result<Json<Value>, ApiError> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|_| {
-            ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Couldn't read the folder.".into(),
-            )
-        })?
-        .map(Json)
+) -> Result<Value, ApiError> {
+    tokio::task::spawn_blocking(f).await.map_err(|_| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't read the folder.".into(),
+        )
+    })?
 }
 
 /// `~` expanded, `.` and `..` resolved; relative paths are refused.

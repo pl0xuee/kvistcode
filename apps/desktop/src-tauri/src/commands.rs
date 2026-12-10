@@ -266,13 +266,15 @@ pub async fn rename_agent(core: State<'_, Core>, agent_id: String, title: String
 /// Re-points projects whose folder moved; returns what it moved and what it couldn't find.
 #[tauri::command]
 pub async fn refresh_projects(core: State<'_, Core>) -> CmdResult<ProjectRefresh> {
-    core.refresh_projects().await.map_err(err)
+    shared::projects::refresh_projects(&core).await.map_err(err)
 }
 
 /// Moves a project to a folder the user picked. Returns how many agents moved.
 #[tauri::command]
 pub async fn relocate_project(core: State<'_, Core>, from: String, to: String) -> CmdResult<usize> {
-    core.relocate_project(&from, &to).await.map_err(err)
+    shared::projects::relocate_project(&core, &from, &to)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -643,7 +645,9 @@ pub async fn test_mcp_server(core: State<'_, Core>, server: McpServer) -> CmdRes
 
 #[tauri::command]
 pub async fn discover_projects(core: State<'_, Core>) -> CmdResult<Vec<String>> {
-    core.discover_projects().await.map_err(err)
+    shared::projects::discover_projects(&core)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -1008,8 +1012,7 @@ pub struct LoginTerminal {
 /// Whether `path` is a folder inside a git work tree (for launch preflight).
 #[tauri::command]
 pub async fn is_git_repo(path: String) -> CmdResult<bool> {
-    let path = kvistcode_core::providers::expand_home(&path);
-    Ok(kvistcode_core::git_work_tree(std::path::Path::new(&path)).await)
+    Ok(shared::projects::is_git_repo(&path).await)
 }
 
 // ---- providers ---------------------------------------------------------------
@@ -1791,7 +1794,9 @@ pub async fn list_files(
     agent_id: String,
     query: String,
 ) -> CmdResult<Vec<String>> {
-    core.list_files(&agent_id, &query).await.map_err(err)
+    shared::projects::list_files(&core, &agent_id, &query)
+        .await
+        .map_err(err)
 }
 
 // ---- remote control / mobile companion ---------------------------------------------
@@ -1953,19 +1958,15 @@ mod tests {
 /// The timeline carries only the name; the window loads each picture when it shows it.
 #[tauri::command]
 pub async fn read_picture(core: State<'_, Core>, path: String) -> CmdResult<Attachment> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.read_picture(&path))
+    shared::projects::read_picture(&core, path)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
 /// Where new projects go by default (`~/Projects`); empty when the home folder is unknown.
 #[tauri::command]
 pub fn default_projects_folder() -> String {
-    kvistcode_core::newproject::default_parent()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    shared::projects::default_projects_folder()
 }
 
 /// Makes a new project folder (`<parent>/<name>`), a git repo with a first commit when
@@ -1976,7 +1977,7 @@ pub async fn create_project(
     name: String,
     git: bool,
 ) -> CmdResult<kvistcode_core::newproject::NewProject> {
-    kvistcode_core::newproject::create(&parent, &name, git)
+    shared::projects::create_project(&parent, &name, git)
         .await
         .map_err(err)
 }
@@ -1988,10 +1989,8 @@ pub async fn read_image(
     agent_id: String,
     path: String,
 ) -> CmdResult<Attachment> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.read_image(&agent_id, &path))
+    shared::projects::read_image(&core, agent_id, path)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 
@@ -2094,7 +2093,9 @@ pub async fn list_workspace_files(
     core: State<'_, Core>,
     agent_id: String,
 ) -> CmdResult<Vec<String>> {
-    core.list_workspace_files(&agent_id).await.map_err(err)
+    shared::projects::list_workspace_files(&core, &agent_id)
+        .await
+        .map_err(err)
 }
 
 /// Reads a single file inside an agent's workspace for the lightweight Files tab.
@@ -2104,10 +2105,8 @@ pub async fn read_workspace_file(
     agent_id: String,
     path: String,
 ) -> CmdResult<kvistcode_core::files::WorkspaceFile> {
-    let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.read_workspace_file(&agent_id, &path))
+    shared::projects::read_workspace_file(&core, agent_id, path)
         .await
-        .map_err(|e| e.to_string())?
         .map_err(err)
 }
 

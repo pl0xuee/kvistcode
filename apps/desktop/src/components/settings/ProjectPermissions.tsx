@@ -2,6 +2,7 @@ import { FileLock2, FolderOpen, Plus, ShieldAlert, ShieldCheck, ShieldQuestion, 
 import { useState, type ComponentType } from "react";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { commandState } from "@/lib/capabilities";
 import {
   addRule,
   otherKindsHolding,
@@ -167,6 +168,8 @@ export function ProjectPermissions({
   const file = files.find((f) => f.scope === scope);
   if (!file) return null;
   const locked = file.error !== null;
+  // Served by kvistcode-server: only browsers paired with full access may change these.
+  const saving = commandState("project_save_rules");
 
   const change = async (kind: RuleKind, list: string[]): Promise<string | null> => {
     setBusy(true);
@@ -219,12 +222,18 @@ export function ProjectPermissions({
         </div>
       )}
 
+      {!saving.available && (
+        <p role="note" className="rounded-xl border border-line bg-raised/40 px-4 py-2.5 text-small text-muted">
+          {saving.reason}
+        </p>
+      )}
+
       {KINDS.map((spec) => (
         <RuleList
           key={`${scope}:${spec.kind}`}
           spec={spec}
           rules={file.rules}
-          disabled={locked}
+          disabled={locked || !saving.available}
           busy={busy}
           onChange={change}
         />

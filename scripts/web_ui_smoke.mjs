@@ -67,6 +67,8 @@ await send("Page.enable");
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+// The first-run tour opens a moment after load; mark it seen so it never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 
 step(`open ${url.replace(/#pair=.*/, "#pair=…")}`);
 await send("Page.navigate", { url });
@@ -97,10 +99,19 @@ if (!(await mouseAt(grok))) throw new Error("no Grok in the agent picker");
 await waitFor("the picker to close", "!document.querySelector('[role=menu]')");
 step(`provider: ${await js("[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label')||'').startsWith('Agent: '))?.getAttribute('aria-label')")}`);
 
-// Folder (a prompt on the server host), no worktree (the folder isn't a git repo).
+// Folder (the server's folder browser: type the path, use it), no worktree (the folder isn't a git repo).
 await mouseAt("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Choose a project folder' || (b.getAttribute('aria-label')||'').startsWith('Project folder: '))");
 await waitFor("the folder popover", "[...document.querySelectorAll('button')].some(b => b.offsetParent && b.innerText.trim().startsWith('Browse'))");
 await clickLabel("Browse");
+await waitFor("the folder browser", "!!document.querySelector('button[title=\"Type a path\"]:not(:disabled)')");
+await js("document.querySelector('button[title=\"Type a path\"]').click()");
+await waitFor("the path field", "!!document.querySelector('input[aria-label=\"Folder path\"]')");
+await js("document.querySelector('input[aria-label=\"Folder path\"]').select()");
+await send("Input.insertText", { text: project });
+await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+await waitFor("the project folder", `document.querySelector('button[title="Type a path"]:not(:disabled)')?.innerText.trim() === ${JSON.stringify(project.split("/").pop())}`);
+await clickLabel("Use this folder");
 await waitFor("the folder to be set", "[...document.querySelectorAll('button')].some(b => (b.getAttribute('aria-label')||'').startsWith('Project folder: '))");
 step(`folder: ${await js("[...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label')||'').startsWith('Project folder: ')).getAttribute('aria-label')")}`);
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });

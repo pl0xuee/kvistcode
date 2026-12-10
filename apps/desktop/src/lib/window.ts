@@ -11,13 +11,17 @@ export async function windowAction(action: "minimize" | "toggleMaximize" | "clos
   else await w.close();
 }
 
-/** Folder picker via the dialog plugin; prompts for a path in a browser (the mock, or a folder on the server). */
+/**
+ * Folder picker via the dialog plugin. Served by kvistcode-server: a browser of the server's
+ * folders (components/server/FolderBrowser.tsx). The browser mock prompts for a path.
+ */
 export async function pickFolder(defaultPath?: string): Promise<string | null> {
+  if (host === "server") {
+    const { browseServerFolder } = await import("@/components/server/FolderBrowser");
+    return browseServerFolder(defaultPath);
+  }
   if (!isTauri()) {
-    const v =
-      host === "server"
-        ? window.prompt("Folder on the server (full path)", defaultPath ?? "")
-        : window.prompt("Project folder (browser mock)", defaultPath ?? "/home/sam/Projects/new-project");
+    const v = window.prompt("Project folder (browser mock)", defaultPath ?? "/home/sam/Projects/new-project");
     return v?.trim() || null;
   }
   const { open } = await import("@tauri-apps/plugin-dialog");
