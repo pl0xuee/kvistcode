@@ -26,6 +26,7 @@ docs/RELEASING.md).
 - Phone and web app: New agent has a folder browser for the server's folders, your recent folders, and offers to create a folder that doesn't exist yet. The agent's header has a visible Review button, and the message box puts the agent's mode first, like the desktop app.
 - Text in HTML code previews no longer disappears on a dark system theme.
 - A turn's "Turn diff" button no longer stays hidden when the turn starts and finishes while the conversation is still loading.
+- A side question (`/btw`) whose answer comes back very quickly no longer stays on "Thinking".
 - Docs: running the server as its own unprivileged user, including how to use `systemctl --user` and read its logs from an admin account.
 
 ## v1.0.6 — 2026-12-07

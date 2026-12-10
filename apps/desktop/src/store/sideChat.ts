@@ -22,6 +22,11 @@ export const useSideChat = create<SideChatStore>((set) => ({
     set((s) => {
       const list = s.byAgent[entry.agentId] ?? [];
       const idx = list.findIndex((x) => x.id === entry.id);
+      // The command's own reply (still running) can arrive after the stream already brought newer
+      // text or the finished answer: never go back to an older running copy.
+      const cur = idx >= 0 ? list[idx] : undefined;
+      if (cur && entry.status === "running" && (cur.status !== "running" || cur.answer.length > entry.answer.length))
+        return s;
       const next = idx >= 0 ? list.map((x, i) => (i === idx ? entry : x)) : [...list, entry].slice(-MAX_PER_AGENT);
       const collapsed = idx < 0 ? { ...s.collapsed, [entry.agentId]: false } : s.collapsed;
       return {
