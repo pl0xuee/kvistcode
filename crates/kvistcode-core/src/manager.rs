@@ -1751,7 +1751,7 @@ impl Core {
             (program, args, acct_env, acct_env_remove)
         };
         let mut env = env;
-        let exe = std::env::current_exe().ok();
+        let exe = crate::token_saver::hook_exe();
         // A Claude agent's helper model and effort live in a file its hook reads, so they can
         // change while it runs (the environment can't).
         let live_subagents = (agent.provider == Provider::Claude && exe.is_some())

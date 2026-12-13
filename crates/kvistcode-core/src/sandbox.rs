@@ -422,7 +422,7 @@ pub fn collect_mounts(
     // Bind Kvistcode's own executable read-only when outside system paths so Claude hooks
     // (`output-filter`, `helper-model`) can invoke it inside the sandbox.
     if provider == Provider::Claude {
-        if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe) = crate::token_saver::hook_exe() {
             if exe.is_absolute()
                 && !is_standard_system_path(&exe)
                 && !exe.starts_with(cwd)

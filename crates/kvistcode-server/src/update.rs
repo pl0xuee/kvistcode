@@ -179,13 +179,8 @@ fn download(rel: &Release) -> Result<Vec<u8>, String> {
 
 /// The binary this process runs from (what an update replaces).
 pub fn current_exe() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    // Linux names a replaced file "<path> (deleted)".
-    let s = exe.to_string_lossy();
-    Some(match s.strip_suffix(" (deleted)") {
-        Some(p) => PathBuf::from(p),
-        None => exe,
-    })
+    // Linux names a replaced file "<path> (deleted)"; this is the plain path.
+    kvistcode_core::token_saver::hook_exe()
 }
 
 /// Whether this user may replace `exe`; `Err` says what to do instead.

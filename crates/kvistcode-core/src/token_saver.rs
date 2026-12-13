@@ -7,7 +7,7 @@
 //! about 1M tokens. Keeping the context short is the biggest lever. See docs/TOKEN-SAVING.md.
 
 use std::ops::RangeInclusive;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -187,6 +187,21 @@ pub fn subagents_for(
 pub fn valid_agent_subagents(model: Option<&str>, effort: Option<&str>) -> bool {
     model.is_none_or(|m| m == "same" || SUBAGENT_MODELS.contains(&m))
         && effort.is_none_or(|e| e == "auto" || SUBAGENT_EFFORTS.contains(&e))
+}
+
+/// The binary Claude agents' hooks run: this process's own, by the path it was started from.
+/// Linux names a file replaced while it runs (a package upgrade, the server updating itself)
+/// "<path> (deleted)"; the new binary is at the plain path, and that one still exists.
+pub fn hook_exe() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(strip_deleted(exe))
+}
+
+fn strip_deleted(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(p) => PathBuf::from(p),
+        None => exe,
+    }
 }
 
 /// The hooks Claude agents run point at whichever binary started them (`current_exe`): the
@@ -591,6 +606,15 @@ impl crate::Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hooks_run_the_binary_at_its_path_after_an_upgrade() {
+        let replaced = PathBuf::from("/usr/bin/kvistcode (deleted)");
+        assert_eq!(strip_deleted(replaced), PathBuf::from("/usr/bin/kvistcode"));
+        let plain = PathBuf::from("/opt/kvistcode-server");
+        assert_eq!(strip_deleted(plain.clone()), plain);
+        assert!(hook_exe().is_some_and(|p| p.is_absolute()));
+    }
 
     #[test]
     fn session_meta_always_stops_prompt_suggestions_and_merges_skills() {
