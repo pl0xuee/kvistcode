@@ -189,6 +189,22 @@ pub fn valid_agent_subagents(model: Option<&str>, effort: Option<&str>) -> bool 
         && effort.is_none_or(|e| e == "auto" || SUBAGENT_EFFORTS.contains(&e))
 }
 
+/// The hooks Claude agents run point at whichever binary started them (`current_exe`): the
+/// desktop app or `kvistcode-server`. Both call this first; `Some(code)` means the arguments were
+/// a hook (`filter-output`, `helper-model …`) and the process should exit with `code`.
+pub fn run_hook_from_args(mut args: impl Iterator<Item = String>) -> Option<i32> {
+    match args.next().as_deref() {
+        Some("filter-output") => Some(crate::output_filter::run_hook()),
+        Some(HELPER_MODEL_HOOK) => {
+            let model = args.next().unwrap_or_default();
+            let effort = args.next().unwrap_or_default();
+            let live = args.next();
+            Some(run_helper_model_hook(&model, &effort, live.as_deref()))
+        }
+        _ => None,
+    }
+}
+
 /// Entry point of `kvistcode helper-model <model> [effort] [live file]`. Like the output filter
 /// it always exits 0 and prints nothing when anything is unexpected, so a bug here never blocks a
 /// helper. With a live file (newer agents) its contents win over the arguments, which are what

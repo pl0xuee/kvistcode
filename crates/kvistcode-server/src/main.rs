@@ -34,6 +34,11 @@ const RECHECK_EVERY: Duration = Duration::from_secs(10 * 60);
 const CHECK_WAIT: Duration = Duration::from_secs(45);
 
 fn main() {
+    // Claude agents started by the server run their hooks with this binary (`current_exe`):
+    // `filter-output` and `helper-model`. Handled before anything else starts.
+    if let Some(code) = kvistcode_core::token_saver::run_hook_from_args(std::env::args().skip(1)) {
+        std::process::exit(code);
+    }
     let args = match args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
