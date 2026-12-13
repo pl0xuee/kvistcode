@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.1 — 2026-12-12
 
 - Headless server: Claude agents' shell commands no longer end in a hook error, and they can start helpers again. The server didn't answer the hooks it sets up for them (tidying command output and choosing the helper model); only the desktop app did.
 - After Kvistcode or the server is upgraded while it runs (a package update, the server updating itself), new Claude agents' hooks keep working until the restart.
