@@ -69,6 +69,8 @@ docs/RELEASING.md).
 - Text typed while new agents start is no longer erased when they start. A prompt that did start after you closed the New agent dialog isn't offered again as "Not sent last time".
 - Pressing Enter or Esc to pick a Japanese or Chinese input candidate in Find no longer jumps to the next match or closes Find.
 - Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so.
+- Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so. Search and the webhook listener say "on the server" instead of "on this computer".
+- Clicking "Import GitHub issues" on the Board again while it imports no longer adds every issue twice.
 - In narrow windows the title bar's buttons no longer overlap, a schedule's next run and the account usage bars are no longer cut off or squeezed together, and "Schedules" in the side bar fits.
 
 ## v1.1.1 — 2026-12-12

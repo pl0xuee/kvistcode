@@ -6,6 +6,7 @@ import { StatusDot } from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
@@ -146,7 +147,11 @@ export function BoardPane() {
     }
   };
 
+  // One import at a time: a second click while the first runs would add every issue twice.
+  const [importing, setImporting] = useState(false);
   const importIssues = async () => {
+    if (importing) return;
+    setImporting(true);
     try {
       const { issues } = await api.githubIssues(project);
       const have = new Set(cards.map((c) => c.title));
@@ -161,6 +166,8 @@ export function BoardPane() {
       toast.success(added ? `Added ${added} issue${added === 1 ? "" : "s"}` : "No new issues");
     } catch (e) {
       toast.error("Couldn't import issues", { description: errorMessage(e) });
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -198,9 +205,10 @@ export function BoardPane() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Import GitHub issues"
+                  disabled={importing}
                   onClick={() => void importIssues()}
                 >
-                  <CircleDot className="h-3.5 w-3.5" />
+                  {importing ? <Spinner className="h-3.5 w-3.5" /> : <CircleDot className="h-3.5 w-3.5" />}
                 </Button>
               </Tooltip>
               <Tooltip content="New card">

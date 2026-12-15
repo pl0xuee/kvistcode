@@ -2,6 +2,7 @@ import { Check, Copy, FolderOpen, GitBranch, RefreshCw, TriangleAlert, Zap } fro
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { isServerHost } from "@/lib/host";
 import { PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import type { Provider, Trigger, TriggerSource, TriggerWebhookInfo } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
@@ -425,7 +426,7 @@ function WebhookDetails({ trigger, listenerOn }: { trigger: Trigger; listenerOn:
           />
           <p className="text-meta text-steel">
             {info.url.startsWith("http://127.0.0.1:")
-              ? "The listener only accepts connections from this computer. To receive events from the internet, point a tunnel you control (Tailscale Funnel, Cloudflare Tunnel) at this address."
+              ? `The listener only accepts connections from ${isServerHost() ? "the server itself" : "this computer"}. To receive events from the internet, point a tunnel you control (Tailscale Funnel, Cloudflare Tunnel) at this address.`
               : "This is the server's own address, so senders on the same network can reach it. To receive events from the internet, point a tunnel you control (Tailscale Funnel, Cloudflare Tunnel) at it."}
           </p>
         </>

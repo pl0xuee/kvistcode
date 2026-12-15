@@ -1040,7 +1040,7 @@ function Palette({
             {startMode
               ? "Enter starts the agent"
               : searchMode
-                ? "Searched on this computer only · archived agents included"
+                ? `Searched ${isServerHost() ? "on the server" : "on this computer"} only · archived agents included`
                 : idle
                   ? "Type to search everything · > start an agent · ? chats"
                   : "Type > to start an agent · ? to search every conversation"}

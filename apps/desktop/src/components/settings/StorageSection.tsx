@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { NeedsCommand, NeedsFullAccess, NeedsFullAccessNote } from "@/components/ui/Unavailable";
+import { ProviderGlyph } from "@/components/ProviderGlyph";
+import { useApp } from "@/store/app";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
 
@@ -194,8 +196,9 @@ export function StorageSection({ settings }: { settings: Settings }) {
             agents.map((a) => (
               <div key={a.agentId} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3">
                 <div className="min-w-0 flex-1 basis-[220px]">
-                  <p className="truncate text-body font-medium text-fg" title={a.path}>
-                    {a.title}
+                  <p className="flex min-w-0 items-center gap-1.5 text-body font-medium text-fg" title={a.path}>
+                    <AgentGlyph agentId={a.agentId} />
+                    <span className="truncate">{a.title}</span>
                   </p>
                   <p className="truncate text-caption text-muted">
                     {a.project}
@@ -342,4 +345,12 @@ function AutoClean({ settings }: { settings: StorageSettings }) {
       </SettingRow>
     </SettingGroup>
   );
+}
+
+/** Which provider a worktree's agent runs: agents compared side by side share a title. */
+function AgentGlyph({ agentId }: { agentId: string }) {
+  const provider = useApp((s) => s.agents[agentId]?.provider);
+  const customAgentId = useApp((s) => s.agents[agentId]?.customAgentId);
+  if (!provider) return null;
+  return <ProviderGlyph provider={provider} customAgentId={customAgentId} size="xs" />;
 }

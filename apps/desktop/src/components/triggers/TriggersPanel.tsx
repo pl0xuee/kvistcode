@@ -2,6 +2,7 @@ import { Pencil, Play, Plus, TriangleAlert, Trash2, Webhook, Zap } from "lucide-
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { isServerHost } from "@/lib/host";
 import { relativeTimeLong } from "@/lib/format";
 import type { Trigger, TriggerWebhookStatus } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
@@ -165,7 +166,7 @@ export function TriggersPanel() {
               (webhook.running && webhook.reachableAt
                 ? `Taking webhooks at ${webhook.reachableAt}, and on port ${webhook.port} of the server itself (127.0.0.1).`
                 : webhook.running
-                  ? "Listening on this computer only (127.0.0.1)."
+                  ? `Listening ${isServerHost() ? "on the server" : "on this computer"} only (127.0.0.1).`
                   : "Off. Nothing listens for webhooks until you turn this on.")}
           </span>
         </div>
