@@ -43,7 +43,7 @@ function Meter({ w, name, compact }: { w: UsageWindow; name: string; compact?: b
   const pct = Math.max(0, Math.min(100, Math.round(w.usedPercent)));
   const reset = resetLabel(w.resetsAt);
   return (
-    <div className={cn("@container/m min-w-0", compact ? "w-full" : "w-full max-w-[300px] flex-1")}>
+    <div className={cn("@container/m min-w-0", compact ? "w-full" : "w-full max-w-[300px] grow basis-[150px]")}>
       <div className="flex items-baseline justify-between gap-2 text-micro">
         {/* Wide: "Weekly · resets Fri 3:54 PM" on one line. Narrow: the reset time drops under the label, never cut. */}
         <span className="min-w-0 text-steel">
@@ -93,7 +93,8 @@ export function UsageMeters({
   const windows = usageWindows(usage);
   if (windows.length === 0) return null;
   return (
-    <div className={cn("flex gap-4", compact && "flex-col gap-2", className)}>
+    // Side by side while each has room for its name and reset time; on narrow rows they wrap, not squeeze.
+    <div className={cn("flex flex-wrap gap-x-4 gap-y-2", compact && "flex-col gap-2", className)}>
       {windows.map(({ key, name, w }) => (
         <Meter key={key} w={w} name={name} compact={compact} />
       ))}

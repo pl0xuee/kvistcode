@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { onScheduleEvent } from "@/lib/scheduleEvents";
-import { nextRun, sortSchedules, untilLabel } from "@/lib/schedules";
+import { nextRun, scheduleNow, sortSchedules, untilLabel } from "@/lib/schedules";
 import type { Schedule } from "@/lib/types";
-import { errorMessage } from "@/lib/utils";
+import { isServerHost } from "@/lib/host";
+import { errorMessage, getServerTimeZone } from "@/lib/utils";
 import { useFreshNow } from "@/components/schedules/useFreshNow";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/store/app";
@@ -82,7 +83,10 @@ export function SchedulesView() {
     [upsert],
   );
 
-  const sorted = useMemo(() => (schedules ? sortSchedules(schedules, new Date(now)) : []), [schedules, now]);
+  // The clock schedules run on: the server's in a browser, which may be in another time zone.
+  const clock = scheduleNow(now);
+  const serverZone = getServerTimeZone();
+  const sorted = useMemo(() => (schedules ? sortSchedules(schedules, new Date(clock)) : []), [schedules, clock]);
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
   const toggle = async (s: Schedule, enabled: boolean) => {
@@ -138,11 +142,11 @@ export function SchedulesView() {
 
   const activeCount = schedules?.filter((s) => s.enabled).length ?? 0;
   const soonest = sorted.find((s) => s.enabled);
-  const soonestAt = soonest ? nextRun(soonest, new Date(now)) : null;
+  const soonestAt = soonest ? nextRun(soonest, new Date(clock)) : null;
 
   const subtitle =
     schedules && schedules.length > 0
-      ? `${activeCount} of ${schedules.length} active${soonest && soonestAt ? ` · next: ${soonest.name} ${untilLabel(soonestAt, now)}` : ""}`
+      ? `${activeCount} of ${schedules.length} active${soonest && soonestAt ? ` · next: ${soonest.name} ${untilLabel(soonestAt, clock)}` : ""}`
       : "Start agents automatically on a timetable.";
 
   return (
@@ -223,7 +227,9 @@ export function SchedulesView() {
           )}
           {schedules !== null && !loadError && (
             <p className="mt-6 text-center text-meta text-steel">
-              Times are local. Schedules run while Kvistcode is running, including when it's minimized to the tray.
+              {isServerHost()
+                ? `Times are in the server's time zone${serverZone ? ` (${serverZone})` : ""}. Schedules run while kvistcode-server is running.`
+                : "Times are local. Schedules run while Kvistcode is running, including when it's minimized to the tray."}
             </p>
           )}
           <TriggersPanel />

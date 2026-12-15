@@ -15,7 +15,7 @@ import { memo } from "react";
 import { relativeTimeLong } from "@/lib/format";
 import { useIdentity } from "@/hooks/useIdentity";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/lib/permissionModes";
-import { nextRun, scheduleSummary, untilLabel, whenLabel } from "@/lib/schedules";
+import { nextRun, scheduleNow, scheduleSummary, untilLabel, whenLabel } from "@/lib/schedules";
 import type { Account, Agent, Schedule } from "@/lib/types";
 import { basename, cn, prettyPath } from "@/lib/utils";
 import { AccountAvatar } from "../AccountAvatar";
@@ -54,7 +54,9 @@ export const ScheduleRow = memo(function ScheduleRow({
   onDelete: () => void;
   onOpenAgent: (id: string) => void;
 }) {
-  const next = schedule.enabled ? nextRun(schedule, new Date(now)) : null;
+  // Next run by the clock schedules run on (the server's, in a browser); last run by the real one.
+  const clock = scheduleNow(now);
+  const next = schedule.enabled ? nextRun(schedule, new Date(clock)) : null;
   const identity = useIdentity(schedule.provider, schedule.customAgentId);
   const runtime = account ? `${identity.short} · ${account.name}` : identity.name;
   const note = lastRunNote(schedule, lastAgent !== undefined);
@@ -159,15 +161,16 @@ export const ScheduleRow = memo(function ScheduleRow({
           </div>
         </div>
 
-        <div className="flex w-full items-center justify-between gap-4 @3xl/row:w-auto">
-          <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 text-caption @3xl/row:w-[264px] @3xl/row:flex-none">
+        {/* Narrow rows: the buttons wrap under the times rather than squeezing "Tomorrow 2:00 AM" to "Tomorro…". */}
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2.5 @3xl/row:w-auto @3xl/row:flex-nowrap">
+          <dl className="grid min-w-0 grow basis-[240px] grid-cols-2 gap-x-4 text-caption @3xl/row:w-[264px] @3xl/row:flex-none">
             <div className="min-w-0">
               <dt className="eyebrow text-steel">Next run</dt>
               <dd className="mt-0.5 truncate">
                 {next ? (
                   <>
-                    <span className="font-medium text-fg tabular">{whenLabel(next, now)}</span>
-                    <span className="block text-meta text-accent tabular">{untilLabel(next, now)}</span>
+                    <span className="font-medium text-fg tabular">{whenLabel(next, clock)}</span>
+                    <span className="block text-meta text-accent tabular">{untilLabel(next, clock)}</span>
                   </>
                 ) : (
                   <span className="text-steel">{schedule.enabled ? "Invalid time" : "Paused"}</span>

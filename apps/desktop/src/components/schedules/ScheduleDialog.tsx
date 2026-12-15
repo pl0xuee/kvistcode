@@ -4,7 +4,17 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import { PERMISSION_LABEL } from "@/lib/permissionModes";
-import { DAY_LONG, DAY_SHORT, nextRun, normalizeDays, runsOn, untilLabel, whenLabel, WEEKDAYS } from "@/lib/schedules";
+import {
+  DAY_LONG,
+  DAY_SHORT,
+  nextRun,
+  normalizeDays,
+  runsOn,
+  scheduleNow,
+  untilLabel,
+  whenLabel,
+  WEEKDAYS,
+} from "@/lib/schedules";
 import type { Account, Provider, Schedule } from "@/lib/types";
 import { basename, cn, errorMessage, prettyPath } from "@/lib/utils";
 import { pickFolder } from "@/lib/window";
@@ -154,7 +164,8 @@ function ScheduleForm({
     requestAnimationFrame(() => promptRef.current?.focus());
   };
 
-  const next = draft.enabled ? nextRun(draft, new Date(now)) : null;
+  const clock = scheduleNow(now);
+  const next = draft.enabled ? nextRun(draft, new Date(clock)) : null;
   const isEveryDay = draft.days.length === 0;
   const isWeekdays = draft.days.join(",") === WEEKDAYS.join(",");
 
@@ -458,8 +469,9 @@ function ScheduleForm({
             <span className="text-muted">Paused. It won't run until you enable it.</span>
           ) : next ? (
             <span className="text-muted">
-              Next run <span className="font-medium text-fg">{whenLabel(next, now)}</span>
-              <span className="text-steel">, {untilLabel(next, now)}</span>
+              Next run <span className="font-medium text-fg">{whenLabel(next, clock)}</span>
+              {clock !== now && " server time"}
+              <span className="text-steel">, {untilLabel(next, clock)}</span>
             </span>
           ) : (
             <span className="text-warn">Pick a valid time to see the next run.</span>

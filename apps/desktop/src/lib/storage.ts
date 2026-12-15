@@ -24,6 +24,15 @@ export function idleBuildBytes(agents: AgentStorage[]): number {
   return agents.reduce((sum, a) => sum + (a.busy ? 0 : a.buildBytes), 0);
 }
 
+/** "41.2 GB in 18 worktrees. 31.9 GB of it is build files in idle ones." */
+export function worktreesLine(agents: AgentStorage[]): string {
+  if (agents.length === 0) return "No agent has its own worktree.";
+  const total = agents.reduce((sum, a) => sum + a.bytes, 0);
+  const idle = idleBuildBytes(agents);
+  const head = `${formatBytes(total)} in ${pluralize(agents.length, "worktree")}.`;
+  return idle > 0 ? `${head} ${formatBytes(idle)} of it is build files in idle ones.` : head;
+}
+
 /** What a clean did, for its toast. */
 export function cleanSummary(r: CleanResult): string {
   const busy = r.skippedBusy > 0 ? ` ${pluralize(r.skippedBusy, "busy agent")} left alone.` : "";

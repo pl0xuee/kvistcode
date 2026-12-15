@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents } from "./storage";
+import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, worktreesLine } from "./storage";
 import type { AgentStorage } from "./types";
 
 const row = (id: string, buildBytes: number, bytes: number, busy = false): AgentStorage => ({
@@ -32,5 +32,15 @@ describe("storage page wording", () => {
       "Freed 3.2 GB from 2 worktrees. 1 busy agent left alone.",
     );
     expect(cleanSummary({ freedBytes: 0, cleaned: 0, skippedBusy: 0 })).toBe("Nothing to remove.");
+  });
+});
+
+describe("the worktrees summary", () => {
+  it("says what the worktrees take, and how much of it cleaning would free", () => {
+    expect(worktreesLine([])).toBe("No agent has its own worktree.");
+    expect(worktreesLine([row("a", 2e9, 3e9), row("b", 9e9, 1e10, true)])).toBe(
+      "13.0 GB in 2 worktrees. 2.0 GB of it is build files in idle ones.",
+    );
+    expect(worktreesLine([row("a", 0, 4e8)])).toBe("400 MB in 1 worktree.");
   });
 });

@@ -1,5 +1,54 @@
 // Pure helpers for schedules: next-run computation (local time) and human summaries.
 import type { Schedule } from "./types";
+import { getServerTimeZone } from "./utils";
+
+/** Minutes east of UTC for "+01:00"-style parts, or null. */
+function offsetMinutes(sign: string, hh: string, mm: string): number {
+  return (sign === "-" ? -1 : 1) * (Number(hh) * 60 + Number(mm));
+}
+
+/**
+ * The server's UTC offset in minutes at `at`, from what its session reports ("Europe/Oslo, UTC+01:00"
+ * or just "UTC+01:00"): the zone's name when this browser knows it (so daylight saving is right on
+ * any date), else the offset it reported. Null when it can't tell.
+ */
+export function serverOffsetMinutes(serverTimeZone: string, at: number): number | null {
+  const parts = serverTimeZone.split(",").map((p) => p.trim());
+  if (parts.length > 1) {
+    try {
+      const name = new Intl.DateTimeFormat("en-US", { timeZone: parts[0], timeZoneName: "longOffset" })
+        .formatToParts(at)
+        .find((p) => p.type === "timeZoneName")?.value;
+      const m = name ? /^GMT(?:([+-])(\d{2}):(\d{2}))?$/.exec(name) : null;
+      if (m) return m[1] ? offsetMinutes(m[1], m[2], m[3]) : 0;
+    } catch {
+      // A zone name this browser doesn't know: use the reported offset.
+    }
+  }
+  const m = /UTC([+-])(\d{2}):(\d{2})\s*$/.exec(serverTimeZone);
+  return m ? offsetMinutes(m[1], m[2], m[3]) : null;
+}
+
+/**
+ * Milliseconds to add to this browser's clock to read the wall time schedules run by. On
+ * kvistcode-server they run by the server's clock, which may be in another time zone than the
+ * browser; in the app (no server time zone) it is 0.
+ */
+export function scheduleClockShift(serverTimeZone: string | null, at: number = Date.now()): number {
+  if (!serverTimeZone) return 0;
+  const server = serverOffsetMinutes(serverTimeZone, at);
+  if (server === null) return 0;
+  const local = -new Date(at).getTimezoneOffset();
+  return (server - local) * 60_000;
+}
+
+/**
+ * `now` moved so its local wall time is the one schedules run by: pass it to nextRun, whenLabel and
+ * untilLabel together (never mix it with real timestamps like a last run).
+ */
+export function scheduleNow(now: number = Date.now()): number {
+  return now + scheduleClockShift(getServerTimeZone(), now);
+}
 
 export const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 export const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;

@@ -70,7 +70,11 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
         {/* Three columns, so the search box sits at the same x on every view whatever the sides hold. */}
         <div {...drag} className="flex min-w-0 items-center gap-2">
           <AppMark size={18} />
-          <span {...drag} className="text-body font-semibold tracking-[-0.01em] text-fg">
+          {/* Very narrow tiles: the mark alone, so Back and Forward keep their room (not under the right side). */}
+          <span
+            {...drag}
+            className={cn("text-body font-semibold tracking-[-0.01em] text-fg", !minimal && "max-[599px]:hidden")}
+          >
             Kvistcode
           </span>
           {!minimal && (
@@ -122,7 +126,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
           )}
         </div>
 
-        <div {...drag} className="flex h-full items-center justify-end gap-3">
+        <div {...drag} className={cn("flex h-full items-center justify-end", compact ? "gap-2" : "gap-3")}>
           {!minimal && <VoiceAssistantButton compact={narrow} />}
           {!minimal && <SubagentsIndicator compact={narrow} />}
           {!minimal && <UpdatePill />}

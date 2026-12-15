@@ -1,9 +1,10 @@
 import { AlertTriangle, Eraser, FolderX, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { formatBytes, relativeTime } from "@/lib/format";
-import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents } from "@/lib/storage";
+import { commandState, fullAccessState } from "@/lib/capabilities";
+import { formatBytes, relativeTimeLong } from "@/lib/format";
+import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, worktreesLine } from "@/lib/storage";
 import type { LeftoverWorktree, Settings, StorageReport, StorageSettings } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -21,28 +22,36 @@ function save(storage: StorageSettings) {
 
 /** Settings → Storage: what agents' worktrees take, cleaning them up, and the low-disk warning. */
 export function StorageSection({ settings }: { settings: Settings }) {
+  // A browser paired with phone access on kvistcode-server can't read the report (it names the
+  // server's folders): say so instead of showing it as a failure.
+  const reportState = commandState("storage_report");
   const [report, setReport] = useState<StorageReport | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(reportState.available);
   const [error, setError] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState<string | null>(null);
   const [removing, setRemoving] = useState<LeftoverWorktree | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
+  // Only the latest measurement counts: one started before a clean must not put the old sizes back.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    const n = ++latest.current;
     setLoading(true);
     try {
-      setReport(await api.storageReport());
+      const r = await api.storageReport();
+      if (n !== latest.current) return;
+      setReport(r);
       setError(null);
     } catch (e) {
-      setError(errorMessage(e));
+      if (n === latest.current) setError(errorMessage(e));
     } finally {
-      setLoading(false);
+      if (n === latest.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (reportState.available) void load();
+  }, [load, reportState.available]);
 
   const clean = async (key: string, ids?: string[]) => {
     setCleaning(key);
@@ -81,12 +90,21 @@ export function StorageSection({ settings }: { settings: Settings }) {
         title="Storage"
         description="Agents in their own worktree build their own copy of the project. Build folders (target, node_modules, dist, .venv and the like) are removed here; your code, commits and uncommitted changes stay."
         right={
-          <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>
-            {loading ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw />}
-            Refresh
-          </Button>
+          <NeedsCommand command="storage_report">
+            <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>
+              {loading ? <Spinner className="h-3.5 w-3.5" /> : <RefreshCw />}
+              Refresh
+            </Button>
+          </NeedsCommand>
         }
       />
+
+      <NeedsFullAccessNote what="storage settings or seeing what takes space" className="mb-0" />
+      {!reportState.available && fullAccessState().available && (
+        <p role="note" className="rounded-lg border border-line bg-raised/40 px-3 py-2 text-caption text-muted">
+          What takes space can't be shown here. {reportState.reason}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="rounded-lg border border-err/30 bg-err/[0.06] px-3 py-2 text-caption text-err">
@@ -94,32 +112,44 @@ export function StorageSection({ settings }: { settings: Settings }) {
         </p>
       )}
 
-      {report?.disk && (
+      {!report && loading && !error && (
+        <p role="status" className="flex items-center gap-2 text-caption text-muted">
+          <Spinner className="h-3.5 w-3.5" /> Measuring folders. With many worktrees this can take a moment.
+        </p>
+      )}
+
+      {report && (
         <SettingGroup title="Disk">
           <div className="space-y-2 px-4 py-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-body">
-              <span className={cn("font-medium", report.diskLow ? "text-err" : "text-fg")}>
-                {diskLine(report.disk)}
-              </span>
-              {report.diskLow && (
-                <span className="inline-flex items-center gap-1 text-caption text-err">
-                  <AlertTriangle className="h-3.5 w-3.5" /> Almost full
-                </span>
-              )}
-            </div>
-            <div
-              className="h-1.5 overflow-hidden rounded-full bg-raised"
-              role="meter"
-              aria-label="Disk used"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(diskUsedPercent(report.disk))}
-            >
-              <div
-                className={cn("h-full origin-left rounded-full", report.diskLow ? "bg-err" : "bg-accent")}
-                style={{ transform: `scaleX(${diskUsedPercent(report.disk) / 100})` }}
-              />
-            </div>
+            {report.disk ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-body">
+                  <span className={cn("font-medium", report.diskLow ? "text-err" : "text-fg")}>
+                    {diskLine(report.disk)}
+                  </span>
+                  {report.diskLow && (
+                    <span className="inline-flex items-center gap-1 text-caption text-err">
+                      <AlertTriangle className="h-3.5 w-3.5" /> Almost full
+                    </span>
+                  )}
+                </div>
+                <div
+                  className="h-1.5 overflow-hidden rounded-full bg-raised"
+                  role="meter"
+                  aria-label="Disk used"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(diskUsedPercent(report.disk))}
+                >
+                  <div
+                    className={cn("h-full origin-left rounded-full", report.diskLow ? "bg-err" : "bg-accent")}
+                    style={{ transform: `scaleX(${diskUsedPercent(report.disk) / 100})` }}
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="text-body text-muted">Couldn't read how much room the disk has left.</p>
+            )}
             <p className="break-all text-caption text-muted">
               Kvistcode's data: <span className="font-mono">{report.dataDir}</span>
             </p>
@@ -141,11 +171,7 @@ export function StorageSection({ settings }: { settings: Settings }) {
       {report && (
         <SettingGroup
           title="Agent worktrees"
-          description={
-            agents.length === 0
-              ? "No agent has its own worktree."
-              : `${formatBytes(idleBytes)} of build files in idle worktrees.`
-          }
+          description={worktreesLine(agents)}
           right={
             agents.length > 0 && (
               <NeedsCommand command="clean_build_files">
@@ -174,7 +200,7 @@ export function StorageSection({ settings }: { settings: Settings }) {
                   <p className="truncate text-caption text-muted">
                     {a.project}
                     {a.archived && " · archived"}
-                    {a.lastActivityAt > 0 && ` · active ${relativeTime(a.lastActivityAt)}`}
+                    {a.lastActivityAt > 0 && ` · last active ${relativeTimeLong(a.lastActivityAt)}`}
                   </p>
                 </div>
                 <div className="text-right text-caption tabular-nums text-muted">
@@ -270,7 +296,6 @@ function AutoClean({ settings }: { settings: StorageSettings }) {
 
   return (
     <SettingGroup title="Automatic clean-up">
-      <NeedsFullAccessNote what="storage settings" className="mx-4 mt-3" />
       <SettingRow
         title="Remove build files from idle worktrees"
         description="When an agent is archived, and once its worktree has been idle this long. Agents that are working are never touched."

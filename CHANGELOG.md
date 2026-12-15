@@ -10,6 +10,7 @@ docs/RELEASING.md).
 - New Settings → Storage page: how much disk space each agent's worktree takes, how much of that is build output (target, node_modules, dist, .venv and the like), and what Kvistcode's own data uses. Clean one agent or all idle ones at once; your code, commits, `.env` files and uncommitted changes stay.
 - Build output is now cleaned up automatically: when an agent is archived, and from worktrees idle for 7 days (change the days or turn it off in Settings → Storage). Agents that are working or setting up are never touched.
 - Worktree folders left behind with no agent (after a crash, for example) are listed in Settings → Storage and can be removed there; their git branch is kept.
+- Settings → Storage shows that it is measuring while it does, the total size of all worktrees, and Kvistcode's own data even when the disk's free space can't be read. In a browser paired with phone access it says which pairing it needs instead of an error.
 - A warning when the disk Kvistcode uses is almost full (less than 10% or 10 GB left), as a notification, phone push and alert. On by default; quiet hours apply.
 - Build output stays while anyone still uses the worktree: an agent you handed the work off to, or a shell or dev server open in Kvistcode's terminal. Such a worktree is never listed as left behind, also when the agent's sub-folder is missing for now.
 - Cleaning never removes a build folder reached through a link, or one that holds a git repository of its own.
@@ -67,6 +68,8 @@ docs/RELEASING.md).
 - Headless server: when the browser app can't reload agents after a reconnect, it keeps trying instead of showing old ones, and a page that couldn't start tries again once the server answers.
 - Text typed while new agents start is no longer erased when they start. A prompt that did start after you closed the New agent dialog isn't offered again as "Not sent last time".
 - Pressing Enter or Esc to pick a Japanese or Chinese input candidate in Find no longer jumps to the next match or closes Find.
+- Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so.
+- In narrow windows the title bar's buttons no longer overlap, a schedule's next run and the account usage bars are no longer cut off or squeezed together, and "Schedules" in the side bar fits.
 
 ## v1.1.1 — 2026-12-12
 
