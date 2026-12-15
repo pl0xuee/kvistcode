@@ -29,7 +29,14 @@ const PILL: Record<Connection, { label: string; color: string }> = {
   limited: { label: "Limited", color: "var(--warn)" },
 };
 
-export function ConnectionPill({ className }: { className?: string }) {
+export function ConnectionPill({
+  className,
+  compact = false,
+}: {
+  className?: string;
+  /** Beside a title that can't give way (the agent list): below 420 px only the icon shows unless live; the banner says the rest. */
+  compact?: boolean;
+}) {
   const connection = useStore((s) => s.connection);
   const meta = PILL[connection];
   return (
@@ -52,7 +59,7 @@ export function ConnectionPill({ className }: { className?: string }) {
       ) : (
         <Spinner size={11} />
       )}
-      <span className={cn(connection === "live" && "max-[359px]:sr-only")}>{meta.label}</span>
+      <span className={cn(connection === "live" ? "max-[359px]:sr-only" : compact && "max-[419px]:sr-only")}>{meta.label}</span>
     </span>
   );
 }

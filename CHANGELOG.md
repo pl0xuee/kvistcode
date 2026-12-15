@@ -20,6 +20,9 @@ docs/RELEASING.md).
 - Right-click menus that are taller than the window now scroll too.
 - Phone app: models show by name (such as "Opus 5.5") instead of their ID, here too.
 - Phone app: "Delete all" and "Archive all" leave alone an agent that started working while you were confirming.
+- Phone app: while Kvistcode is closed on a computer reached through Tailscale, the phone says "Can't reach Kvistcode" and reconnects by itself once it's back, instead of "Something went wrong".
+- Phone app: on narrow phones, "Reconnecting" and "Offline" no longer cover the agent list's title.
+- Phone app: an agent opened from a notification or link shows "Couldn't load this agent" with Try again when the agents can't load, instead of loading forever.
 - Headless server: a link that opens the code-preview page on its own can no longer read the browser's pairing token. Update the server.
 - Headless server: two browsers saving settings at about the same time no longer lose each other's new MCP servers or alert targets, and a phone-level browser is no longer refused for a change it didn't make.
 - Headless server: saving a workspace file larger than 256 KB, or a large CLAUDE.md or AGENTS.md, works from the browser.

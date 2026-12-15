@@ -457,6 +457,17 @@ function parseErrorBody(text: string): string | null {
   return null;
 }
 
+/**
+ * A failed response as an ApiError. Kvistcode's own errors carry `{ "error": … }`; a bare 502 or 504
+ * comes from something in front of it (Tailscale Serve, a reverse proxy) that couldn't reach it, e.g.
+ * while Kvistcode is closed on the computer. That is "can't reach Kvistcode", not an error in it.
+ */
+export function responseError(status: number, text: string): ApiError {
+  const message = parseErrorBody(text);
+  if ((status === 502 || status === 504) && message === null) return new ApiError(0, null);
+  return new ApiError(status, message);
+}
+
 function parseOk(status: number, text: string): unknown {
   if (status === 204 || !text) return undefined;
   try {
@@ -501,7 +512,7 @@ export async function pairDevice(
     clearTimeout(timer);
   }
   const text = await res.text().catch(() => "");
-  if (!res.ok) throw new ApiError(res.status, parseErrorBody(text));
+  if (!res.ok) throw responseError(res.status, text);
   const out = parseOk(res.status, text) as {
     token?: unknown;
     scope?: unknown;
@@ -571,7 +582,7 @@ export class HttpBackend implements Backend {
       clearTimeout(timer);
     }
     const text = await res.text().catch(() => "");
-    if (!res.ok) throw new ApiError(res.status, parseErrorBody(text));
+    if (!res.ok) throw responseError(res.status, text);
     return parseOk(res.status, text);
   }
 
@@ -601,7 +612,7 @@ export class HttpBackend implements Backend {
           } catch (e) {
             reject(e);
           }
-        } else reject(new ApiError(x.status, parseErrorBody(x.responseText)));
+        } else reject(responseError(x.status, x.responseText));
       };
       x.onerror = () => reject(new ApiError(0, null));
       x.ontimeout = () =>
@@ -657,10 +668,7 @@ export class HttpBackend implements Backend {
         clearTimeout(timer);
       }
       if (!res.ok)
-        throw new ApiError(
-          res.status,
-          parseErrorBody(await res.text().catch(() => "")),
-        );
+        throw responseError(res.status, await res.text().catch(() => ""));
       if (!res.body)
         throw new ApiError(0, null, "This browser can't stream live updates.");
       onOpen();

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, pairDevice, SseParser } from "./api";
+import { ApiError, HttpBackend, pairDevice, responseError, retryDelay, SseParser } from "./api";
 
 describe("SseParser", () => {
   it("handles chunk boundaries, CRLF, comments and multi-line data", () => {
@@ -85,5 +85,27 @@ describe("pairDevice", () => {
         )) as ApiError
       ).isNetwork,
     ).toBe(true);
+  });
+});
+
+describe("a gateway in front of Kvistcode", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads a bare 502/504 (Tailscale Serve, a proxy) as Kvistcode being out of reach", async () => {
+    // Kvistcode itself is closed: Tailscale Serve answers for it with a 502 of its own.
+    vi.stubGlobal("fetch", async () => new Response("Bad Gateway", { status: 502 }));
+    const down = (await new HttpBackend("t".repeat(64)).request("GET", "/api/session").catch((e: unknown) => e)) as ApiError;
+    expect(down.isNetwork).toBe(true);
+    expect(down.message).toMatch(/Can't reach/);
+    // Retried like any lost connection (sends carry an idempotency key).
+    expect(retryDelay(down, 0)).toBeGreaterThan(0);
+    vi.stubGlobal("fetch", async () => new Response("", { status: 504 }));
+    expect(((await pairDevice("c".repeat(32), "x").catch((e: unknown) => e)) as ApiError).isNetwork).toBe(true);
+  });
+
+  it("keeps Kvistcode's own errors as they are", () => {
+    expect(responseError(502, JSON.stringify({ error: "The agent crashed." }))).toMatchObject({ status: 502, serverMessage: "The agent crashed." });
+    expect(responseError(503, "")).toMatchObject({ status: 503 });
+    expect(responseError(500, "")).toMatchObject({ status: 500 });
   });
 });

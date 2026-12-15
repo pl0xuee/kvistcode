@@ -224,7 +224,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
         }
         right={
           <div className="flex items-center gap-0.5">
-            <ConnectionPill className="mr-1.5" />
+            <ConnectionPill compact className="mr-1.5" />
             {owner && <IconButton icon="gauge" label="Usage" onClick={() => navigate({ name: "usage" })} />}
             <IconButton icon="inbox" label="Needs you" badge={triage.count} tone="warn" onClick={() => navigate({ name: "inbox" })} />
             <IconButton icon="sliders" label="Settings" onClick={() => setSettings(true)} />

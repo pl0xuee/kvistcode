@@ -15,7 +15,7 @@ import { TopBar } from "@/components/TopBar";
 import { Button, IconButton } from "@/components/ui";
 import { backgroundActive, backgroundDetail, backgroundPill, backgroundShort, withSubagents } from "@/lib/background";
 import { holdLabel } from "@/lib/budgetHold";
-import { loadOlder, loadTimeline, markRead, resumeAgent, unpair } from "@/lib/controller";
+import { loadOlder, loadTimeline, markRead, resumeAgent, retryState, unpair } from "@/lib/controller";
 import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus, subscribeSearchFocus } from "@/lib/searchFocus";
 import { devParam } from "@/lib/dev";
 import { basename, formatCost, formatTokens, plainPreview, relativeTimeLong } from "@/lib/format";
@@ -40,6 +40,7 @@ export function AgentDetail({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
   const timeline = useStore((s) => s.timelines[agentId]);
   const stateStatus = useStore((s) => s.stateStatus);
+  const stateError = useStore((s) => s.stateError);
   const scope = useStore((s) => s.session?.scope ?? "viewer");
   const pending = useStore((s) => s.pendingPrompts[agentId] ?? NO_PENDING);
   const readOnly = scope !== "owner";
@@ -54,6 +55,15 @@ export function AgentDetail({ agentId }: { agentId: string }) {
             body={hw("It may have been deleted on your computer.")}
             action={readOnly ? undefined : { label: "Back to agents", onClick: () => navigate({ name: "fleet" }, { replace: true }) }}
           />
+        </Screen>
+      );
+    }
+    // The agents couldn't load (opened from a link or a notification): say so, as the agent list does,
+    // instead of a skeleton that never ends.
+    if (stateStatus === "error") {
+      return (
+        <Screen agent={null} readOnly={readOnly}>
+          <ErrorState title="Couldn't load this agent" body={stateError} onRetry={retryState} />
         </Screen>
       );
     }

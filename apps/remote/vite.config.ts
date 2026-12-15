@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 /**
@@ -96,7 +96,25 @@ export default defineConfig({
   server: {
     port: 5180,
     host: true,
-    proxy: remote ? Object.fromEntries(proxied.map((p) => [p, { target: remote, changeOrigin: true }])) : undefined,
+    // The server refuses a POST whose Origin isn't its own, so the proxy sends the server's.
+    proxy: remote
+      ? Object.fromEntries(
+          proxied.map((p) => [
+            p,
+            {
+              target: remote,
+              changeOrigin: true,
+              headers: { origin: new URL(remote).origin },
+              // Node holds headers back until the first body byte; the event stream's first byte is a
+              // heartbeat 20 s in, after the app has given up waiting for it.
+              configure: (proxy) =>
+                proxy.on("proxyRes", (proxyRes, _req, res) => {
+                  if (String(proxyRes.headers["content-type"]).startsWith("text/event-stream")) process.nextTick(() => res.flushHeaders());
+                }),
+            } satisfies ProxyOptions,
+          ]),
+        )
+      : undefined,
   },
   build: {
     outDir: "dist",
