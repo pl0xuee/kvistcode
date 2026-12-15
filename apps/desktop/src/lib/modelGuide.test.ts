@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  choiceName,
+  unlistedModelHint,
   agentsOffRecommended,
   availableWorkTypes,
   choiceHint,
@@ -176,5 +178,17 @@ describe("moving the agents you have", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("choiceName", () => {
+  it("reads a bare Claude model ID as its name and keeps every other name", () => {
+    expect(choiceName("claude-opus-5-5", "claude-opus-5-5")).toBe("Opus 5.5");
+    expect(choiceName("claude-sonnet-5", "claude-sonnet-5")).toBe("Sonnet 5");
+    expect(choiceName("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+    expect(choiceName("Opus 5.5", "opus")).toBe("Opus 5.5");
+    expect(choiceName("gpt-5", "gpt-5")).toBe("gpt-5");
+    expect(unlistedModelHint("claude-opus-5-5", "claude-opus-5-5")).toMatch(/no longer offers/);
+    expect(unlistedModelHint("Sonnet 4.6", "claude-sonnet-4-6")).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { configFor } from "@/lib/mock-data";
 import type { ConfigOption } from "@/lib/types";
-import { effortInRow, effortSuffix, pairModelEffort } from "./ConfigSelect";
+import { effortInRow, effortSuffix, modelMenuWidth, pairModelEffort } from "./ConfigSelect";
 
 const opt = (id: string, category: string | null, current: string, names: string[]): ConfigOption => ({
   id,
@@ -70,5 +70,15 @@ describe("model and effort share one chip", () => {
       false,
     );
     expect(effortInRow(opt("effort", null, "a", ["Think a little", "Think a lot", "Think very hard"]))).toBe(false);
+  });
+
+  it("widens the menu to keep six short levels in one row instead of a tall list", () => {
+    const six = opt("effort", null, "medium", ["Default", "Low", "Medium", "High", "Xhigh", "Max"]);
+    expect(effortInRow(six)).toBe(false);
+    expect(effortInRow(six, true)).toBe(true);
+    expect(modelMenuWidth(six)).toBe("w-80");
+    expect(modelMenuWidth(configFor("claude")[1])).toBe("w-72");
+    expect(modelMenuWidth(opt("effort", null, "a", ["Think a little", "Think a lot", "Think very hard"]))).toBe("w-72");
+    expect(modelMenuWidth(null)).toBe("w-64");
   });
 });

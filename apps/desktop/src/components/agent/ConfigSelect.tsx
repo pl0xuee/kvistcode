@@ -6,7 +6,15 @@ import type { Agent, ConfigOption } from "@/lib/types";
 import { isRememberableOption } from "@/lib/configMemory";
 import { isPermissionOption } from "@/lib/permissionModes";
 import { formatTokens } from "@/lib/format";
-import { choiceHint, isEffortOption, isModelOption, menuNote, switchNeedsNote } from "@/lib/modelGuide";
+import {
+  choiceHint,
+  choiceName,
+  isEffortOption,
+  isModelOption,
+  menuNote,
+  switchNeedsNote,
+  unlistedModelHint,
+} from "@/lib/modelGuide";
 import { cn } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
 import { ConfirmDialog } from "../ui/alert-dialog";
@@ -75,7 +83,7 @@ export function ConfigSelect({
       </Tooltip>
     );
   }
-  const label = current?.name ?? option.currentValue;
+  const label = current ? choiceName(current.name, current.value) : option.currentValue;
   // "Default" or "None" says nothing on its own: name the option too.
   const bare = /^(default|none)\b/i.test(label);
   const suffix = effort ? effortSuffix(effort) : null;
@@ -110,7 +118,7 @@ export function ConfigSelect({
           </button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="start" side="top" className={effort ? "w-72" : "w-64"}>
+      <DropdownMenuContent align="start" side="top" className={modelMenuWidth(effort)}>
         <OptionItems agent={agent} option={option} effort={effort} pick={pick} />
         <MenuNotes
           notes={[note, effort ? menuNote(agent, effort) : null]}
@@ -145,8 +153,10 @@ export function effortSuffix(effort: ConfigOption): string | null {
   return name && !/^(default|auto)\b/i.test(name) ? name : null;
 }
 
-const currentName = (option: ConfigOption) =>
-  option.options.find((o) => o.value === option.currentValue)?.name ?? option.currentValue;
+const currentName = (option: ConfigOption) => {
+  const current = option.options.find((o) => o.value === option.currentValue);
+  return current ? choiceName(current.name, current.value) : option.currentValue;
+};
 
 /** The choices of one option; with `effort`, the model's choices and then an effort section. */
 function OptionItems({
@@ -168,11 +178,11 @@ function OptionItems({
         <DropdownMenuCheckItem
           key={o.value}
           checked={o.value === option.currentValue}
-          description={o.description || choiceHint(agent, option, o.value)}
+          description={o.description || choiceHint(agent, option, o.value) || unlistedModelHint(o.name, o.value)}
           wrap={permission}
           onSelect={() => pick(option, o.value)}
         >
-          {o.name}
+          {choiceName(o.name, o.value)}
         </DropdownMenuCheckItem>
       ))}
       {effort && (
@@ -187,12 +197,19 @@ function OptionItems({
 }
 
 /**
- * Whether the effort levels fit one row of the menu (288px wide): a few names, at about 6.5px a letter plus 14px of
- * padding each. Otherwise they get a list like the models, so no level is ever cut short.
+ * Whether the effort levels fit one row of the menu (288px wide, or 320px with `wide`): a few names, at about 6.5px a
+ * letter plus 14px of padding each. Otherwise they get a list like the models, so no level is ever cut short.
  */
-export function effortInRow(effort: ConfigOption): boolean {
+export function effortInRow(effort: ConfigOption, wide = false): boolean {
   const width = effort.options.reduce((sum, o) => sum + o.name.length * 6.5 + 14, 0);
-  return effort.options.length <= 6 && width <= 264;
+  return effort.options.length <= 6 && width <= (wide ? 296 : 264);
+}
+
+/** The model and effort menu's width: a little wider when that keeps the effort levels in one row (a list of six
+ * two-line levels made the menu taller than the window). */
+export function modelMenuWidth(effort: ConfigOption | null | undefined): string {
+  if (!effort) return "w-64";
+  return !effortInRow(effort) && effortInRow(effort, true) ? "w-80" : "w-72";
 }
 
 /** The effort levels: a row of radios (arrows move along it) with the hint of the one in focus under it. */
@@ -207,7 +224,7 @@ function EffortChoices({
 }) {
   const [focus, setFocus] = useState<string | null>(null);
   const hintOf = (v: string) => effort.options.find((o) => o.value === v)?.description || choiceHint(agent, effort, v);
-  if (!effortInRow(effort))
+  if (!effortInRow(effort, true))
     return effort.options.map((o) => (
       <DropdownMenuCheckItem
         key={o.value}
@@ -361,7 +378,7 @@ export function ConfigOverflowMenu({
               <DropdownMenuSubTrigger>
                 <span className="shrink-0">{opt.name}</span>
                 <span className="ml-auto flex min-w-0 max-w-[140px] pl-3 text-meta text-steel">
-                  <span className="min-w-0 truncate">{current?.name ?? opt.currentValue}</span>
+                  <span className="min-w-0 truncate">{current ? choiceName(current.name, current.value) : opt.currentValue}</span>
                   {suffix && <span className="shrink-0 whitespace-pre">{` · ${suffix}`}</span>}
                 </span>
               </DropdownMenuSubTrigger>

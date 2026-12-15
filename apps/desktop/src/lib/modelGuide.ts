@@ -152,6 +152,24 @@ export function choiceHint(agent: Pick<Agent, "provider">, option: ConfigOption,
   return null;
 }
 
+/**
+ * A choice's name as shown. Claude Code names a model it no longer lists for a conversation (the one still in use) by
+ * its bare ID, such as `claude-opus-5-5`: that reads as "Opus 5.5". Every other name is kept.
+ */
+export function choiceName(name: string, value: string): string {
+  if (name !== value) return name;
+  const m = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(value);
+  if (!m) return name;
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}`;
+}
+
+/** The hint under a model Claude Code shows only by its ID (see [`choiceName`]): it is in use but no longer offered. */
+export function unlistedModelHint(name: string, value: string): string | null {
+  return name === value && choiceName(name, value) !== name
+    ? "In use, but Claude Code no longer offers it in this conversation"
+    : null;
+}
+
 /** A line under an effort or model menu that says when to use the option (null for other options). */
 export function menuNote(agent: Pick<Agent, "provider">, option: ConfigOption): string | null {
   if (isEffortOption(option))
