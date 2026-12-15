@@ -85,7 +85,7 @@ impl Core {
             .lock()
             .insert(agent.id.clone(), pending);
 
-        if resolved.setup_from_repo && resolved.needs_trust {
+        if resolved.setup_needs_trust() {
             let repo = resolved.repo.as_ref();
             let source_path = repo.map(|r| r.source_path.clone());
             let state = WorktreeSetupState {
@@ -107,12 +107,23 @@ impl Core {
                 a.last_activity_at = now_ms();
             });
             let src = source_path.as_deref().unwrap_or("this repository");
-            self.ctx(&agent.id).notice(
-                NoticeLevel::Warn,
+            let copies = resolved.repo_copy_files();
+            let text = if !resolved.setup_from_repo {
+                format!(
+                    "Worktree setup is waiting for your approval: {src} copies these files from your project into the worktree: {}. Approve below, or skip setup.",
+                    copies.join(", ")
+                )
+            } else if copies.is_empty() {
                 format!(
                     "Worktree setup is waiting for your approval: {src} defines shell commands. Review and approve them below, or skip setup."
-                ),
-            );
+                )
+            } else {
+                format!(
+                    "Worktree setup is waiting for your approval: {src} defines shell commands and copies these files from your project into the worktree: {}. Review and approve them below, or skip setup.",
+                    copies.join(", ")
+                )
+            };
+            self.ctx(&agent.id).notice(NoticeLevel::Warn, text);
             return true;
         }
 
@@ -154,8 +165,10 @@ impl Core {
             .and_then(|s| s.script_hash.clone());
         let current_hash = resolved.repo.as_ref().and_then(|r| r.script_hash.clone());
 
-        if let (Some(expected), Some(current)) = (&expected_hash, &current_hash) {
-            if expected != current {
+        // Approval covers only the config the user saw: if the repo now has hooks that need
+        // trust under another hash (or none was shown), refresh the card instead of running them.
+        if let Some(current) = &current_hash {
+            if expected_hash.as_ref() != Some(current) {
                 // The repo file changed while the prompt was open: refresh the displayed commands.
                 let refreshed = WorktreeSetupState {
                     status: WorktreeSetupStatus::NeedsTrust,
@@ -223,7 +236,7 @@ impl Core {
         let settings = self.inner.settings.lock().clone();
         let resolved = worktree_hooks::resolve(&agent.project_path, &settings);
 
-        if resolved.setup_from_repo && resolved.needs_trust {
+        if resolved.setup_needs_trust() {
             let repo = resolved.repo.as_ref();
             let state = WorktreeSetupState {
                 status: WorktreeSetupStatus::NeedsTrust,
@@ -284,10 +297,11 @@ impl Core {
         let agent = self.agent(agent_id)?;
         let settings = self.inner.settings.lock().clone();
         let resolved = worktree_hooks::resolve(&agent.project_path, &settings);
-        if agent.worktree && !resolved.copy_files.is_empty() {
+        // An unapproved repo's own copy patterns are skipped too.
+        let patterns = resolved.trusted_copy_files();
+        if agent.worktree && !patterns.is_empty() {
             let proj = PathBuf::from(&agent.project_path);
             let wt = PathBuf::from(&agent.cwd);
-            let patterns = resolved.copy_files.clone();
             if let Ok(summary) = tokio::task::spawn_blocking(move || {
                 worktree_hooks::copy_files(&proj, &wt, &patterns)
             })

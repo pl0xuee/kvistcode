@@ -102,6 +102,40 @@ enum RequestReply {
     Unsupported,
 }
 
+/// A model's reasoning efforts, from model/list.
+struct ModelEfforts {
+    supported: Vec<ConfigOptionChoice>,
+    default: Option<String>,
+}
+
+/// The efforts a model/list entry names (`supportedReasoningEfforts` holds plain names or
+/// `{ reasoningEffort, description }`), or None when it names none.
+fn model_efforts(m: &Value) -> Option<ModelEfforts> {
+    let supported: Vec<ConfigOptionChoice> = m["supportedReasoningEfforts"]
+        .as_array()?
+        .iter()
+        .filter_map(|e| {
+            let value = e.as_str().or_else(|| e["reasoningEffort"].as_str())?;
+            Some(ConfigOptionChoice {
+                value: value.to_string(),
+                name: capitalize(value),
+                description: e["description"]
+                    .as_str()
+                    .filter(|d| !d.is_empty())
+                    .map(str::to_string),
+            })
+        })
+        .collect();
+    if supported.is_empty() {
+        return None;
+    }
+    let default = m["defaultReasoningEffort"]
+        .as_str()
+        .filter(|d| supported.iter().any(|c| c.value == *d))
+        .map(str::to_string);
+    Some(ModelEfforts { supported, default })
+}
+
 #[derive(Default)]
 struct TurnState {
     id: Option<String>,
@@ -140,6 +174,10 @@ pub struct CodexDriver {
     model: Mutex<Option<String>>,
     local_models: Option<Vec<LocalModel>>,
     effort: Mutex<Option<String>>,
+    /// The models model/list offers (for the Model picker).
+    model_choices: Mutex<Vec<ConfigOptionChoice>>,
+    /// Model → the reasoning efforts model/list says it takes.
+    model_efforts: Mutex<HashMap<String, ModelEfforts>>,
     /// Codex takes `turn/steer` (cleared if this Codex predates it).
     steering: std::sync::atomic::AtomicBool,
     /// Kvistcode's note went in as the thread's developer instructions.
@@ -365,6 +403,8 @@ impl CodexDriver {
             model: Mutex::new(resp["model"].as_str().map(str::to_string)),
             local_models: opts.local_models.map(<[LocalModel]>::to_vec),
             effort: Mutex::new(resp["reasoningEffort"].as_str().map(str::to_string)),
+            model_choices: Mutex::default(),
+            model_efforts: Mutex::default(),
             steering: std::sync::atomic::AtomicBool::new(true),
             guided,
             sandbox_active,
@@ -416,8 +456,6 @@ impl CodexDriver {
     }
 
     async fn publish_config(&self) {
-        let mut options = Vec::new();
-        let current_model = self.model.lock().clone().unwrap_or_default();
         let models = if self.local_models.is_some() {
             Vec::new()
         } else {
@@ -450,6 +488,41 @@ impl CodexDriver {
                 })
                 .collect();
         }
+        *self.model_choices.lock() = choices;
+        *self.model_efforts.lock() = models
+            .iter()
+            .filter_map(|m| {
+                let id = m["model"].as_str().or_else(|| m["id"].as_str())?;
+                Some((id.to_string(), model_efforts(m)?))
+            })
+            .collect();
+        // A remembered effort the model doesn't take is never sent.
+        self.drop_unsupported_effort();
+        self.publish_options();
+    }
+
+    /// Forgets the chosen effort when the current model doesn't support it (the model's own
+    /// default applies then).
+    fn drop_unsupported_effort(&self) {
+        let model = self.model.lock().clone().unwrap_or_default();
+        let efforts = self.model_efforts.lock();
+        let Some(known) = efforts.get(&model) else {
+            return;
+        };
+        let mut effort = self.effort.lock();
+        if effort
+            .as_ref()
+            .is_some_and(|e| !known.supported.iter().any(|c| c.value == *e))
+        {
+            *effort = None;
+        }
+    }
+
+    /// Shows the Model, Reasoning and Approvals pickers for the current choices.
+    fn publish_options(&self) {
+        let mut options = Vec::new();
+        let current_model = self.model.lock().clone().unwrap_or_default();
+        let mut choices = self.model_choices.lock().clone();
         if !current_model.is_empty() && !choices.iter().any(|c| c.value == current_model) {
             choices.insert(
                 0,
@@ -465,28 +538,35 @@ impl CodexDriver {
                 id: "model".into(),
                 name: "Model".into(),
                 category: Some("model".into()),
-                current_value: current_model,
+                current_value: current_model.clone(),
                 options: choices,
             });
         }
-        let efforts = ["low", "medium", "high", "xhigh"];
+        let effort = self.effort.lock().clone();
+        // The efforts model/list gives for this model; otherwise Codex's usual ones.
+        let (efforts, current_effort) = match self.model_efforts.lock().get(&current_model) {
+            Some(known) => (
+                known.supported.clone(),
+                effort.or_else(|| known.default.clone()).unwrap_or_default(),
+            ),
+            None => (
+                ["low", "medium", "high", "xhigh"]
+                    .iter()
+                    .map(|e| ConfigOptionChoice {
+                        value: e.to_string(),
+                        name: capitalize(e),
+                        description: None,
+                    })
+                    .collect(),
+                effort.unwrap_or_else(|| "medium".into()),
+            ),
+        };
         options.push(ConfigOption {
             id: "effort".into(),
             name: "Reasoning".into(),
             category: Some("thought_level".into()),
-            current_value: self
-                .effort
-                .lock()
-                .clone()
-                .unwrap_or_else(|| "medium".into()),
-            options: efforts
-                .iter()
-                .map(|e| ConfigOptionChoice {
-                    value: e.to_string(),
-                    name: capitalize(e),
-                    description: None,
-                })
-                .collect(),
+            current_value: current_effort,
+            options: efforts,
         });
         options.push(ConfigOption {
             id: "approval".into(),
@@ -650,7 +730,9 @@ impl CodexDriver {
                     let should_interrupt = {
                         let mut turn = self.turn.lock();
                         turn.id = known_turn(turn.id.take(), id.as_deref());
-                        std::mem::take(&mut turn.cancel_requested)
+                        // Still no id (`/compact` answers without one): `turn/started`
+                        // interrupts it instead.
+                        turn.id.is_some() && std::mem::take(&mut turn.cancel_requested)
                     };
                     if should_interrupt {
                         let _ = self.interrupt().await;
@@ -864,8 +946,22 @@ impl CodexDriver {
 
     pub async fn set_config(&self, option_id: &str, value: &str) -> anyhow::Result<()> {
         match option_id {
-            "model" => *self.model.lock() = Some(value.to_string()),
-            "effort" => *self.effort.lock() = Some(value.to_string()),
+            "model" => {
+                *self.model.lock() = Some(value.to_string());
+                // The new model may not take the effort chosen for the old one.
+                self.drop_unsupported_effort();
+                self.publish_options();
+                return Ok(());
+            }
+            "effort" => {
+                let model = self.model.lock().clone().unwrap_or_default();
+                if let Some(known) = self.model_efforts.lock().get(&model) {
+                    if !known.supported.iter().any(|c| c.value == value) {
+                        return Err(anyhow!("{model} doesn't support {value} reasoning"));
+                    }
+                }
+                *self.effort.lock() = Some(value.to_string());
+            }
             "approval" => {
                 if !APPROVAL_CHOICES.iter().any(|(v, ..)| *v == value) {
                     return Err(anyhow!("Unknown Codex approval choice {value}"));
@@ -1351,8 +1447,18 @@ impl CodexDriver {
             }
             "turn/started" => {
                 // An event without an id says nothing new; never forget the running turn.
-                let mut turn = self.turn.lock();
-                turn.id = known_turn(turn.id.take(), p["turn"]["id"].as_str());
+                let cancelled = {
+                    let mut turn = self.turn.lock();
+                    turn.id = known_turn(turn.id.take(), p["turn"]["id"].as_str());
+                    turn.id.is_some() && std::mem::take(&mut turn.cancel_requested)
+                };
+                // Cancelled before its id was known (a `/compact`): stop it now.
+                if cancelled {
+                    let me = self.clone();
+                    tokio::spawn(async move {
+                        let _ = me.interrupt().await;
+                    });
+                }
             }
             "turn/completed" => {
                 // Without an id it ended the turn we know of, so remember that one.

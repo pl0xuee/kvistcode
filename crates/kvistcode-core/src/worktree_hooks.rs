@@ -11,6 +11,8 @@
 //! - Repo-defined shell commands NEVER run silently: callers must check `needs_trust`
 //!   and persist the repo's `script_hash` in `Settings.trusted_worktree_hooks` only after
 //!   explicit user approval. Changing a repo command changes its hash and prompts again.
+//! - Repo-defined `copy_files` patterns are part of that hash and need the same approval
+//!   (they could copy untracked secrets into agent worktrees); patterns from Settings don't.
 //! - File copying (`copy_files`) stays strictly inside the project root (no `..`, no
 //!   `.git`, no symlinks escaping the project root) and never overwrites existing files
 //!   in the worktree.
@@ -191,6 +193,32 @@ impl ResolvedWorktreeHooks {
     pub fn has_setup_work(&self) -> bool {
         !self.copy_files.is_empty() || self.setup_command.is_some()
     }
+
+    /// The repo's own copy patterns (they need the same approval as its commands).
+    pub fn repo_copy_files(&self) -> &[String] {
+        self.repo.as_ref().map_or(&[], |r| &r.copy_files)
+    }
+
+    /// Whether setup must wait for approval: an untrusted repo config would run its setup
+    /// command or copy its files.
+    pub fn setup_needs_trust(&self) -> bool {
+        self.needs_trust && (self.setup_from_repo || !self.repo_copy_files().is_empty())
+    }
+
+    /// The copy patterns that may run without approval: all of them once the repo is
+    /// trusted, otherwise only the ones from Kvistcode's settings.
+    pub fn trusted_copy_files(&self) -> Vec<String> {
+        if !self.needs_trust {
+            return self.copy_files.clone();
+        }
+        self.settings
+            .copy_files
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,9 +333,22 @@ pub fn compute_script_hash(
     setup_command: Option<&str>,
     teardown_command: Option<&str>,
 ) -> Option<String> {
+    compute_trust_hash(source_path, setup_command, teardown_command, &[])
+}
+
+/// The hash a repo's worktree config is trusted by: its shell commands and the files it
+/// copies into worktrees (a cloned repo could otherwise copy untracked secrets such as
+/// `.env` or `*.pem` into an agent's worktree). Without copy patterns it equals
+/// [`compute_script_hash`], so trust saved before still holds. `None` when there is nothing.
+pub fn compute_trust_hash(
+    source_path: &str,
+    setup_command: Option<&str>,
+    teardown_command: Option<&str>,
+    copy_files: &[String],
+) -> Option<String> {
     let setup = setup_command.map(str::trim).filter(|s| !s.is_empty());
     let teardown = teardown_command.map(str::trim).filter(|s| !s.is_empty());
-    if setup.is_none() && teardown.is_none() {
+    if setup.is_none() && teardown.is_none() && copy_files.is_empty() {
         return None;
     }
     let mut hasher = Sha256::new();
@@ -320,6 +361,13 @@ pub fn compute_script_hash(
     hasher.update(b"\0");
     if let Some(t) = teardown {
         hasher.update(t.as_bytes());
+    }
+    if !copy_files.is_empty() {
+        hasher.update(b"\0copy-files");
+        for pat in copy_files {
+            hasher.update(b"\0");
+            hasher.update(pat.as_bytes());
+        }
     }
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(digest.len() * 2);
@@ -381,7 +429,8 @@ pub fn resolve(project_path: &str, settings: &Settings) -> ResolvedWorktreeHooks
     };
 
     let repo_trusted = repo.as_ref().is_none_or(|r| r.trusted);
-    let needs_trust = (setup_from_repo || teardown_from_repo) && !repo_trusted;
+    let repo_copies = repo.as_ref().is_some_and(|r| !r.copy_files.is_empty());
+    let needs_trust = (setup_from_repo || teardown_from_repo || repo_copies) && !repo_trusted;
 
     ResolvedWorktreeHooks {
         project_path: project_path.to_string(),
@@ -470,10 +519,11 @@ fn read_and_parse_repo_config(
     match parsed {
         Ok(mut cfg) => {
             cfg.sanitize();
-            let script_hash = compute_script_hash(
+            let script_hash = compute_trust_hash(
                 rel,
                 cfg.setup_command.as_deref(),
                 cfg.teardown_command.as_deref(),
+                &cfg.copy_files,
             );
             RepoWorktreeConfig {
                 source,
@@ -1257,6 +1307,45 @@ mod tests {
     }
 
     #[test]
+    fn trust_hash_covers_repo_copy_files_and_keeps_old_hashes() {
+        // Without copy patterns the hash is the one saved by earlier versions.
+        assert_eq!(
+            compute_trust_hash(".kvistcode.json", Some("npm ci"), None, &[]),
+            compute_script_hash(".kvistcode.json", Some("npm ci"), None)
+        );
+        let env = vec![".env".to_string()];
+        let more = vec![".env".to_string(), "*.pem".to_string()];
+        let h_env = compute_trust_hash(".kvistcode.json", None, None, &env).unwrap();
+        let h_more = compute_trust_hash(".kvistcode.json", None, None, &more).unwrap();
+        assert_ne!(h_env, h_more);
+        assert_ne!(
+            compute_trust_hash(".kvistcode.json", Some("npm ci"), None, &env),
+            compute_script_hash(".kvistcode.json", Some("npm ci"), None)
+        );
+
+        // A repo that only copies files needs approval; trusting its hash clears that.
+        let dir = scratch("copy-trust");
+        std::fs::write(
+            dir.join(".kvistcode.json"),
+            r#"{"worktree": {"copyFiles": [".env", "*.pem"]}}"#,
+        )
+        .unwrap();
+        let key = dir.to_string_lossy().into_owned();
+        let mut settings = Settings::default();
+        let r = resolve(&key, &settings);
+        assert!(r.needs_trust && r.setup_needs_trust());
+        assert!(r.trusted_copy_files().is_empty());
+        assert_eq!(r.copy_files, vec![".env", "*.pem"]);
+        let hash = r.repo.as_ref().unwrap().script_hash.clone().unwrap();
+        settings.trusted_worktree_hooks.insert(key.clone(), hash);
+        let r = resolve(&key, &settings);
+        assert!(!r.needs_trust);
+        assert_eq!(r.trusted_copy_files(), vec![".env", "*.pem"]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn resolve_merges_settings_and_enforces_trust() {
         let dir = scratch("resolve");
         std::fs::write(
@@ -1280,7 +1369,7 @@ mod tests {
         assert!(!r2.needs_trust);
         assert!(r2.repo.as_ref().unwrap().trusted);
 
-        // User settings override setupCommand -> no trust needed even if repo is untrusted.
+        // User settings override setupCommand: the repo's command no longer runs.
         settings.trusted_worktree_hooks.clear();
         settings.project_worktrees.insert(
             key.clone(),
@@ -1292,7 +1381,10 @@ mod tests {
         );
         let r3 = resolve(&key, &settings);
         assert!(!r3.setup_from_repo);
-        assert!(!r3.needs_trust);
+        // The repo's own copyFiles still need approval; the user's patterns don't.
+        assert!(r3.needs_trust);
+        assert!(r3.setup_needs_trust());
+        assert_eq!(r3.trusted_copy_files(), vec![".env.local"]);
         assert_eq!(r3.setup_command.as_deref(), Some("pnpm i"));
         assert_eq!(r3.copy_files, vec![".env", ".env.local"]);
 

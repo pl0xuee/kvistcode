@@ -25,6 +25,7 @@ use kvistcode_core::triggers::{
 };
 use kvistcode_core::triggers_github::{
     is_rate_limited, iso_time, mention_since, parse_ci_failures, parse_mentions, CommentKind,
+    CI_PR_FIELDS,
 };
 use kvistcode_core::{Agent, Core};
 use parking_lot::Mutex;
@@ -272,11 +273,12 @@ impl Engine {
                             "--limit",
                             "30",
                             "--json",
-                            "number,title,headRefName,headRefOid,url,statusCheckRollup",
+                            CI_PR_FIELDS,
                         ],
                     )
                     .await?;
-                let events = parse_ci_failures(&json).context("reading GitHub's answer")?;
+                let events = parse_ci_failures(&json, t.allow_outsiders)
+                    .context("reading GitHub's answer")?;
                 if !self.store.is_baselined(&t.id) {
                     // What is red right now is not news; only new failures fire.
                     let ids: Vec<String> = events.iter().map(|e| e.id.clone()).collect();

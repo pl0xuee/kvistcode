@@ -272,3 +272,92 @@ async fn failing_user_setup_surfaces_redacted_output_and_can_be_skipped() {
     core.delete_agent(&agent.id, true, true).await.unwrap();
     core.shutdown().await;
 }
+
+#[tokio::test]
+async fn repo_copy_files_need_approval_but_settings_copy_files_do_not() {
+    let (core, account_id) = core_with_mock("copy-trust").await;
+    let project = repo("copy-trust");
+    let key = project.to_string_lossy().into_owned();
+
+    // Untracked secrets in the main checkout, and a repo config (no commands) that copies them.
+    std::fs::write(project.join(".env"), "SECRET=1\n").unwrap();
+    std::fs::write(project.join("key.pem"), "PRIVATE\n").unwrap();
+    std::fs::write(project.join("mine.txt"), "mine\n").unwrap();
+    std::fs::write(
+        project.join(".kvistcode.json"),
+        serde_json::json!({ "worktree": { "copyFiles": [".env", "*.pem"] } }).to_string(),
+    )
+    .unwrap();
+    let mut settings = core.settings().unwrap();
+    settings.project_worktrees.insert(
+        key.clone(),
+        ProjectWorktreeConfig {
+            copy_files: vec!["mine.txt".into()],
+            setup_command: None,
+            teardown_command: None,
+        },
+    );
+    core.save_settings(settings).unwrap();
+    let hooks = core.get_worktree_hooks(&key).unwrap();
+    assert!(hooks.needs_trust);
+    assert!(hooks.repo.as_ref().unwrap().script_hash.is_some());
+
+    // 1. Nothing is copied until approved.
+    let agent = core
+        .create_agent(create_req(&account_id, &project, ""))
+        .await
+        .unwrap();
+    let setup = agent.worktree_setup.as_ref().expect("needs_trust state");
+    assert_eq!(setup.status, WorktreeSetupStatus::NeedsTrust);
+    let wt = PathBuf::from(&agent.cwd);
+    assert!(!wt.join(".env").exists());
+    assert!(!wt.join("key.pem").exists());
+
+    // 2. Skipping copies only the user's own patterns.
+    core.skip_worktree_hooks(&agent.id).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(wt.join("mine.txt")).unwrap(),
+        "mine\n"
+    );
+    assert!(!wt.join(".env").exists());
+    assert!(!wt.join("key.pem").exists());
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+
+    // 3. Approving copies the repo's files and remembers the approval.
+    let agent = core
+        .create_agent(create_req(&account_id, &project, ""))
+        .await
+        .unwrap();
+    assert_eq!(
+        agent.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::NeedsTrust)
+    );
+    core.approve_worktree_hooks(&agent.id, true).await.unwrap();
+    wait_until(Duration::from_secs(10), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none())
+    })
+    .await;
+    let wt = PathBuf::from(&agent.cwd);
+    assert_eq!(
+        std::fs::read_to_string(wt.join(".env")).unwrap(),
+        "SECRET=1\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(wt.join("key.pem")).unwrap(),
+        "PRIVATE\n"
+    );
+    assert!(!core.get_worktree_hooks(&key).unwrap().needs_trust);
+
+    // 4. A changed pattern list needs approval again.
+    std::fs::write(
+        project.join(".kvistcode.json"),
+        serde_json::json!({ "worktree": { "copyFiles": [".env", "*.pem", "id_*"] } }).to_string(),
+    )
+    .unwrap();
+    assert!(core.get_worktree_hooks(&key).unwrap().needs_trust);
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}

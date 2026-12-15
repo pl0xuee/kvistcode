@@ -421,3 +421,136 @@ async fn auto_fix_respects_turn_budget_cap_and_relocate_moves_project_config() {
 
     core.shutdown().await;
 }
+
+#[tokio::test]
+async fn turn_ending_during_a_review_is_reviewed_and_stale_findings_are_not_auto_fixed() {
+    let base = common::scratch("test-auto-review-dirty");
+    let repo = base.join("repo");
+    init_git_repo(&repo);
+    let worker_log = base.join("worker.jsonl");
+    let review_log = base.join("review.jsonl");
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move { while rx.recv().await.is_some() {} });
+    let core = Core::open(base.join("data"), Arc::new(Sink(tx))).unwrap();
+
+    let script = mock_script();
+    let repo_str = repo.to_string_lossy().into_owned();
+    core.update_settings(|s| {
+        s.custom_agents = vec![
+            CustomAgent {
+                id: "w".into(),
+                name: "Worker".into(),
+                command: "python3".into(),
+                args: vec![script.clone()],
+                env: vec![
+                    KeyValue {
+                        name: "MOCK_ROLE".into(),
+                        value: "worker".into(),
+                    },
+                    KeyValue {
+                        name: "MOCK_WORKER_LOG".into(),
+                        value: worker_log.to_string_lossy().into_owned(),
+                    },
+                ],
+                color: "#aaa".into(),
+                enabled: true,
+            },
+            CustomAgent {
+                id: "r".into(),
+                name: "Reviewer".into(),
+                command: "python3".into(),
+                args: vec![script.clone()],
+                env: vec![
+                    KeyValue {
+                        name: "MOCK_ROLE".into(),
+                        value: "reviewer".into(),
+                    },
+                    KeyValue {
+                        name: "MOCK_REVIEW_LOG".into(),
+                        value: review_log.to_string_lossy().into_owned(),
+                    },
+                    KeyValue {
+                        name: "MOCK_REVIEW_DELAY".into(),
+                        value: "1.5".into(),
+                    },
+                ],
+                color: "#bbb".into(),
+                enabled: true,
+            },
+        ];
+        s.project_auto_review.insert(
+            repo_str.clone(),
+            AutoReviewConfig {
+                enabled: true,
+                provider: Some(Provider::Custom),
+                account_id: None,
+                custom_agent_id: Some("r".into()),
+                model: None,
+                auto_fix_critical: true,
+            },
+        );
+    })
+    .unwrap();
+
+    let agent = core
+        .create_agent(CreateAgentRequest {
+            provider: Provider::Custom,
+            account_id: "system-custom".into(),
+            project_path: repo_str.clone(),
+            prompt: "First change".into(),
+            title: Some("Dirty review".into()),
+            worktree: true,
+            model: None,
+            group_id: None,
+            custom_agent_id: Some("w".into()),
+            permission_mode: Some("auto".into()),
+            attachments: vec![],
+            config_choices: Default::default(),
+        })
+        .await
+        .unwrap();
+
+    // Turn 1 ends and its (slow) review starts.
+    wait_for(Duration::from_secs(15), || {
+        read_jsonl(&worker_log).len() == 1
+            && core
+                .agent(&agent.id)
+                .unwrap()
+                .auto_review_state
+                .as_ref()
+                .is_some_and(|s| s.status == AutoReviewStatus::Running)
+    })
+    .await;
+    // Turn 2 changes the code again and ends while that review still runs.
+    core.send_prompt(&agent.id, "Second change", vec![])
+        .await
+        .unwrap();
+    wait_for(Duration::from_secs(10), || {
+        read_jsonl(&worker_log).len() == 2
+    })
+    .await;
+
+    // The first review's findings are about code that changed since: no auto-fix from it.
+    // Turn 2's changes are reviewed once it finishes, and that review sends the one fix.
+    wait_for(Duration::from_secs(20), || {
+        read_jsonl(&review_log).len() == 3
+            && core.agent(&agent.id).unwrap().status == AgentStatus::Idle
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let reviews = read_jsonl(&review_log);
+    assert_eq!(reviews.len(), 3, "{reviews:?}");
+    let prompt = |i: usize| reviews[i]["prompt"].as_str().unwrap().to_string();
+    assert!(prompt(0).contains("{ 1 }"), "{}", prompt(0));
+    assert!(prompt(1).contains("{ 2 }"), "{}", prompt(1));
+    assert!(prompt(2).contains("{ 3 }"), "{}", prompt(2));
+    let worker_calls = read_jsonl(&worker_log);
+    assert_eq!(worker_calls.len(), 3, "{worker_calls:?}");
+    assert!(worker_calls[2]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Hardcoded version number"));
+
+    core.shutdown().await;
+}

@@ -120,7 +120,8 @@ pub struct Trigger {
     /// For `GithubMention`: the text to look for (case-insensitive), e.g. "@kvistcode".
     #[serde(default)]
     pub keyword: String,
-    /// For GitHub sources: also react to comments from people with no write access.
+    /// For GitHub sources: also react to comments, and CI failures on pull requests from
+    /// forks, from people with no write access.
     #[serde(default)]
     pub allow_outsiders: bool,
     #[serde(default)]

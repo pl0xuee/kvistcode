@@ -30,6 +30,20 @@ impl Drop for ReviewClaim {
             .running_reviews
             .lock()
             .remove(&self.agent_id);
+        // A turn ended while this review ran: review its changes now. A turn that is running
+        // again gets its own review when it ends.
+        if !self.core.inner.review_dirty.lock().remove(&self.agent_id) {
+            return;
+        }
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let (core, id) = (self.core.clone(), self.agent_id.clone());
+        rt.spawn(async move {
+            if !core.ctx(&id).is_turn_active() {
+                core.maybe_run_auto_review(&id).await;
+            }
+        });
     }
 }
 
@@ -235,6 +249,8 @@ impl Core {
         }
 
         let Some(claim) = self.claim_review(agent_id) else {
+            // The running review saw an older diff; review this turn once it finishes.
+            self.inner.review_dirty.lock().insert(agent_id.to_string());
             return;
         };
 
@@ -354,6 +370,13 @@ impl Core {
                     && !self.budget_has_hit(&agent_id)
                     && self.budget_gate(&agent_id, false).is_none();
 
+                // The agent may have changed the code while the reviewer ran (a later turn
+                // is reviewed on its own): only auto-fix findings about the current code.
+                let should_auto_fix = should_auto_fix
+                    && match auto_review::collect_agent_diff(&agent).await {
+                        Ok(Some(now)) => now.fingerprint == snapshot.fingerprint,
+                        _ => false,
+                    };
                 let mut auto_fix_sent = prev_fix_sent;
                 if should_auto_fix {
                     self.inner.auto_fix_used.lock().insert(agent_id.clone());

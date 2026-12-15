@@ -3544,7 +3544,8 @@ export const mockApi: KvistcodeApi = {
       setupFromRepo,
       teardownCommand: settingsCfg.teardownCommand ?? repo?.teardownCommand ?? null,
       teardownFromRepo,
-      needsTrust: (setupFromRepo || teardownFromRepo) && !(repo?.trusted ?? true),
+      needsTrust:
+        (setupFromRepo || teardownFromRepo || (repo?.copyFiles.length ?? 0) > 0) && !(repo?.trusted ?? true),
     };
   },
 

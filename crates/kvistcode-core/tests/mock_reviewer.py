@@ -5,12 +5,13 @@ Modes via env:
   and logs prompts to MOCK_WORKER_LOG.
 - MOCK_ROLE=reviewer: logs every review prompt & cwd to MOCK_REVIEW_LOG, tries requesting a
   permission (to verify Kvistcode denies it), and returns JSON findings controlled by
-  MOCK_REVIEW_RESPONSE.
+  MOCK_REVIEW_RESPONSE. MOCK_REVIEW_DELAY (seconds) makes each review slow.
 """
 
 import json
 import os
 import sys
+import time
 
 
 def send(msg):
@@ -96,6 +97,7 @@ while True:
                 if reply.get("id") == perm_id and "method" not in reply:
                     perm_outcome = reply.get("result", {}).get("outcome", {})
                     break
+            time.sleep(float(os.environ.get("MOCK_REVIEW_DELAY", "0")))
             append_log("MOCK_REVIEW_LOG", {"cwd": cwd, "permOutcome": perm_outcome, "prompt": text})
             reply_text = os.environ.get(
                 "MOCK_REVIEW_RESPONSE",

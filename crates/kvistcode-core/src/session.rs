@@ -2442,6 +2442,15 @@ impl AgentCtx {
         self.update_agent(|a| a.steerable = steerable);
     }
 
+    /// The pickers the agent shows now.
+    pub fn config_options(&self) -> Vec<ConfigOption> {
+        self.core
+            .upgrade()
+            .and_then(|c| c.agent(&self.agent_id).ok())
+            .map(|a| a.config_options)
+            .unwrap_or_default()
+    }
+
     pub fn set_config_options(&self, options: Vec<ConfigOption>) {
         self.update_agent(|a| a.config_options = options);
     }

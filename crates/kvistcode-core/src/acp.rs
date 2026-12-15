@@ -489,6 +489,34 @@ impl AcpDriver {
                 }
             }
         }
+        // A later update or reply carries only `configOptions`: keep the Mode and Model
+        // pickers built from session/new's `modes`/`models` (with their current values).
+        let previous = self.config_src.lock().clone();
+        if previous
+            .values()
+            .any(|s| matches!(s, ConfigSource::Mode | ConfigSource::Model))
+        {
+            for old in self.ctx.config_options() {
+                let Some(source @ (ConfigSource::Mode | ConfigSource::Model)) =
+                    previous.get(&old.id).copied()
+                else {
+                    continue;
+                };
+                let kind = if matches!(source, ConfigSource::Mode) {
+                    "mode"
+                } else {
+                    "model"
+                };
+                if options
+                    .iter()
+                    .any(|o| o.id == old.id || o.id == kind || o.category.as_deref() == Some(kind))
+                {
+                    continue;
+                }
+                src.insert(old.id.clone(), source);
+                options.push(old);
+            }
+        }
         if !options.is_empty() {
             *self.config_src.lock() = src;
             self.ctx.set_config_options(options);

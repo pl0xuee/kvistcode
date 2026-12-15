@@ -210,6 +210,8 @@ struct Inner {
     pending_starts: Mutex<HashMap<String, worktree_setup::PendingStart>>,
     /// Agents currently running an automatic cross-provider review pass.
     running_reviews: Mutex<HashSet<String>>,
+    /// Agents whose turn ended while a review was running; reviewed again once it finishes.
+    review_dirty: Mutex<HashSet<String>>,
     /// Agents that already used their single critical auto-fix pass in the current user-prompt episode.
     auto_fix_used: Mutex<HashSet<String>>,
     /// Agent id → its running `/btw` side questions (entry id → task). Aborting a task
@@ -373,6 +375,7 @@ impl Core {
                 account_recheck_at: Mutex::default(),
                 pending_starts: Mutex::default(),
                 running_reviews: Mutex::default(),
+                review_dirty: Mutex::default(),
                 auto_fix_used: Mutex::default(),
                 side_chats: Mutex::default(),
             }),
@@ -3448,6 +3451,7 @@ impl Core {
         ));
         self.inner.agents.lock().remove(agent_id);
         self.inner.running_reviews.lock().remove(agent_id);
+        self.inner.review_dirty.lock().remove(agent_id);
         self.inner.auto_fix_used.lock().remove(agent_id);
         self.inner.task_launches.lock().remove(agent_id);
         // Also one asked while the delete was under way.

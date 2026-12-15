@@ -5,15 +5,27 @@ use serde::Deserialize;
 
 use crate::triggers::InboundEvent;
 
-/// Failed checks on open pull requests, from
-/// `gh pr list --json number,title,headRefName,headRefOid,url,statusCheckRollup`.
+/// The `gh pr list --json` fields [`parse_ci_failures`] reads.
+pub const CI_PR_FIELDS: &str =
+    "number,title,headRefName,headRefOid,url,statusCheckRollup,isCrossRepository";
+
+/// Failed checks on open pull requests, from `gh pr list --json` [`CI_PR_FIELDS`].
 /// A pull request counts once its checks have all finished and at least one failed; the
 /// event id includes the commit, so each push that is red fires once.
-pub fn parse_ci_failures(json: &str) -> anyhow::Result<Vec<InboundEvent>> {
+/// Like comments, pull requests from people without write access are skipped unless
+/// `allow_outsiders`: `gh pr list` doesn't say the author's association, so a pull request
+/// from a fork (or one whose origin isn't known) counts as an outsider's, and one from a
+/// branch of the repository itself (only people with write access can push those) doesn't.
+pub fn parse_ci_failures(json: &str, allow_outsiders: bool) -> anyhow::Result<Vec<InboundEvent>> {
+    fn outside() -> bool {
+        true
+    }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Pr {
         number: u64,
+        #[serde(default = "outside")]
+        is_cross_repository: bool,
         #[serde(default)]
         title: String,
         #[serde(default)]
@@ -40,6 +52,9 @@ pub fn parse_ci_failures(json: &str) -> anyhow::Result<Vec<InboundEvent>> {
     let prs: Vec<Pr> = serde_json::from_str(json)?;
     let mut out = Vec::new();
     for pr in prs {
+        if pr.is_cross_repository && !allow_outsiders {
+            continue;
+        }
         let mut failing = Vec::new();
         let mut pending = false;
         for c in &pr.status_check_rollup {
@@ -203,7 +218,7 @@ mod tests {
 
     #[test]
     fn only_finished_failing_pull_requests_are_events() {
-        let events = parse_ci_failures(PRS).unwrap();
+        let events = parse_ci_failures(PRS, true).unwrap();
         let ids: Vec<&str> = events.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["ci:7:abcdef0123456789abcdef", "ci:10:3333"]);
         assert!(events[0]
@@ -212,8 +227,30 @@ mod tests {
         assert!(!events[0].text.contains("lint"));
         assert!(events[0].text.contains("commit abcdef012345)"));
         assert!(events[1].text.contains("- ci/legacy https://ex.com/1"));
-        assert!(parse_ci_failures("[]").unwrap().is_empty());
-        assert!(parse_ci_failures("not json").is_err());
+        assert!(parse_ci_failures("[]", true).unwrap().is_empty());
+        assert!(parse_ci_failures("not json", true).is_err());
+    }
+
+    #[test]
+    fn ci_failures_from_forks_need_allow_outsiders() {
+        const MIXED: &str = r#"[
+          {"number":1,"title":"Ours","headRefName":"a","headRefOid":"aaaa","url":"u1","isCrossRepository":false,
+           "statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"d"}]},
+          {"number":2,"title":"From a fork","headRefName":"b","headRefOid":"bbbb","url":"u2","isCrossRepository":true,
+           "statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"d"}]},
+          {"number":3,"title":"Unknown origin","headRefName":"c","headRefOid":"cccc","url":"u3",
+           "statusCheckRollup":[{"name":"test","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"d"}]}
+        ]"#;
+        let ids = |allow| -> Vec<String> {
+            parse_ci_failures(MIXED, allow)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.id)
+                .collect()
+        };
+        assert_eq!(ids(false), ["ci:1:aaaa"]);
+        assert_eq!(ids(true), ["ci:1:aaaa", "ci:2:bbbb", "ci:3:cccc"]);
+        assert!(CI_PR_FIELDS.contains("isCrossRepository"));
     }
 
     const COMMENTS: &str = r#"[
