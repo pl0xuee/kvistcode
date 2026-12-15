@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{owner, ApiError, Ctx, Peer};
+use crate::commands::projects::{CREDENTIAL_PATHS, DATA_PATHS};
 
 /// Folders listed at most; a bigger folder says it was cut short.
 const MAX_ENTRIES: usize = 500;
@@ -102,6 +103,19 @@ pub(crate) async fn create_dir(path: String, restricted: bool) -> Result<Value, 
     .await
 }
 
+/// Where a device that may only make folders as `create_dir` does may put a new project
+/// (`<parent>/<name>`, see `create_project`): `parent` with `~` expanded and `..` resolved (so
+/// the folder made is the one checked), or why not.
+pub(crate) async fn creatable_project_parent(parent: &str, name: &str) -> Result<String, ApiError> {
+    let parent = absolute(parent.trim())?;
+    let name = name.trim().to_string();
+    blocking(move || {
+        check_creatable(&parent.join(name))?;
+        Ok(shown(&parent))
+    })
+    .await
+}
+
 /// Where missing folders may be created: the home folder (and, in tests, the temp folder).
 fn creatable_roots() -> Vec<PathBuf> {
     #[allow(unused_mut)]
@@ -114,9 +128,16 @@ fn creatable_roots() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Refuses to create `path` when a folder it would create is hidden, or when the part of it
-/// that exists (links followed) is outside [`creatable_roots`].
+/// Refuses to create `path` when a folder it would create is hidden, when the part of it
+/// that exists (links followed) is outside [`creatable_roots`], or when it would go where
+/// keys and logins or Kvistcode's data are kept (an existing `~/.ssh` would otherwise take
+/// an `authorized_keys` folder).
 fn check_creatable(path: &Path) -> Result<(), ApiError> {
+    check_creatable_in(path, &creatable_roots())
+}
+
+/// [`check_creatable`] with the roots given (canonical paths).
+fn check_creatable_in(path: &Path, roots: &[PathBuf]) -> Result<(), ApiError> {
     let mut existing = path;
     let mut new_parts = Vec::new();
     while std::fs::symlink_metadata(existing).is_err() {
@@ -139,19 +160,31 @@ fn check_creatable(path: &Path) -> Result<(), ApiError> {
         ));
     }
     let inside = std::fs::canonicalize(existing)
-        .is_ok_and(|real| creatable_roots().iter().any(|root| real.starts_with(root)));
-    if !inside {
+        .ok()
+        .filter(|real| roots.iter().any(|root| real.starts_with(root)));
+    let Some(real) = inside else {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
             "New folders can only be created inside the home folder.".into(),
+        ));
+    };
+    let target = new_parts.iter().rev().fold(real, |p, n| p.join(n));
+    let kept = |root: &PathBuf| {
+        let mut kept = CREDENTIAL_PATHS.iter().chain(DATA_PATHS);
+        kept.any(|rel| target.starts_with(root.join(rel)))
+    };
+    if roots.iter().any(kept) {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "New folders can't go where keys, logins or Kvistcode's data are kept.".into(),
         ));
     }
     Ok(())
 }
 
-async fn blocking(
-    f: impl FnOnce() -> Result<Value, ApiError> + Send + 'static,
-) -> Result<Value, ApiError> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
     tokio::task::spawn_blocking(f).await.map_err(|_| {
         ApiError(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -710,5 +743,34 @@ mod tests {
             assert_eq!(code, 403, "{v}");
         }
         rig.finish().await;
+    }
+
+    #[test]
+    fn no_folders_go_where_keys_or_kvistcode_data_are_kept() {
+        // `home` stands for the home folder (the real one is never touched).
+        let dir = std::env::temp_dir().join(format!("kvistcode-folders-{}", uuid::Uuid::new_v4()));
+        let home = dir.join("home");
+        for d in [".ssh", ".config/gh", ".local/share/kvistcode-server"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        let roots = [std::fs::canonicalize(&home).unwrap()];
+        let check = |rel: &str| check_creatable_in(&home.join(rel), &roots).map_err(|e| e.0);
+        // `authorized_keys` as a folder would lock SSH out; existing key folders take none.
+        let refused = [
+            ".ssh/authorized_keys",
+            ".ssh/authorized_keys/x",
+            ".config/gh/hosts",
+            ".config/git/credentials",
+            ".local/share/kvistcode-server/remote.json",
+        ]
+        .map(check);
+        // Other folders, next to them or in another hidden folder, still may be made.
+        let allowed = ["code/app", ".config/app", ".config/git/hooks"].map(check);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            refused.iter().all(|r| *r == Err(StatusCode::FORBIDDEN)),
+            "{refused:?}"
+        );
+        assert!(allowed.iter().all(Result::is_ok), "{allowed:?}");
     }
 }

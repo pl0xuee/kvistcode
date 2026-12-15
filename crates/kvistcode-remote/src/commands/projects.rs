@@ -380,7 +380,7 @@ fn mask_config(mut config: ProjectConfig, level: DeviceLevel) -> ProjectConfig {
 }
 
 /// Where keys and logins are kept, relative to the home folder.
-const CREDENTIAL_PATHS: &[&str] = &[
+pub(crate) const CREDENTIAL_PATHS: &[&str] = &[
     ".ssh",
     ".gnupg",
     ".aws",
@@ -405,7 +405,7 @@ const CREDENTIAL_PATHS: &[&str] = &[
 
 /// Kvistcode's own data folders, relative to the home folder (the desktop app's and the
 /// server's default ones, which may not be this server's `--data-dir`).
-const DATA_PATHS: &[&str] = &[
+pub(crate) const DATA_PATHS: &[&str] = &[
     ".local/share/dev.armada.app",
     ".local/share/kvistcode-server",
     "Library/Application Support/dev.armada.app",
@@ -494,7 +494,15 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "default_projects_folder" => to_json(default_projects_folder()),
         "create_project" => {
             let a: CreateProjectArgs = args(a)?;
-            to_json(create_project(&a.parent, &a.name, a.git).await?)
+            // Phone level: the folders it makes follow `create_dir`'s rules (inside the home
+            // folder, none hidden). Full: anywhere, like the window.
+            let parent = if call.level == Full {
+                a.parent
+            } else {
+                let name = newproject::clean_name(&a.name)?;
+                folders::creatable_project_parent(&a.parent, &name).await?
+            };
+            to_json(create_project(&parent, &a.name, a.git).await?)
         }
         "is_git_repo" => {
             let a: PathArg = args(a)?;
@@ -922,6 +930,52 @@ mod tests {
         let (code, body) = s.invoke("read_workspace_file", &phone, read).await;
         assert_eq!(code, 200, "{body}");
         assert_eq!(body["content"], "hello");
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_phone_makes_new_projects_only_where_it_may_make_folders() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let full = s.device(DeviceLevel::Full);
+        let base = std::fs::canonicalize(&s.dir).unwrap();
+        // A hidden folder it would make, as the parent or as the project: refused, nothing made.
+        for (parent, name) in [
+            (base.join(".ssh").join("authorized_keys"), "x"),
+            (base.join("code").join(".hidden"), "x"),
+            (base.join("code"), ".secret"),
+        ] {
+            let new = json!({ "parent": p(&parent), "name": name, "git": false });
+            let (code, body) = s.invoke("create_project", &phone, new).await;
+            assert_eq!(code, 400, "{parent:?} {name}: {body}");
+            assert!(!parent.join(name).exists());
+        }
+        assert!(!base.join(".ssh/authorized_keys").exists() && !base.join("code").exists());
+        // Outside the home (and temp) folder: refused.
+        let outside = PathBuf::from(format!("/kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
+        let new = json!({ "parent": p(&outside), "name": "x", "git": false });
+        let (code, body) = s.invoke("create_project", &phone, new).await;
+        assert_eq!(code, 403, "{body}");
+        assert!(!outside.exists());
+        // `..` is resolved before the check, and the folder made is the one checked, even
+        // through a link that leads elsewhere.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/", base.join("elsewhere")).unwrap();
+            let name = format!("kv-{}", uuid::Uuid::new_v4().simple());
+            let parent = base.join("elsewhere").join("..").join("made");
+            let new = json!({ "parent": p(&parent), "name": name, "git": false });
+            let (code, body) = s.invoke("create_project", &phone, new).await;
+            assert_eq!(code, 200, "{body}");
+            assert!(base.join("made").join(&name).is_dir());
+            assert_eq!(body["path"], p(&base.join("made").join(&name)));
+        }
+        // A full device may put a project anywhere it may write.
+        let parent = base.join("code").join(".hidden");
+        let new = json!({ "parent": p(&parent), "name": "x", "git": false });
+        let (code, body) = s.invoke("create_project", &full, new).await;
+        assert_eq!(code, 200, "{body}");
+        assert!(parent.join("x").is_dir());
         s.stop().await;
     }
 }
