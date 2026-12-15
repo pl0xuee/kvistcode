@@ -303,3 +303,162 @@ fn old_settings_get_storage_defaults() {
     assert_eq!(s.storage.clean_after_days, 7);
     assert!(s.storage.low_disk_warning);
 }
+
+/// A hand-off agent works in the source agent's worktree (without a worktree of its own).
+/// The folder is one worktree used by both: never cleaned while either works, not on
+/// archiving one while the other is still around, and never a "leftover".
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_shared_after_a_hand_off_counts_both_agents() {
+    let project = repo("handoff");
+    let (core, account_id) = core_with_mock("handoff").await;
+    let a = core
+        .create_agent(create_req(&account_id, &project))
+        .await
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&a.id)
+            .ok()
+            .is_some_and(|x| x.worktree_setup.is_none() && x.status == AgentStatus::Idle)
+    })
+    .await;
+    let wt = PathBuf::from(&a.cwd);
+    fill(&wt);
+    // The second agent's first turn waits on a permission request: it is working.
+    let mut settings = core.settings().unwrap();
+    settings.default_permission_mode = "ask".into();
+    core.save_settings(settings).unwrap();
+    let b = core
+        .handoff_agent(
+            &a.id,
+            Provider::Custom,
+            &account_id,
+            "carry on",
+            Some("mock"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(b.cwd, a.cwd);
+    assert!(!b.worktree);
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&b.id)
+            .is_ok_and(|x| x.status == AgentStatus::NeedsPermission)
+    })
+    .await;
+
+    let r = core
+        .clean_build_files(Some(vec![a.id.clone()]))
+        .await
+        .unwrap();
+    assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
+    assert!(wt.join("target/debug/app").exists());
+    let report = core.storage_report().await.unwrap();
+    let rows: Vec<_> = report.agents.iter().filter(|x| x.path == a.cwd).collect();
+    assert_eq!(rows.len(), 1, "one row per folder: {:?}", report.agents);
+    assert!(rows[0].busy, "{:?}", rows[0]);
+    assert!(report.leftovers.is_empty(), "{:?}", report.leftovers);
+
+    // Archiving the first agent leaves the folder alone: the other one still uses it.
+    core.cancel_turn(&b.id).await.unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&b.id).is_ok_and(|x| !x.status.is_busy())
+    })
+    .await;
+    core.archive_agent(&a.id, true).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(wt.join("target/debug/app").exists());
+
+    // The first agent goes; the worktree stays for the second, which isn't a leftover.
+    core.delete_agent(&a.id, true, true).await.unwrap();
+    assert!(wt.join("src/main.rs").exists());
+    let report = core.storage_report().await.unwrap();
+    assert!(report.leftovers.is_empty(), "{:?}", report.leftovers);
+    assert!(
+        report.agents.iter().any(|x| x.agent_id == b.id),
+        "{:?}",
+        report.agents
+    );
+    let err = core.remove_leftover_worktree(&a.cwd).await.unwrap_err();
+    assert!(err.to_string().contains("still uses"), "{err:#}");
+
+    // Idle, it is cleaned like any other.
+    let r = core
+        .clean_build_files(Some(vec![b.id.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(r.cleaned, 1, "{r:?}");
+    assert!(!wt.join("target").exists());
+    assert!(wt.join("src/main.rs").exists());
+    core.delete_agent(&b.id, true, true).await.unwrap();
+}
+
+/// An agent working in a sub-folder of its worktree (a project inside a monorepo) still
+/// owns the worktree when that sub-folder is gone for a while (a branch without it).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_whose_agent_folder_is_missing_is_not_a_leftover() {
+    let project = repo("subdir");
+    std::fs::create_dir_all(project.join("apps/web")).unwrap();
+    std::fs::write(project.join("apps/web/index.ts"), "export {}\n").unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-q", "-m", "web"]);
+    let (core, account_id) = core_with_mock("subdir").await;
+    let agent = core
+        .create_agent(create_req(&account_id, &project.join("apps/web")))
+        .await
+        .unwrap();
+    let cwd = PathBuf::from(&agent.cwd);
+    assert!(cwd.ends_with("apps/web"), "{cwd:?}");
+    let top = cwd.parent().unwrap().parent().unwrap().to_path_buf();
+    std::fs::write(top.join("notes.txt"), "uncommitted\n").unwrap();
+    std::fs::remove_dir_all(&cwd).unwrap();
+
+    let report = core.storage_report().await.unwrap();
+    assert!(report.leftovers.is_empty(), "{:?}", report.leftovers);
+    let err = core
+        .remove_leftover_worktree(&top.to_string_lossy())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("still uses"), "{err:#}");
+    assert_eq!(
+        std::fs::read_to_string(top.join("notes.txt")).unwrap(),
+        "uncommitted\n"
+    );
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+}
+
+/// A terminal open in an agent's folder (say, running a dev server) keeps its build output,
+/// whatever the agent itself is doing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_held_by_a_terminal_is_left_alone() {
+    let project = repo("held");
+    let (core, account_id) = core_with_mock("held").await;
+    let agent = core
+        .create_agent(create_req(&account_id, &project))
+        .await
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none() && a.status == AgentStatus::Idle)
+    })
+    .await;
+    let wt = PathBuf::from(&agent.cwd);
+    fill(&wt);
+    let hold = core.hold_folder(&wt);
+    let second = core.hold_folder(&wt.join("src"));
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
+    assert!(wt.join("target/debug/app").exists());
+    let report = core.storage_report().await.unwrap();
+    assert!(report
+        .agents
+        .iter()
+        .any(|a| a.agent_id == agent.id && a.busy));
+    drop(hold);
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 0, "still held: {r:?}");
+    drop(second);
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 1, "{r:?}");
+    assert!(!wt.join("target").exists());
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+}

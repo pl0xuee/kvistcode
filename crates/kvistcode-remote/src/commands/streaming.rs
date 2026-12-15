@@ -152,6 +152,8 @@ pub fn workspace_terminal_open(
             None => env_remove.push(name),
         }
     }
+    // While it is open (a dev server, a build), the folder's build output stays.
+    let hold = core.hold_folder(&dir);
     let spec = SpawnSpec {
         program,
         args,
@@ -159,7 +161,7 @@ pub fn workspace_terminal_open(
         env,
         cwd: Some(dir),
     };
-    terminals.spawn(core.clone(), spec, |_| {})
+    terminals.spawn(core.clone(), spec, move |_| drop(hold))
 }
 
 /// Runnable commands detected in the agent's folder.

@@ -750,3 +750,102 @@ async fn terminals_end_with_their_devices_pairing() {
     assert!(ended(theirs).await, "unpairing ends every browser shell");
     s.stop().await;
 }
+
+/// A shell open in an agent's worktree (a dev server, a build) keeps its build output until
+/// it ends.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_terminal_keeps_the_worktrees_build_output() {
+    let s = Running::start().await;
+    let full = s.device(DeviceLevel::Full);
+    let project = s.dir.join("wt-project");
+    std::fs::create_dir_all(&project).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&project)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(project.join(".gitignore"), "node_modules/\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "init"]);
+    let mock = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../kvistcode-core/tests/mock_acp.py"
+    );
+    std::env::set_var("KVISTCODE_GROK_COMMAND", format!("python3 {mock}"));
+    let account = s
+        .core
+        .accounts()
+        .unwrap()
+        .into_iter()
+        .find(|a| a.provider == kvistcode_core::Provider::Grok)
+        .unwrap();
+    let agent = s
+        .core
+        .create_agent(kvistcode_core::CreateAgentRequest {
+            provider: kvistcode_core::Provider::Grok,
+            account_id: account.id,
+            project_path: project.to_string_lossy().into_owned(),
+            prompt: String::new(),
+            title: None,
+            worktree: true,
+            model: None,
+            group_id: None,
+            custom_agent_id: None,
+            permission_mode: None,
+            attachments: vec![],
+            config_choices: Default::default(),
+        })
+        .await
+        .unwrap();
+    assert!(agent.worktree);
+    let idle = tokio::time::timeout(Duration::from_secs(15), async {
+        while !s.core.agent(&agent.id).is_ok_and(|a| {
+            a.worktree_setup.is_none() && a.status == kvistcode_core::AgentStatus::Idle
+        }) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(idle.is_ok(), "the agent never settled");
+    let wt = std::path::PathBuf::from(&agent.cwd);
+    std::fs::create_dir_all(wt.join("node_modules/dep")).unwrap();
+    std::fs::write(wt.join("node_modules/dep/index.js"), "x").unwrap();
+
+    let (code, id) = s
+        .invoke(
+            "workspace_terminal_open",
+            &full,
+            json!({ "agentId": agent.id, "scriptId": null }),
+        )
+        .await;
+    assert_eq!(code, 200, "{id}");
+    let id = id.as_str().unwrap().to_string();
+    let r = s.core.clean_build_files(None).await.unwrap();
+    assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
+    assert!(wt.join("node_modules/dep/index.js").exists());
+
+    let (code, _) = s
+        .invoke("terminal_kill", &full, json!({ "terminalId": id }))
+        .await;
+    assert_eq!(code, 200);
+    let cleaned = tokio::time::timeout(Duration::from_secs(10), async {
+        while s.core.clean_build_files(None).await.unwrap().cleaned == 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(
+        cleaned.is_ok(),
+        "the build output stayed after the shell ended"
+    );
+    assert!(!wt.join("node_modules").exists());
+    s.core.delete_agent(&agent.id, true, true).await.unwrap();
+    s.stop().await;
+}

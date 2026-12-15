@@ -198,6 +198,8 @@ struct Inner {
     shutting_down: AtomicBool,
     /// The low-disk alert was sent and the disk hasn't had room since (see `storage.rs`).
     disk_warned: AtomicBool,
+    /// Folders an open terminal works in: their build output isn't cleaned (`storage.rs`).
+    folder_holds: crate::storage::FolderHolds,
     /// See `CANCEL_WATCHDOG_MS` (adjustable for tests).
     cancel_watchdog_ms: AtomicU64,
     /// Spending-cap bookkeeping (see `budgets.rs`).
@@ -372,6 +374,7 @@ impl Core {
                 running_schedules: Mutex::default(),
                 shutting_down: AtomicBool::new(false),
                 disk_warned: AtomicBool::new(false),
+                folder_holds: Default::default(),
                 cancel_watchdog_ms: AtomicU64::new(CANCEL_WATCHDOG_MS),
                 budget: Mutex::new(budgets::BudgetState::load(&budget_dir)),
                 limit_wait: Mutex::default(),

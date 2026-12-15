@@ -15,19 +15,41 @@ const CLEAN_EVERY_MS: i64 = 6 * 60 * 60 * 1000;
 const FIRST_CLEAN_AFTER_MS: i64 = 10 * 60 * 1000;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
+/// One worktree folder and the agents in it.
+struct WorktreeUse {
+    /// Its real path, directly inside the worktrees folder.
+    folder: PathBuf,
+    /// The same folder as Kvistcode names it (no `\\?\` prefix on Windows), for git.
+    dir: PathBuf,
+    /// The most recently active agent in it, which names the folder.
+    agent: Agent,
+    /// Every agent in it.
+    ids: Vec<String>,
+    /// One of them (or a terminal open in it) may be using its build output right now.
+    busy: bool,
+    /// Every one of them is archived.
+    archived: bool,
+}
+
 impl Core {
     /// The folder Kvistcode makes agents' worktrees in.
     fn worktrees_root(&self) -> PathBuf {
         self.inner.data_dir.join("worktrees")
     }
 
-    /// Whether `cwd` is one of Kvistcode's own worktrees (never the user's project folder).
-    fn is_managed_worktree(&self, cwd: &Path) -> bool {
-        let (Ok(real), Ok(root)) = (cwd.canonicalize(), self.worktrees_root().canonicalize())
-        else {
-            return false;
-        };
-        real != root && real.starts_with(&root)
+    /// The worktree folder (directly inside the worktrees folder) that `cwd` is in; None for
+    /// any other place, such as the user's own project folder.
+    fn worktree_folder(&self, cwd: &Path) -> Option<PathBuf> {
+        let root = self.worktrees_root().canonicalize().ok()?;
+        let real = storage::real_path(cwd)?;
+        let first = real.strip_prefix(&root).ok()?.components().next()?;
+        Some(root.join(first))
+    }
+
+    /// Marks `folder` as in use (a terminal open in it) until the hold is dropped: its
+    /// build output isn't removed meanwhile.
+    pub fn hold_folder(&self, folder: &Path) -> storage::FolderHold {
+        storage::FolderHold::new(&self.inner.folder_holds, folder)
     }
 
     /// Something may be using the worktree's build output right now: a turn, a running
@@ -41,30 +63,62 @@ impl Core {
                 .is_ok_and(|t| t.total() > 0)
     }
 
-    /// Agents with a Kvistcode worktree, one per folder (a folder shared by several agents
-    /// counts as in use when any of them is).
-    fn worktree_agents(&self) -> Vec<(Agent, bool)> {
-        let agents = self.agents().unwrap_or_default();
-        let mut by_cwd: HashMap<String, (Agent, bool)> = HashMap::new();
-        for a in agents {
-            if !a.worktree || !self.is_managed_worktree(Path::new(&a.cwd)) {
+    /// Every worktree folder agents use, with the agents in it. A folder can have several:
+    /// an agent handed off to another provider shares its worktree with the new agent, which
+    /// has no worktree of its own.
+    fn worktree_uses(&self) -> Vec<WorktreeUse> {
+        let mut by_folder: HashMap<PathBuf, WorktreeUse> = HashMap::new();
+        for a in self.agents().unwrap_or_default() {
+            let Some(folder) = self.worktree_folder(Path::new(&a.cwd)) else {
                 continue;
-            }
+            };
             let busy = self.uses_build_output(&a);
-            by_cwd
-                .entry(a.cwd.clone())
-                .and_modify(|(kept, b)| {
-                    *b |= busy;
+            match by_folder.entry(folder) {
+                std::collections::hash_map::Entry::Occupied(mut e) => {
+                    let w = e.get_mut();
+                    w.busy |= busy;
+                    w.archived &= a.archived;
+                    w.ids.push(a.id.clone());
                     // The most recently active one names the folder.
-                    if a.last_activity_at > kept.last_activity_at {
-                        *kept = a.clone();
+                    if a.last_activity_at > w.agent.last_activity_at {
+                        w.agent = a;
                     }
-                })
-                .or_insert((a, busy));
+                }
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    let folder = e.key().clone();
+                    let dir = self
+                        .worktrees_root()
+                        .join(folder.file_name().unwrap_or_default());
+                    e.insert(WorktreeUse {
+                        folder,
+                        dir,
+                        ids: vec![a.id.clone()],
+                        busy,
+                        archived: a.archived,
+                        agent: a,
+                    });
+                }
+            }
         }
-        let mut list: Vec<_> = by_cwd.into_values().collect();
-        list.sort_by(|a, b| a.0.cwd.cmp(&b.0.cwd));
+        let mut list: Vec<_> = by_folder
+            .into_values()
+            .map(|mut w| {
+                w.busy |= storage::is_held(&self.inner.folder_holds, &w.folder);
+                w
+            })
+            .collect();
+        list.sort_by(|a, b| a.folder.cmp(&b.folder));
         list
+    }
+
+    /// Whether any agent in `folder` (or a terminal open in it) may be using its build
+    /// output now. Asked again right before removing anything.
+    fn folder_in_use(&self, folder: &Path) -> bool {
+        storage::is_held(&self.inner.folder_holds, folder)
+            || self.agents().unwrap_or_default().iter().any(|a| {
+                self.worktree_folder(Path::new(&a.cwd)).as_deref() == Some(folder)
+                    && self.uses_build_output(a)
+            })
     }
 
     /// Settings → Storage: the disk, Kvistcode's data, each agent's worktree and leftovers.
@@ -72,19 +126,23 @@ impl Core {
         let data_dir = self.inner.data_dir.clone();
         let mut agents = Vec::new();
         let mut known = Vec::new();
-        for (agent, busy) in self.worktree_agents() {
-            let cwd = PathBuf::from(&agent.cwd);
-            known.push(cwd.canonicalize().unwrap_or_else(|_| cwd.clone()));
-            let builds = match git::ignored_folders(&cwd).await {
-                Ok(listing) => storage::build_dirs_from_ignored(&cwd, &listing),
+        for w in self.worktree_uses() {
+            known.push(w.folder.clone());
+            if !w.folder.is_dir() {
+                continue;
+            }
+            let folder = w.dir.clone();
+            let builds = match git::ignored_folders(&folder).await {
+                Ok(listing) => storage::build_dirs_from_ignored(&folder, &listing),
                 Err(_) => Vec::new(),
             };
             let (bytes, build_bytes) = tokio::task::spawn_blocking(move || {
                 let build: u64 = builds.iter().map(|d| storage::dir_size(d)).sum();
-                (storage::dir_size(&cwd), build)
+                (storage::dir_size(&folder), build)
             })
             .await
             .unwrap_or_default();
+            let agent = &w.agent;
             agents.push(AgentStorage {
                 agent_id: agent.id.clone(),
                 title: agent.title.clone(),
@@ -92,8 +150,8 @@ impl Core {
                 path: agent.cwd.clone(),
                 bytes,
                 build_bytes,
-                archived: agent.archived,
-                busy,
+                archived: w.archived,
+                busy: w.busy,
                 last_activity_at: agent.last_activity_at,
             });
         }
@@ -127,7 +185,8 @@ impl Core {
         })
     }
 
-    /// Folders in the worktrees folder no agent uses (`known` are agents' real paths).
+    /// Folders in the worktrees folder no agent uses (`known` are the worktree folders
+    /// agents are in, real paths).
     fn leftover_folders(&self, known: &[PathBuf]) -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(self.worktrees_root()) else {
             return Vec::new();
@@ -138,7 +197,6 @@ impl Core {
             .map(|e| e.path())
             .filter(|p| {
                 let real = p.canonicalize().unwrap_or_else(|_| p.clone());
-                // An agent whose worktree is a folder inside this one (a sub-project) uses it.
                 !known.iter().any(|k| k.starts_with(&real))
             })
             .collect();
@@ -147,43 +205,60 @@ impl Core {
     }
 
     /// Removes the build output from the worktrees of `agent_ids` (all agents' when None).
-    /// Agents that are working are skipped.
+    /// Worktrees in use are skipped.
     pub async fn clean_build_files(&self, agent_ids: Option<Vec<String>>) -> Result<CleanResult> {
-        let wanted = |a: &Agent| agent_ids.as_ref().is_none_or(|ids| ids.contains(&a.id));
+        Ok(self
+            .clean_where(|w| {
+                agent_ids
+                    .as_ref()
+                    .is_none_or(|ids| w.ids.iter().any(|id| ids.contains(id)))
+            })
+            .await)
+    }
+
+    /// Removes the build output from the worktrees `wanted` picks, skipping those in use.
+    async fn clean_where(&self, wanted: impl Fn(&WorktreeUse) -> bool) -> CleanResult {
         let mut result = CleanResult::default();
-        for (agent, busy) in self.worktree_agents() {
-            if !wanted(&agent) {
+        for w in self.worktree_uses() {
+            if !wanted(&w) {
                 continue;
             }
-            if busy {
+            if w.busy {
                 result.skipped_busy += 1;
                 continue;
             }
-            let freed = self.clean_worktree(&agent).await;
-            if freed > 0 {
-                result.cleaned += 1;
-                result.freed_bytes += freed;
+            match self.clean_worktree(&w).await {
+                Some(freed) if freed > 0 => {
+                    result.cleaned += 1;
+                    result.freed_bytes += freed;
+                }
+                Some(_) => {}
+                None => result.skipped_busy += 1,
             }
         }
-        Ok(result)
+        result
     }
 
-    /// Removes one worktree's build output. Bytes freed.
-    async fn clean_worktree(&self, agent: &Agent) -> u64 {
-        let cwd = PathBuf::from(&agent.cwd);
-        if !self.is_managed_worktree(&cwd) {
-            return 0;
+    /// Removes one worktree's build output. Bytes freed; None when it turned out to be in
+    /// use (a turn started meanwhile).
+    async fn clean_worktree(&self, w: &WorktreeUse) -> Option<u64> {
+        let folder = &w.dir;
+        if !folder.is_dir() {
+            return Some(0);
         }
-        let listing = match git::ignored_folders(&cwd).await {
+        let listing = match git::ignored_folders(folder).await {
             Ok(l) => l,
             Err(e) => {
-                tracing::warn!("build files of {}: {e:#}", agent.cwd);
-                return 0;
+                tracing::warn!("build files of {}: {e:#}", folder.display());
+                return Some(0);
             }
         };
-        let dirs = storage::build_dirs_from_ignored(&cwd, &listing);
+        let dirs = storage::build_dirs_from_ignored(folder, &listing);
         if dirs.is_empty() {
-            return 0;
+            return Some(0);
+        }
+        if self.folder_in_use(&w.folder) {
+            return None;
         }
         let freed = tokio::task::spawn_blocking(move || storage::remove_dirs(&dirs))
             .await
@@ -192,10 +267,10 @@ impl Core {
             tracing::info!(
                 "removed {} MB of build files from {}",
                 freed / 1_000_000,
-                agent.cwd
+                folder.display()
             );
         }
-        freed
+        Some(freed)
     }
 
     /// Deletes a leftover worktree folder (one no agent uses). Its branch stays in the
@@ -210,12 +285,16 @@ impl Core {
         if real.parent() != Some(root.as_path()) {
             bail!("Only folders in Kvistcode's worktrees folder can be removed here.");
         }
+        // An agent whose own folder is missing for now (a sub-folder a branch lacks) still
+        // uses the worktree it is in.
         let known: Vec<PathBuf> = self
             .agents()?
             .iter()
-            .filter_map(|a| Path::new(&a.cwd).canonicalize().ok())
+            .filter_map(|a| storage::real_path(Path::new(&a.cwd)))
             .collect();
-        if known.iter().any(|k| k.starts_with(&real)) {
+        if known.iter().any(|k| k.starts_with(&real))
+            || storage::is_held(&self.inner.folder_holds, &real)
+        {
             bail!("An agent still uses this folder. Delete the agent instead.");
         }
         let size = {
@@ -260,7 +339,10 @@ impl Core {
         let id = agent_id.to_string();
         tokio::spawn(async move {
             if let Some(core) = weak.upgrade() {
-                let _ = core.clean_build_files(Some(vec![id])).await;
+                // Only once every agent in the worktree is archived (after a hand-off the
+                // other one may still work there).
+                core.clean_where(|w| w.archived && w.ids.contains(&id))
+                    .await;
             }
         });
     }
@@ -302,16 +384,9 @@ impl Core {
     /// Removes build output from agents idle at least `days`.
     pub(crate) async fn clean_idle(&self, days: u32) -> CleanResult {
         let cutoff = now_ms() - i64::from(days.max(storage::MIN_CLEAN_AFTER_DAYS)) * DAY_MS;
-        let ids: Vec<String> = self
-            .worktree_agents()
-            .into_iter()
-            .filter(|(a, busy)| !busy && a.last_activity_at <= cutoff)
-            .map(|(a, _)| a.id)
-            .collect();
-        if ids.is_empty() {
-            return CleanResult::default();
-        }
-        self.clean_build_files(Some(ids)).await.unwrap_or_default()
+        // The folder's most recently active agent counts: idle means all of them are.
+        self.clean_where(|w| w.agent.last_activity_at <= cutoff)
+            .await
     }
 
     /// One look at the disk: a `DiskLow` event the first time it is nearly full, and again

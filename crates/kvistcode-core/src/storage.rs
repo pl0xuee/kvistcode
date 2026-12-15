@@ -1,6 +1,7 @@
 //! Disk space: how big agents' worktrees are, the build output in them that a build makes
 //! again (and can go), and how full the disk is.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -111,6 +112,61 @@ pub fn disk_space(path: &Path) -> Option<DiskSpace> {
     (ok != 0).then_some(DiskSpace { free, total })
 }
 
+/// `path` with symbolic links resolved as far as it exists, the rest appended as it is: a
+/// sub-folder that is gone for now (a branch without it) still names the same place.
+pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
+    let mut missing = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return Some(missing.iter().rev().fold(real, |p, part| p.join(part)));
+        }
+        missing.push(at.file_name()?);
+        at = at.parent()?;
+    }
+}
+
+/// Folders something besides the agents works in (an open terminal), by real path, each
+/// with how many hold it. Their build output is left alone.
+pub(crate) type FolderHolds = std::sync::Arc<parking_lot::Mutex<HashMap<PathBuf, usize>>>;
+
+/// Keeps a folder marked as in use until dropped (see `Core::hold_folder`).
+pub struct FolderHold {
+    holds: std::sync::Weak<parking_lot::Mutex<HashMap<PathBuf, usize>>>,
+    path: PathBuf,
+}
+
+impl FolderHold {
+    pub(crate) fn new(holds: &FolderHolds, path: &Path) -> FolderHold {
+        let path = real_path(path).unwrap_or_else(|| path.to_path_buf());
+        *holds.lock().entry(path.clone()).or_insert(0) += 1;
+        FolderHold {
+            holds: std::sync::Arc::downgrade(holds),
+            path,
+        }
+    }
+}
+
+impl Drop for FolderHold {
+    fn drop(&mut self) {
+        let Some(holds) = self.holds.upgrade() else {
+            return;
+        };
+        let mut holds = holds.lock();
+        if let Some(n) = holds.get_mut(&self.path) {
+            *n -= 1;
+            if *n == 0 {
+                holds.remove(&self.path);
+            }
+        }
+    }
+}
+
+/// Whether anything holds `folder` or a folder inside it.
+pub(crate) fn is_held(holds: &FolderHolds, folder: &Path) -> bool {
+    holds.lock().keys().any(|p| p.starts_with(folder))
+}
+
 /// Bytes a folder takes on disk. Symbolic links are counted as links, never followed.
 pub fn dir_size(path: &Path) -> u64 {
     let mut total = 0;
@@ -149,6 +205,9 @@ fn on_disk(meta: &std::fs::Metadata) -> u64 {
 /// output, that are real folders inside `root` (not links to somewhere else).
 pub fn build_dirs_from_ignored(root: &Path, listing: &str) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    let Ok(real_root) = root.canonicalize() else {
+        return out;
+    };
     for entry in listing.split('\0') {
         // Only whole folders: git ends them with a slash.
         let Some(rel) = entry.strip_suffix('/') else {
@@ -167,12 +226,24 @@ pub fn build_dirs_from_ignored(root: &Path, listing: &str) -> Vec<PathBuf> {
         if !BUILD_DIRS.contains(&name) {
             continue;
         }
-        let path = root.join(rel_path);
-        // A link (to a shared cache, or anywhere) is not ours to empty.
-        match std::fs::symlink_metadata(&path) {
-            Ok(m) if m.is_dir() => out.push(path),
-            _ => {}
+        // Joined part by part: a Windows `\\?\` root doesn't take `/` as a separator.
+        let join = |base: &Path| {
+            rel_path
+                .components()
+                .fold(base.to_path_buf(), |p, c| p.join(c))
+        };
+        let path = join(root);
+        // A link (to a shared cache, or anywhere) is not ours to empty, and neither is a
+        // folder reached through a linked parent (it is somewhere else).
+        let is_dir = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir());
+        if !is_dir || path.canonicalize().ok() != Some(join(&real_root)) {
+            continue;
         }
+        // A repository of its own (a clone inside `build/`) may hold work nothing else has.
+        if std::fs::symlink_metadata(path.join(".git")).is_ok() {
+            continue;
+        }
+        out.push(path);
     }
     out
 }
@@ -374,6 +445,47 @@ mod tests {
         assert!(!root.join("target").exists());
         assert!(root.join("src").exists());
         assert!(root.join("cache").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn no_build_folder_behind_a_link_or_holding_a_repository() {
+        let base = std::env::temp_dir().join(format!("kv-storage-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("wt");
+        for d in ["wt/web", "wt/own/build/.git", "outside/node_modules"] {
+            std::fs::create_dir_all(base.join(d)).unwrap();
+        }
+        std::fs::write(base.join("outside/node_modules/x"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(base.join("outside"), root.join("linked")).unwrap();
+        let listing = ["linked/node_modules/", "own/build/", "web/"].join("\0");
+        assert!(build_dirs_from_ignored(&root, &listing).is_empty());
+        assert!(base.join("outside/node_modules/x").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn real_path_of_a_folder_that_is_gone_for_now() {
+        let root = std::env::temp_dir().join(format!("kv-realpath-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("wt")).unwrap();
+        let real = root.canonicalize().unwrap();
+        assert_eq!(real_path(&root.join("wt")), Some(real.join("wt")));
+        // Part by part: Windows' `\\?\` paths don't take `/` as a separator.
+        assert_eq!(
+            real_path(&root.join("wt").join("apps").join("web")),
+            Some(real.join("wt").join("apps").join("web"))
+        );
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(root.join("elsewhere")).unwrap();
+            std::os::unix::fs::symlink(root.join("elsewhere"), root.join("wt/link")).unwrap();
+            assert_eq!(
+                real_path(&root.join("wt/link/missing")),
+                Some(real.join("elsewhere/missing"))
+            );
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -395,9 +395,13 @@ pub async fn ignored_folders(cwd: &Path) -> anyhow::Result<String> {
     .await
 }
 
+/// `git status` that lists new files even when the repo's config hides them
+/// (`status.showUntrackedFiles=no`): those are work too.
+const STATUS: &[&str] = &["status", "--porcelain", "--untracked-files=normal"];
+
 /// Whether the checkout at `cwd` has changes that aren't committed (or can't be checked).
 pub async fn has_uncommitted_changes(cwd: &Path) -> bool {
-    match git(cwd, &["status", "--porcelain"]).await {
+    match git(cwd, STATUS).await {
         Ok(out) => !out.trim().is_empty(),
         Err(_) => true,
     }
@@ -563,7 +567,7 @@ pub async fn unsaved_work_past(
     let top = worktree_top(cwd).await;
     let mut head = None;
     if let Some(top) = &top {
-        match git(top, &["status", "--porcelain"]).await {
+        match git(top, STATUS).await {
             Ok(status) => {
                 let changes = status.lines().filter(|l| !l.trim().is_empty()).count();
                 if changes > 0 {
@@ -727,7 +731,15 @@ async fn remove_checkout(
     force: bool,
 ) -> anyhow::Result<()> {
     let top_str = top.to_string_lossy().into_owned();
-    let mut args = vec!["-c", "core.longpaths=true", "worktree", "remove"];
+    // git's own clean check must see new files too, whatever the repo's config says.
+    let mut args = vec![
+        "-c",
+        "core.longpaths=true",
+        "-c",
+        "status.showUntrackedFiles=normal",
+        "worktree",
+        "remove",
+    ];
     if force {
         args.push("--force");
     }
@@ -895,6 +907,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn new_files_count_even_when_the_repo_hides_them() {
+        let base = crate::testutil::scratch("git");
+        let repo_dir = base.join("repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        sh_git(&repo_dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo_dir.join("a.txt"), "a").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "a"]);
+        sh_git(&repo_dir, &["config", "status.showUntrackedFiles", "no"]);
+        let repo = repo_info(&repo_dir).await.unwrap();
+        let data = base.join("data");
+        let wt = create_worktree(&repo_dir, &repo, &data, "agent-4-xxxxxxxx", "Hidden")
+            .await
+            .unwrap();
+        std::fs::write(wt.cwd.join("new.txt"), "work").unwrap();
+
+        assert!(has_uncommitted_changes(&wt.cwd).await);
+        let msg = unsaved_work(&repo_dir, &wt.cwd, Some(&wt.branch))
+            .await
+            .expect("the new file is unsaved work");
+        assert!(msg.contains("1 uncommitted change"), "{msg}");
+        let err = remove_worktree(&data, &repo_dir, &wt.cwd, Some(&wt.branch), false)
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").starts_with(UNSAVED_WORK_ERROR),
+            "{err:#}"
+        );
+        // git's own check, past ours, refuses too.
+        remove_checkout(&data, &repo_dir, &wt.cwd, false)
+            .await
+            .unwrap_err();
+        assert!(wt.cwd.join("new.txt").is_file());
 
         let _ = std::fs::remove_dir_all(&base);
     }

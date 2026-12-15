@@ -11,6 +11,9 @@ docs/RELEASING.md).
 - Build output is now cleaned up automatically: when an agent is archived, and from worktrees idle for 7 days (change the days or turn it off in Settings → Storage). Agents that are working or setting up are never touched.
 - Worktree folders left behind with no agent (after a crash, for example) are listed in Settings → Storage and can be removed there; their git branch is kept.
 - A warning when the disk Kvistcode uses is almost full (less than 10% or 10 GB left), as a notification, phone push and alert. On by default; quiet hours apply.
+- Build output stays while anyone still uses the worktree: an agent you handed the work off to, or a shell or dev server open in Kvistcode's terminal. Such a worktree is never listed as left behind, also when the agent's sub-folder is missing for now.
+- Cleaning never removes a build folder reached through a link, or one that holds a git repository of its own.
+- Deleting an agent with its worktree counts new files as unsaved work even when the repository hides them from `git status`, so they are no longer deleted without asking.
 - The model menu fits the window: Claude's effort levels sit in one row again instead of a long list, and any menu taller than the window scrolls.
 - A model Claude Code no longer offers in a conversation shows by its name (such as "Opus 5.5") instead of its ID, with a note saying so.
 - Right-click menus that are taller than the window now scroll too.
