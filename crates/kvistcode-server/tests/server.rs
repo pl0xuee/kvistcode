@@ -335,30 +335,71 @@ fn pair_works_as_soon_as_the_port_answers() {
             let _ = self.0.wait();
         }
     }
-    let scratch = Scratch::new();
-    let port = free_port();
-    let _server = Killed(
-        server_command(&scratch)
-            .arg("--port")
-            .arg(port.to_string())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("starting kvistcode-server"),
-    );
-    // A script that waits for the port, then pairs (no waiting for the startup text).
-    let started = Instant::now();
-    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "the port never opened"
+    // Only our server's own HTTP answer counts: `free_port` hands the number back, so another
+    // test's listener can hold it for a moment (then ours may fail to bind; try another port).
+    fn answers_as_kvistcode(port: u16) -> bool {
+        let agent = ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(Duration::from_secs(2)))
+                .build(),
         );
-        std::thread::sleep(Duration::from_millis(2));
+        agent
+            .get(&format!("http://127.0.0.1:{port}/api/state"))
+            .call()
+            .is_ok_and(|r| r.status().as_u16() == 401)
     }
-    assert!(
-        scratch.data().join("admin.sock").exists(),
-        "the --pair socket opens before the port"
-    );
+    let mut attempts = 0;
+    let (scratch, port, _server) = loop {
+        attempts += 1;
+        assert!(attempts <= 5, "the server never got a free port");
+        let scratch = Scratch::new();
+        let port = free_port();
+        let mut server = Killed(
+            server_command(&scratch)
+                .arg("--port")
+                .arg(port.to_string())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("starting kvistcode-server"),
+        );
+        // A script that waits for the port, then pairs (no waiting for the startup text).
+        let started = Instant::now();
+        let exited = loop {
+            if server.0.try_wait().unwrap().is_some() {
+                break true;
+            }
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+                && answers_as_kvistcode(port)
+            {
+                break false;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the port never opened"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        // Another server held the port: ours couldn't bind it and stops (the socket comes first,
+        // so ours hasn't got that far if it's missing; give it time to fail).
+        let waited = Instant::now();
+        while !exited
+            && !scratch.data().join("admin.sock").exists()
+            && waited.elapsed() < Duration::from_secs(5)
+            && server.0.try_wait().unwrap().is_none()
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if exited || server.0.try_wait().unwrap().is_some() {
+            continue;
+        }
+        assert!(
+            scratch.data().join("admin.sock").exists(),
+            "the --pair socket opens before the port"
+        );
+        break (scratch, port, server);
+    };
     let out = pair_command(&scratch);
     assert!(out.status.success(), "{out:?}");
     let text = String::from_utf8_lossy(&out.stdout);
