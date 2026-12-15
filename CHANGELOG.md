@@ -24,6 +24,7 @@ docs/RELEASING.md).
 - Restoring a checkpoint no longer overwrites or deletes files the checkpoint doesn't hold (such as ignored secret files); they are left as they are and listed. The safety checkpoint taken first never removes the one you are restoring.
 - /btw side questions stop when their agent is stopped or deleted, and at most two run at once per agent.
 - A message sent mid-turn whose delivery timed out is held in the queue with a note instead of being sent twice.
+- A message sent right as you press Stop is no longer dropped: it runs once the agent has stopped.
 - A review now covers a turn that ended while it was running, and an automatic fix is skipped if the code changed since the review started.
 - Claude Code's Mode and Model pickers no longer disappear for agents that report them the older way. Codex's Reasoning picker shows the levels the chosen model supports. Cancelling /compact in Codex right after starting it now stops it.
 - Files a repository asks to copy into new worktrees (such as `.env`) need your approval like its setup commands, and the approval card lists them. Skip copies only your own patterns.

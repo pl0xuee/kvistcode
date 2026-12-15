@@ -124,6 +124,9 @@ struct CtxState {
     /// Identifies the current turn; bumped whenever a turn is submitted, ends or
     /// is abandoned. A prompt runs only while its token equals this.
     turn_epoch: u64,
+    /// `turn_epoch` when the current `exit_intent` was set: a turn started after that (a
+    /// message sent while a stop waits for the old process) isn't the one being stopped.
+    exit_epoch: u64,
     /// The driver has actually started the current turn (`begin_turn`).
     turn_begun: bool,
     /// The user asked to cancel the current turn.
@@ -243,6 +246,7 @@ impl AgentCtx {
                 last_emit: HashMap::new(),
                 turn_active: false,
                 turn_epoch: 0,
+                exit_epoch: 0,
                 turn_begun: false,
                 cancel_requested: false,
                 queue: VecDeque::new(),
@@ -1215,7 +1219,9 @@ impl AgentCtx {
 
     /// Records why the current process is about to go away.
     pub fn set_exit_intent(&self, intent: ExitIntent) {
-        self.st.lock().exit_intent = intent;
+        let mut st = self.st.lock();
+        st.exit_intent = intent;
+        st.exit_epoch = st.turn_epoch;
     }
 
     // ---- turns --------------------------------------------------------------
@@ -2166,6 +2172,14 @@ impl AgentCtx {
         let (stale, dropped) = {
             let mut st = self.st.lock();
             if generation.is_some_and(|g| g != st.generation) {
+                return;
+            }
+            // The stopped turn already ended and the user's next message started a new one
+            // while the old process went away: that one isn't being stopped.
+            if st.turn_active
+                && st.exit_intent != ExitIntent::None
+                && st.turn_epoch != st.exit_epoch
+            {
                 return;
             }
             if !st.turn_active {
