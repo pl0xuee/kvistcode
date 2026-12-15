@@ -96,9 +96,10 @@ export function ToolsHub({ servers }: { servers: McpServer[] }) {
         )}
       </div>
 
+      {/* Eight tabs don't fit beside the sidebar: they wrap instead of cutting off the last ones. */}
       <Segmented<ToolkitTab>
         aria-label="Project settings"
-        className="mb-5"
+        className="mb-5 max-w-full flex-wrap"
         value={tab}
         onChange={setTab}
         options={[

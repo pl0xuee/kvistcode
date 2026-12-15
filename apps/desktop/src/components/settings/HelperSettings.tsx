@@ -88,7 +88,8 @@ export function HelperSettings({ settings }: { settings: Settings }) {
           aria-label="When an agent is busy and you send a message"
           value={settings.busySend ?? "deliver"}
           onChange={(v) => void save({ busySend: v })}
-          className="w-full"
+          // Three long choices: they wrap in narrower windows instead of cutting off the last.
+          className="w-full flex-wrap"
           options={BUSY_SEND.map((o) => ({ value: o.value, label: o.label }))}
         />
       </SettingRow>

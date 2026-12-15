@@ -71,6 +71,7 @@ docs/RELEASING.md).
 - Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so.
 - Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so. Search and the webhook listener say "on the server" instead of "on this computer".
 - Clicking "Import GitHub issues" on the Board again while it imports no longer adds every issue twice.
+- Settings → Projects: the Auto-review tab (and Sandbox, in smaller windows) is no longer cut off at the right edge; the tabs wrap onto a second line. The same goes for "Run in a parallel helper" in Settings → New agents.
 - In narrow windows the title bar's buttons no longer overlap, a schedule's next run and the account usage bars are no longer cut off or squeezed together, and "Schedules" in the side bar fits.
 
 ## v1.1.1 — 2026-12-12
