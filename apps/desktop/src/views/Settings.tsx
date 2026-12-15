@@ -95,7 +95,7 @@ import { api } from "@/lib/api";
 import { relativeTimeLong } from "@/lib/format";
 import { updateCount } from "@/lib/toolVersions";
 import type { AttentionReason, Settings, SoundPack } from "@/lib/types";
-import { cn, errorMessage, isMac, modKey, scrollBehavior } from "@/lib/utils";
+import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } from "@/lib/utils";
 import { MAX_SCALE, MIN_SCALE, DEFAULT_SCALE, SCALE_PRESETS, SCALE_STEP } from "@/lib/zoom";
 import { useApp } from "@/store/app";
 import { openTour } from "@/store/tour";
@@ -894,6 +894,11 @@ function Notifications({ settings }: { settings: Settings }) {
                   <span role="alert" className="text-err">
                     {quietError}
                   </span>
+                ) : isServerHost() ? (
+                  <>
+                    Overnight windows (e.g. 22:00 to 08:00) are supported. Pushes and webhooks use the server's
+                    time zone{getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}.
+                  </>
                 ) : (
                   "Overnight windows (e.g. 22:00 to 08:00) are supported."
                 )

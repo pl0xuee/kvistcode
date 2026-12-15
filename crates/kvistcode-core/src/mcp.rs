@@ -349,11 +349,13 @@ pub fn servers_for_project(servers: &[McpServer], project: &str) -> Vec<McpServe
 }
 
 /// The servers an agent in `project` gets, plus Kvistcode's own local MCP server when
-/// both `settings.local_mcp.enabled` and `settings.local_mcp.expose_to_agents` are on.
+/// both `settings.local_mcp.enabled` and `settings.local_mcp.expose_to_agents` are on
+/// (with `agent_id`'s own token, so its calls are attributed to it).
 pub fn servers_for_agent(
     settings: &crate::model::Settings,
     data_dir: &Path,
     project: &str,
+    agent_id: Option<&str>,
 ) -> Vec<McpServer> {
     let mut out = servers_for_project(&settings.mcp_servers, project);
     let already_named = out.iter().any(|s| {
@@ -362,7 +364,9 @@ pub fn servers_for_agent(
             .eq_ignore_ascii_case(crate::local_mcp::SERVER_NAME)
     });
     if !already_named {
-        if let Some(local) = crate::local_mcp::agent_mcp_server(&settings.local_mcp, data_dir) {
+        if let Some(local) =
+            crate::local_mcp::agent_mcp_server_for(&settings.local_mcp, data_dir, agent_id)
+        {
             out.push(local);
         }
     }
@@ -557,7 +561,7 @@ for line in sys.stdin:
         settings.mcp_servers.push(scoped("g", "github", ""));
 
         // Off by default: only user server is returned.
-        let list = servers_for_agent(&settings, &dir, "/work/app");
+        let list = servers_for_agent(&settings, &dir, "/work/app", None);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].name, "github");
 
@@ -565,7 +569,7 @@ for line in sys.stdin:
         settings.local_mcp.enabled = true;
         settings.local_mcp.expose_to_agents = true;
         settings.local_mcp.port = 47911;
-        let list = servers_for_agent(&settings, &dir, "/work/app");
+        let list = servers_for_agent(&settings, &dir, "/work/app", None);
         assert_eq!(list.len(), 2);
         assert_eq!(list[1].name, "kvistcode");
         assert_eq!(list[1].transport, McpTransport::Http);
@@ -574,7 +578,7 @@ for line in sys.stdin:
 
         // User server already named `kvistcode` is not duplicated.
         settings.mcp_servers.push(scoped("k", "kvistcode", ""));
-        let list = servers_for_agent(&settings, &dir, "/work/app");
+        let list = servers_for_agent(&settings, &dir, "/work/app", None);
         assert_eq!(
             list.iter()
                 .filter(|s| s.name.eq_ignore_ascii_case("kvistcode"))

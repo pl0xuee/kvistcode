@@ -20,6 +20,8 @@ export interface Session {
   tlsFingerprint: string | null;
   /** The server's home folder (paths show it as `~`); null for share links. */
   home: string | null;
+  /** The server's time zone, e.g. "Europe/Oslo, UTC+01:00"; null for share links or older servers. */
+  timeZone: string | null;
 }
 
 /** An HTTP failure: `status` 0 = no response at all. */
@@ -218,6 +220,7 @@ export async function fetchSession(token: string): Promise<Session> {
     level: v.level === "full" ? "full" : "phone",
     tlsFingerprint: typeof v.tlsFingerprint === "string" ? v.tlsFingerprint : null,
     home: typeof v.home === "string" ? v.home : null,
+    timeZone: typeof v.timeZone === "string" ? v.timeZone : null,
   };
 }
 

@@ -166,6 +166,40 @@ pub fn token_preview(token: &str) -> String {
     }
 }
 
+/// Who is calling the MCP endpoint, from the bearer token it sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum McpCaller {
+    /// The shared token: an outside client the user set up (Claude Code, Cursor...).
+    Unknown,
+    /// A Kvistcode agent, by its own token (see [`agent_token`]).
+    Agent(String),
+}
+
+const AGENT_TOKEN_PREFIX: &str = "kva1.";
+
+/// The bearer token handed to one agent: its id plus a MAC over it keyed with the shared
+/// token, so the server knows which agent calls and agents never see the shared token.
+pub fn agent_token(shared: &str, agent_id: &str) -> String {
+    let mac = crate::triggers::hmac_sha256(shared.as_bytes(), agent_id.as_bytes());
+    let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+    format!("{AGENT_TOKEN_PREFIX}{agent_id}.{hex}")
+}
+
+/// Who `supplied` belongs to, or None when it is neither the shared token nor a valid
+/// agent token (constant-time compares).
+pub fn caller_for_token(shared: &str, supplied: &str) -> Option<McpCaller> {
+    if shared.is_empty() || supplied.is_empty() {
+        return None;
+    }
+    if constant_time_eq(supplied, shared) {
+        return Some(McpCaller::Unknown);
+    }
+    let rest = supplied.strip_prefix(AGENT_TOKEN_PREFIX)?;
+    let (agent_id, _) = rest.rsplit_once('.')?;
+    (!agent_id.is_empty() && constant_time_eq(supplied, &agent_token(shared, agent_id)))
+        .then(|| McpCaller::Agent(agent_id.to_string()))
+}
+
 /// Reads the persisted bearer token if present and valid; does not create one.
 pub fn read_token(data_dir: &Path) -> Option<String> {
     let raw = std::fs::read_to_string(token_path(data_dir)).ok()?;
@@ -224,8 +258,18 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
 // ---- agent auto-injection & client config -----------------------------------
 
 /// Builds the synthetic `McpServer` entry injected into spawned Kvistcode agents when
-/// `settings.enabled && settings.expose_to_agents`.
+/// `settings.enabled && settings.expose_to_agents`, carrying the shared token.
 pub fn agent_mcp_server(settings: &LocalMcpSettings, data_dir: &Path) -> Option<McpServer> {
+    agent_mcp_server_for(settings, data_dir, None)
+}
+
+/// [`agent_mcp_server`] for one agent: with `agent_id` the entry carries that agent's own
+/// token, so its calls are attributed to it (and limited to its sandbox).
+pub fn agent_mcp_server_for(
+    settings: &LocalMcpSettings,
+    data_dir: &Path,
+    agent_id: Option<&str>,
+) -> Option<McpServer> {
     if !(settings.enabled && settings.expose_to_agents) {
         return None;
     }
@@ -247,7 +291,10 @@ pub fn agent_mcp_server(settings: &LocalMcpSettings, data_dir: &Path) -> Option<
         url: settings.endpoint_url(),
         headers: vec![KeyValue {
             name: "Authorization".into(),
-            value: format!("Bearer {token}"),
+            value: match agent_id {
+                Some(id) => format!("Bearer {}", agent_token(&token, id)),
+                None => format!("Bearer {token}"),
+            },
         }],
         project_path: String::new(),
     })
@@ -469,7 +516,7 @@ fn tool_definitions(settings: &LocalMcpSettings) -> Vec<Value> {
                     },
                     "permission_mode": {
                         "type": "string",
-                        "description": "Optional permission mode: auto or ask. (Full access can only be chosen by the user in Kvistcode.)"
+                        "description": "Optional; only ask is accepted. Agents started this way always ask before acting (the user can change that in Kvistcode)."
                     }
                 },
                 "required": ["provider", "project_path", "prompt"],
@@ -518,6 +565,16 @@ fn tool_definitions(settings: &LocalMcpSettings) -> Vec<Value> {
 pub async fn handle_jsonrpc(
     core: &Core,
     settings: &LocalMcpSettings,
+    body: Value,
+) -> Option<Value> {
+    handle_jsonrpc_as(core, settings, &McpCaller::Unknown, body).await
+}
+
+/// [`handle_jsonrpc`] for a known `caller` (from its bearer token).
+pub async fn handle_jsonrpc_as(
+    core: &Core,
+    settings: &LocalMcpSettings,
+    caller: &McpCaller,
     body: Value,
 ) -> Option<Value> {
     let Some(obj) = body.as_object() else {
@@ -579,7 +636,7 @@ pub async fn handle_jsonrpc(
             id,
             json!({ "tools": tool_definitions(settings) }),
         )),
-        "tools/call" => Some(handle_tool_call(core, settings, id, &params).await),
+        "tools/call" => Some(handle_tool_call(core, settings, caller, id, &params).await),
         _ => Some(rpc_error(id, -32601, format!("Method not found: {method}"))),
     }
 }
@@ -587,6 +644,7 @@ pub async fn handle_jsonrpc(
 async fn handle_tool_call(
     core: &Core,
     settings: &LocalMcpSettings,
+    caller: &McpCaller,
     id: Value,
     params: &Value,
 ) -> Value {
@@ -624,8 +682,8 @@ async fn handle_tool_call(
         "get_agent_status" => tool_get_agent_status(core, &args),
         "get_diff" => tool_get_diff(core, &args, active_token.as_deref()).await,
         "read_summary" => tool_read_summary(core, &args, active_token.as_deref()),
-        "spawn_agent" => tool_spawn_agent(core, &args).await,
-        "send_message" => tool_send_message(core, &args).await,
+        "spawn_agent" => tool_spawn_agent(core, caller, &args).await,
+        "send_message" => tool_send_message(core, caller, &args).await,
         _ => return rpc_error(id, -32602, format!("Unknown tool: {name}")),
     };
 
@@ -1037,8 +1095,97 @@ fn pick_default_account(accounts: &[Account], provider: Provider) -> Option<&Acc
         .or_else(|| matching.first().copied())
 }
 
+/// Whether a project with sandbox `child` is isolated at least as well as one with `parent`:
+/// the same backend (any backend when `parent` is Auto), no network unless `parent` has it, and
+/// no extra read-only folders `parent` doesn't have.
+pub fn sandbox_at_least_as_strict(
+    child: Option<&crate::sandbox::ProjectSandboxConfig>,
+    parent: Option<&crate::sandbox::ProjectSandboxConfig>,
+) -> bool {
+    use crate::sandbox::SandboxMode;
+    let Some(parent) = parent.filter(|p| p.mode != SandboxMode::Off) else {
+        return true;
+    };
+    let Some(child) = child.filter(|c| c.mode != SandboxMode::Off) else {
+        return false;
+    };
+    (child.mode == parent.mode || parent.mode == SandboxMode::Auto)
+        && (parent.allow_network || !child.allow_network)
+        && child
+            .extra_read_paths
+            .iter()
+            .all(|p| parent.extra_read_paths.contains(p))
+}
+
+/// Same folder, allowing for `~` and symlinks.
+fn same_project(a: &str, b: &str) -> bool {
+    let (a, b) = (
+        crate::providers::expand_home(a),
+        crate::providers::expand_home(b),
+    );
+    a == b
+        || match (std::fs::canonicalize(&a), std::fs::canonicalize(&b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+}
+
+/// Refuses work in `project_path` that would give `caller` more than it has: an agent may only
+/// reach projects sandboxed at least as strictly as its own. An outside caller (the shared token)
+/// may go anywhere while no project is sandboxed; once one is, only to a project Kvistcode
+/// already knows that is sandboxed at least as strictly as every sandboxed project.
+fn check_reach(core: &Core, caller: &McpCaller, project_path: &str) -> anyhow::Result<()> {
+    let settings = core.settings()?;
+    let sandboxes = &settings.project_sandboxes;
+    let target = crate::sandbox::config_for_project(sandboxes, project_path);
+    match caller {
+        McpCaller::Agent(id) => {
+            let me = core
+                .agent(id)
+                .map_err(|_| anyhow!("The calling agent no longer exists."))?;
+            let mine = crate::sandbox::config_for_project(sandboxes, &me.project_path);
+            if !sandbox_at_least_as_strict(target.as_ref(), mine.as_ref()) {
+                bail!(
+                    "This agent runs in a sandbox, and {project_path} is not sandboxed as strictly. Ask the user to start that agent in Kvistcode."
+                );
+            }
+        }
+        McpCaller::Unknown => {
+            let sandboxed: Vec<_> = sandboxes
+                .values()
+                .filter(|c| c.mode != crate::sandbox::SandboxMode::Off)
+                .collect();
+            if sandboxed.is_empty() {
+                return Ok(());
+            }
+            let known = core
+                .agents()?
+                .iter()
+                .any(|a| same_project(&a.project_path, project_path))
+                || settings
+                    .recent_projects
+                    .iter()
+                    .chain(settings.project_layout.paths())
+                    .any(|p| same_project(p, project_path));
+            if !known {
+                bail!("{project_path} is not a Kvistcode project. Add it in Kvistcode first.");
+            }
+            if !sandboxed
+                .iter()
+                .all(|c| sandbox_at_least_as_strict(target.as_ref(), Some(c)))
+            {
+                bail!(
+                    "Some projects are sandboxed, and {project_path} is not sandboxed as strictly. Start this agent in Kvistcode, or call from an agent with its own token."
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn tool_spawn_agent(
     core: &Core,
+    caller: &McpCaller,
     args: &serde_json::Map<String, Value>,
 ) -> anyhow::Result<Value> {
     let raw_provider = required_str(args, "provider")?;
@@ -1069,14 +1216,15 @@ async fn tool_spawn_agent(
         .get("permission_mode")
         .and_then(Value::as_str)
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    // An agent must not be able to start another with more access than the user gave it.
-    if permission_mode.as_deref() == Some("full") {
+        .filter(|s| !s.is_empty());
+    // An agent must not be able to start another with more access than the user gave it:
+    // agents started here always ask, and only where the caller's own sandbox reaches.
+    if permission_mode.is_some_and(|m| m != "ask") {
         return Err(anyhow!(
-            "Full access can only be chosen by the user in Kvistcode; use auto or ask."
+            "Agents started this way always ask before acting; only the user can choose auto or full access in Kvistcode."
         ));
     }
+    check_reach(core, caller, &project_path)?;
 
     let accounts = core.accounts()?;
     let account_id = match args
@@ -1119,7 +1267,7 @@ async fn tool_spawn_agent(
         model,
         group_id: None,
         custom_agent_id: None,
-        permission_mode,
+        permission_mode: Some("ask".into()),
         attachments: Vec::new(),
         config_choices: Default::default(),
     };
@@ -1140,9 +1288,28 @@ async fn tool_spawn_agent(
 
 async fn tool_send_message(
     core: &Core,
+    caller: &McpCaller,
     args: &serde_json::Map<String, Value>,
 ) -> anyhow::Result<Value> {
     let agent_id = required_str(args, "agent_id")?;
+    // An agent may only steer agents that are no freer than itself.
+    if let McpCaller::Agent(me) = caller {
+        let target = core.agent(agent_id)?;
+        check_reach(core, caller, &target.project_path)?;
+        let me = core
+            .agent(me)
+            .map_err(|_| anyhow!("The calling agent no longer exists."))?;
+        let rank = |a: &crate::model::Agent| {
+            if crate::manager::full_access(a) {
+                2
+            } else {
+                u8::from(core.runs_without_asking(a))
+            }
+        };
+        if rank(&target) > rank(&me) {
+            bail!("That agent acts with more freedom than this one; only the user can message it.");
+        }
+    }
     let message = args
         .get("message")
         .or_else(|| args.get("prompt"))
@@ -1432,5 +1599,67 @@ mod tests {
         assert_eq!(list_all["result"]["tools"].as_array().unwrap().len(), 6);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sandbox_strictness_order() {
+        use crate::sandbox::{ProjectSandboxConfig, SandboxMode};
+        let sb = |mode, net: bool, extra: &[&str]| ProjectSandboxConfig {
+            mode,
+            allow_network: net,
+            extra_read_paths: extra.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
+        let bwrap = sb(SandboxMode::Bwrap, false, &[]);
+        let off = sb(SandboxMode::Off, true, &[]);
+        assert!(sandbox_at_least_as_strict(None, None));
+        assert!(sandbox_at_least_as_strict(None, Some(&off)));
+        assert!(!sandbox_at_least_as_strict(None, Some(&bwrap)));
+        assert!(!sandbox_at_least_as_strict(Some(&off), Some(&bwrap)));
+        assert!(sandbox_at_least_as_strict(Some(&bwrap), Some(&bwrap)));
+        assert!(!sandbox_at_least_as_strict(
+            Some(&sb(SandboxMode::Bwrap, true, &[])),
+            Some(&bwrap)
+        ));
+        assert!(!sandbox_at_least_as_strict(
+            Some(&sb(SandboxMode::Bwrap, false, &["/etc"])),
+            Some(&bwrap)
+        ));
+        assert!(!sandbox_at_least_as_strict(
+            Some(&sb(SandboxMode::Docker, false, &[])),
+            Some(&bwrap)
+        ));
+        assert!(sandbox_at_least_as_strict(
+            Some(&sb(SandboxMode::Docker, false, &[])),
+            Some(&sb(SandboxMode::Auto, true, &[]))
+        ));
+    }
+
+    #[test]
+    fn agent_tokens_name_their_agent() {
+        let shared = generate_token();
+        assert_eq!(caller_for_token(&shared, &shared), Some(McpCaller::Unknown));
+        let t = agent_token(&shared, "a-1");
+        assert_eq!(
+            caller_for_token(&shared, &t),
+            Some(McpCaller::Agent("a-1".into()))
+        );
+        assert_eq!(caller_for_token(&generate_token(), &t), None);
+        assert_eq!(caller_for_token(&shared, "kva1.a-1.00"), None);
+        assert_eq!(caller_for_token(&shared, ""), None);
+        assert_eq!(caller_for_token("", &t), None);
+        let dir = crate::testutil::scratch("local-mcp-agent-entry");
+        let cfg = LocalMcpSettings {
+            enabled: true,
+            expose_to_agents: true,
+            ..Default::default()
+        };
+        let srv = agent_mcp_server_for(&cfg, &dir, Some("a-1")).unwrap();
+        let shared = read_token(&dir).unwrap();
+        assert_eq!(
+            srv.headers[0].value,
+            format!("Bearer {}", agent_token(&shared, "a-1"))
+        );
+        assert!(!srv.headers[0].value.contains(&shared));
     }
 }

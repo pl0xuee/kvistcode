@@ -73,13 +73,16 @@ pub(super) async fn create(
 }
 
 /// Creates the folder `path` (and any missing parents), then lists it. Shared by
-/// `POST /api/folders` and the desktop web app's `create_dir`.
+/// `POST /api/folders` and the desktop web app's `create_dir`. New folders go inside the
+/// home folder only, and none of them may be hidden (a name starting with a dot), so a
+/// device can't plant something like `~/.ssh/authorized_keys` as a folder.
 pub(crate) async fn create_dir(path: String) -> Result<Value, ApiError> {
     let path = absolute(path.trim())?;
     blocking(move || {
         if path.exists() && !path.is_dir() {
             return Err(not_a_folder());
         }
+        check_creatable(&path)?;
         std::fs::create_dir_all(&path).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => ApiError(
                 StatusCode::FORBIDDEN,
@@ -93,6 +96,53 @@ pub(crate) async fn create_dir(path: String) -> Result<Value, ApiError> {
         listing(&path, false)
     })
     .await
+}
+
+/// Where missing folders may be created: the home folder (and, in tests, the temp folder).
+fn creatable_roots() -> Vec<PathBuf> {
+    #[allow(unused_mut)]
+    let mut roots: Vec<PathBuf> = home_dir().into_iter().collect();
+    #[cfg(test)]
+    roots.push(std::env::temp_dir());
+    roots
+        .into_iter()
+        .filter_map(|r| std::fs::canonicalize(r).ok())
+        .collect()
+}
+
+/// Refuses to create `path` when a folder it would create is hidden, or when the part of it
+/// that exists (links followed) is outside [`creatable_roots`].
+fn check_creatable(path: &Path) -> Result<(), ApiError> {
+    let mut existing = path;
+    let mut new_parts = Vec::new();
+    while std::fs::symlink_metadata(existing).is_err() {
+        let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
+            break;
+        };
+        new_parts.push(name);
+        existing = parent;
+    }
+    if new_parts.is_empty() {
+        return Ok(());
+    }
+    if new_parts
+        .iter()
+        .any(|n| n.to_string_lossy().starts_with('.'))
+    {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "A new folder's name can't start with a dot.".into(),
+        ));
+    }
+    let inside = std::fs::canonicalize(existing)
+        .is_ok_and(|real| creatable_roots().iter().any(|root| real.starts_with(root)));
+    if !inside {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "New folders can only be created inside the home folder.".into(),
+        ));
+    }
+    Ok(())
 }
 
 async fn blocking(
@@ -590,5 +640,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(v["entries"].as_array().unwrap().len(), MAX_ENTRIES);
         assert_eq!(v["truncated"], true);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn hidden_or_outside_folders_are_not_created() {
+        let rig = rig().await;
+        let owner = rig.owner.clone();
+        let create = |p: PathBuf| json!({ "path": p.to_string_lossy() });
+        // A hidden folder anywhere along the new part is refused.
+        for p in [
+            rig.dir.join(".ssh").join("authorized_keys"),
+            rig.dir.join("code").join(".hidden"),
+        ] {
+            let (code, v) = rig
+                .call(
+                    "POST",
+                    "/api/folders",
+                    Some(&owner),
+                    Some(create(p.clone())),
+                )
+                .await;
+            assert_eq!(code, 400, "{v}");
+            assert!(!p.exists());
+        }
+        assert!(!rig.dir.join(".ssh").exists() && !rig.dir.join("code").exists());
+        // An existing hidden folder may hold a new, visible one.
+        std::fs::create_dir_all(rig.dir.join(".config")).unwrap();
+        let (code, v) = rig
+            .call(
+                "POST",
+                "/api/folders",
+                Some(&owner),
+                Some(create(rig.dir.join(".config").join("app"))),
+            )
+            .await;
+        assert_eq!(code, 200, "{v}");
+        // Outside the home (and temp) folder: refused before anything is tried.
+        let outside = PathBuf::from(format!("/kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
+        let (code, v) = rig
+            .call(
+                "POST",
+                "/api/folders",
+                Some(&owner),
+                Some(create(outside.clone())),
+            )
+            .await;
+        assert_eq!(code, 403, "{v}");
+        assert!(v.to_string().contains("home folder"), "{v}");
+        assert!(!outside.exists());
+        // So is a link inside that leads outside.
+        #[cfg(unix)]
+        {
+            let elsewhere = rig.dir.join("elsewhere");
+            std::os::unix::fs::symlink("/", &elsewhere).unwrap();
+            let (code, v) = rig
+                .call(
+                    "POST",
+                    "/api/folders",
+                    Some(&owner),
+                    Some(create(
+                        elsewhere.join(format!("kv-{}", uuid::Uuid::new_v4().simple())),
+                    )),
+                )
+                .await;
+            assert_eq!(code, 403, "{v}");
+        }
+        rig.finish().await;
     }
 }

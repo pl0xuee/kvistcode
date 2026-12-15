@@ -57,6 +57,18 @@ export function setServerHome(home: string | null): void {
   serverHome = h || null;
 }
 
+// The headless server's time zone (its quiet hours follow the server's clock); null: unknown.
+let serverTimeZone: string | null = null;
+
+/** The server's time zone, from its session. */
+export function setServerTimeZone(tz: string | null): void {
+  serverTimeZone = tz || null;
+}
+
+export function getServerTimeZone(): string | null {
+  return serverTimeZone;
+}
+
 /** Shorten a home-relative path for display. */
 export function prettyPath(path: string): string {
   if (serverHome !== undefined) {

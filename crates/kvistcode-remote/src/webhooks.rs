@@ -430,6 +430,12 @@ impl Coalescer {
         }
     }
 
+    /// The flush `offer` asked for won't come (its thread couldn't start): the next alert
+    /// asks again instead of waiting for it forever.
+    pub fn flush_failed(&mut self) {
+        self.flush_due = false;
+    }
+
     /// The held alerts, once the gap has passed.
     pub fn flush(&mut self, now: Instant) -> Option<Vec<AlertEvent>> {
         self.flush_due = false;
@@ -504,14 +510,28 @@ impl Drop for Sending {
     }
 }
 
+/// The saved alert target with this id, as it is now (None once deleted).
+pub type CurrentTarget = Arc<dyn Fn(&str) -> Option<AlertTarget> + Send + Sync>;
+
 /// Routes alerts to the targets that want them.
 #[derive(Default)]
 pub struct Hub {
     coalescers: Mutex<HashMap<String, Arc<Mutex<Coalescer>>>>,
     in_flight: Arc<InFlight>,
+    /// Where a held batch looks its target up again when it leaves, so a target turned off,
+    /// deleted or re-pointed meanwhile gets nothing or goes to its new address.
+    current: Option<CurrentTarget>,
 }
 
 impl Hub {
+    /// A hub whose held alerts check `current` before they leave.
+    pub fn reading(current: CurrentTarget) -> Self {
+        Hub {
+            current: Some(current),
+            ..Hub::default()
+        }
+    }
+
     /// Counts one alert send (a phone push, say) until the guard is dropped.
     pub fn sending(&self) -> Sending {
         self.in_flight.start()
@@ -556,6 +576,8 @@ impl Hub {
                 Offer::FlushAfter(wait) => {
                     let target = target.clone();
                     let in_flight = self.in_flight.clone();
+                    let current = self.current.clone();
+                    let held = coalescer.clone();
                     let spawned = std::thread::Builder::new()
                         .name("kvistcode-alert-flush".into())
                         .spawn(move || {
@@ -563,13 +585,11 @@ impl Hub {
                             // Counted before taking the batch: `finish` either takes it
                             // first (nothing left here) or waits for this send.
                             let _sending = in_flight.start();
-                            let batch = coalescer.lock().flush(Instant::now());
-                            if let Some(batch) = batch {
-                                send_batch(&target, &batch);
-                            }
+                            send_held(&held, target, current.as_ref());
                         });
                     if let Err(e) = spawned {
                         warn!("could not spawn the alert thread: {e}");
+                        coalescer.lock().flush_failed();
                     }
                 }
                 Offer::Held => {}
@@ -579,6 +599,25 @@ impl Hub {
                 ),
             }
         }
+    }
+}
+
+/// Sends what `held` holds back, to the target as it is now when `current` can tell: nothing
+/// once it was turned off or deleted, to its new address if it moved.
+fn send_held(held: &Mutex<Coalescer>, target: AlertTarget, current: Option<&CurrentTarget>) {
+    let Some(mut batch) = held.lock().flush(Instant::now()) else {
+        return;
+    };
+    let target = match current {
+        Some(current) => match current(&target.id) {
+            Some(t) if t.enabled && validate_url(t.kind, &t.url).is_ok() => t,
+            _ => return,
+        },
+        None => target,
+    };
+    batch.retain(|e| e.event.wanted_by(&target));
+    if !batch.is_empty() {
+        send_batch(&target, &batch);
     }
 }
 
@@ -989,5 +1028,71 @@ mod tests {
         assert!(!hub.finish(&[], Duration::from_millis(50)));
         drop(sending);
         assert!(hub.finish(&[], Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn a_failed_flush_thread_does_not_hold_alerts_forever() {
+        let t0 = Instant::now();
+        let mut c = Coalescer::new(Duration::from_secs(15), 10);
+        assert!(matches!(
+            c.offer(t0, ev(Event::Finished, "a", "1")),
+            Offer::Send(_)
+        ));
+        let first = c.offer(t0 + Duration::from_secs(1), ev(Event::Finished, "b", "2"));
+        assert!(matches!(first, Offer::FlushAfter(_)));
+        c.flush_failed();
+        // The next alert asks for a flush again instead of being held for nothing.
+        let again = c.offer(t0 + Duration::from_secs(2), ev(Event::Finished, "c", "3"));
+        assert_eq!(again, Offer::FlushAfter(Duration::from_secs(13)));
+        assert_eq!(c.flush(t0 + Duration::from_secs(15)).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn held_alerts_go_to_the_target_as_it_is_now() {
+        let (old_url, old_bodies) = serve(&[200]);
+        let (new_url, new_bodies) = serve(&[200]);
+        let target = AlertTarget {
+            id: "t".into(),
+            kind: AlertKind::Webhook,
+            url: old_url,
+            enabled: true,
+            events: AlertEvents {
+                needs_you: true,
+                finished: true,
+                failed: true,
+                budget: true,
+            },
+            ..Default::default()
+        };
+        let held = |c: &Mutex<Coalescer>| {
+            let t0 = Instant::now() - Duration::from_secs(1);
+            let mut c = c.lock();
+            c.offer(t0, ev(Event::Finished, "First", "x"));
+            c.offer(t0, ev(Event::Failed, "Held", "y"));
+        };
+        let c = Mutex::new(Coalescer::new(Duration::from_millis(1), 10));
+
+        // Turned off meanwhile: nothing goes out, and nothing stays held.
+        held(&c);
+        let mut off = target.clone();
+        off.enabled = false;
+        let current: CurrentTarget = Arc::new(move |_| Some(off.clone()));
+        send_held(&c, target.clone(), Some(&current));
+        // Deleted meanwhile: the same.
+        held(&c);
+        let gone: CurrentTarget = Arc::new(|_| None);
+        send_held(&c, target.clone(), Some(&gone));
+        assert!(c.lock().flush(Instant::now()).is_none());
+
+        // Re-pointed meanwhile: the new address gets it.
+        held(&c);
+        let mut moved = target.clone();
+        moved.url = new_url;
+        let current: CurrentTarget = Arc::new(move |_| Some(moved.clone()));
+        send_held(&c, target.clone(), Some(&current));
+        let seen = new_bodies.lock().clone();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert!(seen[0].contains("Held"), "{seen:?}");
+        assert!(old_bodies.lock().is_empty());
     }
 }

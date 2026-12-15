@@ -3,8 +3,10 @@
 use std::io::{Read as _, Write as _};
 
 use super::*;
+use crate::commands::MASKED;
 use crate::invoke::DeviceLevel;
 use crate::invoke_tests::{read_until, stream, Running};
+use kvistcode_core::KeyValue;
 
 /// Every command of this area that needs full access, with arguments that would otherwise do
 /// something.
@@ -119,17 +121,59 @@ fn families_tell_v4_from_v6_only_listeners() {
     }
 }
 
+/// An entry with every field at its saved default.
+fn blank<T: serde::de::DeserializeOwned>() -> T {
+    serde_json::from_value(json!({})).unwrap()
+}
+
 #[test]
 fn masked_values_come_back_from_the_saved_entry() {
     let kv = |n: &str, v: &str| KeyValue {
         name: n.into(),
         value: v.into(),
     };
-    let mut given = vec![kv("TOKEN", MASKED), kv("NEW", "typed"), kv("GONE", MASKED)];
-    unmask(&mut given, &[kv("TOKEN", "secret-value"), kv("NEW", "old")]);
+    let mut server = McpServer {
+        env: vec![kv("TOKEN", MASKED), kv("NEW", "typed"), kv("GONE", MASKED)],
+        ..blank()
+    };
+    let saved = McpServer {
+        env: vec![kv("TOKEN", "secret-value"), kv("NEW", "old")],
+        ..blank()
+    };
+    unmask_mcp_server(&mut server, Some(&saved));
+    let given = &server.env;
     assert_eq!(given[0].value, "secret-value");
     assert_eq!(given[1].value, "typed", "a typed value wins");
     assert_eq!(given[2].value, "", "never the mask itself");
+}
+
+#[test]
+fn a_renamed_variable_keeps_its_value_when_testing() {
+    let kv = |n: &str, v: &str| KeyValue {
+        name: n.into(),
+        value: v.into(),
+    };
+    let mut agent = CustomAgent {
+        env: vec![kv("API_KEY", MASKED), kv("MODE", MASKED)],
+        ..blank()
+    };
+    let saved = CustomAgent {
+        env: vec![kv("OLD_KEY", "secret-value"), kv("MODE", "dev")],
+        ..blank()
+    };
+    unmask_custom_agent(&mut agent, Some(&saved));
+    assert_eq!(agent.env[0].value, "secret-value");
+    assert_eq!(agent.env[1].value, "dev");
+    let mut server = McpServer {
+        headers: vec![kv("X-Renamed", MASKED)],
+        ..blank()
+    };
+    let saved = McpServer {
+        headers: vec![kv("X-Old", "header-secret")],
+        ..blank()
+    };
+    unmask_mcp_server(&mut server, Some(&saved));
+    assert_eq!(server.headers[0].value, "header-secret");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -658,5 +702,51 @@ async fn previews_end_with_their_devices_pairing_and_the_server() {
     s.remote.apply(&settings(true)).await;
     assert!(s.remote.status().running, "{:?}", s.remote.status().error);
     assert_eq!(plain_get(fourth, None).await.0, 404);
+    s.stop().await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn terminals_end_with_their_devices_pairing() {
+    let s = Running::start().await;
+    let (a, b) = (s.device(DeviceLevel::Full), s.device(DeviceLevel::Full));
+    let project = s.dir.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let agent = agent_in(&s.core, &project).await;
+    let open = |token: String| {
+        let s = &s;
+        let agent_id = agent.id.clone();
+        async move {
+            let (code, id) = s
+                .invoke(
+                    "workspace_terminal_open",
+                    &token,
+                    json!({ "agentId": agent_id, "scriptId": null }),
+                )
+                .await;
+            assert_eq!(code, 200, "{id}");
+            id.as_str().unwrap().to_string()
+        }
+    };
+    let ended = |id: String| async move {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while terminals().is_open(&id) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .is_ok()
+    };
+    let mine = open(a.clone()).await;
+    let theirs = open(b.clone()).await;
+    let device = |n: usize| s.remote.status().devices[n].id.clone();
+    s.remote.revoke_device(&device(0));
+    assert!(ended(mine).await, "the revoked device's shell ends");
+    assert!(
+        terminals().is_open(&theirs),
+        "another device's shell keeps running"
+    );
+    s.remote.unpair_all();
+    assert!(ended(theirs).await, "unpairing ends every browser shell");
     s.stop().await;
 }

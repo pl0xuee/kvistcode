@@ -21,9 +21,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use kvistcode_core::local_mcp::{
-    client_config_snippet, constant_time_eq, endpoint_url_for_port, handle_jsonrpc,
+    caller_for_token, client_config_snippet, endpoint_url_for_port, handle_jsonrpc_as,
     load_or_create_token, read_token, rotate_token as core_rotate_token, token_preview,
-    LocalMcpSettings, MIN_LOCAL_MCP_PORT,
+    LocalMcpSettings, McpCaller, MIN_LOCAL_MCP_PORT,
 };
 use kvistcode_core::Core;
 use parking_lot::Mutex;
@@ -283,7 +283,12 @@ impl LocalMcpServer {
         Ok(actual)
     }
 
-    fn verify_request(&self, bound_port: u16, headers: &HeaderMap) -> Result<(), HttpRejection> {
+    /// Checks the request and answers who sent it (by its bearer token).
+    fn verify_request(
+        &self,
+        bound_port: u16,
+        headers: &HeaderMap,
+    ) -> Result<McpCaller, HttpRejection> {
         // 1. Block cross-site browser requests (Fetch Metadata).
         if let Some(site) = headers
             .get("sec-fetch-site")
@@ -342,12 +347,8 @@ impl LocalMcpServer {
             })
             .unwrap_or("");
         let expected = self.token.lock().clone().unwrap_or_default();
-        if expected.is_empty() || supplied.is_empty() || !constant_time_eq(supplied, &expected) {
-            return Err(HttpRejection::unauthorized(
-                "Missing or invalid bearer token.",
-            ));
-        }
-        Ok(())
+        caller_for_token(&expected, supplied)
+            .ok_or_else(|| HttpRejection::unauthorized("Missing or invalid bearer token."))
     }
 }
 
@@ -408,9 +409,10 @@ async fn handle_mcp_post(
     raw: axum::body::Bytes,
 ) -> Response {
     // Authenticate and check Host/Origin before parsing JSON.
-    if let Err(rej) = state.server.verify_request(state.bound_port, &headers) {
-        return rej.into_response();
-    }
+    let caller = match state.server.verify_request(state.bound_port, &headers) {
+        Ok(caller) => caller,
+        Err(rej) => return rej.into_response(),
+    };
     let body: Value = match serde_json::from_slice(&raw) {
         Ok(v) => v,
         Err(_) => {
@@ -431,7 +433,7 @@ async fn handle_mcp_post(
         .settings()
         .map(|s| s.local_mcp)
         .unwrap_or_default();
-    match handle_jsonrpc(&state.server.core, &settings, body).await {
+    match handle_jsonrpc_as(&state.server.core, &settings, &caller, body).await {
         Some(reply) => (StatusCode::OK, Json(reply)).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }

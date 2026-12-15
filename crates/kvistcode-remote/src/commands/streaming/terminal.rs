@@ -711,6 +711,11 @@ impl Terminals {
         Ok(())
     }
 
+    /// Whether terminal (or job) `id` is still open.
+    pub fn is_open(&self, id: &str) -> bool {
+        self.inner.lock().contains_key(id) || self.tasks.lock().contains_key(id)
+    }
+
     /// At exit: aborts jobs and ends every terminal process (one short grace period
     /// for all of them, then a hard kill). Blocks for at most about a second.
     pub fn kill_all(&self) {

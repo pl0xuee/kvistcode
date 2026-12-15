@@ -11,7 +11,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use kvistcode_core::{AgentStatus, Core};
@@ -330,12 +330,35 @@ struct State {
     now: bool,
 }
 
+/// How long the status shows the last "can it replace itself?" answer before trying again.
+const PROBLEM_TTL: Duration = Duration::from_secs(60);
+
+/// The last answer of a check that writes to disk, reused for [`PROBLEM_TTL`].
+#[derive(Default)]
+struct ProblemCache(Mutex<Option<(Instant, Option<String>)>>);
+
+impl ProblemCache {
+    fn get(&self, now: Instant, probe: impl FnOnce() -> Option<String>) -> Option<String> {
+        let mut cached = self.0.lock();
+        if let Some((at, problem)) = cached.as_ref() {
+            if now.saturating_duration_since(*at) < PROBLEM_TTL {
+                return problem.clone();
+            }
+        }
+        let problem = probe();
+        *cached = Some((now, problem.clone()));
+        problem
+    }
+}
+
 /// The running server's updater: what the web app and `--update` talk to.
 pub struct Updater {
     core: Core,
     exe: Option<PathBuf>,
     pub auto: bool,
     state: Mutex<State>,
+    /// `replace_problem` for the status (polled by the web app); installs always check anew.
+    problem: ProblemCache,
     /// Woken when the server should restart into the new version.
     pub restart: Arc<Notify>,
 }
@@ -361,6 +384,7 @@ impl Updater {
                 installed: None,
                 now: false,
             }),
+            problem: ProblemCache::default(),
             restart: Arc::new(Notify::new()),
         })
     }
@@ -526,7 +550,10 @@ pub struct WebHandle(pub Arc<Updater>);
 
 impl kvistcode_remote::ServerUpdate for WebHandle {
     fn status(&self) -> Value {
-        let problem = self.0.replace_problem();
+        let problem = self
+            .0
+            .problem
+            .get(Instant::now(), || self.0.replace_problem());
         let s = self.0.state.lock();
         json!({
             "current": VERSION,
@@ -730,5 +757,26 @@ mod tests {
             h.join().unwrap();
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_status_reuses_the_write_probe_for_a_while() {
+        let cache = ProblemCache::default();
+        let probes = std::cell::Cell::new(0);
+        let probe = || {
+            probes.set(probes.get() + 1);
+            Some(format!("problem {}", probes.get()))
+        };
+        let t0 = Instant::now();
+        assert_eq!(cache.get(t0, probe).as_deref(), Some("problem 1"));
+        assert_eq!(
+            cache.get(t0 + Duration::from_secs(59), probe).as_deref(),
+            Some("problem 1")
+        );
+        assert_eq!(probes.get(), 1);
+        assert_eq!(
+            cache.get(t0 + PROBLEM_TTL, probe).as_deref(),
+            Some("problem 2")
+        );
     }
 }

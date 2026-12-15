@@ -544,7 +544,7 @@ struct FindingsArgs {
 }
 
 /// Runs `work` at most once per idempotency key, with the phone routes' `once` (the same store,
-/// keys scoped to `scope`). The web app sends the key beside the command's arguments
+/// keys scoped to `scope` and the device). The web app sends the key beside the command's arguments
 /// (`idempotencyKey`) and retries with it after a dropped connection: the retry gets the first
 /// answer instead of a second agent or prompt (or a 409 while the first still runs).
 async fn once_per_key<F>(call: &Call<'_>, scope: &str, a: &Value, work: F) -> Answer
@@ -556,7 +556,7 @@ where
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|k| !k.is_empty() && k.len() <= 128)
-        .map(|k| format!("invoke:{scope}:{k}"));
+        .map(|k| crate::device_key(call.token, &format!("invoke:{scope}:{k}")));
     let response = crate::once(call.remote, key, async move {
         let value = work.await?;
         Ok((StatusCode::OK, value.to_string()))
@@ -1085,6 +1085,20 @@ mod tests {
             .await;
         assert_eq!(code, 200);
         assert_eq!(count(), 2);
+        s.stop().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn idempotency_keys_belong_to_one_device() {
+        let s = Running::start().await;
+        let mine = s.device(DeviceLevel::Phone);
+        let theirs = s.device(DeviceLevel::Phone);
+        let first = mock_agent(&s, &mine, Some("same-key")).await;
+        // Another device using the same key gets its own agent, not the first device's answer.
+        let other = mock_agent(&s, &theirs, Some("same-key")).await;
+        assert_ne!(first["id"], other["id"]);
+        assert_eq!(s.core.agents().unwrap().len(), 2);
         s.stop().await;
     }
 }

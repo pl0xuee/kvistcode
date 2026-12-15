@@ -2830,6 +2830,7 @@ dependencies = [
  "gethostname",
  "kvistcode-core",
  "kvistcode-remote",
+ "libc",
  "minisign-verify",
  "parking_lot 0.13.0",
  "qrcode",

@@ -312,7 +312,7 @@ pub fn unmask_settings(next: &mut Settings, stored: &Settings) {
 /// An MCP server a browser sent back, with the stored values (of the saved server with the
 /// same id) put back wherever it sent the masked form: environment and header values, the
 /// address and the arguments (masked for `phone` devices).
-fn unmask_mcp_server(server: &mut McpServer, stored: Option<&McpServer>) {
+pub(crate) fn unmask_mcp_server(server: &mut McpServer, stored: Option<&McpServer>) {
     unmask_pairs(&mut server.env, stored.map(|s| s.env.as_slice()));
     unmask_pairs(&mut server.headers, stored.map(|s| s.headers.as_slice()));
     unmask_url(&mut server.url, stored.map(|s| s.url.as_str()));
@@ -332,7 +332,7 @@ pub(crate) fn unmask_url(url: &mut String, stored: Option<&str>) {
 
 /// A custom agent a browser sent back, with the stored environment values and arguments put
 /// back where it sent the masked form.
-fn unmask_custom_agent(agent: &mut CustomAgent, stored: Option<&CustomAgent>) {
+pub(crate) fn unmask_custom_agent(agent: &mut CustomAgent, stored: Option<&CustomAgent>) {
     unmask_pairs(&mut agent.env, stored.map(|a| a.env.as_slice()));
     unmask_args(&mut agent.args, stored.map(|a| a.args.as_slice()));
 }

@@ -36,6 +36,8 @@ ureq = { version = "3", features = ["platform-verifier"] }
 minisign-verify = "0.3"
 flate2 = "1"
 tar = "0.4"
+# Whether SIGHUP was ignored at startup (`nohup`).
+libc = "0.2"
 
 [dev-dependencies]
 # The integration tests run the built binary against a scratch folder and talk HTTP to it.

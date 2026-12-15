@@ -18,7 +18,7 @@ import {
 } from "./auth";
 import { configureServer, UNPAIRED_KEY } from "./transport";
 import { setServerCertificate } from "./certificate";
-import { setServerHome } from "../utils";
+import { setServerHome, setServerTimeZone } from "../utils";
 
 // Commands the browser answers itself (./browser/*.ts), registered before the app starts (they
 // listen for `onServerReady`, so before `configureServer`). Loaded apart: the desktop app's
@@ -71,6 +71,7 @@ export async function connect(token: string | null, fromLink = false): Promise<G
   if (fromLink) adoptValidatedToken(token, "owner");
   setServerCertificate(session.tlsFingerprint);
   setServerHome(session.home);
+  setServerTimeZone(session.timeZone);
   let level: DeviceLevel = session.level;
   try {
     const list = (await getJson("/api/invoke", token)) as {

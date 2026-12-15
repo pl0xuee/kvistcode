@@ -1794,6 +1794,7 @@ impl Core {
             &self.inner.settings.lock(),
             &self.inner.data_dir,
             &agent.project_path,
+            Some(agent_id),
         );
         let ctx = self.ctx(agent_id);
         for w in &local_warnings {

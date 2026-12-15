@@ -1526,9 +1526,9 @@ impl Remote {
         self.bump_generation();
     }
 
-    /// Ends the previews (`/preview/<cap>/`, and their open websockets) started by the paired
-    /// devices that `which` picks: their addresses need no token, so they must not outlive
-    /// the device's pairing or the server.
+    /// Ends the previews (`/preview/<cap>/`, and their open websockets) and the terminals
+    /// started by the paired devices that `which` picks: a preview's address needs no token
+    /// and a shell keeps running, so neither may outlive the device's pairing.
     fn stop_previews(&self, which: impl Fn(&Device) -> bool) {
         let hashes: Vec<String> = self
             .tokens
@@ -1541,6 +1541,9 @@ impl Remote {
         if !hashes.is_empty() {
             commands::streaming::previews()
                 .stop_started_by(|owner| hashes.iter().any(|h| h == owner));
+            commands::streaming::kill_terminals_opened_by(&self.core(), |device| {
+                hashes.iter().any(|h| h == device)
+            });
         }
     }
 
@@ -2811,7 +2814,45 @@ async fn session(
             .then(kvistcode_core::providers::home_dir)
             .flatten()
             .map(|h| folders::shown(&h)),
+        // Quiet hours for pushes and webhooks follow the server's clock: the settings say so.
+        "timeZone": (scope == Scope::Owner).then(server_time_zone),
     })))
+}
+
+/// The server's time zone as people read it: its name when the system tells (`TZ`,
+/// `/etc/timezone` or the `/etc/localtime` link) and its UTC offset now, e.g.
+/// "Europe/Oslo, UTC+01:00".
+fn server_time_zone() -> String {
+    let secs = chrono::Local::now().offset().local_minus_utc();
+    let offset = format!(
+        "UTC{}{:02}:{:02}",
+        if secs < 0 { '-' } else { '+' },
+        secs.abs() / 3600,
+        secs.abs() % 3600 / 60
+    );
+    let from_env = std::env::var("TZ")
+        .ok()
+        .map(|tz| tz.trim_start_matches(':').trim().to_string())
+        .filter(|tz| !tz.is_empty() && !tz.starts_with('/'));
+    let name = from_env.or_else(|| {
+        if !cfg!(unix) {
+            return None;
+        }
+        std::fs::read_to_string("/etc/timezone")
+            .ok()
+            .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                let link = std::fs::read_link("/etc/localtime").ok()?;
+                let link = link.to_string_lossy();
+                let (_, name) = link.split_once("zoneinfo/")?;
+                (!name.is_empty()).then(|| name.to_string())
+            })
+    });
+    match name {
+        Some(name) if name.len() <= 64 && name != offset => format!("{name}, {offset}"),
+        _ => offset,
+    }
 }
 
 async fn state(
@@ -3011,10 +3052,16 @@ struct PromptBody {
     interrupt: bool,
 }
 
-/// The request's Idempotency-Key, scoped to its route.
-fn idem_key(headers: &HeaderMap, route: &str) -> Option<String> {
+/// The request's Idempotency-Key, scoped to its route and to the device sending it (`token`).
+fn idem_key(headers: &HeaderMap, token: &str, route: &str) -> Option<String> {
     let key = headers.get("idempotency-key")?.to_str().ok()?.trim();
-    (!key.is_empty() && key.len() <= 128).then(|| format!("{route}:{key}"))
+    (!key.is_empty() && key.len() <= 128).then(|| device_key(token, &format!("{route}:{key}")))
+}
+
+/// `key` scoped to the device whose token this is: one device's key never replays another's
+/// result.
+pub(crate) fn device_key(token: &str, key: &str) -> String {
+    format!("{}:{key}", hash_token(token))
 }
 
 /// Runs `work` at most once per Idempotency-Key; a retry gets the first result.
@@ -3125,10 +3172,11 @@ async fn create_agent(
     headers: HeaderMap,
     Json(body): Json<CreateBody>,
 ) -> Result<Response, ApiError> {
-    owner(&c.auth(&peer, &headers)?)?;
+    let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    owner(&scope)?;
     check_images(&body.attachments)?;
     let core = c.remote.core();
-    let key = idem_key(&headers, "create");
+    let key = idem_key(&headers, &token, "create");
     once(&c.remote, key, async move {
         let worktree = match body.worktree {
             Some(w) => w,
@@ -3168,10 +3216,11 @@ async fn prompt(
     Path(id): Path<String>,
     Json(body): Json<PromptBody>,
 ) -> Result<Response, ApiError> {
-    owner(&c.auth(&peer, &headers)?)?;
+    let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    owner(&scope)?;
     check_images(&body.attachments)?;
     let core = c.remote.core();
-    let key = idem_key(&headers, &format!("prompt:{id}"));
+    let key = idem_key(&headers, &token, &format!("prompt:{id}"));
     once(&c.remote, key, async move {
         let deliver = match body.deliver {
             Some(d) => d,
@@ -5785,5 +5834,16 @@ mod tests {
         // With room, strangers are fine.
         let g = limiter.admit(lo).unwrap();
         assert!(g.attribute(stranger));
+    }
+
+    #[test]
+    fn the_server_names_its_time_zone() {
+        let tz = server_time_zone();
+        let offset = tz.rsplit(", ").next().unwrap();
+        assert!(
+            offset.starts_with("UTC+") || offset.starts_with("UTC-"),
+            "{tz}"
+        );
+        assert_eq!(offset.len(), "UTC+00:00".len(), "{tz}");
     }
 }

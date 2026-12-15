@@ -20,15 +20,13 @@ use anyhow::{anyhow, Result};
 use kvistcode_core::files::WorkspaceFileSave;
 use kvistcode_core::scripts::{self, ProjectScript};
 use kvistcode_core::worktree_hooks::ResolvedWorktreeHooks;
-use kvistcode_core::{
-    local, Agent, Core, CustomAgent, KeyValue, KvistcodeEvent, McpServer, PullProgress,
-};
+use kvistcode_core::{local, Agent, Core, CustomAgent, KvistcodeEvent, McpServer, PullProgress};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::settings::{unmask_args, unmask_url};
-use super::{blocking, MASKED};
+use super::blocking;
+use super::settings::{unmask_custom_agent, unmask_mcp_server};
 use crate::invoke::DeviceLevel::{self, Full, Phone};
 use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, Served, UNIT};
 use preview_proxy::{Mounts, ProxyInfo};
@@ -41,9 +39,41 @@ static PREVIEWS: LazyLock<Mounts> = LazyLock::new(Mounts::default);
 static PULLS: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Terminals a browser opened, with the device that opened them (its token's hash): they end
+/// when that device is unpaired, like its previews.
+static OPENED_BY: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// The process's terminals (the desktop app manages a clone of this as its Tauri state).
 pub fn terminals() -> &'static Terminals {
     &TERMINALS
+}
+
+/// Notes that the device with token hash `device` opened terminal `id`.
+fn opened_by(id: &str, device: String) {
+    let mut map = OPENED_BY.lock();
+    map.retain(|id, _| TERMINALS.is_open(id));
+    map.insert(id.to_string(), device);
+}
+
+/// Ends the terminals opened by the paired devices whose token hash `gone` picks.
+pub(crate) fn kill_terminals_opened_by(core: &Core, gone: impl Fn(&str) -> bool) {
+    let ids: Vec<String> = {
+        let mut map = OPENED_BY.lock();
+        let ids: Vec<String> = map
+            .iter()
+            .filter(|(_, device)| gone(device))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &ids {
+            map.remove(id);
+        }
+        ids
+    };
+    for id in ids {
+        // Already ended by itself: nothing to do.
+        let _ = TERMINALS.kill(core, &id);
+    }
 }
 
 /// The previews served on the headless server's own origin (`/preview/<cap>/`).
@@ -312,19 +342,6 @@ pub async fn test_mcp_server(core: &Core, server: McpServer) -> Result<String> {
     core.test_mcp_server(server).await
 }
 
-/// Puts the stored values back where a browser sent [`MASKED`] (it only ever sees settings
-/// masked): by name, from the saved entry with the same id. A masked value with no stored
-/// counterpart becomes empty rather than the mask itself.
-fn unmask(given: &mut [KeyValue], stored: &[KeyValue]) {
-    for kv in given.iter_mut().filter(|kv| kv.value == MASKED) {
-        kv.value = stored
-            .iter()
-            .find(|s| s.name == kv.name)
-            .map(|s| s.value.clone())
-            .unwrap_or_default();
-    }
-}
-
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
 
 /// The commands this area serves to the desktop web app, and the device level each needs.
@@ -492,12 +509,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
     match command {
         "workspace_terminal_open" => {
             let a: TerminalOpenArgs = args(a)?;
-            to_json(workspace_terminal_open(
-                &core,
-                terminals(),
-                &a.agent_id,
-                a.script_id.as_deref(),
-            )?)
+            let id =
+                workspace_terminal_open(&core, terminals(), &a.agent_id, a.script_id.as_deref())?;
+            opened_by(&id, crate::hash_token(call.token));
+            to_json(id)
         }
         "terminal_write" => {
             let a: TerminalWriteArgs = args(a)?;
@@ -588,18 +603,14 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let CustomAgentArgs { mut agent } = args(a)?;
             let settings = core.settings()?;
             let saved = settings.custom_agents.iter().find(|c| c.id == agent.id);
-            unmask(&mut agent.env, saved.map_or(&[], |s| &s.env));
-            unmask_args(&mut agent.args, saved.map(|s| s.args.as_slice()));
+            unmask_custom_agent(&mut agent, saved);
             to_json(test_custom_agent(&core, agent).await?)
         }
         "test_mcp_server" => {
             let McpArgs { mut server } = args(a)?;
             let settings = core.settings()?;
             let saved = settings.mcp_servers.iter().find(|s| s.id == server.id);
-            unmask(&mut server.env, saved.map_or(&[], |s| &s.env));
-            unmask(&mut server.headers, saved.map_or(&[], |s| &s.headers));
-            unmask_url(&mut server.url, saved.map(|s| s.url.as_str()));
-            unmask_args(&mut server.args, saved.map(|s| s.args.as_slice()));
+            unmask_mcp_server(&mut server, saved);
             to_json(test_mcp_server(&core, server).await?)
         }
         _ => Err(not_served()),

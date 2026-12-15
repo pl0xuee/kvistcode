@@ -580,12 +580,33 @@ async fn run(
             let line = kvistcode_core::redact::redact_secrets(line).into_owned();
             log_session(&line);
         });
-        let installed = signin::install_if_missing(provider, &data_dir, log).await;
+        let installed = install_or_stop(
+            signin::install_if_missing(provider, &data_dir, log),
+            &mut control,
+            INSTALL_LIMIT,
+        )
+        .await;
         let providers = remote.providers.refresh().await;
         core.emit(KvistcodeEvent::ProvidersChanged { providers });
-        if let Err(e) = installed {
-            session.update(|s| s.finish(Phase::Failed, Some(false), Some(capitalize(&e))));
-            return;
+        match installed {
+            Installed::Done(Ok(_)) => {}
+            Installed::Done(Err(e)) => {
+                session.update(|s| s.finish(Phase::Failed, Some(false), Some(capitalize(&e))));
+                return;
+            }
+            Installed::Cancelled => {
+                session
+                    .update(|s| s.finish(Phase::Cancelled, None, Some("Sign-in stopped.".into())));
+                return;
+            }
+            Installed::TimedOut => {
+                let msg = format!(
+                    "Installing {} took too long and was stopped. Try again, or install it from Settings → Providers.",
+                    signin::tool_name(provider)
+                );
+                session.update(|s| s.finish(Phase::Failed, Some(false), Some(msg)));
+                return;
+            }
         }
         session.update(|s| s.set_phase(Phase::Starting));
     }
@@ -613,6 +634,38 @@ async fn run(
         }
     };
     finish(remote, session, &account, ended).await;
+}
+
+/// The longest an install before a sign-in may take.
+const INSTALL_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+/// How the install before a sign-in ended.
+enum Installed<T> {
+    Done(T),
+    Cancelled,
+    TimedOut,
+}
+
+/// Runs `install` until it ends, the user cancels, or `limit` passes (dropping it stops the
+/// install). A code typed meanwhile has nothing to go to and is dropped.
+async fn install_or_stop<T>(
+    install: impl std::future::Future<Output = T>,
+    control: &mut mpsc::UnboundedReceiver<Control>,
+    limit: Duration,
+) -> Installed<T> {
+    tokio::pin!(install);
+    let deadline = tokio::time::sleep(limit);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            out = &mut install => return Installed::Done(out),
+            c = control.recv() => match c {
+                Some(Control::Cancel) | None => return Installed::Cancelled,
+                Some(Control::Code(_)) => {}
+            },
+            () = &mut deadline => return Installed::TimedOut,
+        }
+    }
 }
 
 /// A cloneable "add this line" for the install log (the session outlives the install).
@@ -884,6 +937,27 @@ mod tests {
         s.set_phase(Phase::Waiting);
         assert_eq!(s.phase(), Phase::Cancelled);
         assert_eq!(s.view().signed_in, None);
+    }
+
+    #[tokio::test]
+    async fn a_stuck_install_stops_on_cancel_or_after_the_limit() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        tx.send(Control::Code("ignored".into())).unwrap();
+        tx.send(Control::Cancel).unwrap();
+        let out = install_or_stop(
+            std::future::pending::<()>(),
+            &mut rx,
+            Duration::from_secs(60),
+        );
+        assert!(matches!(out.await, Installed::Cancelled));
+        let out = install_or_stop(
+            std::future::pending::<()>(),
+            &mut rx,
+            Duration::from_millis(20),
+        );
+        assert!(matches!(out.await, Installed::TimedOut));
+        let out = install_or_stop(async { 7 }, &mut rx, Duration::from_secs(60));
+        assert!(matches!(out.await, Installed::Done(7)));
     }
 
     #[cfg(unix)]

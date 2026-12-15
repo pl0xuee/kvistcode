@@ -150,6 +150,15 @@ impl Engine {
         clock: Arc<dyn Clock>,
         window_focused: bool,
     ) -> Self {
+        // A held alert looks its target up again when it leaves.
+        let targets = source.clone();
+        let webhooks = webhooks::Hub::reading(Arc::new(move |id: &str| {
+            targets
+                .settings()
+                .alert_targets
+                .into_iter()
+                .find(|t| t.id == id)
+        }));
         Engine {
             source,
             surface,
@@ -158,7 +167,7 @@ impl Engine {
             window_focused: AtomicBool::new(window_focused),
             pending: Mutex::new(HashMap::new()),
             answered: Mutex::new(VecDeque::new()),
-            webhooks: webhooks::Hub::default(),
+            webhooks,
         }
     }
 

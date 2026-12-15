@@ -532,28 +532,54 @@ async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
     println!("\nPress Ctrl+C to stop.");
 }
 
-/// Returns on SIGINT, SIGTERM or SIGHUP (Ctrl+C elsewhere).
+/// Returns on SIGINT, SIGTERM or SIGHUP (Ctrl+C elsewhere). SIGHUP only when it wasn't
+/// ignored at startup: under `nohup` closing the terminal must not stop the server.
 async fn wait_for_stop() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
+        let hup = if sighup_ignored() {
+            Ok(None)
+        } else {
+            signal(SignalKind::hangup()).map(Some)
+        };
         let (Ok(mut term), Ok(mut int), Ok(mut hup)) = (
             signal(SignalKind::terminate()),
             signal(SignalKind::interrupt()),
-            signal(SignalKind::hangup()),
+            hup,
         ) else {
             warn!("could not install signal handlers");
             std::future::pending::<()>().await;
             return;
         };
+        let hangup = async {
+            match hup.as_mut() {
+                Some(hup) => {
+                    hup.recv().await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
         tokio::select! {
             _ = term.recv() => {}
             _ = int.recv() => {}
-            _ = hup.recv() => {}
+            _ = hangup => {}
         }
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Whether SIGHUP is ignored (`SIG_IGN`, as `nohup` leaves it). Asked before any handler for
+/// it is installed, so this is how the server was started.
+#[cfg(unix)]
+fn sighup_ignored() -> bool {
+    // SAFETY: a query only (no new action); `old` is a valid, zeroed sigaction to fill in.
+    unsafe {
+        let mut old: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(libc::SIGHUP, std::ptr::null(), &mut old) == 0
+            && old.sa_sigaction == libc::SIG_IGN
+    }
 }
 
 /// Creates `dir` (and its parents) and makes sure only this user can open it: it holds the
