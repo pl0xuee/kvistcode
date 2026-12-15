@@ -139,10 +139,12 @@ pub(crate) async fn file(
 const ARTIFACT_PAGE: &str = "artifact.html";
 
 /// `ARTIFACT_CSP` in artifact.ts (and the desktop app's `artifact_protocol.rs`), framed by this
-/// server's pages only.
+/// server's pages only. `sandbox` gives the page an opaque origin even when a link opens it
+/// on its own (outside the frame's sandbox): otherwise a crafted fragment would run as this
+/// site and could read the paired token from its storage.
 const ARTIFACT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
      img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; \
-     frame-ancestors 'self'";
+     sandbox allow-scripts; frame-ancestors 'self'";
 
 /// Decodes the fragment (base64url of UTF-8) and replaces this document with it, after the parse
 /// so `document.open` starts a fresh one (the CSP above stays with it).
@@ -210,6 +212,9 @@ mod tests {
         assert!(csp.starts_with("default-src 'none'; script-src 'unsafe-inline';"));
         assert!(!csp.contains("connect-src"));
         assert!(csp.ends_with("frame-ancestors 'self'"));
+        // Opened on its own (a link), it still runs without this site's origin and storage.
+        assert!(csp.contains("; sandbox allow-scripts;"));
+        assert!(!csp.contains("allow-same-origin"));
         assert!(h.get(header::X_FRAME_OPTIONS).is_none());
         // The document comes from the fragment, never from the request.
         assert!(ARTIFACT_HTML.contains("location.hash"));

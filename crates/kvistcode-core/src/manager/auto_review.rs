@@ -419,6 +419,15 @@ impl Core {
                             }
                         });
                         self.run_prompt(&agent_id, p, None);
+                    } else {
+                        // A turn started meanwhile and nothing was sent: the fix is still
+                        // owed (for this episode or the user's new one).
+                        self.inner.auto_fix_used.lock().remove(&agent_id);
+                        let _ = self.update_agent(&agent_id, |a| {
+                            if let Some(s) = a.auto_review_state.as_mut() {
+                                s.auto_fix_sent = false;
+                            }
+                        });
                     }
                 }
             }

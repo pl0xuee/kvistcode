@@ -100,8 +100,15 @@ pub fn serve(
 
     tokio::spawn(async move {
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                break;
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                Err(e) => {
+                    // e.g. too many open files: back off and keep listening, or `--pair`
+                    // and `--unpair-all` would stop working until a restart.
+                    tracing::warn!("admin socket accept failed: {e}");
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    continue;
+                }
             };
             let remote = remote.clone();
             let core = core.clone();

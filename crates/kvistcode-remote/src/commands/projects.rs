@@ -270,8 +270,9 @@ pub(crate) const SERVED: Served = &[
     ("create_dir", Phone),
 ];
 
-/// The served commands that may carry pictures (the large body limit).
-pub(crate) const UPLOADS: &[&str] = &[];
+/// The served commands that may carry pictures (the large body limit). Also `instructions_save`:
+/// an instructions file (CLAUDE.md, AGENTS.md) can be up to 1 MiB, past the normal limit once escaped as JSON.
+pub(crate) const UPLOADS: &[&str] = &["instructions_save"];
 
 #[derive(Deserialize)]
 struct RelocateArgs {

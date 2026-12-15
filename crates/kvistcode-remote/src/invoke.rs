@@ -294,3 +294,13 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod large_saves {
+    #[test]
+    fn saving_a_large_file_gets_the_large_limit() {
+        // The core saves workspace files up to 512 KB and instructions up to 1 MiB.
+        assert!(super::takes_uploads("save_workspace_file"));
+        assert!(super::takes_uploads("instructions_save"));
+    }
+}

@@ -246,13 +246,29 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     let attention = Arc::new(kvistcode_remote::attention::Engine::headless(core.clone()));
 
     // Core events to connected browsers, merged like the desktop does for its window.
+    // `stop_pump`: on shutdown the pump hands what is still queued to the alerts, then ends.
+    let stop_pump = Arc::new(tokio::sync::Notify::new());
     let pump = {
         let remote = remote.clone();
         let install_now = install_now.clone();
         let dir = data_dir.clone();
         let attention = attention.clone();
+        let stop = stop_pump.clone();
         tokio::spawn(async move {
-            while let Some(first) = rx.recv().await {
+            loop {
+                let first = tokio::select! {
+                    event = rx.recv() => match event {
+                        Some(event) => event,
+                        None => break,
+                    },
+                    _ = stop.notified() => {
+                        // An agent that just asked or finished still gets its alert.
+                        while let Ok(event) = rx.try_recv() {
+                            attention.on_event(&event);
+                        }
+                        break;
+                    }
+                };
                 let mut batch = vec![first];
                 while batch.len() < 512 {
                     match rx.try_recv() {
@@ -316,7 +332,7 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     local_mcp.apply(&settings.local_mcp).await;
     remote.set_local_mcp(local_mcp.clone());
 
-    let mut background = vec![pump];
+    let mut background = vec![];
     // Re-pings approvals left waiting (stopped with the other background tasks).
     background.push(attention.spawn_escalation(&handle));
     {
@@ -402,6 +418,8 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         for task in &background {
             task.abort();
         }
+        stop_pump.notify_one();
+        let _ = tokio::time::timeout(Duration::from_secs(2), pump).await;
         // Alerts already on their way (and those the rate limit holds back) finish meanwhile.
         let alerts = {
             let attention = attention.clone();

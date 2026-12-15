@@ -9,6 +9,18 @@ docs/RELEASING.md).
 
 - The model menu fits the window: Claude's effort levels sit in one row again instead of a long list, and any menu taller than the window scrolls.
 - A model Claude Code no longer offers in a conversation shows by its name (such as "Opus 5.5") instead of its ID, with a note saying so.
+- Right-click menus that are taller than the window now scroll too.
+- Phone app: models show by name (such as "Opus 5.5") instead of their ID, here too.
+- Phone app: "Delete all" and "Archive all" leave alone an agent that started working while you were confirming.
+- Headless server: a link that opens the code-preview page on its own can no longer read the browser's pairing token. Update the server.
+- Headless server: two browsers saving settings at about the same time no longer lose each other's new MCP servers or alert targets, and a phone-level browser is no longer refused for a change it didn't make.
+- Headless server: saving a workspace file larger than 256 KB, or a large CLAUDE.md or AGENTS.md, works from the browser.
+- Headless server: alerts for an agent that asks or finishes right before the server stops still go out. `--pair` and `--unpair-all` keep working after a brief "too many open files" error, a self-update can't leave an empty binary after a power cut, and `--lan=false` is refused instead of turning LAN access on.
+- Sandboxed agents can no longer change the repository's git settings, where a planted command would run outside the sandbox the next time an editor runs git.
+- A review that says "No critical issues" no longer counts as a critical finding and starts an automatic fix. An automatic fix that couldn't be sent because you started a turn is no longer marked as sent.
+- Approving worktree setup twice (from a second window or the phone) no longer runs it again while the agent works.
+- A closed /btw answer no longer opens again as more of it arrives. Account usage no longer jumps back to an older reading after "Check all".
+- Pressing Enter to pick a Japanese or Chinese input candidate no longer submits a new board card or alert target.
 
 ## v1.1.1 — 2026-12-12
 

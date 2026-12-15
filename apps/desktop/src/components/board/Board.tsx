@@ -438,7 +438,7 @@ function CardDialog({
                 value={title}
                 maxLength={200}
                 onChange={(e) => setTitle(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && void submit()}
+                onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && void submit()}
               />
             </div>
             <div>

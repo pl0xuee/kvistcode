@@ -656,6 +656,34 @@ fn extract_balanced_json(text: &str) -> Vec<&str> {
     results
 }
 
+/// The severity of one bullet of a prose review, by whole words ("unit" isn't a nit). `None`:
+/// the bullet says there is nothing ("No critical issues found."), so it isn't a finding.
+fn prose_severity(content: &str) -> Option<AutoReviewSeverity> {
+    let lower = content.to_ascii_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter(|w| !w.is_empty())
+        .collect();
+    if matches!(words.first(), Some(&("no" | "none" | "nothing"))) {
+        return None;
+    }
+    let negated =
+        |i: usize| i > 0 && matches!(words[i - 1], "no" | "not" | "non" | "nothing" | "without");
+    let has = |names: &[&str]| {
+        words
+            .iter()
+            .enumerate()
+            .any(|(i, w)| names.contains(w) && !negated(i))
+    };
+    Some(if has(&["critical"]) {
+        AutoReviewSeverity::Critical
+    } else if has(&["suggestion", "suggestions", "nit", "nits", "nitpick"]) {
+        AutoReviewSeverity::Suggestion
+    } else {
+        AutoReviewSeverity::Warning
+    })
+}
+
 fn parse_prose_fallback(text: &str) -> ParsedReview {
     let redacted = redact_secrets(text);
     let lower = redacted.to_ascii_lowercase();
@@ -688,6 +716,7 @@ fn parse_prose_fallback(text: &str) -> ParsedReview {
 
     // Try extracting bullet points into findings; otherwise wrap the prose as a single warning note.
     let mut findings = Vec::new();
+    let mut said_none = false;
     for line in redacted.lines() {
         let t = line.trim();
         let bullet = t
@@ -695,14 +724,9 @@ fn parse_prose_fallback(text: &str) -> ParsedReview {
             .or_else(|| t.strip_prefix("* "))
             .or_else(|| t.strip_prefix("• "));
         if let Some(content) = bullet.map(str::trim).filter(|c| !c.is_empty()) {
-            let sev = if content.to_ascii_lowercase().contains("critical") {
-                AutoReviewSeverity::Critical
-            } else if content.to_ascii_lowercase().contains("suggestion")
-                || content.to_ascii_lowercase().contains("nit")
-            {
-                AutoReviewSeverity::Suggestion
-            } else {
-                AutoReviewSeverity::Warning
+            let Some(sev) = prose_severity(content) else {
+                said_none = true;
+                continue;
             };
             let (path, line_no) = extract_inline_location(content);
             findings.push(AutoReviewFinding {
@@ -719,7 +743,9 @@ fn parse_prose_fallback(text: &str) -> ParsedReview {
         }
     }
 
-    if findings.is_empty() {
+    if findings.is_empty() && said_none {
+        // Only bullets like "No critical issues found.": nothing to report.
+    } else if findings.is_empty() {
         findings.push(AutoReviewFinding {
             id: "finding-1".into(),
             severity: AutoReviewSeverity::Warning,
@@ -984,5 +1010,22 @@ mod tests {
         assert_eq!(cfg.custom_agent_id, None);
         assert_eq!(cfg.model, None);
         assert!(cfg.problem().is_none());
+    }
+
+    #[test]
+    fn prose_saying_there_is_nothing_critical_isnt_a_critical_finding() {
+        let r = parse_prose_fallback(
+            "Review:\n- No critical issues found.\n- Consider renaming foo in the unit tests",
+        );
+        assert_eq!(r.findings.len(), 1);
+        assert_eq!(r.findings[0].severity, AutoReviewSeverity::Warning);
+        assert!(r.findings[0].title.contains("renaming foo"));
+        let r = parse_prose_fallback("Review:\n- No critical issues.\n- Nothing else to flag.");
+        assert!(r.findings.is_empty());
+        let r = parse_prose_fallback("- Critical: src/a.rs:3 drops the lock\n- nit: typo");
+        assert_eq!(r.findings[0].severity, AutoReviewSeverity::Critical);
+        assert_eq!(r.findings[1].severity, AutoReviewSeverity::Suggestion);
+        let r = parse_prose_fallback("- This is not critical but the init order is odd");
+        assert_eq!(r.findings[0].severity, AutoReviewSeverity::Warning);
     }
 }

@@ -3,7 +3,26 @@ import type { ConfigOption } from "./types";
 
 /** Display name of an option's current value (falls back to the raw value). */
 export function choiceName(o: ConfigOption): string {
-  return o.options.find((c) => c.value === o.currentValue)?.name ?? o.currentValue;
+  const v = o.currentValue;
+  return modelName(o.options.find((c) => c.value === v)?.name ?? v, v);
+}
+
+/**
+ * A choice's display name. Claude Code lists a model it no longer offers in a conversation
+ * by its ID ("claude-opus-5-5"): shown as "Opus 5.5" instead.
+ */
+export function modelName(name: string, value: string): string {
+  if (name !== value) return name;
+  const m = /^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(value);
+  if (!m) return name;
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}`;
+}
+
+/** The hint under a model shown only by its ID (see [`modelName`]): in use, but no longer offered. */
+export function unlistedModelHint(name: string, value: string): string | null {
+  return name === value && modelName(name, value) !== name
+    ? "In use, but Claude Code no longer offers it in this conversation"
+    : null;
 }
 
 /** The options worth showing: ones with at least one choice. */

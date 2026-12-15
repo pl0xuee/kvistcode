@@ -234,7 +234,8 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
         entry
             .read_to_end(&mut bytes)
             .map_err(|_| "the update is damaged".to_string())?;
-        std::fs::write(&staged, &bytes)
+        // Synced before the rename below, so a power cut can't leave an empty binary behind.
+        write_synced(&staged, &bytes)
             .and_then(|_| std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)))
             .map_err(|e| format!("couldn't write the update next to {}: {e}", exe.display()))?;
         found = true;
@@ -272,7 +273,19 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
     std::fs::rename(&staged, exe).map_err(|e| {
         let _ = std::fs::remove_file(&staged);
         format!("couldn't replace {}: {e}", exe.display())
-    })
+    })?;
+    // The rename itself: lost on a power cut unless the folder is synced too.
+    if let Some(dir) = exe.parent() {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    Ok(())
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 /// Checks for, downloads and installs the latest release into `exe`. `Ok(None)`: up to date.

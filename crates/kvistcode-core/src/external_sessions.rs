@@ -71,6 +71,8 @@ pub fn supported(provider: Provider) -> bool {
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
+        // Never read as an option of the resume command.
+        && !id.starts_with('-')
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')

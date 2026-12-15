@@ -1142,6 +1142,16 @@ impl Core {
     /// What saving `edited`, a whole copy changed from the settings at revision `base`,
     /// would give: its changes on top of whatever else changed since (see
     /// `settings_rev::History::merge`).
+    /// The settings as they were at `revision` (a copy the window may have edited from),
+    /// or the current ones when that revision is no longer kept: what a merge compares with.
+    pub fn settings_at(&self, revision: Option<u64>) -> Option<Settings> {
+        let current = self.inner.settings.lock();
+        let history = self.inner.settings_history.lock();
+        revision
+            .and_then(|r| history.settings_at(r))
+            .or_else(|| Some(current.clone()))
+    }
+
     pub fn merged_settings(&self, edited: &Settings, base: Option<u64>) -> Result<Settings> {
         let current = self.inner.settings.lock();
         let history = self.inner.settings_history.lock();

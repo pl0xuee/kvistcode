@@ -549,6 +549,16 @@ fn protected_paths(provider: Provider, writable: &[PathBuf], cwd: &Path) -> Vec<
                 }
             }
         }
+        // And the repo's config: a `core.fsmonitor`, filter or alias written there would run
+        // outside the sandbox the next time an editor or shell prompt runs `git status`.
+        for name in ["config", "config.worktree"] {
+            let p = git.join(name);
+            if p.symlink_metadata()
+                .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
+            {
+                out.push(p);
+            }
+        }
     }
     out
 }
@@ -1284,6 +1294,7 @@ mod protected_tests {
         let cwd = base.join("proj");
         std::fs::create_dir_all(claude.join("hooks")).unwrap();
         std::fs::create_dir_all(cwd.join(".git")).unwrap();
+        std::fs::write(cwd.join(".git").join("config"), "[core]\n").unwrap();
         let claude_json = base.join(".claude.json");
         std::fs::write(&claude_json, "{}").unwrap();
 
@@ -1307,6 +1318,10 @@ mod protected_tests {
         assert!(
             !got.contains(&cwd.join(".git")),
             "the agent can still commit"
+        );
+        assert!(
+            got.contains(&cwd.join(".git").join("config")),
+            "nothing planted in the repo's config runs outside the sandbox"
         );
 
         // And they come after the writable binds, so bwrap applies them last.

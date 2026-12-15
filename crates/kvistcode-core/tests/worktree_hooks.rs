@@ -186,6 +186,16 @@ async fn untrusted_repo_hooks_wait_for_approval_then_run_and_teardown() {
     assert!(std::fs::read_to_string(&setup_marker)
         .unwrap()
         .starts_with("updated:"),);
+    // A stale second Approve (or Retry) doesn't run setup again.
+    std::fs::remove_file(&setup_marker).unwrap();
+    let err = core
+        .approve_worktree_hooks(&agent.id, true)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("already answered"), "{err:#}");
+    assert!(core.retry_worktree_setup(&agent.id).await.is_err());
+    assert!(!setup_marker.exists());
+    std::fs::write(&setup_marker, "updated:").unwrap();
     assert_eq!(
         std::fs::read_to_string(Path::new(&agent.cwd).join(".env")).unwrap(),
         "LOCAL_FLAG=ok\n"

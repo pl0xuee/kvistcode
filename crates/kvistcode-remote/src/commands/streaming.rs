@@ -350,8 +350,9 @@ pub(crate) const SERVED: Served = &[
     ("test_mcp_server", Full),
 ];
 
-/// The served commands that may carry pictures (the large body limit).
-pub(crate) const UPLOADS: &[&str] = &[];
+/// The served commands that may carry pictures (the large body limit). Also `save_workspace_file`:
+/// a file the Files tab saves can be up to 512 KB, past the normal limit once escaped as JSON.
+pub(crate) const UPLOADS: &[&str] = &["save_workspace_file"];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

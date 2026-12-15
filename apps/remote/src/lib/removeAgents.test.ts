@@ -105,3 +105,16 @@ describe("a project's agents", () => {
     expect(pushToast).not.toHaveBeenCalled();
   });
 });
+
+describe("a project's agents that start working while asked", () => {
+  it("leaves them alone", async () => {
+    setState({ agents: { a: agent("a"), b: agent("b") } as never });
+    confirmAction.mockImplementation(async () => {
+      setState((s) => ({ agents: { ...s.agents, b: { ...s.agents.b, status: "working" } } }));
+      return true;
+    });
+    deleteAgent.mockResolvedValue({ outcome: "deleted" });
+    await runProjectAction("delete", "test", [agent("a"), agent("b")]);
+    expect(deleteAgent.mock.calls).toEqual([["a", false, true]]);
+  });
+});

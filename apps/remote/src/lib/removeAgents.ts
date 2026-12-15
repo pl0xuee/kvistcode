@@ -3,10 +3,11 @@
  * first "Delete agent?", then "Delete anyway?" when its worktree holds unsaved work.
  */
 import { ApiError, api } from "./api";
+import { isBusy } from "./meta";
 import { confirmAction } from "./confirm";
 import { activeBackend, deleteAgent, handleAuthError, pushToast, toastError } from "./controller";
 import { planProjectAction, projectConfirm, projectOutcome, unsavedDetail, type ProjectAction } from "./projectActions";
-import { setState } from "./store";
+import { getState, setState } from "./store";
 import type { Agent } from "./types";
 
 /** "Delete" on one agent: asks, deletes, and asks again before discarding unsaved work. */
@@ -69,6 +70,9 @@ export async function runProjectAction(action: ProjectAction, project: string, a
   let firstError: unknown = null;
   // One at a time: worktree removals in the same repository would trip over git's locks.
   for (const a of plan.targets) {
+    // An agent that started a turn while the question was open is left alone, as promised.
+    const now = getState().agents[a.id];
+    if (now && isBusy(now.status)) continue;
     if (action === "archive") {
       try {
         const b = activeBackend();

@@ -516,7 +516,13 @@ export const useApp = create<AppStore>((set, get) => ({
     if (a.provider === "custom" || removedAccounts.has(a.id)) return;
     const list = get().accounts;
     const idx = list.findIndex((x) => x.id === a.id);
-    set({ accounts: idx >= 0 ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a] });
+    // A command's reply can arrive after the stream brought a newer check or usage: keep the newer.
+    const merged = (cur: Account): Account => ({
+      ...a,
+      status: (cur.status?.checkedAt ?? -1) > (a.status?.checkedAt ?? -1) ? cur.status : a.status,
+      usage: (cur.usage?.updatedAt ?? -1) > (a.usage?.updatedAt ?? -1) ? cur.usage : a.usage,
+    });
+    set({ accounts: idx >= 0 ? list.map((x) => (x.id === a.id ? merged(x) : x)) : [...list, a] });
   },
 
   removeAccount: (id) => {

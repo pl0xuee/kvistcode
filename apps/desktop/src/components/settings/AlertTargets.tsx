@@ -236,7 +236,7 @@ function AddTarget({
               placeholder={spec.placeholder}
               aria-invalid={(touched || url.trim() !== "") && !!problem ? true : undefined}
               onChange={(e) => setUrl(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void add()}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && void add()}
               className={cn(
                 "min-w-0 flex-1 basis-[260px] font-mono text-small",
                 problem && "border-err/60 focus:border-err/60 focus:ring-err/15",
@@ -248,7 +248,7 @@ function AddTarget({
               maxLength={60}
               placeholder="Name (optional)"
               onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && void add()}
+              onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && void add()}
               className="w-[170px]"
             />
           </div>

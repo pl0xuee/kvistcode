@@ -5,8 +5,11 @@ import { Check, ChevronRight } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const contentClass =
-  "anim-pop z-[70] min-w-[200px] max-w-[calc(100vw-16px)] max-h-[calc(var(--radix-dropdown-menu-content-available-height)-8px)] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-raised/95 p-1 text-body text-fg shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge";
+const baseClass =
+  "anim-pop z-[70] min-w-[200px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-raised/95 p-1 text-body text-fg shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge";
+// Each menu kind sets its own variable for the room left in the window: a menu taller than that scrolls.
+const contentClass = `${baseClass} max-h-[calc(var(--radix-dropdown-menu-content-available-height)-8px)]`;
+const contextClass = `${baseClass} max-h-[calc(var(--radix-context-menu-content-available-height)-8px)]`;
 const itemClass =
   "relative flex h-8 cursor-default select-none items-center gap-2 rounded-lg px-2 outline-none transition-colors data-[highlighted]:bg-gunmetal data-[disabled]:opacity-45 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0 [&_svg]:text-steel data-[highlighted]:[&_svg]:text-fg";
 const dangerClass = "text-err data-[highlighted]:bg-err/15 [&_svg]:!text-err";
@@ -207,7 +210,7 @@ export function ContextMenuContent({
 }) {
   return (
     <CM.Portal>
-      <CM.Content className={contentClass} onCloseAutoFocus={onCloseAutoFocus}>
+      <CM.Content collisionPadding={8} className={contextClass} onCloseAutoFocus={onCloseAutoFocus}>
         {children}
       </CM.Content>
     </CM.Portal>
@@ -251,7 +254,7 @@ export function ContextMenuSubTrigger({ children }: { children: ReactNode }) {
 export function ContextMenuSubContent({ children }: { children: ReactNode }) {
   return (
     <CM.Portal>
-      <CM.SubContent sideOffset={6} className={contentClass}>
+      <CM.SubContent sideOffset={6} collisionPadding={8} className={contextClass}>
         {children}
       </CM.SubContent>
     </CM.Portal>

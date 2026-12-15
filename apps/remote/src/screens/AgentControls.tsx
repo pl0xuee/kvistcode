@@ -10,7 +10,7 @@ import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { confirmAction } from "@/lib/confirm";
 import { navigate } from "@/lib/router";
-import { choiceName, onOff, visibleOptions } from "@/lib/config";
+import { choiceName, modelName, onOff, unlistedModelHint, visibleOptions } from "@/lib/config";
 import { plainConfigOptions } from "@shared/permissionModes";
 import { cancelTurn, resumeAgent, setArchived, setConfigOption, stopAgent, switchAccount } from "@/lib/controller";
 import { isBusy, isResumable, safeColor } from "@/lib/meta";
@@ -196,9 +196,11 @@ export function OptionSheet({ agent, optionId, onClose }: { agent: Agent; option
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-medium text-fg">{c.name}</span>
-                    {(c.description || choiceHint(agent, o, c.value)) && (
-                      <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">{c.description || choiceHint(agent, o, c.value)}</span>
+                    <span className="block text-[15px] font-medium text-fg">{modelName(c.name, c.value)}</span>
+                    {(c.description || choiceHint(agent, o, c.value) || unlistedModelHint(c.name, c.value)) && (
+                      <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">
+                        {c.description || choiceHint(agent, o, c.value) || unlistedModelHint(c.name, c.value)}
+                      </span>
                     )}
                   </span>
                   {selected && <Icon name="check" size={18} strokeWidth={2.4} className="shrink-0 text-accent" />}

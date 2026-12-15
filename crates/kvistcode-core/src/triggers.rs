@@ -557,7 +557,14 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    std::io::Write::write_all(&mut opts.open(path)?, data)
+    let mut f = opts.open(path)?;
+    // `mode` applies only to a new file: an existing one is made private too.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::io::Write::write_all(&mut f, data)
 }
 
 // ---------------------------------------------------------------- signatures

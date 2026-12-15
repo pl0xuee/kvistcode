@@ -140,6 +140,14 @@ impl Core {
         let settings = self.inner.settings.lock().clone();
         let resolved = worktree_hooks::resolve(&agent.project_path, &settings);
 
+        // A second Approve (another window's stale card) must not run setup again mid-turn.
+        if !agent
+            .worktree_setup
+            .as_ref()
+            .is_some_and(|s| s.status == WorktreeSetupStatus::NeedsTrust)
+        {
+            bail!("This setup was already answered.");
+        }
         let expected_hash = agent
             .worktree_setup
             .as_ref()
@@ -204,6 +212,13 @@ impl Core {
         let agent = self.agent(agent_id)?;
         if !agent.worktree {
             bail!("This agent is not running in a git worktree");
+        }
+        if !agent
+            .worktree_setup
+            .as_ref()
+            .is_some_and(|s| s.status == WorktreeSetupStatus::Failed)
+        {
+            bail!("There's no failed setup to retry.");
         }
         let settings = self.inner.settings.lock().clone();
         let resolved = worktree_hooks::resolve(&agent.project_path, &settings);

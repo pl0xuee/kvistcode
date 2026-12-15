@@ -70,7 +70,8 @@ pub fn merged_settings(
     // The window's copy may be older than the backend's (the phone or the backend changed
     // something meanwhile): what it changed goes on top of that, rather than over it.
     // `base_rev` is the revision its copy was made from; without one its values all win.
-    let mut merged = core.merged_settings(edited, base_rev)?;
+    let edited = unmasked_from_base(core, edited, base_rev, editor);
+    let mut merged = core.merged_settings(&edited, base_rev)?;
     if let (Editor::Browser(level), Some(stored)) = (editor, previous.as_ref()) {
         unmask_settings(&mut merged, stored);
         keep_server_owned(&mut merged, stored);
@@ -98,6 +99,7 @@ pub fn save_settings(
     base_rev: Option<u64>,
     editor: Editor,
 ) -> Result<(Settings, u64)> {
+    let edited = unmasked_from_base(core, &edited, base_rev, editor);
     core.save_edited_settings(edited, base_rev, |current, next| {
         next.recent_projects = current.recent_projects.clone();
         // Likewise remembered composer choices and repo worktree-hook trust, which
@@ -112,6 +114,24 @@ pub fn save_settings(
             }
         }
     })
+}
+
+/// A browser's copy with its masked values replaced by the ones of the revision it was
+/// edited from, so the merge sees a secret it didn't touch as unchanged (rather than as
+/// changed to the mask, which would make its whole list win over another browser's edit).
+fn unmasked_from_base(
+    core: &Core,
+    edited: &Settings,
+    base_rev: Option<u64>,
+    editor: Editor,
+) -> Settings {
+    let mut edited = edited.clone();
+    if let Editor::Browser(_) = editor {
+        if let Some(base) = core.settings_at(base_rev) {
+            unmask_settings(&mut edited, &base);
+        }
+    }
+    edited
 }
 
 /// Checks the fields Kvistcode acts on blindly. Only changed values are checked, so a value
@@ -954,6 +974,37 @@ mod tests {
         let stored = s.core.settings().unwrap();
         assert_eq!(stored.theme, "dark");
         assert_eq!(stored.mcp_servers.len(), 1);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_masked_secret_doesnt_make_an_older_copy_undo_another_browsers_edit() {
+        let s = Running::start().await;
+        s.core.update_settings(with_secrets).unwrap();
+        let a = s.device(Phone);
+        let b = s.device(Full);
+        let (mut old, base) = browser_copy(&s, &a).await;
+        // Another browser adds an MCP server and an alert target.
+        let (mut full_copy, _) = browser_copy(&s, &b).await;
+        let mut servers = full_copy["mcpServers"].as_array().unwrap().clone();
+        servers.push(json!({
+            "id": "m2", "name": "New", "enabled": true, "transport": "stdio",
+            "command": "new-mcp", "args": [], "env": [], "url": "", "headers": []
+        }));
+        full_copy["mcpServers"] = json!(servers);
+        let (code, body) = save(&s, &b, &full_copy, base).await;
+        assert_eq!(code, 200, "{body}");
+        // The phone, still on the older copy (its secrets masked), changes only the theme:
+        // not refused, and the new server stays with the old one's secret intact.
+        old["theme"] = json!("dark");
+        let (code, body) = save(&s, &a, &old, base).await;
+        assert_eq!(code, 200, "{body}");
+        let stored = s.core.settings().unwrap();
+        assert_eq!(stored.theme, "dark");
+        let ids: Vec<&str> = stored.mcp_servers.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["m1", "m2"]);
+        assert_eq!(stored.mcp_servers[0].env[0].value, "mcp-secret-1");
+        assert!(stored.alert_targets[0].url.ends_with("slacksecret"));
         s.stop().await;
     }
 

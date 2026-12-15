@@ -58,6 +58,11 @@ impl History {
         self.revision
     }
 
+    /// The settings as they were at `revision`, if still kept.
+    pub(crate) fn settings_at(&self, revision: u64) -> Option<Settings> {
+        serde_json::from_value(self.at(revision)?.clone()).ok()
+    }
+
     fn at(&self, revision: u64) -> Option<&Value> {
         self.recent
             .iter()

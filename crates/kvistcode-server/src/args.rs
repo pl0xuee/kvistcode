@@ -85,6 +85,23 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| format!("{name} needs a value"))
         };
+        // An on/off flag takes no value: `--lan=false` must not turn LAN on.
+        const SWITCHES: &[&str] = &[
+            "--lan",
+            "--https",
+            "--tailscale",
+            "--pair",
+            "--full",
+            "--unpair-all",
+            "--update",
+            "--no-auto-update",
+            "--no-tool-updates",
+            "--help",
+            "--version",
+        ];
+        if inline.is_some() && SWITCHES.contains(&flag.as_str()) {
+            return Err(format!("{flag} takes no value"));
+        }
         match flag.as_str() {
             "--data-dir" => out.data_dir = Some(PathBuf::from(value("--data-dir")?)),
             "--port" => {
@@ -216,5 +233,15 @@ mod tests {
         assert!(p(&["--sign-in", "claude", "--pair"]).is_err());
         assert!(p(&["--unpair-all", "--sign-in", "codex"]).is_err());
         assert!(p(&["--sign-in", "gemini", "--update"]).is_err());
+    }
+
+    #[test]
+    fn on_off_flags_take_no_value() {
+        let e = p(&["--lan=false"]).unwrap_err();
+        assert!(e.contains("--lan takes no value"), "{e}");
+        assert!(p(&["--https=0"]).is_err());
+        assert!(p(&["--no-auto-update=yes"]).is_err());
+        assert!(p(&["--lan"]).unwrap().lan);
+        assert_eq!(p(&["--port=8080"]).unwrap().port, Some(8080));
     }
 }
