@@ -366,3 +366,130 @@ async fn repo_copy_files_need_approval_but_settings_copy_files_do_not() {
     core.delete_agent(&agent.id, true, true).await.unwrap();
     core.shutdown().await;
 }
+
+/// A setup command that runs until `release` exists (30 s at most).
+fn blocking_setup(core: &Core, project: &Path, release: &Path) {
+    let mut settings = core.settings().unwrap();
+    settings.project_worktrees.insert(
+        project.to_string_lossy().into_owned(),
+        ProjectWorktreeConfig {
+            copy_files: vec![],
+            setup_command: Some(format!(
+                "i=0; while [ ! -f '{}' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done",
+                release.display()
+            )),
+            teardown_command: None,
+        },
+    );
+    core.save_settings(settings).unwrap();
+}
+
+fn user_texts(core: &Core, agent_id: &str) -> Vec<String> {
+    core.items(agent_id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| match i.body {
+            ItemBody::UserMessage { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+/// While setup runs, a message can't start the agent early (in a worktree that isn't
+/// ready, ahead of its first message). Stopping it then keeps the first message on hold.
+#[tokio::test]
+async fn a_message_waits_for_setup_and_stop_keeps_the_first_one() {
+    let (core, account_id) = core_with_mock("setup-stop").await;
+    let project = repo("setup-stop");
+    let release = temp_dir("setup-stop-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let agent = core
+        .create_agent(create_req(&account_id, &project, "first task"))
+        .await
+        .unwrap();
+    assert_eq!(
+        agent.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::Running)
+    );
+
+    let err = core
+        .send_prompt(&agent.id, "second", vec![])
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("still being set up"), "{err:#}");
+    let err = core
+        .interrupt_and_send(&agent.id, "second", vec![])
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("still being set up"), "{err:#}");
+    let a = core.agent(&agent.id).unwrap();
+    assert!(
+        !a.running,
+        "the agent started before its worktree was ready"
+    );
+    assert!(user_texts(&core, &agent.id).is_empty());
+
+    // Stop: the first message is kept, on hold.
+    core.stop_agent(&agent.id).await.unwrap();
+    let a = core.agent(&agent.id).unwrap();
+    assert_eq!(a.status, AgentStatus::Stopped);
+    assert!(a.queue_paused);
+    assert_eq!(
+        a.queue.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(),
+        vec!["first task"]
+    );
+
+    // Setup finishing doesn't start anything on its own.
+    std::fs::write(&release, "").unwrap();
+    wait_until(Duration::from_secs(20), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none())
+    })
+    .await;
+    let a = core.agent(&agent.id).unwrap();
+    assert_eq!(a.status, AgentStatus::Stopped);
+    assert_eq!(a.queue.len(), 1);
+    assert!(user_texts(&core, &agent.id).is_empty());
+
+    // The user sends it when ready.
+    core.resume_queue(&agent.id).await.unwrap();
+    assert_eq!(user_texts(&core, &agent.id), vec!["first task"]);
+    assert!(core.agent(&agent.id).unwrap().queue.is_empty());
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+/// Quitting while setup runs keeps the first message (setup can't resume): on hold in
+/// the saved queue when Kvistcode opens again.
+#[tokio::test]
+async fn quitting_during_setup_keeps_the_first_message() {
+    let (core, account_id) = core_with_mock("setup-quit").await;
+    let project = repo("setup-quit");
+    let release = temp_dir("setup-quit-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let agent = core
+        .create_agent(create_req(&account_id, &project, "first task"))
+        .await
+        .unwrap();
+    core.shutdown().await;
+    let data = core.data_dir().to_path_buf();
+    std::fs::write(&release, "").unwrap();
+    drop(core);
+
+    let (tx, rx) = mpsc::unbounded_channel();
+    std::mem::forget(rx);
+    let core = Core::open(data, Arc::new(Sink(tx))).unwrap();
+    let a = core.agent(&agent.id).unwrap();
+    assert!(a.queue_paused);
+    assert_eq!(
+        a.queue.iter().map(|q| q.text.as_str()).collect::<Vec<_>>(),
+        vec!["first task"]
+    );
+    assert_eq!(
+        a.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::Failed)
+    );
+    core.shutdown().await;
+}

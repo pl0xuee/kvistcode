@@ -23,6 +23,8 @@ docs/RELEASING.md).
 - Sandboxed agents can no longer change the repository's git settings, where a planted command would run outside the sandbox the next time an editor runs git.
 - A review that says "No critical issues" no longer counts as a critical finding and starts an automatic fix. An automatic fix that couldn't be sent because you started a turn is no longer marked as sent.
 - Approving worktree setup twice (from a second window or the phone) no longer runs it again while the agent works.
+- A message sent while worktree setup is still running (or waiting for approval) is refused with a note instead of starting the agent early, before its first message. Stopping the agent or quitting during setup keeps that first message on hold in the queue instead of losing it.
+- Deleting an agent while it was starting (or waiting to resume after a restart) no longer leaves a stray "Agent not found" error stored for it.
 - A closed /btw answer no longer opens again as more of it arrives. Account usage no longer jumps back to an older reading after "Check all".
 - Pressing Enter to pick a Japanese or Chinese input candidate no longer submits a new board card or alert target.
 - Restoring a checkpoint no longer overwrites or deletes files the checkpoint doesn't hold (such as ignored secret files); they are left as they are and listed. The safety checkpoint taken first never removes the one you are restoring.

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 
 use crate::model::*;
+use crate::session::Prompt;
 use crate::worktree_hooks::{
     self, ResolvedWorktreeHooks, WorktreeSetupState, WorktreeSetupStatus, SETUP_TIMEOUT,
     TEARDOWN_TIMEOUT,
@@ -513,6 +514,48 @@ impl Core {
                 ),
             );
         }
+    }
+
+    /// Setup starts the agent, with its first message, once it is done. A message sent
+    /// before then would start the agent early, in a worktree that isn't ready, and run
+    /// ahead of that first message: it is refused until setup is through or skipped.
+    pub(super) fn refuse_before_setup(&self, agent_id: &str) -> Result<()> {
+        if !self.inner.pending_starts.lock().contains_key(agent_id) {
+            return Ok(());
+        }
+        let status = self
+            .agent(agent_id)
+            .ok()
+            .and_then(|a| a.worktree_setup)
+            .map(|s| s.status);
+        match status {
+            Some(WorktreeSetupStatus::NeedsTrust) => bail!(
+                "Worktree setup is waiting for your approval. Approve or skip it, then send this again."
+            ),
+            Some(WorktreeSetupStatus::Failed) => {
+                bail!("Worktree setup failed. Retry or skip it, then send this again.")
+            }
+            _ => bail!("The worktree is still being set up. Send this once setup is done."),
+        }
+    }
+
+    /// The first message setup was holding back, when the agent is stopped or the app
+    /// quits before setup is done: kept on hold at the front of the queue (which is
+    /// saved), not lost. Returns whether there was one.
+    pub(super) fn hold_pending_start(&self, agent_id: &str) -> bool {
+        let pending = self.inner.pending_starts.lock().remove(agent_id);
+        let Some((text, attachments)) = pending.and_then(|p| p.prompt) else {
+            return false;
+        };
+        self.ctx(agent_id).requeue_paused_at(
+            0,
+            Prompt {
+                text,
+                attachments,
+                token: 0,
+            },
+        );
+        true
     }
 
     fn launch_pending_start(&self, agent_id: &str, pending: PendingStart) {

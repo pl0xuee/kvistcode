@@ -768,6 +768,11 @@ impl Core {
                 a.running = false;
             });
         }
+        // A first message still waiting for worktree setup is kept, on hold, for next time.
+        let held: Vec<String> = self.inner.pending_starts.lock().keys().cloned().collect();
+        for id in held {
+            self.hold_pending_start(&id);
+        }
         for ctx in self.inner.ctxs.lock().values() {
             ctx.flush();
         }
@@ -2333,6 +2338,13 @@ impl Core {
             // Stop/cancel/quit already settled the agent.
             return;
         }
+        if self.agent(agent_id).is_err() {
+            // Deleted while this start waited (behind the delete, or for an auto-resume
+            // slot): nothing is left to report to, and a notice would be stored for an
+            // agent that no longer exists.
+            tracing::debug!("start for deleted agent {agent_id} ended: {err:#}");
+            return;
+        }
         tracing::warn!("agent {agent_id} failed to start: {err:#}");
         let ctx = self.ctx(agent_id);
         if ctx.is_turn_active() {
@@ -2775,6 +2787,7 @@ impl Core {
         if self.is_shutting_down() {
             bail!(SHUTTING_DOWN);
         }
+        self.refuse_before_setup(agent_id)?;
         self.prepare_attachments(&mut attachments)?;
         let agent = self.agent(agent_id)?;
         self.inner.auto_fix_used.lock().remove(agent_id);
@@ -2885,6 +2898,7 @@ impl Core {
         if self.is_shutting_down() {
             bail!(SHUTTING_DOWN);
         }
+        self.refuse_before_setup(agent_id)?;
         self.prepare_attachments(&mut attachments)?;
         let agent = self.agent(agent_id)?;
         if !internal {
@@ -3180,7 +3194,13 @@ impl Core {
     pub async fn stop_agent(&self, agent_id: &str) -> Result<()> {
         // Stopping an agent that waits out a usage limit takes it out of the automatic resume.
         self.limit_wait_ended(agent_id);
-        self.inner.pending_starts.lock().remove(agent_id);
+        // A first message still waiting for worktree setup stays, on hold.
+        if self.hold_pending_start(agent_id) {
+            self.ctx(agent_id).notice(
+                NoticeLevel::Info,
+                "Your first message wasn't sent. It's on hold: send it, edit it or remove it from the queue above the composer.",
+            );
+        }
         self.stop_side_chats(agent_id);
         let ctx = self.ctx(agent_id);
         // A start in progress is abandoned and its process killed right away (a
@@ -5417,5 +5437,47 @@ mod delete_tests {
             .insert("a1".into(), (1, 1, Vec::new()));
         core.delete_agent("a1", false, false).await.unwrap();
         assert!(core.inner.task_launches.lock().is_empty());
+    }
+
+    /// A start that waited while the agent was deleted (behind the delete's start lock,
+    /// or for an auto-resume slot) fails with "Agent not found". That must not bring the
+    /// agent's state back, nor store a notice for an agent that no longer exists.
+    #[tokio::test]
+    async fn a_start_that_outlives_its_deleted_agent_leaves_nothing_behind() {
+        let root = crate::testutil::scratch("delete-start");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let core = Core::open(root.join("data"), Arc::new(NullSink)).unwrap();
+        let agent: Agent = serde_json::from_value(serde_json::json!({
+            "id": "a1", "title": "a1", "provider": "claude", "accountId": "x",
+            "projectPath": work.to_string_lossy(), "cwd": work.to_string_lossy(),
+            "worktree": false, "status": "idle", "running": false, "branch": null,
+            "baseBranch": null, "baseCommit": null, "sessionId": null, "groupId": null,
+            "createdAt": 0, "updatedAt": 0, "lastActivityAt": 0, "costUsd": 0.0,
+            "tokensUsed": 0, "contextUsed": null, "contextSize": null, "unread": false,
+            "archived": false, "lastMessage": null, "pendingPermissions": 0
+        }))
+        .unwrap();
+        core.inner.agents.lock().insert(
+            "a1".into(),
+            AgentRow {
+                agent,
+                title_custom: false,
+            },
+        );
+        // A message waits for the agent's process (as `run_prompt` does).
+        let ctx = core.ctx("a1");
+        let prompt = ctx.submit_prompt("hello", Vec::new()).unwrap();
+        core.delete_agent("a1", false, false).await.unwrap();
+        // The waiting start then runs and fails; its prompt was never ended.
+        let Err(err) = core.ensure_running("a1").await else {
+            panic!("a deleted agent started");
+        };
+        assert!(ctx.prompt_is_current(prompt.token));
+        core.fail_start("a1", err);
+        // Auto-resume reports a failed start the same way, without a prompt.
+        core.fail_start("a1", anyhow!("Agent not found"));
+        assert!(!core.inner.ctxs.lock().contains_key("a1"));
+        assert!(core.items("a1").unwrap().is_empty());
     }
 }
