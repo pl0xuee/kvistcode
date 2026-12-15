@@ -69,6 +69,27 @@ pub struct Args {
     pub version: bool,
 }
 
+/// On/off flags. They take no value: `--lan=false` must not turn LAN on.
+const SWITCHES: &[&str] = &[
+    "--lan",
+    "--https",
+    "--tailscale",
+    "--pair",
+    "--full",
+    "--unpair-all",
+    "--update",
+    "--no-auto-update",
+    "--no-tool-updates",
+    "--help",
+    "--version",
+];
+
+/// One of this command's own options (`--port` or `--port=5000`, say).
+fn is_option(arg: &str) -> bool {
+    let flag = arg.split_once('=').map_or(arg, |(f, _)| f);
+    SWITCHES.contains(&flag) || ["--data-dir", "--port", "--sign-in", "-h", "-V"].contains(&flag)
+}
+
 pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
     let mut args = args.into_iter();
@@ -79,31 +100,29 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             _ => (arg, None),
         };
         let mut value = |name: &str| {
+            // `--data-dir --lan`: the value was left out, not a folder called "--lan".
+            let next = || args.next().filter(|v| !is_option(v));
             inline
                 .clone()
-                .or_else(|| args.next())
+                .or_else(next)
                 .filter(|v| !v.is_empty())
                 .ok_or_else(|| format!("{name} needs a value"))
         };
-        // An on/off flag takes no value: `--lan=false` must not turn LAN on.
-        const SWITCHES: &[&str] = &[
-            "--lan",
-            "--https",
-            "--tailscale",
-            "--pair",
-            "--full",
-            "--unpair-all",
-            "--update",
-            "--no-auto-update",
-            "--no-tool-updates",
-            "--help",
-            "--version",
-        ];
         if inline.is_some() && SWITCHES.contains(&flag.as_str()) {
             return Err(format!("{flag} takes no value"));
         }
         match flag.as_str() {
-            "--data-dir" => out.data_dir = Some(PathBuf::from(value("--data-dir")?)),
+            "--data-dir" => {
+                let v = value("--data-dir")?;
+                // Absolute from here on: agents, terminals and PATH entries resolve a relative
+                // path against their own folder, not the one the server was started in.
+                let dir = std::path::absolute(&v).map_err(|e| {
+                    format!(
+                        "couldn't tell where the data folder '{v}' is ({e}); give its full path"
+                    )
+                })?;
+                out.data_dir = Some(dir);
+            }
             "--port" => {
                 let v = value("--port")?;
                 out.port = Some(
@@ -179,7 +198,7 @@ mod tests {
     #[test]
     fn parses_flags() {
         let a = p(&["--data-dir", "/x", "--port=5000", "--lan", "--pair"]).unwrap();
-        assert_eq!(a.data_dir, Some(PathBuf::from("/x")));
+        assert_eq!(a.data_dir, Some(std::path::absolute("/x").unwrap()));
         assert_eq!(a.port, Some(5000));
         assert!(a.lan && a.pair && !a.tailscale);
         assert!(p(&["--unpair-all"]).unwrap().unpair_all);
@@ -226,7 +245,7 @@ mod tests {
         );
         let a = p(&["--data-dir", "/x", "--sign-in", "gemini"]).unwrap();
         assert_eq!(a.sign_in, Some(Provider::Gemini));
-        assert_eq!(a.data_dir, Some(PathBuf::from("/x")));
+        assert_eq!(a.data_dir, Some(std::path::absolute("/x").unwrap()));
         assert_eq!(p(&["--lan"]).unwrap().sign_in, None);
         assert!(p(&["--sign-in"]).is_err());
         assert!(p(&["--sign-in", "grok"]).is_err());
@@ -243,5 +262,43 @@ mod tests {
         assert!(p(&["--no-auto-update=yes"]).is_err());
         assert!(p(&["--lan"]).unwrap().lan);
         assert_eq!(p(&["--port=8080"]).unwrap().port, Some(8080));
+    }
+
+    #[test]
+    fn a_relative_data_folder_is_made_absolute() {
+        // Agents and terminals run in their project folder: a relative path would point there.
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(
+            p(&["--data-dir", "kv"]).unwrap().data_dir,
+            Some(cwd.join("kv"))
+        );
+        assert_eq!(
+            p(&["--data-dir=a/b"]).unwrap().data_dir,
+            Some(cwd.join("a/b"))
+        );
+        assert!(p(&["--data-dir", "kv"])
+            .unwrap()
+            .data_dir
+            .unwrap()
+            .is_absolute());
+    }
+
+    #[test]
+    fn a_missing_value_is_not_taken_from_the_next_option() {
+        for args in [
+            &["--data-dir", "--port", "5000"][..],
+            &["--data-dir", "--lan"],
+            &["--port", "--lan"],
+            &["--sign-in", "--update"],
+            &["--data-dir", "--port=5000"],
+        ] {
+            let e = p(args).unwrap_err();
+            assert!(e.contains("needs a value"), "{args:?}: {e}");
+        }
+        // A folder that only starts with a dash is still a folder.
+        let a = p(&["--data-dir", "-kv"]).unwrap();
+        assert!(a.data_dir.unwrap().ends_with("-kv"));
+        let a = p(&["--data-dir=--lan"]).unwrap();
+        assert!(a.data_dir.unwrap().ends_with("--lan") && !a.lan);
     }
 }

@@ -83,6 +83,13 @@ docs/RELEASING.md).
 - Headless server: two servers (or `--update`) updating the same installed copy at once can no longer leave it unable to start.
 - Headless server: alerts held back by the rate limit when the server stops or updates no longer go out for an event you switched off for that target meanwhile.
 - Headless server: its log in the journal or `nohup.out` no longer has colour codes around every line, and the "Need a new link?" command works when the data folder's path has spaces or was given relative.
+- Headless server: started with a relative `--data-dir` (such as `--data-dir kv`), agents can start with the Claude Code and Codex copies Kvistcode installed for them.
+- Headless server: an alert for an agent that asks, fails or finishes just as the server stops or updates is no longer lost to the rate limit.
+- Headless server: after `--pair --full`, the "Need a new link?" command asks for full access again.
+- Headless server: Ctrl+C or a stop while it waits for Tailscale at startup ends agents and cleans up like any other stop.
+- Headless server: `--update` run while the server is already looking for an update waits for that instead of failing.
+- Headless server: an update file left half-installed by a crash is removed by a later update.
+- Headless server: an option left without its value (`--data-dir --port 5000`) is reported instead of the next option being taken as the value.
 - A deleted agent no longer pops back up for the few seconds before it's gone when a slow reply or a reconnect arrives meanwhile.
 - Scrolling up a long conversation while the browser app reconnects no longer leaves part of it missing.
 - Headless server: when the browser app can't reload agents after a reconnect, it keeps trying instead of showing old ones, and a page that couldn't start tries again once the server answers.

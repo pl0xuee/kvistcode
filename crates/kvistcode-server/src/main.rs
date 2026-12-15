@@ -70,7 +70,12 @@ fn main() {
             Ok(link) => {
                 print!(
                     "{}",
-                    banner::pairing(&link.url, link.expires_at, args.data_dir.as_deref())
+                    banner::pairing(
+                        &link.url,
+                        link.expires_at,
+                        args.data_dir.as_deref(),
+                        args.full
+                    )
                 );
                 if let Some(fingerprint) = &link.fingerprint {
                     print!("\n{}", banner::fingerprint(fingerprint));
@@ -397,11 +402,13 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         warn!("`kvistcode-server --pair` won't work: {e:#}");
     }
 
-    print_startup(&remote, &args, &settings.remote.port).await;
-
+    // Listening for Ctrl+C and SIGTERM first: a stop while the startup text still waits (up
+    // to 20s for Tailscale) ends agents and cleans up like any other.
     let restarting = tokio::select! {
+        biased;
         _ = wait_for_stop() => false,
         _ = async {
+            print_startup(&remote, &args, &settings.remote.port).await;
             match &restart {
                 Some(r) => r.notified().await,
                 None => std::future::pending().await,
@@ -520,7 +527,7 @@ async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
     match link.filter(|_| terminal) {
         Some((url, expires_at)) => print!(
             "{}",
-            banner::pairing(&url, expires_at, args.data_dir.as_deref())
+            banner::pairing(&url, expires_at, args.data_dir.as_deref(), false)
         ),
         None if !terminal => {
             println!("To pair a phone, run `kvistcode-server --pair` and open the link it shows.")
@@ -651,13 +658,22 @@ fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::Worker
     });
     // Colours only on a terminal: under systemd or `nohup` stderr is the journal or a file,
     // where the escape codes show up as clutter around every line.
-    let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
+    let ansi = colours(
+        std::io::IsTerminal::is_terminal(&std::io::stderr()),
+        std::env::var_os("NO_COLOR").as_deref(),
+    );
     let _ = tracing_subscriber::registry()
         .with(filter)
         .with(fmt::layer().with_ansi(ansi).with_writer(std::io::stderr))
         .with(fmt::layer().with_ansi(false).with_writer(file_writer))
         .try_init();
     Some(guard)
+}
+
+/// Whether the log on stderr gets colours: on a `terminal`, unless `NO_COLOR` is set to
+/// anything but "" (https://no-color.org, as tracing's own default).
+fn colours(terminal: bool, no_color: Option<&std::ffi::OsStr>) -> bool {
+    terminal && no_color.is_none_or(|v| v.is_empty())
 }
 
 #[cfg(test)]
@@ -684,5 +700,16 @@ mod tests {
         assert!(needs_recheck(&account(serde_json::Value::Null)));
         assert!(needs_recheck(&account(status(false))));
         assert!(!needs_recheck(&account(status(true))));
+    }
+
+    #[test]
+    fn log_colours_only_on_a_terminal_and_never_with_no_color() {
+        use std::ffi::OsStr;
+        assert!(colours(true, None));
+        assert!(colours(true, Some(OsStr::new(""))));
+        assert!(!colours(true, Some(OsStr::new("1"))));
+        assert!(!colours(true, Some(OsStr::new("0"))));
+        assert!(!colours(false, None));
+        assert!(!colours(false, Some(OsStr::new("1"))));
     }
 }

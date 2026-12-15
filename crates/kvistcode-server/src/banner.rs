@@ -21,8 +21,8 @@ fn minutes_left(expires_at_ms: i64) -> i64 {
 }
 
 /// The pairing link, its QR code, and how to get another one. `data_dir` is only named in
-/// the hint when it isn't the default.
-pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>) -> String {
+/// the hint when it isn't the default; `full`: the link was for `--pair --full`.
+pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>, full: bool) -> String {
     let mut out = String::new();
     out.push_str(&format!(
         "Open this link in a browser to pair it. It works once and expires in {} minutes:\n\n  {url}\n\n",
@@ -32,19 +32,19 @@ pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>) -> String
         out.push_str(&qr);
         out.push('\n');
     }
+    let full = if full { " --full" } else { "" };
     let dir = hint_dir
         .map(|d| format!(" --data-dir {}", shell_word(d)))
         .unwrap_or_default();
     out.push_str(&format!(
-        "Need a new link? Run: kvistcode-server --pair{dir}\n"
+        "Need a new link? Run: kvistcode-server --pair{full}{dir}\n"
     ));
     out
 }
 
-/// `path` as one word to paste into a shell: absolute (the command may run from another
-/// folder), and quoted when it holds a space or another character the shell would read.
+/// `path` (absolute: see `args::parse`) as one word to paste into a shell, quoted when it
+/// holds a space or another character the shell would read.
 fn shell_word(path: &Path) -> String {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let s = path.display().to_string();
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@%=".contains(c);
     if !s.is_empty() && s.chars().all(plain) {
@@ -88,7 +88,7 @@ mod tests {
             .unwrap()
             .as_millis() as i64
             + 5 * 60_000;
-        let text = pairing("http://127.0.0.1:1/#pair=x", in_five, None);
+        let text = pairing("http://127.0.0.1:1/#pair=x", in_five, None, false);
         assert!(text.contains("expires in 5 minutes"));
         assert!(text.contains("kvistcode-server --pair"));
     }
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn the_renew_hint_names_the_data_folder_as_one_pasteable_word() {
         let hint = |dir: &str| {
-            let text = pairing("http://127.0.0.1:1/#pair=x", 0, Some(Path::new(dir)));
+            let text = pairing("http://127.0.0.1:1/#pair=x", 0, Some(Path::new(dir)), false);
             text.lines()
                 .find_map(|l| l.strip_prefix("Need a new link? Run: kvistcode-server --pair "))
                 .unwrap()
@@ -106,12 +106,26 @@ mod tests {
         assert_eq!(hint("/srv/kvistcode"), "--data-dir /srv/kvistcode");
         assert_eq!(hint("/srv/my server"), "--data-dir '/srv/my server'");
         assert_eq!(hint("/srv/it's"), r"--data-dir '/srv/it'\''s'");
-        // Relative: from wherever the server was started.
-        let cwd = std::env::current_dir().unwrap();
+    }
+
+    #[test]
+    fn the_renew_hint_after_a_full_access_link_asks_for_full_access_again() {
+        let hint = |full: bool, dir: Option<&Path>| {
+            pairing("http://127.0.0.1:1/#pair=x", 0, dir, full)
+                .lines()
+                .find_map(|l| l.strip_prefix("Need a new link? Run: "))
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(hint(false, None), "kvistcode-server --pair");
+        assert_eq!(hint(true, None), "kvistcode-server --pair --full");
+        let dir = std::env::temp_dir().join("kv");
         assert_eq!(
-            hint("data"),
-            format!("--data-dir {}", shell_word(&cwd.join("data")))
+            hint(true, Some(&dir)),
+            format!(
+                "kvistcode-server --pair --full --data-dir {}",
+                shell_word(&dir)
+            )
         );
-        assert!(hint("data").contains('/'));
     }
 }

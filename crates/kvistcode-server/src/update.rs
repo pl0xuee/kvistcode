@@ -28,6 +28,10 @@ const REPO: &str = "pl0xuee/kvistcode";
 pub const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJGQzk1MUQ4N0I0RUUyNDQKUldSRTRrNTcyRkhKdjlaM0VPM2NmWDdVQTErdktGOE4rQkx5RE1rNTNQdjRaRWVyNTRQLzdvTW0K";
 const MAX_TARBALL: u64 = 256 * 1024 * 1024;
 const POLL_BUSY: Duration = Duration::from_secs(5);
+/// How long `--update` waits for a check or download already running (the background one).
+const JOIN_WAIT: Duration = Duration::from_secs(2 * 60);
+/// A staged update file this old was left by an install that died halfway (one takes seconds).
+const STALE_STAGE: Duration = Duration::from_secs(60 * 60);
 
 /// A newer release this machine can install.
 #[derive(Clone, Debug)]
@@ -211,6 +215,9 @@ pub fn can_replace(exe: &Path) -> Result<(), String> {
 /// Unpacks the binary from `tarball`, checks it runs as `version`, and renames it over `exe`.
 pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> {
     static STAGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if let Some(dir) = exe.parent() {
+        remove_stale_stages(dir);
+    }
     // Its own name: two servers (or `--update`) on one binary can install at the same time, and
     // a shared name let one rename the other's half-written, not yet executable file into place.
     let seq = STAGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -285,6 +292,28 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
         let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
     }
     Ok(())
+}
+
+/// Removes staged binaries and write probes in `dir` that an install or check killed halfway
+/// left behind. Only ones older than [`STALE_STAGE`]: another server may be installing now.
+fn remove_stale_stages(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_str().is_some_and(|n| {
+            n.starts_with(".kvistcode-server.new") || n.starts_with(".kvistcode-server.probe-")
+        });
+        let stale = || {
+            entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE_STAGE))
+        };
+        if ours && stale() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Writes a new executable file at `path` (never an existing one).
@@ -375,6 +404,19 @@ pub struct Updater {
     problem: ProblemCache,
     /// Woken when the server should restart into the new version.
     pub restart: Arc<Notify>,
+}
+
+/// `state`, locked once no check or download is running, or after `max` (still running then).
+fn settled(state: &Mutex<State>, max: Duration) -> parking_lot::MutexGuard<'_, State> {
+    let deadline = Instant::now() + max;
+    loop {
+        let s = state.lock();
+        if !matches!(s.phase, Phase::Checking | Phase::Downloading) || Instant::now() >= deadline {
+            return s;
+        }
+        drop(s);
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn now_ms() -> i64 {
@@ -468,7 +510,9 @@ impl Updater {
     /// `Ok(None)`: already up to date.
     pub fn install_blocking(self: &Arc<Self>, now: bool) -> Result<Option<String>, String> {
         {
-            let mut s = self.state.lock();
+            // A check or download already running (`--update` right as the background check
+            // starts, say): wait for it, then carry on from where it left off.
+            let mut s = settled(&self.state, JOIN_WAIT);
             match s.phase {
                 Phase::Waiting | Phase::Restarting => {
                     s.now |= now;
@@ -836,5 +880,60 @@ mod tests {
             cache.get(t0 + PROBLEM_TTL, probe).as_deref(),
             Some("problem 2")
         );
+    }
+
+    #[test]
+    fn an_update_waits_for_a_check_already_running() {
+        let state = Arc::new(Mutex::new(State {
+            phase: Phase::Checking,
+            latest: None,
+            checked_at: None,
+            error: None,
+            installed: None,
+            now: false,
+        }));
+        // The background check finishes a moment after `--update` comes in.
+        let started = Instant::now();
+        let check = {
+            let state = state.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                state.lock().phase = Phase::Idle;
+            })
+        };
+        assert_eq!(settled(&state, Duration::from_secs(60)).phase, Phase::Idle);
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        check.join().unwrap();
+        // Done already: no wait at all.
+        assert_eq!(settled(&state, Duration::ZERO).phase, Phase::Idle);
+        // Still downloading when the wait is up: the caller says so.
+        state.lock().phase = Phase::Downloading;
+        assert_eq!(
+            settled(&state, Duration::from_millis(50)).phase,
+            Phase::Downloading
+        );
+    }
+
+    #[test]
+    fn an_install_removes_only_old_leftovers_of_installs_that_died() {
+        let dir = scratch("stale");
+        let exe = dir.join("kvistcode-server");
+        std::fs::write(&exe, "old").unwrap();
+        let file = |name: &str, age: Duration| {
+            let f = std::fs::File::create(dir.join(name)).unwrap();
+            f.set_modified(std::time::SystemTime::now() - age).unwrap();
+        };
+        let hours = |h: u64| Duration::from_secs(h * 60 * 60);
+        file(".kvistcode-server.new-1-0", hours(2));
+        file(".kvistcode-server.new", hours(30));
+        file(".kvistcode-server.probe-1-0", hours(2));
+        // Another server's install in progress, and someone else's file.
+        file(".kvistcode-server.new-2-0", Duration::ZERO);
+        file("notes.txt", hours(2));
+        install(&exe, &tarball("9.9.9", "kvistcode-server"), "9.9.9").unwrap();
+        let mut left = leftovers(&dir);
+        left.sort();
+        assert_eq!(left, [".kvistcode-server.new-2-0", "notes.txt"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

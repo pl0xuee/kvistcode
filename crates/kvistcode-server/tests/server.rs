@@ -427,3 +427,121 @@ fn a_taken_port_is_reported_plainly() {
     assert!(!err.contains('\u{1b}'), "{err:?}");
     assert!(!err.contains("panicked"), "{err}");
 }
+
+/// Waits for `line` on `child`'s piped stdout; the reader keeps draining it afterwards.
+fn wait_for_line(child: &mut Child, line: &'static str) -> bool {
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if l.contains(line) {
+                let _ = tx.send(());
+            }
+        }
+    });
+    rx.recv_timeout(Duration::from_secs(60)).is_ok()
+}
+
+/// Sends SIGTERM to `child` (by pid) and waits up to `limit` for it to exit; kills it if it
+/// doesn't.
+fn terminate(child: &mut Child, limit: Duration) -> Option<std::process::ExitStatus> {
+    let _ = Command::new("kill")
+        .arg("-TERM")
+        .arg(child.id().to_string())
+        .status();
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}
+
+#[test]
+fn a_relative_data_folder_is_used_as_an_absolute_path() {
+    let scratch = Scratch::new();
+    // Started in the scratch folder with `--data-dir data` (the last --data-dir counts).
+    let relative = |mut cmd: Command| {
+        cmd.current_dir(&scratch.0).arg("--data-dir").arg("data");
+        cmd
+    };
+    let mut child = relative(server_command(&scratch))
+        .arg("--port")
+        .arg(free_port().to_string())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("starting kvistcode-server");
+    if !wait_for_line(&mut child, "Press Ctrl+C") {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("the server never finished starting");
+    }
+    // Where the folder really is (the scratch path may run through a link, as on macOS).
+    let data = std::fs::canonicalize(&scratch.0).unwrap().join("data");
+    let out = relative(server_command(&scratch))
+        .arg("--pair")
+        .output()
+        .expect("running --pair");
+    let status = terminate(&mut child, Duration::from_secs(30));
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains(&format!("--data-dir {}", data.display())),
+        "{text}"
+    );
+    // The server itself uses it the same way: agents and terminals, which run in their
+    // project folders, get paths that still lead to Kvistcode's own tools.
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    let mut log = String::new();
+    for entry in std::fs::read_dir(scratch.data().join("logs")).unwrap() {
+        log += &std::fs::read_to_string(entry.unwrap().path()).unwrap_or_default();
+    }
+    assert!(
+        log.contains(&format!("data_dir={}", data.display())),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_stop_while_waiting_for_tailscale_is_a_clean_stop() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    // A stand-in `tailscale`, first on PATH, that is installed but not connected: the server
+    // waits for Tailscale Serve to come up. The real one is never run.
+    let bin = scratch.0.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fake = bin.join("tailscale");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nif [ \"$1\" = status ]; then echo '{\"BackendState\":\"Stopped\"}'; exit 0; fi\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    let mut child = server_command(&scratch)
+        .env("PATH", path)
+        .arg("--tailscale")
+        .arg("--port")
+        .arg(free_port().to_string())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("starting kvistcode-server");
+    if !wait_for_line(&mut child, "Waiting for Tailscale Serve") {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("the server never waited for Tailscale");
+    }
+    // Stopped (Ctrl+C, `systemctl stop`) during that wait of up to 20 s: a clean stop.
+    let status = terminate(&mut child, Duration::from_secs(15));
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    assert!(!scratch.data().join("admin.sock").exists());
+}

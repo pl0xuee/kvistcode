@@ -13,6 +13,7 @@
 //!   errors, 429 and 5xx only).
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -445,6 +446,13 @@ impl Coalescer {
         }
     }
 
+    /// Stopping: what `offer` just held goes now instead of after the gap (the hourly cap
+    /// still counts). The flush it asked for would come too late.
+    pub fn send_now(&mut self, now: Instant) -> Offer {
+        self.flush_due = false;
+        self.take(now)
+    }
+
     fn take(&mut self, now: Instant) -> Offer {
         let hour = Duration::from_secs(3600);
         while self
@@ -521,6 +529,9 @@ pub struct Hub {
     /// Where a held batch looks its target up again when it leaves, so a target turned off,
     /// deleted or re-pointed meanwhile gets nothing or goes to its new address.
     current: Option<CurrentTarget>,
+    /// Set by [`finish`](Self::finish): the process exits once the sends running now are
+    /// done, so nothing is held back for the gap any more.
+    closing: AtomicBool,
 }
 
 impl Hub {
@@ -540,6 +551,9 @@ impl Hub {
     /// Stopping: sends what the rate limit is holding back for `targets` now, then waits up
     /// to `timeout` for every send still running. True when they all finished.
     pub fn finish(&self, targets: &[AlertTarget], timeout: Duration) -> bool {
+        // Before the flushes below: an alert offered after one of them goes at once (see
+        // `dispatch`), as a flush thread would wake after the process is gone.
+        self.closing.store(true, Ordering::SeqCst);
         for target in targets {
             if !target.enabled || validate_url(target.kind, &target.url).is_err() {
                 continue;
@@ -577,7 +591,18 @@ impl Hub {
                 .entry(target.id.clone())
                 .or_insert_with(|| Arc::new(Mutex::new(Coalescer::new(MIN_GAP, HOURLY_CAP))))
                 .clone();
-            let offer = coalescer.lock().offer(Instant::now(), event.clone());
+            let offer = {
+                let mut held = coalescer.lock();
+                let now = Instant::now();
+                match held.offer(now, event.clone()) {
+                    // Read under the lock `finish` flushes with: either it flushed this target
+                    // already and this is set, or its flush takes the event with the rest.
+                    Offer::FlushAfter(_) if self.closing.load(Ordering::SeqCst) => {
+                        held.send_now(now)
+                    }
+                    offer => offer,
+                }
+            };
             match offer {
                 Offer::Send(batch) => spawn_send(target.clone(), batch, self.sending()),
                 Offer::FlushAfter(wait) => {
@@ -1135,5 +1160,35 @@ mod tests {
         let seen = bodies.lock().clone();
         assert_eq!(seen.len(), 1, "{seen:?}");
         assert!(!seen[0].contains("Held"), "{seen:?}");
+    }
+
+    #[test]
+    fn an_alert_offered_after_stopping_flushed_is_not_held_back() {
+        let (url, bodies) = serve(&[200, 200, 200]);
+        let hub = Hub::default();
+        let target = AlertTarget {
+            id: "t".into(),
+            kind: AlertKind::Webhook,
+            url,
+            enabled: true,
+            events: AlertEvents {
+                needs_you: true,
+                finished: true,
+                failed: true,
+                budget: true,
+            },
+            ..Default::default()
+        };
+        let targets = std::slice::from_ref(&target);
+        hub.dispatch(targets, &ev(Event::Finished, "First", "x"));
+        // Stopping flushes what is held (nothing) and waits for "First".
+        assert!(hub.finish(targets, Duration::from_secs(20)));
+        // An agent failed right then: its alert reaches the hub after that flush, within the
+        // gap after "First". A flush thread would wake 15 s later, after the process is gone.
+        hub.dispatch(targets, &ev(Event::Failed, "Late", "y"));
+        assert!(hub.in_flight.wait(Duration::from_secs(20)));
+        let seen = bodies.lock().clone();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[1].contains("Late"), "{seen:?}");
     }
 }
