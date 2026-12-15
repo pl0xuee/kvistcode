@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.2 — 2026-12-14
 
 - The model menu fits the window: Claude's effort levels sit in one row again instead of a long list, and any menu taller than the window scrolls.
 - A model Claude Code no longer offers in a conversation shows by its name (such as "Opus 5.5") instead of its ID, with a note saying so.
