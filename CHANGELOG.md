@@ -32,6 +32,9 @@ docs/RELEASING.md).
 - Approving worktree setup twice (from a second window or the phone) no longer runs it again while the agent works.
 - A message sent while worktree setup is still running (or waiting for approval) is refused with a note instead of starting the agent early, before its first message. Stopping the agent or quitting during setup keeps that first message on hold in the queue instead of losing it.
 - Deleting an agent while it was starting (or waiting to resume after a restart) no longer leaves a stray "Agent not found" error stored for it.
+- Stop during a new agent's worktree setup now works: the agent no longer starts its first message once setup finishes. The message waits on hold in the queue and keeps the model you picked for it.
+- A first message on hold after a Stop or a restart during worktree setup can't start the agent before setup is done, approved or skipped.
+- Approving or retrying worktree setup while the agent works is refused, so setup no longer runs its commands under a working agent or shows it as idle while it waits for your approval.
 - A closed /btw answer no longer opens again as more of it arrives. Account usage no longer jumps back to an older reading after "Check all".
 - Pressing Enter to pick a Japanese or Chinese input candidate no longer submits a new board card or alert target.
 - Restoring a checkpoint no longer overwrites or deletes files the checkpoint doesn't hold (such as ignored secret files); they are left as they are and listed. The safety checkpoint taken first never removes the one you are restoring.

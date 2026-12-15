@@ -493,3 +493,368 @@ async fn quitting_during_setup_keeps_the_first_message() {
     );
     core.shutdown().await;
 }
+
+fn queue_texts(core: &Core, agent_id: &str) -> Vec<String> {
+    core.agent(agent_id)
+        .unwrap()
+        .queue
+        .into_iter()
+        .map(|q| q.text)
+        .collect()
+}
+
+async fn setup_done(core: &Core, agent_id: &str) {
+    wait_until(Duration::from_secs(20), || {
+        core.agent(agent_id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none())
+    })
+    .await;
+}
+
+/// After a stop during setup, nothing starts the agent while setup still runs: not the held
+/// first message sent from the queue, nor a new one, nor a picker change. Once setup is done
+/// the held message runs.
+#[tokio::test]
+async fn after_a_stop_during_setup_nothing_starts_the_agent_until_it_is_done() {
+    let (core, account_id) = core_with_mock("setup-stop-gate").await;
+    let project = repo("setup-stop-gate");
+    let release = temp_dir("setup-stop-gate-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let agent = core
+        .create_agent(create_req(&account_id, &project, "first task"))
+        .await
+        .unwrap();
+    core.stop_agent(&agent.id).await.unwrap();
+    let held = core.agent(&agent.id).unwrap().queue[0].id.clone();
+
+    let refused = [
+        core.resume_queue(&agent.id).await.unwrap_err(),
+        core.send_queued_now(&agent.id, &held, false)
+            .await
+            .unwrap_err(),
+        core.send_queued_now(&agent.id, &held, true)
+            .await
+            .unwrap_err(),
+        core.send_prompt(&agent.id, "second", vec![])
+            .await
+            .unwrap_err(),
+        core.resume_agent(&agent.id, false).await.unwrap_err(),
+        core.resume_agent(&agent.id, true).await.unwrap_err(),
+        core.set_agent_config(&agent.id, "mode", "plan")
+            .await
+            .unwrap_err(),
+    ];
+    for err in refused {
+        assert!(err.to_string().contains("still being set up"), "{err:#}");
+    }
+    let a = core.agent(&agent.id).unwrap();
+    assert!(
+        !a.running,
+        "the agent started before its worktree was ready"
+    );
+    assert_eq!(a.status, AgentStatus::Stopped);
+    assert!(a.queue_paused);
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+    assert!(user_texts(&core, &agent.id).is_empty());
+
+    std::fs::write(&release, "").unwrap();
+    setup_done(&core, &agent.id).await;
+    core.send_queued_now(&agent.id, &held, false).await.unwrap();
+    assert_eq!(user_texts(&core, &agent.id), vec!["first task"]);
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+/// The Stop the composer shows during setup (it stops the turn): setup carries on, but it no
+/// longer starts the agent afterwards; the first message waits on hold.
+#[tokio::test]
+async fn stopping_the_turn_during_setup_keeps_the_first_message_on_hold() {
+    let (core, account_id) = core_with_mock("setup-cancel").await;
+    let project = repo("setup-cancel");
+    let release = temp_dir("setup-cancel-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let agent = core
+        .create_agent(create_req(&account_id, &project, "first task"))
+        .await
+        .unwrap();
+    assert_eq!(agent.status, AgentStatus::Starting);
+
+    core.cancel_turn(&agent.id).await.unwrap();
+    let a = core.agent(&agent.id).unwrap();
+    assert_eq!(a.status, AgentStatus::Idle);
+    assert!(a.queue_paused);
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+    assert_eq!(
+        a.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::Running)
+    );
+    // Pressing it again changes nothing.
+    core.cancel_turn(&agent.id).await.unwrap();
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+
+    std::fs::write(&release, "").unwrap();
+    setup_done(&core, &agent.id).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let a = core.agent(&agent.id).unwrap();
+    assert!(!a.running, "setup started the agent after Stop");
+    assert_eq!(a.status, AgentStatus::Idle);
+    assert!(user_texts(&core, &agent.id).is_empty());
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+
+    core.resume_queue(&agent.id).await.unwrap();
+    assert_eq!(user_texts(&core, &agent.id), vec!["first task"]);
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+/// After a quit during setup, the held first message can't start the agent while setup
+/// stays failed; retrying setup doesn't show the agent as starting (nothing starts it), and
+/// once setup is through the message runs.
+#[tokio::test]
+async fn after_a_restart_the_held_message_waits_for_setup() {
+    let (core, account_id) = core_with_mock("setup-restart").await;
+    let project = repo("setup-restart");
+    let release = temp_dir("setup-restart-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let agent = core
+        .create_agent(create_req(&account_id, &project, "first task"))
+        .await
+        .unwrap();
+    core.shutdown().await;
+    let data = core.data_dir().to_path_buf();
+    drop(core);
+
+    let (tx, rx) = mpsc::unbounded_channel();
+    std::mem::forget(rx);
+    let core = Core::open(data, Arc::new(Sink(tx))).unwrap();
+    let held = core.agent(&agent.id).unwrap().queue[0].id.clone();
+    let refused = [
+        core.resume_queue(&agent.id).await.unwrap_err(),
+        core.send_queued_now(&agent.id, &held, false)
+            .await
+            .unwrap_err(),
+        core.send_prompt(&agent.id, "second", vec![])
+            .await
+            .unwrap_err(),
+        core.resume_agent(&agent.id, false).await.unwrap_err(),
+    ];
+    for err in refused {
+        assert!(err.to_string().contains("setup failed"), "{err:#}");
+    }
+    assert!(!core.agent(&agent.id).unwrap().running);
+    assert!(user_texts(&core, &agent.id).is_empty());
+
+    std::fs::write(&release, "").unwrap();
+    let retried = core.retry_worktree_setup(&agent.id).await.unwrap();
+    assert_ne!(retried.status, AgentStatus::Starting);
+    setup_done(&core, &agent.id).await;
+    let a = core.agent(&agent.id).unwrap();
+    assert_eq!(a.status, AgentStatus::Idle);
+    assert!(!a.running);
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+
+    core.resume_queue(&agent.id).await.unwrap();
+    assert_eq!(user_texts(&core, &agent.id), vec!["first task"]);
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+fn repo_setup_needing_trust(project: &Path, marker: &Path) -> String {
+    let cmd = format!("printf ran > \"{}\"", marker.display());
+    std::fs::write(
+        project.join(".kvistcode.json"),
+        serde_json::json!({ "worktree": { "setupCommand": cmd } }).to_string(),
+    )
+    .unwrap();
+    cmd
+}
+
+/// The held first message of an agent whose setup waits for approval can't run before it is
+/// approved (setup would then run under the agent's turn and show the agent as idle while
+/// it waits for a permission). Approving doesn't show the agent as starting.
+#[tokio::test]
+async fn a_held_message_waits_for_setup_approval() {
+    let (core, account_id) = core_with_mock("setup-trust-hold").await;
+    let project = repo("setup-trust-hold");
+    let marker = temp_dir("setup-trust-hold-marker").join("ran");
+    repo_setup_needing_trust(&project, &marker);
+    let mut req = create_req(&account_id, &project, "first task");
+    req.permission_mode = Some("ask".into());
+    let agent = core.create_agent(req).await.unwrap();
+    assert_eq!(
+        agent.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::NeedsTrust)
+    );
+    core.stop_agent(&agent.id).await.unwrap();
+    assert_eq!(queue_texts(&core, &agent.id), vec!["first task"]);
+
+    let err = core.resume_queue(&agent.id).await.unwrap_err();
+    assert!(
+        err.to_string().contains("waiting for your approval"),
+        "{err:#}"
+    );
+    assert!(!core.agent(&agent.id).unwrap().running);
+
+    let approved = core.approve_worktree_hooks(&agent.id, false).await.unwrap();
+    assert_ne!(approved.status, AgentStatus::Starting);
+    setup_done(&core, &agent.id).await;
+    assert!(marker.exists());
+    let a = core.agent(&agent.id).unwrap();
+    assert!(!a.running);
+    assert_ne!(a.status, AgentStatus::Starting);
+
+    // Sent now, it runs and waits for a permission like any turn.
+    core.resume_queue(&agent.id).await.unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .is_ok_and(|a| a.status == AgentStatus::NeedsPermission && a.pending_permissions == 1)
+    })
+    .await;
+    assert_eq!(user_texts(&core, &agent.id), vec!["first task"]);
+
+    core.stop_agent(&agent.id).await.unwrap();
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+/// An agent that already worked while its setup waited for approval (an older Kvistcode let
+/// it) keeps working, but its setup isn't approved under a running turn: that would run the
+/// setup command in the worktree the agent is editing, and show the agent as idle.
+#[tokio::test]
+async fn setup_is_not_approved_while_the_agent_works() {
+    let (core, account_id) = core_with_mock("setup-mid-turn").await;
+    let project = repo("setup-mid-turn");
+    let mut req = create_req(&account_id, &project, "hello");
+    req.permission_mode = Some("ask".into());
+    // No setup yet: the agent starts right away.
+    let agent = core.create_agent(req).await.unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .is_ok_and(|a| a.pending_permissions == 1)
+    })
+    .await;
+    let marker = temp_dir("setup-mid-turn-marker").join("ran");
+    let cmd = repo_setup_needing_trust(&project, &marker);
+    let hash = core
+        .get_worktree_hooks(&project.to_string_lossy())
+        .unwrap()
+        .repo
+        .and_then(|r| r.script_hash)
+        .expect("a repo config needing approval");
+    core.shutdown().await;
+    let data = core.data_dir().to_path_buf();
+    drop(core);
+    // As an older Kvistcode left it: setup waits for approval, and the agent has worked.
+    {
+        let conn = rusqlite::Connection::open(data.join("armada.db")).unwrap();
+        let raw: String = conn
+            .query_row(
+                "SELECT data FROM agents WHERE id = ?1",
+                rusqlite::params![agent.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        v["status"] = "idle".into();
+        v["worktreeSetup"] =
+            serde_json::to_value(kvistcode_core::worktree_hooks::WorktreeSetupState {
+                status: WorktreeSetupStatus::NeedsTrust,
+                source_path: Some(".kvistcode.json".into()),
+                setup_command: Some(cmd),
+                teardown_command: None,
+                script_hash: Some(hash),
+                error: None,
+                output: None,
+                copy_files: vec![],
+            })
+            .unwrap();
+        conn.execute(
+            "UPDATE agents SET data = ?2 WHERE id = ?1",
+            rusqlite::params![agent.id, v.to_string()],
+        )
+        .unwrap();
+    }
+
+    let (tx, rx) = mpsc::unbounded_channel();
+    std::mem::forget(rx);
+    let core = Core::open(data, Arc::new(Sink(tx))).unwrap();
+    core.send_prompt(&agent.id, "again", vec![]).await.unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .is_ok_and(|a| a.status == AgentStatus::NeedsPermission && a.pending_permissions == 1)
+    })
+    .await;
+
+    let err = core
+        .approve_worktree_hooks(&agent.id, false)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("working"), "{err:#}");
+    let a = core.agent(&agent.id).unwrap();
+    assert_eq!(a.status, AgentStatus::NeedsPermission);
+    assert_eq!(
+        a.worktree_setup.as_ref().map(|s| s.status),
+        Some(WorktreeSetupStatus::NeedsTrust)
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!marker.exists(), "setup ran under the agent's turn");
+
+    core.stop_agent(&agent.id).await.unwrap();
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}
+
+/// The model picked when the agent was created was to be set with its first start. When that
+/// start is held (Stop during setup), the model is kept and applied once the message runs.
+#[tokio::test]
+async fn a_held_first_message_keeps_the_model_picked_for_it() {
+    let (core, account_id) = core_with_mock("setup-model").await;
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mock_legacy_pickers.py");
+    let mut settings = core.settings().unwrap();
+    settings.custom_agents.push(CustomAgent {
+        id: "pickers".into(),
+        name: "Pickers".into(),
+        command: "python3".into(),
+        args: vec![script.into()],
+        env: vec![],
+        color: "#aaa".into(),
+        enabled: true,
+    });
+    core.save_settings(settings).unwrap();
+    let project = repo("setup-model");
+    let release = temp_dir("setup-model-release").join("go");
+    blocking_setup(&core, &project, &release);
+    let mut req = create_req(&account_id, &project, "first task");
+    req.custom_agent_id = Some("pickers".into());
+    req.model = Some("big".into());
+    let agent = core.create_agent(req).await.unwrap();
+    core.stop_agent(&agent.id).await.unwrap();
+    assert_eq!(
+        core.agent(&agent.id)
+            .unwrap()
+            .config_choices
+            .get("model")
+            .map(String::as_str),
+        Some("big")
+    );
+
+    std::fs::write(&release, "").unwrap();
+    setup_done(&core, &agent.id).await;
+    core.resume_queue(&agent.id).await.unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id).is_ok_and(|a| {
+            a.status == AgentStatus::Idle
+                && a.config_options
+                    .iter()
+                    .any(|o| o.id == "model" && o.current_value == "big")
+        })
+    })
+    .await;
+
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+    core.shutdown().await;
+}

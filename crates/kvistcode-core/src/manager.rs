@@ -829,6 +829,12 @@ impl Core {
             .clone()
     }
 
+    /// The agent's ctx if it still has one. For work that may outlive a delete: unlike
+    /// `ctx`, this never brings a deleted agent's state back.
+    fn existing_ctx(&self, agent_id: &str) -> Option<Arc<AgentCtx>> {
+        self.inner.ctxs.lock().get(agent_id).cloned()
+    }
+
     /// Where an agent's timeline continues. Never silently 0 (that would sort new
     /// items before old ones): on a database error it retries once, then falls
     /// back to the clock, which is always past any sequence number in use.
@@ -1659,6 +1665,8 @@ impl Core {
         if self.is_shutting_down() {
             bail!(SHUTTING_DOWN);
         }
+        // Not for an agent deleted meanwhile: that would bring its start lock back.
+        self.agent(agent_id)?;
         let lock = self.start_lock(agent_id);
         let _guard = lock.lock().await;
         if let Some(d) = self.live_driver(agent_id) {
@@ -2368,7 +2376,10 @@ impl Core {
         let core = self.clone();
         let id = agent_id.to_string();
         tokio::spawn(async move {
-            let ctx = core.ctx(&id);
+            let Some(ctx) = core.existing_ctx(&id) else {
+                // Deleted before this task ran: its turn went with it.
+                return;
+            };
             if core.is_shutting_down() {
                 // Kept as interrupted work; it comes back paused next start.
                 ctx.end_turn_early(ExitIntent::Shutdown);
@@ -2729,6 +2740,10 @@ impl Core {
         let core = self.clone();
         let id = agent_id.to_string();
         tokio::spawn(async move {
+            let Some(ctx) = core.existing_ctx(&id) else {
+                // Deleted before this task ran.
+                return;
+            };
             match core.ensure_running(&id).await {
                 Ok(driver) => {
                     if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
@@ -2742,14 +2757,14 @@ impl Core {
                         .unwrap_or_else(|_| Err(anyhow!("the agent didn't answer")));
                         match r {
                             Ok(()) => core.remember_choice(&id, "model", m.trim()),
-                            Err(e) => core.ctx(&id).notice(
+                            Err(e) => ctx.notice(
                                 NoticeLevel::Warn,
                                 format!("Couldn't switch to model {m}: {e:#}"),
                             ),
                         }
                     }
                     // A prompt sent meanwhile owns the status from here.
-                    if !core.ctx(&id).is_turn_active() {
+                    if !ctx.is_turn_active() {
                         let _ = core.update_agent(&id, |a| {
                             if a.status == AgentStatus::Starting {
                                 a.status = AgentStatus::Idle;
@@ -2758,7 +2773,7 @@ impl Core {
                     }
                 }
                 // A prompt sent meanwhile retries the start and reports its own errors.
-                Err(_) if core.ctx(&id).is_turn_active() => {}
+                Err(_) if ctx.is_turn_active() => {}
                 Err(e) => core.fail_start(&id, e),
             }
         });
@@ -3028,6 +3043,16 @@ impl Core {
     /// restarted and the turn marked cancelled.
     pub async fn cancel_turn(&self, agent_id: &str) -> Result<()> {
         self.agent(agent_id)?;
+        // Before worktree setup is done, the turn to stop is the start setup holds back:
+        // it never runs, and its first message is kept on hold.
+        if self.call_off_pending_start(agent_id) {
+            self.update_agent(agent_id, |a| {
+                if a.status == AgentStatus::Starting {
+                    a.status = AgentStatus::Idle;
+                }
+            })?;
+            return Ok(());
+        }
         let ctx = self.ctx(agent_id);
         ctx.note_cancel();
         let driver = self.live_driver(agent_id);
@@ -3173,6 +3198,7 @@ impl Core {
         if self.is_shutting_down() {
             bail!(SHUTTING_DOWN);
         }
+        self.refuse_before_setup(agent_id)?;
         self.update_agent(agent_id, |a| a.status = AgentStatus::Starting)?;
         match self.ensure_running(agent_id).await {
             Ok(_) => {
@@ -3195,15 +3221,12 @@ impl Core {
     }
 
     pub async fn stop_agent(&self, agent_id: &str) -> Result<()> {
+        // Not for an agent deleted meanwhile: that would bring its state back.
+        self.agent(agent_id)?;
         // Stopping an agent that waits out a usage limit takes it out of the automatic resume.
         self.limit_wait_ended(agent_id);
         // A first message still waiting for worktree setup stays, on hold.
-        if self.hold_pending_start(agent_id) {
-            self.ctx(agent_id).notice(
-                NoticeLevel::Info,
-                "Your first message wasn't sent. It's on hold: send it, edit it or remove it from the queue above the composer.",
-            );
-        }
+        self.call_off_pending_start(agent_id);
         self.stop_side_chats(agent_id);
         let ctx = self.ctx(agent_id);
         // A start in progress is abandoned and its process killed right away (a
@@ -3282,6 +3305,7 @@ impl Core {
         interrupt: bool,
     ) -> Result<()> {
         self.agent(agent_id)?;
+        self.refuse_before_setup(agent_id)?;
         let ctx = self.ctx(agent_id);
         if !interrupt && ctx.is_turn_active() {
             if let Some(driver) = self.live_driver(agent_id) {
@@ -3338,6 +3362,7 @@ impl Core {
         if self.is_shutting_down() {
             bail!(SHUTTING_DOWN);
         }
+        self.refuse_before_setup(agent_id)?;
         if let Some(prompt) = self.ctx(agent_id).resume_queue() {
             let running = self.live_driver(agent_id).is_some();
             self.update_agent(agent_id, |a| {
@@ -3393,7 +3418,9 @@ impl Core {
             }
         }
         let ctx = self.ctx(agent_id);
-        self.inner.pending_starts.lock().remove(agent_id);
+        // Setup no longer starts the agent. Its first message is kept on hold, in case the
+        // delete fails below (it goes with the agent otherwise).
+        self.hold_pending_start(agent_id);
         self.stop_side_chats(agent_id);
         // A start in progress is abandoned and its (maybe hung) process killed now.
         self.abort_start(agent_id).await;
@@ -3774,6 +3801,8 @@ impl Core {
         option_id: &str,
         value: &str,
     ) -> Result<()> {
+        // Changing a setting starts the agent's process: not before its worktree is ready.
+        self.refuse_before_setup(agent_id)?;
         let driver = match self.ensure_running(agent_id).await {
             Ok(d) => d,
             Err(e) if e.is::<StartCancelled>() => return Ok(()),
@@ -5481,6 +5510,46 @@ mod delete_tests {
         // Auto-resume reports a failed start the same way, without a prompt.
         core.fail_start("a1", anyhow!("Agent not found"));
         assert!(!core.inner.ctxs.lock().contains_key("a1"));
+        assert!(core.items("a1").unwrap().is_empty());
+    }
+
+    /// A message's start or a warm-up whose task only runs after the agent was deleted
+    /// leaves none of the agent's state behind (its ctx, its start lock).
+    #[tokio::test]
+    async fn starts_that_run_after_the_delete_leave_nothing_behind() {
+        let root = crate::testutil::scratch("delete-late-start");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let core = Core::open(root.join("data"), Arc::new(NullSink)).unwrap();
+        let agent: Agent = serde_json::from_value(serde_json::json!({
+            "id": "a1", "title": "a1", "provider": "claude", "accountId": "x",
+            "projectPath": work.to_string_lossy(), "cwd": work.to_string_lossy(),
+            "worktree": false, "status": "idle", "running": false, "branch": null,
+            "baseBranch": null, "baseCommit": null, "sessionId": null, "groupId": null,
+            "createdAt": 0, "updatedAt": 0, "lastActivityAt": 0, "costUsd": 0.0,
+            "tokensUsed": 0, "contextUsed": null, "contextSize": null, "unread": false,
+            "archived": false, "lastMessage": null, "pendingPermissions": 0
+        }))
+        .unwrap();
+        core.inner.agents.lock().insert(
+            "a1".into(),
+            AgentRow {
+                agent,
+                title_custom: false,
+            },
+        );
+        let prompt = core.ctx("a1").submit_prompt("hello", Vec::new()).unwrap();
+        core.delete_agent("a1", false, false).await.unwrap();
+        // As when their tasks, spawned before the delete, only get to run after it.
+        core.run_prompt("a1", prompt, Some("opus".into()));
+        core.warm_up("a1", Some("opus".into()));
+        assert!(core.ensure_running("a1").await.is_err());
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!core.inner.ctxs.lock().contains_key("a1"));
+        assert!(!core.inner.start_locks.lock().contains_key("a1"));
         assert!(core.items("a1").unwrap().is_empty());
     }
 }

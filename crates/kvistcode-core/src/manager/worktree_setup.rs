@@ -161,6 +161,7 @@ impl Core {
         {
             bail!("This setup was already answered.");
         }
+        self.refuse_during_turn(agent_id)?;
         let expected_hash = agent
             .worktree_setup
             .as_ref()
@@ -203,6 +204,7 @@ impl Core {
         }
 
         let state = running_state(&resolved);
+        let will_start = self.inner.pending_starts.lock().contains_key(agent_id);
         let mut already_running = false;
         self.update_agent(agent_id, |a| {
             if a.worktree_setup
@@ -212,7 +214,7 @@ impl Core {
                 already_running = true;
                 return;
             }
-            a.status = AgentStatus::Starting;
+            set_setup_status(a, will_start);
             a.worktree_setup = Some(state.clone());
             a.last_activity_at = now_ms();
         })?;
@@ -236,6 +238,7 @@ impl Core {
         {
             bail!("There's no failed setup to retry.");
         }
+        self.refuse_during_turn(agent_id)?;
         let settings = self.inner.settings.lock().clone();
         let resolved = worktree_hooks::resolve(&agent.project_path, &settings);
 
@@ -275,6 +278,7 @@ impl Core {
         }
 
         let state = running_state(&resolved);
+        let will_start = self.inner.pending_starts.lock().contains_key(agent_id);
         let mut already_running = false;
         self.update_agent(agent_id, |a| {
             if a.worktree_setup
@@ -284,7 +288,7 @@ impl Core {
                 already_running = true;
                 return;
             }
-            a.status = AgentStatus::Starting;
+            set_setup_status(a, will_start);
             a.worktree_setup = Some(state.clone());
             a.last_activity_at = now_ms();
         })?;
@@ -445,8 +449,11 @@ impl Core {
                         output: output.clone(),
                         copy_files: Vec::new(),
                     };
-                    let _ = core.update_agent(&agent_id, |a| {
-                        a.status = AgentStatus::Error;
+                    // A turn running meanwhile owns the status.
+                    let _ = core.ctx(&agent_id).update_agent_settled(|a, active| {
+                        if !active {
+                            a.status = AgentStatus::Error;
+                        }
                         a.worktree_setup = Some(failed.clone());
                         a.last_activity_at = now_ms();
                     });
@@ -466,12 +473,15 @@ impl Core {
             // 3. Setup succeeded: clear setup state and launch deferred prompt / warm-up.
             let pending = core.inner.pending_starts.lock().remove(&agent_id);
             let will_start = pending.is_some();
-            let _ = core.update_agent(&agent_id, |a| {
+            let _ = core.ctx(&agent_id).update_agent_settled(|a, active| {
                 a.worktree_setup = None;
-                if will_start {
-                    a.status = AgentStatus::Starting;
-                } else if a.status == AgentStatus::Starting || a.status == AgentStatus::Error {
-                    a.status = AgentStatus::Idle;
+                // A turn running meanwhile owns the status.
+                if !active {
+                    if will_start {
+                        a.status = AgentStatus::Starting;
+                    } else if a.status == AgentStatus::Starting || a.status == AgentStatus::Error {
+                        a.status = AgentStatus::Idle;
+                    }
                 }
                 a.last_activity_at = now_ms();
             });
@@ -516,36 +526,66 @@ impl Core {
         }
     }
 
-    /// Setup starts the agent, with its first message, once it is done. A message sent
-    /// before then would start the agent early, in a worktree that isn't ready, and run
-    /// ahead of that first message: it is refused until setup is through or skipped.
+    /// Setup starts the agent, with its first message, once it is done. Anything that
+    /// would start it before then (a new message, the first one sent from the queue after
+    /// a stop or a restart, a picker change) would run it in a worktree that isn't ready:
+    /// it is refused until setup is through or skipped. While setup runs that holds for
+    /// every agent; waiting for approval or failed, only for one that hasn't worked yet
+    /// (one that already did, before Kvistcode held agents back, carries on).
     pub(super) fn refuse_before_setup(&self, agent_id: &str) -> Result<()> {
-        if !self.inner.pending_starts.lock().contains_key(agent_id) {
-            return Ok(());
-        }
         let status = self
             .agent(agent_id)
             .ok()
             .and_then(|a| a.worktree_setup)
             .map(|s| s.status);
-        match status {
-            Some(WorktreeSetupStatus::NeedsTrust) => bail!(
-                "Worktree setup is waiting for your approval. Approve or skip it, then send this again."
-            ),
-            Some(WorktreeSetupStatus::Failed) => {
-                bail!("Worktree setup failed. Retry or skip it, then send this again.")
-            }
-            _ => bail!("The worktree is still being set up. Send this once setup is done."),
+        let Some(status) = status else {
+            return Ok(());
+        };
+        if status != WorktreeSetupStatus::Running
+            && !self.inner.pending_starts.lock().contains_key(agent_id)
+            && self.inner.db.has_user_message(agent_id).unwrap_or(false)
+        {
+            return Ok(());
         }
+        match status {
+            WorktreeSetupStatus::NeedsTrust => bail!(
+                "Worktree setup is waiting for your approval. Approve or skip it, then try again."
+            ),
+            WorktreeSetupStatus::Failed => {
+                bail!("Worktree setup failed. Retry or skip it, then try again.")
+            }
+            WorktreeSetupStatus::Running => {
+                bail!("The worktree is still being set up. Try again once setup is done.")
+            }
+        }
+    }
+
+    /// Setup runs its command in the agent's worktree, and must not do that under a turn
+    /// (nor show the working agent as starting, then idle).
+    fn refuse_during_turn(&self, agent_id: &str) -> Result<()> {
+        if self.ctx(agent_id).is_turn_active() {
+            bail!("The agent is working. Wait for its turn to end (or stop it), then run setup.");
+        }
+        Ok(())
     }
 
     /// The first message setup was holding back, when the agent is stopped or the app
     /// quits before setup is done: kept on hold at the front of the queue (which is
-    /// saved), not lost. Returns whether there was one.
-    pub(super) fn hold_pending_start(&self, agent_id: &str) -> bool {
-        let pending = self.inner.pending_starts.lock().remove(agent_id);
-        let Some((text, attachments)) = pending.and_then(|p| p.prompt) else {
-            return false;
+    /// saved), not lost. `None` when setup wasn't holding a start; otherwise whether
+    /// there was a message (a start without one only warms the agent up).
+    pub(super) fn hold_pending_start(&self, agent_id: &str) -> Option<bool> {
+        let pending = self.inner.pending_starts.lock().remove(agent_id)?;
+        // The model picked when the agent was created was to be set with that first
+        // start: kept with the agent's choices, which its first start applies.
+        if let Some(model) = pending.model.as_deref().map(str::trim) {
+            if !model.is_empty() {
+                let _ = self.update_agent(agent_id, |a| {
+                    a.config_choices.insert("model".into(), model.to_string());
+                });
+            }
+        }
+        let Some((text, attachments)) = pending.prompt else {
+            return Some(false);
         };
         self.ctx(agent_id).requeue_paused_at(
             0,
@@ -555,6 +595,22 @@ impl Core {
                 token: 0,
             },
         );
+        Some(true)
+    }
+
+    /// Stop or cancel while setup still holds the agent's start: the start is called off
+    /// (setup itself carries on) and its first message kept on hold, which is said.
+    /// Returns whether setup was holding a start.
+    pub(super) fn call_off_pending_start(&self, agent_id: &str) -> bool {
+        let Some(held) = self.hold_pending_start(agent_id) else {
+            return false;
+        };
+        if held {
+            self.ctx(agent_id).notice(
+                NoticeLevel::Info,
+                "Your first message wasn't sent. It's on hold in the queue above the composer: send it once worktree setup is done, or edit or remove it.",
+            );
+        }
         true
     }
 
@@ -568,6 +624,16 @@ impl Core {
                 }
             }
         }
+    }
+}
+
+/// The agent's status while setup (approved or retried) runs: starting when setup starts it
+/// afterwards, otherwise (its first message was held by a stop or a quit) it isn't starting.
+fn set_setup_status(a: &mut Agent, will_start: bool) {
+    if will_start {
+        a.status = AgentStatus::Starting;
+    } else if a.status == AgentStatus::Error {
+        a.status = AgentStatus::Idle;
     }
 }
 
