@@ -1,4 +1,5 @@
 // The New agent dialog's small rules, kept apart so they can be tested.
+import { clearLaunched } from "./draftRestore";
 import type { Provider } from "./types";
 
 /**
@@ -38,6 +39,14 @@ let unsent = "";
 
 export function keepUnsentPrompt(prompt: string) {
   unsent = prompt.trim() ? prompt : "";
+}
+
+/**
+ * A launch went through: its prompt is no longer unsent, even when the dialog was closed while the
+ * agents were starting (the close kept it then). Text typed after it, or an earlier draft, stays.
+ */
+export function forgetUnsentPrompt(launched: string) {
+  keepUnsentPrompt(clearLaunched(unsent, launched));
 }
 
 /** The prompt to start the dialog with: the preset's, else the one left unsent last time. */

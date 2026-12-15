@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useMinimal } from "@/hooks/useLook";
+import { clearLaunched } from "@/lib/draftRestore";
 import { launchAgents, needsWorktree, resolveLaunch, type ResolvedLaunch } from "@/lib/launchDefaults";
 import { choicesFor } from "@/lib/modelGuide";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
@@ -127,7 +128,8 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
       const ids = [...(prior?.ids ?? []), ...created.map((a) => a.id)];
       for (const a of created) useApp.getState().upsertAgent(a);
       if (failed.length === 0) {
-        setPrompt("");
+        // Not what was typed while they started.
+        setPrompt(clearLaunched(useUi.getState().homePrompt, prompt));
         setCount(1);
         useUi.getState().setHomeBatch(null);
       } else {
@@ -150,10 +152,11 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
             action: {
               label: "More options",
               onClick: () => {
-                // The dialog takes the prompt over: don't leave it behind in the home composer.
+                // The dialog takes the prompt over (as it reads now): don't leave it behind in the home composer.
+                const now = useUi.getState().homePrompt;
                 useUi.getState().setHomePrompt("");
                 useUi.getState().setHomeBatch(null);
-                useUi.getState().openNewAgent({ prompt });
+                useUi.getState().openNewAgent({ prompt: now.trim() ? now : prompt });
               },
             },
           },

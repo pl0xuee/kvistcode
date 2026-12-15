@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { recallLocalModel, rememberLocalModel } from "@/lib/local";
-import { initialPrompt, keepUnsentPrompt, launchBlocker } from "@/lib/newAgentDraft";
+import { clearLaunched } from "@/lib/draftRestore";
+import { forgetUnsentPrompt, initialPrompt, keepUnsentPrompt, launchBlocker } from "@/lib/newAgentDraft";
 import { choicesFor } from "@/lib/modelGuide";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import type { Account, Agent, Provider } from "@/lib/types";
@@ -126,12 +127,15 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
   // Closing without launching keeps what was typed for next time; a launch clears it.
   const promptNow = useRef(prompt);
   promptNow.current = prompt;
-  const launchedAll = useRef(false);
+  /** The prompt a launch that went through started with (the box stays editable while it starts). */
+  const launchedPrompt = useRef<string | null>(null);
   useEffect(
     () => () => {
       // A preset's own prompt (template, fork, schedule) was never typed here: don't wipe an earlier unsent draft.
       const untouched = !!preset?.prompt && promptNow.current === preset.prompt;
-      if (!untouched) keepUnsentPrompt(launchedAll.current ? "" : promptNow.current);
+      const launched = launchedPrompt.current;
+      if (untouched) return;
+      keepUnsentPrompt(launched === null ? promptNow.current : clearLaunched(promptNow.current, launched));
     },
     [],
   );
@@ -328,7 +332,9 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
             worktree,
           });
         }
-        launchedAll.current = true;
+        launchedPrompt.current = prompt;
+        // Closed while the agents were starting: the close kept the prompt as unsent.
+        forgetUnsentPrompt(prompt);
         onDone();
         preset?.onLaunched?.();
         if (groupId && allLaunched.length >= 2) {

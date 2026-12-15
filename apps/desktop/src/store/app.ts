@@ -323,7 +323,8 @@ export const useApp = create<AppStore>((set, get) => ({
       const live = get().agents;
       const agents: Record<string, Agent> = {};
       for (const a of s.agents) {
-        if (removed.has(a.id)) continue;
+        // A pending undoable delete hides the agent; Undo brings it back itself.
+        if (removed.has(a.id) || suppressed.has(a.id)) continue;
         const cur = live[a.id];
         agents[a.id] = cur && cur.updatedAt > a.updatedAt ? cur : a;
       }
@@ -382,7 +383,7 @@ export const useApp = create<AppStore>((set, get) => ({
       if (s.agents.length > 0) pruneTileWeights((id) => id in agents);
       // Agents with pending approvals are always loaded so Needs you can list them.
       for (const a of s.agents) {
-        if (a.pendingPermissions > 0) void get().ensureItems(a.id);
+        if (a.pendingPermissions > 0 && a.id in agents) void get().ensureItems(a.id);
       }
     } catch (e) {
       set({ bootError: errorMessage(e) });
@@ -460,7 +461,9 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const page = await api.listItems(agentId, { beforeSeq: first, limit });
       const cur = get().items[agentId];
-      if (!cur || removed.has(agentId)) return;
+      // A refetch meanwhile may have started the list over from a newer tail: this page belongs
+      // before an item that is gone now, and prepending it would leave a hole in the middle.
+      if (!cur || removed.has(agentId) || !cur.some((i) => i.seq === first)) return;
       const have = new Set(cur.map((i) => i.id));
       const older = page.filter((i) => !have.has(i.id)).sort((a, b) => a.seq - b.seq);
       set({
@@ -510,7 +513,7 @@ export const useApp = create<AppStore>((set, get) => ({
 
   // An invoke result can be older than an event that already arrived: keep the newer copy.
   upsertAgent: (a) => {
-    if (removed.has(a.id)) return;
+    if (removed.has(a.id) || suppressed.has(a.id)) return;
     const cur = get().agents[a.id];
     if (cur && cur.updatedAt > a.updatedAt) return;
     set({ agents: { ...get().agents, [a.id]: a } });

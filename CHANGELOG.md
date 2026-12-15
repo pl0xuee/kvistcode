@@ -62,6 +62,11 @@ docs/RELEASING.md).
 - Headless server: two servers (or `--update`) updating the same installed copy at once can no longer leave it unable to start.
 - Headless server: alerts held back by the rate limit when the server stops or updates no longer go out for an event you switched off for that target meanwhile.
 - Headless server: its log in the journal or `nohup.out` no longer has colour codes around every line, and the "Need a new link?" command works when the data folder's path has spaces or was given relative.
+- A deleted agent no longer pops back up for the few seconds before it's gone when a slow reply or a reconnect arrives meanwhile.
+- Scrolling up a long conversation while the browser app reconnects no longer leaves part of it missing.
+- Headless server: when the browser app can't reload agents after a reconnect, it keeps trying instead of showing old ones, and a page that couldn't start tries again once the server answers.
+- Text typed while new agents start is no longer erased when they start. A prompt that did start after you closed the New agent dialog isn't offered again as "Not sent last time".
+- Pressing Enter or Esc to pick a Japanese or Chinese input candidate in Find no longer jumps to the next match or closes Find.
 
 ## v1.1.1 — 2026-12-12
 

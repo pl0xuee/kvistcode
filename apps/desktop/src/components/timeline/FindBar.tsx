@@ -42,7 +42,9 @@ export function FindBar({
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          // Enter or Esc that ends an IME composition isn't for us (WebKit reports it as keyCode 229).
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") {
             e.preventDefault();
             onStep(e.shiftKey ? -1 : 1);
           } else if (e.key === "Escape") {

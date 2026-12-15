@@ -98,6 +98,9 @@ function offerFailover(agent: Agent) {
 const VISIBLE_FALLBACK_MS = 120;
 /** A hidden window has no frames and nobody watching: events are applied in coarse batches (and at once on return). */
 const HIDDEN_FLUSH_MS = 1000;
+/** A resync that couldn't load the state tries again after this, doubling up to RESYNC_RETRY_MAX_MS. */
+const RESYNC_RETRY_MS = 2000;
+const RESYNC_RETRY_MAX_MS = 60_000;
 
 /** Subscribe the stores to backend events. Returns an unsubscribe function. */
 export function connectEvents(): () => void {
@@ -132,9 +135,14 @@ export function connectEvents(): () => void {
     // batches are far apart: a hidden window with eight agents streaming costs one render a second, not eight.
     fallback = setTimeout(flush, document.hidden ? HIDDEN_FLUSH_MS : VISIBLE_FALLBACK_MS);
   };
+  // A failed resync's next try, and whether it waits for the window to show (no polling while hidden).
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  let retryWhenVisible = false;
+  let failedResyncs = 0;
   // Coming back: show everything that arrived meanwhile right away.
   const onVisible = () => {
     if (!document.hidden && queue.length > 0) flush();
+    if (!document.hidden && retryWhenVisible) resync();
   };
   document.addEventListener("visibilitychange", onVisible);
 
@@ -142,13 +150,31 @@ export function connectEvents(): () => void {
   // state and the open timelines again. Never fires in the app or the mock.
   const resync = () => {
     if (disposed) return;
+    if (retry) clearTimeout(retry);
+    retry = null;
+    retryWhenVisible = false;
     flush();
     const before = Object.keys(useApp.getState().agents);
     void useApp
       .getState()
       .boot()
       .then(() => {
+        if (disposed) return;
         const app = useApp.getState();
+        // Couldn't load the state: the page shows what it had before the drop until a load works. Try again.
+        if (app.bootError) {
+          failedResyncs++;
+          retry = setTimeout(
+            () => {
+              retry = null;
+              if (document.hidden) retryWhenVisible = true;
+              else resync();
+            },
+            Math.min(RESYNC_RETRY_MAX_MS, RESYNC_RETRY_MS * 2 ** Math.min(failedResyncs - 1, 5)),
+          );
+          return;
+        }
+        failedResyncs = 0;
         // Agents deleted while the stream was down: move the selection off them, as agent_removed does.
         for (const id of before) if (!app.agents[id]) handleUiEvent({ type: "agent_removed", agentId: id });
         for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
@@ -157,11 +183,13 @@ export function connectEvents(): () => void {
   const offResync = host !== "server" ? () => {} : onServerResync(resync);
   // State loaded before the stream first connected misses what happened in between: load it again.
   // Not while the first boot is still out (it answers about when the stream comes up): no second boot.
+  // A first boot that failed is tried again now that the server answers.
   const offFirstConnect =
     host !== "server"
       ? () => {}
       : onServerFirstConnect(() => {
-          if (useApp.getState().booted) resync();
+          const { booted, bootError } = useApp.getState();
+          if (booted || bootError) resync();
         });
 
   void onKvistcodeEvent((e) => {
@@ -196,6 +224,7 @@ export function connectEvents(): () => void {
     document.removeEventListener("visibilitychange", onVisible);
     if (raf) cancelAnimationFrame(raf);
     if (fallback) clearTimeout(fallback);
+    if (retry) clearTimeout(retry);
     offResync();
     offFirstConnect();
     unlisten?.();
