@@ -159,14 +159,17 @@ export function Onboarding() {
           ))}
         </nav>
         <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={finish}
-            disabled={finishing}
-            className="h-6 shrink-0 whitespace-nowrap rounded-md px-2 text-caption text-muted transition-colors hover:text-fg disabled:opacity-50"
-          >
-            Skip setup
-          </button>
+          {/* The last step has its own way out: nothing is left to skip. */}
+          {id !== "done" && (
+            <button
+              type="button"
+              onClick={finish}
+              disabled={finishing}
+              className="h-6 shrink-0 whitespace-nowrap rounded-md px-2 text-caption text-muted transition-colors hover:text-fg disabled:opacity-50"
+            >
+              Skip setup
+            </button>
+          )}
         </div>
       </div>
 
