@@ -89,7 +89,7 @@ export function HelperSettings({ settings }: { settings: Settings }) {
           value={settings.busySend ?? "deliver"}
           onChange={(v) => void save({ busySend: v })}
           // Three long choices: they wrap in narrower windows instead of cutting off the last.
-          className="w-full flex-wrap"
+          className="max-w-full flex-wrap"
           options={BUSY_SEND.map((o) => ({ value: o.value, label: o.label }))}
         />
       </SettingRow>

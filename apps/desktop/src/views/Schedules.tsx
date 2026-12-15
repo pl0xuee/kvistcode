@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { onScheduleEvent } from "@/lib/scheduleEvents";
-import { nextRun, scheduleNow, sortSchedules, untilLabel } from "@/lib/schedules";
+import { nextRun, scheduleNow, sortSchedules, untilSchedule } from "@/lib/schedules";
 import type { Schedule } from "@/lib/types";
 import { isServerHost } from "@/lib/host";
 import { errorMessage, getServerTimeZone } from "@/lib/utils";
@@ -146,7 +146,7 @@ export function SchedulesView() {
 
   const subtitle =
     schedules && schedules.length > 0
-      ? `${activeCount} of ${schedules.length} active${soonest && soonestAt ? ` · next: ${soonest.name} ${untilLabel(soonestAt, clock)}` : ""}`
+      ? `${activeCount} of ${schedules.length} active${soonest && soonestAt ? ` · next: ${soonest.name} ${untilSchedule(soonestAt, now)}` : ""}`
       : "Start agents automatically on a timetable.";
 
   return (

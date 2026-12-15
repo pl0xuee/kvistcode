@@ -62,7 +62,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
         className={cn(
           "m-flat texture relative z-30 grid h-10 shrink-0 items-center border-b border-line bg-panel edge",
           compact
-            ? "grid-cols-[1fr_auto_1fr]"
+            ? "grid-cols-[auto_minmax(0,1fr)_auto]"
             : "grid-cols-[1fr_minmax(0,380px)_1fr] max-[999px]:grid-cols-[auto_minmax(0,1fr)_auto]",
         )}
         style={{ paddingLeft: mac && windowed ? 78 : 12 }}
@@ -73,7 +73,10 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
           {/* Very narrow tiles: the mark alone, so Back and Forward keep their room (not under the right side). */}
           <span
             {...drag}
-            className={cn("text-body font-semibold tracking-[-0.01em] text-fg", !minimal && "max-[599px]:hidden")}
+            className={cn(
+              "text-body font-semibold tracking-[-0.01em] text-fg",
+              !minimal && (crowded ? "max-[640px]:hidden" : "max-[600px]:hidden"),
+            )}
           >
             Kvistcode
           </span>
@@ -94,7 +97,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
           )}
         </div>
 
-        <div {...drag} className="@container flex min-w-0 justify-center px-4">
+        <div {...drag} className={cn("@container flex min-w-0 justify-center", compact ? "px-2" : "px-4")}>
           {!minimal && compact ? (
             <Tooltip content="Search and commands" shortcut={[modKey, "K"]} side="bottom">
               <button
@@ -129,7 +132,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
         <div {...drag} className={cn("flex h-full items-center justify-end", compact ? "gap-2" : "gap-3")}>
           {!minimal && <VoiceAssistantButton compact={narrow} />}
           {!minimal && <SubagentsIndicator compact={narrow} />}
-          {!minimal && <UpdatePill />}
+          {!minimal && <UpdatePill compact={compact} />}
           {!minimal && <SupportMenu compact={!supportLabel || crowded} />}
           {!minimal && accounts.length > 0 && <AccountsPopover accounts={accounts} stacked={compact} />}
           {!mac && windowed && <WindowControls />}

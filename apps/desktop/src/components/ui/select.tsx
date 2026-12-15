@@ -50,7 +50,7 @@ export function Select({
         <S.Content
           position="popper"
           sideOffset={6}
-          className="anim-pop z-[90] max-h-[320px] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-line-strong bg-raised/95 p-1 shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge"
+          className="anim-pop z-[90] max-h-[min(320px,calc(var(--radix-select-content-available-height)-8px))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-line-strong bg-raised/95 p-1 shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge"
         >
           <S.Viewport>
             {options.map((o) => (

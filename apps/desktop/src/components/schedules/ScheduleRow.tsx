@@ -15,7 +15,7 @@ import { memo } from "react";
 import { relativeTimeLong } from "@/lib/format";
 import { useIdentity } from "@/hooks/useIdentity";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/lib/permissionModes";
-import { nextRun, scheduleNow, scheduleSummary, untilLabel, whenLabel } from "@/lib/schedules";
+import { nextRun, scheduleNow, scheduleSummary, untilSchedule, whenLabel } from "@/lib/schedules";
 import type { Account, Agent, Schedule } from "@/lib/types";
 import { basename, cn, prettyPath } from "@/lib/utils";
 import { AccountAvatar } from "../AccountAvatar";
@@ -170,7 +170,7 @@ export const ScheduleRow = memo(function ScheduleRow({
                 {next ? (
                   <>
                     <span className="font-medium text-fg tabular">{whenLabel(next, clock)}</span>
-                    <span className="block text-meta text-accent tabular">{untilLabel(next, clock)}</span>
+                    <span className="block text-meta text-accent tabular">{untilSchedule(next, now)}</span>
                   </>
                 ) : (
                   <span className="text-steel">{schedule.enabled ? "Invalid time" : "Paused"}</span>

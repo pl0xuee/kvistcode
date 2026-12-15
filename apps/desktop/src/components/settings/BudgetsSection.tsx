@@ -7,8 +7,9 @@ import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { capText, parseCap } from "@/lib/budget";
 import { parseTokenCap, parseTurnCap, tokenCapText, turnCapText } from "@/lib/budgetMeters";
+import { isServerHost } from "@/lib/host";
 import type { BudgetAction, BudgetCap, Settings } from "@/lib/types";
-import { basename } from "@/lib/utils";
+import { basename, getServerTimeZone } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { saveSettingsPatch } from "./settingsErrors";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
@@ -190,7 +191,11 @@ export function BudgetsSection({ settings }: { settings: Settings }) {
       <SettingGroup>
         <SettingRow
           title="Per day, all agents"
-          description="Everything the agents spend since midnight, your local time. Warns at 80% and again when reached."
+          description={
+            isServerHost()
+              ? `Everything the agents spend since midnight in the server's time zone${getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}. Warns at 80% and again when reached.`
+              : "Everything the agents spend since midnight, your local time. Warns at 80% and again when reached."
+          }
           htmlFor="budget-daily-usd"
         >
           <CapPair

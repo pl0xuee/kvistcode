@@ -11,7 +11,7 @@ import {
   normalizeDays,
   runsOn,
   scheduleNow,
-  untilLabel,
+  untilSchedule,
   whenLabel,
   WEEKDAYS,
 } from "@/lib/schedules";
@@ -473,7 +473,7 @@ function ScheduleForm({
             <span className="text-muted">
               Next run <span className="font-medium text-fg">{whenLabel(next, clock)}</span>
               {clock !== now && " server time"}
-              <span className="text-steel">, {untilLabel(next, clock)}</span>
+              <span className="text-steel">, {untilSchedule(next, now)}</span>
             </span>
           ) : (
             <span className="text-warn">Pick a valid time to see the next run.</span>

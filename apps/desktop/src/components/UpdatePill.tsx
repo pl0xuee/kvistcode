@@ -5,15 +5,17 @@ import { useGuardedInstall } from "./settings/useGuardedInstall";
 import { api } from "@/lib/api";
 import { capability } from "@/lib/capabilities";
 import { isServerHost } from "@/lib/host";
+import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Tooltip } from "./ui/tooltip";
 
 const Markdown = lazy(() => import("./Markdown").then((m) => ({ default: m.Markdown })));
 
 /** Title-bar pill announcing an app update, with install progress. */
-export function UpdatePill() {
+export function UpdatePill({ compact = false }: { compact?: boolean }) {
   const update = useApp((s) => s.update);
   const dismissed = useApp((s) => s.updateDismissed);
   const progress = useApp((s) => s.updateProgress);
@@ -26,43 +28,54 @@ export function UpdatePill() {
   const installing = progress !== null;
   const ratio = progress?.total ? Math.min(1, progress.downloaded / progress.total) : null;
 
+  const tip = installing
+    ? ratio !== null
+      ? `Updating ${Math.round(ratio * 100)}%`
+      : "Updating…"
+    : `Update ${update.version}`;
+
   return (
     <>
       {guarded.dialog}
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            // The accessible name starts with the visible text (WCAG 2.5.3).
-            aria-label={
-              installing
-                ? ratio !== null
-                  ? `Updating ${Math.round(ratio * 100)}%`
-                  : "Updating…"
-                : `Update ${update.version}: Kvistcode ${update.version} is available`
-            }
-            className="relative flex h-[24px] shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 pl-2 pr-2.5 text-meta font-medium text-accent transition-colors hover:bg-accent/15"
-          >
-            {installing ? (
-              <>
-                <span
-                  className="absolute inset-y-0 left-0 origin-left bg-accent/20 transition-transform duration-200"
-                  style={{ width: "100%", transform: `scaleX(${ratio ?? 0.15})` }}
-                  aria-hidden
-                />
-                <ArrowDownToLine className="relative h-3.5 w-3.5 animate-breathe" />
-                <span className="relative tabular">
-                  {ratio !== null ? `Updating ${Math.round(ratio * 100)}%` : "Updating…"}
-                </span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Update {update.version}</span>
-              </>
-            )}
-          </button>
-        </PopoverTrigger>
+        <Tooltip content={tip} side="bottom" disabled={!compact}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              // The accessible name starts with the visible text (WCAG 2.5.3).
+              aria-label={
+                installing
+                  ? tip
+                  : `Update ${update.version}: Kvistcode ${update.version} is available`
+              }
+              className={cn(
+                "relative flex h-[24px] shrink-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 text-meta font-medium text-accent transition-colors hover:bg-accent/15",
+                compact ? "w-[26px] px-0" : "pl-2 pr-2.5",
+              )}
+            >
+              {installing ? (
+                <>
+                  <span
+                    className="absolute inset-y-0 left-0 origin-left bg-accent/20 transition-transform duration-200"
+                    style={{ width: "100%", transform: `scaleX(${ratio ?? 0.15})` }}
+                    aria-hidden
+                  />
+                  <ArrowDownToLine className="relative h-3.5 w-3.5 animate-breathe" />
+                  {!compact && (
+                    <span className="relative tabular">
+                      {ratio !== null ? `Updating ${Math.round(ratio * 100)}%` : "Updating…"}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {!compact && <span>Update {update.version}</span>}
+                </>
+              )}
+            </button>
+          </PopoverTrigger>
+        </Tooltip>
         <PopoverContent align="end" className="w-80 p-0">
           <div className="flex items-start gap-3 p-3.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">

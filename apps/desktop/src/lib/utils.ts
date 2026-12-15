@@ -59,14 +59,21 @@ export function setServerHome(home: string | null): void {
 
 // The headless server's time zone (its quiet hours follow the server's clock); null: unknown.
 let serverTimeZone: string | null = null;
+let serverTimeZoneAt: number | undefined;
 
 /** The server's time zone, from its session. */
-export function setServerTimeZone(tz: string | null): void {
+export function setServerTimeZone(tz: string | null, at: number = Date.now()): void {
   serverTimeZone = tz || null;
+  serverTimeZoneAt = serverTimeZone ? at : undefined;
 }
 
 export function getServerTimeZone(): string | null {
   return serverTimeZone;
+}
+
+/** When `getServerTimeZone()` was read (used to verify the zone name against its reported offset). */
+export function getServerTimeZoneAt(): number | undefined {
+  return serverTimeZoneAt;
 }
 
 /** Shorten a home-relative path for display. */

@@ -100,12 +100,11 @@ docs/RELEASING.md).
 - Headless server: when the browser app can't load agents, after a reconnect or when the page opens, it keeps trying by itself instead of showing old ones. An open conversation that couldn't update after a reconnect tries again too, and says so with Try again.
 - Text typed while new agents start is no longer erased when they start. A prompt that did start after you closed the New agent dialog isn't offered again as "Not sent last time", also when you open the dialog again while its agents are still starting; that new dialog stays open, and a note says they started, with Open. If none started, the prompt comes back.
 - Pressing Enter or Esc to pick a Japanese or Chinese input candidate in Find no longer jumps to the next match or closes Find.
-- Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so.
-- Headless server: Schedules show the next run in the server's time zone, which is the one they run by, and say so. Search and the webhook listener say "on the server" instead of "on this computer".
-- Clicking "Import GitHub issues" on the Board again while it imports no longer adds every issue twice.
+- Headless server: Schedules show the next run in the server's time zone (matching its real offset even if the zone name is stale, and accurate across daylight-saving changes), Budgets say daily limits reset at midnight in the server's time zone, and Search and the webhook listener say "on the server" instead of "on this computer".
+- Clicking "Import GitHub issues" on the Board again while it imports no longer adds every issue twice, waits until the project's backlog has loaded, and skips issues an active agent is already working on.
 - The last step of first-run setup no longer offers "Skip setup" next to "Launch Kvistcode".
-- Settings → Projects: the Auto-review tab (and Sandbox, in smaller windows) is no longer cut off at the right edge; the tabs wrap onto a second line. The same goes for "Run in a parallel helper" in Settings → New agents, and for the providers in the schedule and trigger dialogs, where Local and your custom agents were hidden off to the side.
-- In narrow windows the title bar's buttons no longer overlap, a schedule's next run and the account usage bars are no longer cut off or squeezed together, and "Schedules" in the side bar fits.
+- Settings → Projects: the Auto-review tab (and Sandbox, in smaller windows) is no longer cut off at the right edge; wrapped tab and provider rows wrap cleanly at their own width instead of stretching a single choice across the whole row.
+- In narrow windows the title bar's buttons no longer overlap (including when an update pill is showing), select lists fit inside short windows and scroll, a schedule's next run and the account usage bars are no longer cut off or squeezed together, and "Schedules" in the side bar fits.
 - A message that couldn't be sent comes back into that agent's message box, with its pictures and pastes, also when you switched agents or closed and opened the conversation meanwhile.
 - Unsent drafts are no longer deleted when an agent's update arrives before Kvistcode has loaded its agents.
 - Pressing Esc to drop a Japanese or Chinese input candidate no longer closes the reason box for a denied request, plan feedback or an "Other" answer.

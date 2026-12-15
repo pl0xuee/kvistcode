@@ -91,6 +91,7 @@ export function BoardPane() {
   const pick = (p: string) => setChosenProject(p);
 
   const [cards, setCards] = useState<BoardCard[]>([]);
+  const [loadedProject, setLoadedProject] = useState<string | null>(null);
   const [editing, setEditing] = useState<BoardCard | "new" | null>(null);
   const [dragging, setDragging] = useState(false);
   const loaded = useRef("");
@@ -98,7 +99,10 @@ export function BoardPane() {
   const load = useCallback(async (p: string) => {
     try {
       const list = await api.boardCards(p);
-      if (loaded.current === p) setCards(list);
+      if (loaded.current === p) {
+        setCards(list);
+        setLoadedProject(p);
+      }
     } catch (e) {
       toast.error("Couldn't load the backlog", { description: errorMessage(e) });
     }
@@ -106,6 +110,7 @@ export function BoardPane() {
   useEffect(() => {
     loaded.current = project;
     setCards([]);
+    setLoadedProject(null);
     if (project) void load(project);
   }, [project, load]);
 
@@ -147,27 +152,43 @@ export function BoardPane() {
     }
   };
 
-  // One import at a time: a second click while the first runs would add every issue twice.
-  const [importing, setImporting] = useState(false);
+  // One import at a time per project; wait until the project's backlog has loaded, and skip issues
+  // that are already in the backlog or owned by an agent on this board.
+  const [importingProjects, setImportingProjects] = useState<Set<string>>(() => new Set());
+  const importing = importingProjects.has(project);
+  const cardsReady = loadedProject === project;
   const importIssues = async () => {
-    if (importing) return;
-    setImporting(true);
+    const target = project;
+    if (!target || loadedProject !== target || importingProjects.has(target)) return;
+    setImportingProjects((prev) => new Set(prev).add(target));
     try {
-      const { issues } = await api.githubIssues(project);
-      const have = new Set(cards.map((c) => c.title));
+      const [{ issues }, existingCards] = await Promise.all([api.githubIssues(target), api.boardCards(target)]);
+      const haveTitles = new Set(existingCards.map((c) => c.title));
+      const haveUrls = new Set(existingCards.map((c) => c.notes).filter(Boolean));
+      for (const a of Object.values(useApp.getState().agents)) {
+        if (projectKey(a.projectPath) === target && !a.parentId && !a.archived) {
+          haveTitles.add(a.title);
+        }
+      }
       let added = 0;
       for (const i of issues) {
         const title = `#${i.number} ${i.title}`;
-        if (have.has(title)) continue;
-        await api.addBoardCard(project, title, i.url);
+        if (haveTitles.has(title) || haveUrls.has(i.url)) continue;
+        await api.addBoardCard(target, title, i.url);
+        haveTitles.add(title);
+        haveUrls.add(i.url);
         added++;
       }
-      await load(project);
+      if (loaded.current === target) await load(target);
       toast.success(added ? `Added ${added} issue${added === 1 ? "" : "s"}` : "No new issues");
     } catch (e) {
       toast.error("Couldn't import issues", { description: errorMessage(e) });
     } finally {
-      setImporting(false);
+      setImportingProjects((prev) => {
+        const next = new Set(prev);
+        next.delete(target);
+        return next;
+      });
     }
   };
 
@@ -205,7 +226,7 @@ export function BoardPane() {
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Import GitHub issues"
-                  disabled={importing}
+                  disabled={importing || !cardsReady}
                   onClick={() => void importIssues()}
                 >
                   {importing ? <Spinner className="h-3.5 w-3.5" /> : <CircleDot className="h-3.5 w-3.5" />}
