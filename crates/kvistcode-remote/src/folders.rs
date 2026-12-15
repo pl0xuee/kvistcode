@@ -10,11 +10,12 @@ use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use kvistcode_core::providers::{expand_home, home_dir};
+use kvistcode_core::Core;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::{owner, ApiError, Ctx, Peer};
-use crate::commands::projects::{CREDENTIAL_PATHS, DATA_PATHS};
+use crate::commands::projects::{data_paths, CREDENTIAL_PATHS};
 
 /// Folders listed at most; a bigger folder says it was cut short.
 const MAX_ENTRIES: usize = 500;
@@ -72,21 +73,29 @@ pub(super) async fn create(
     let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
     owner(&scope)?;
     let full = c.remote.device_level(&token) == Some(crate::DeviceLevel::Full);
-    create_dir(body.path, !full).await.map(Json)
+    create_dir(&c.remote.core(), body.path, !full)
+        .await
+        .map(Json)
 }
 
 /// Creates the folder `path` (and any missing parents), then lists it. Shared by
-/// `POST /api/folders` and the desktop web app's `create_dir`. New folders go inside the
-/// home folder only, and none of them may be hidden (a name starting with a dot), so a
-/// device can't plant something like `~/.ssh/authorized_keys` as a folder.
-pub(crate) async fn create_dir(path: String, restricted: bool) -> Result<Value, ApiError> {
+/// `POST /api/folders` and the desktop web app's `create_dir`. When `restricted`, new
+/// folders go inside the home folder only, none of them may be hidden (a name starting with
+/// a dot), and none may go where keys or `core`'s data are kept, so a device can't plant
+/// something like `~/.ssh/authorized_keys` as a folder.
+pub(crate) async fn create_dir(
+    core: &Core,
+    path: String,
+    restricted: bool,
+) -> Result<Value, ApiError> {
     let path = absolute(path.trim())?;
+    let data_dir = core.data_dir().to_path_buf();
     blocking(move || {
         if path.exists() && !path.is_dir() {
             return Err(not_a_folder());
         }
         if restricted {
-            check_creatable(&path)?;
+            check_creatable(&path, &data_dir, false)?;
         }
         std::fs::create_dir_all(&path).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => ApiError(
@@ -105,12 +114,18 @@ pub(crate) async fn create_dir(path: String, restricted: bool) -> Result<Value, 
 
 /// Where a device that may only make folders as `create_dir` does may put a new project
 /// (`<parent>/<name>`, see `create_project`): `parent` with `~` expanded and `..` resolved (so
-/// the folder made is the one checked), or why not.
-pub(crate) async fn creatable_project_parent(parent: &str, name: &str) -> Result<String, ApiError> {
+/// the folder made is the one checked), or why not. An existing empty folder that would
+/// become the project follows the same rules, as git is set up in it.
+pub(crate) async fn creatable_project_parent(
+    core: &Core,
+    parent: &str,
+    name: &str,
+) -> Result<String, ApiError> {
     let parent = absolute(parent.trim())?;
     let name = name.trim().to_string();
+    let data_dir = core.data_dir().to_path_buf();
     blocking(move || {
-        check_creatable(&parent.join(name))?;
+        check_creatable(&parent.join(name), &data_dir, true)?;
         Ok(shown(&parent))
     })
     .await
@@ -130,14 +145,20 @@ fn creatable_roots() -> Vec<PathBuf> {
 
 /// Refuses to create `path` when a folder it would create is hidden, when the part of it
 /// that exists (links followed) is outside [`creatable_roots`], or when it would go where
-/// keys and logins or Kvistcode's data are kept (an existing `~/.ssh` would otherwise take
-/// an `authorized_keys` folder).
-fn check_creatable(path: &Path) -> Result<(), ApiError> {
-    check_creatable_in(path, &creatable_roots())
+/// keys and logins or Kvistcode's data (`data_dir`, and the apps' default data folders) are
+/// kept (an existing `~/.ssh` would otherwise take an `authorized_keys` folder). With
+/// `filled`, `path` itself is checked even when it exists: a new project fills it.
+fn check_creatable(path: &Path, data_dir: &Path, filled: bool) -> Result<(), ApiError> {
+    check_creatable_in(path, &creatable_roots(), data_dir, filled)
 }
 
 /// [`check_creatable`] with the roots given (canonical paths).
-fn check_creatable_in(path: &Path, roots: &[PathBuf]) -> Result<(), ApiError> {
+fn check_creatable_in(
+    path: &Path,
+    roots: &[PathBuf],
+    data_dir: &Path,
+    filled: bool,
+) -> Result<(), ApiError> {
     let mut existing = path;
     let mut new_parts = Vec::new();
     while std::fs::symlink_metadata(existing).is_err() {
@@ -147,7 +168,7 @@ fn check_creatable_in(path: &Path, roots: &[PathBuf]) -> Result<(), ApiError> {
         new_parts.push(name);
         existing = parent;
     }
-    if new_parts.is_empty() {
+    if new_parts.is_empty() && !filled {
         return Ok(());
     }
     if new_parts
@@ -163,23 +184,77 @@ fn check_creatable_in(path: &Path, roots: &[PathBuf]) -> Result<(), ApiError> {
         .ok()
         .filter(|real| roots.iter().any(|root| real.starts_with(root)));
     let Some(real) = inside else {
+        let what = if new_parts.is_empty() {
+            "New projects"
+        } else {
+            "New folders"
+        };
         return Err(ApiError(
             StatusCode::FORBIDDEN,
-            "New folders can only be created inside the home folder.".into(),
+            format!("{what} can only be created inside the home folder."),
         ));
     };
     let target = new_parts.iter().rev().fold(real, |p, n| p.join(n));
-    let kept = |root: &PathBuf| {
-        let mut kept = CREDENTIAL_PATHS.iter().chain(DATA_PATHS);
-        kept.any(|rel| target.starts_with(root.join(rel)))
-    };
-    if roots.iter().any(kept) {
+    let mut kept = vec![data_dir.to_path_buf()];
+    for root in roots {
+        kept.extend(CREDENTIAL_PATHS.iter().map(|rel| root.join(rel)));
+        kept.extend(data_paths(root));
+    }
+    // Each place as named and with links followed: `~/.ssh` may lead into a dotfiles folder,
+    // where `target` (links followed too) is then.
+    if kept
+        .iter()
+        .any(|k| within(&target, k) || within(&target, &resolved(k)))
+    {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
             "New folders can't go where keys, logins or Kvistcode's data are kept.".into(),
         ));
     }
     Ok(())
+}
+
+/// `path` with the part of it that exists resolved (links followed), the rest as written.
+fn resolved(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = std::fs::canonicalize(at) {
+            return rest.iter().rev().fold(real, |p, n| p.join(n));
+        }
+        let (Some(name), Some(parent)) = (at.file_name(), at.parent()) else {
+            return path.to_path_buf();
+        };
+        rest.push(name);
+        at = parent;
+    }
+}
+
+/// Whether `path` is `base` or inside it, telling names apart as this system's folders do.
+fn within(path: &Path, base: &Path) -> bool {
+    if cfg!(any(windows, target_os = "macos")) {
+        within_folded(path, base, cfg!(windows))
+    } else {
+        path.starts_with(base)
+    }
+}
+
+/// [`within`] for folders that ignore case (macOS, Windows). Windows also drops the dots
+/// and spaces at the end of a name and takes `name:stream` (`x::$INDEX_ALLOCATION` makes a
+/// folder `x`) as `name`.
+fn within_folded(path: &Path, base: &Path, windows: bool) -> bool {
+    let fold = |c: Component| {
+        let name = c.as_os_str().to_string_lossy();
+        let mut name: &str = &name;
+        if windows && matches!(c, Component::Normal(_)) {
+            name = name.split(':').next().unwrap_or(name);
+            name = name.trim_end_matches(['.', ' ']);
+        }
+        // Upper then lower case, so `ſ` and the Kelvin sign match `s` and `k` as they do there.
+        name.to_uppercase().to_lowercase()
+    };
+    let mut path = path.components().map(fold);
+    base.components().map(fold).all(|b| path.next() == Some(b))
 }
 
 async fn blocking<T: Send + 'static>(
@@ -712,8 +787,14 @@ mod tests {
             )
             .await;
         assert_eq!(code, 200, "{v}");
-        // Outside the home (and temp) folder: refused before anything is tried.
-        let outside = PathBuf::from(format!("/kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
+        // Outside the home (and temp) folder: refused before anything is tried. (On Windows
+        // `/x` isn't a full path; there it goes on the temp folder's drive.)
+        let drive = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .unwrap()
+            .to_path_buf();
+        let outside = drive.join(format!("kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
         let (code, v) = rig
             .call(
                 "POST",
@@ -754,7 +835,9 @@ mod tests {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
         let roots = [std::fs::canonicalize(&home).unwrap()];
-        let check = |rel: &str| check_creatable_in(&home.join(rel), &roots).map_err(|e| e.0);
+        let data = dir.join("data");
+        let check =
+            |rel: &str| check_creatable_in(&home.join(rel), &roots, &data, false).map_err(|e| e.0);
         // `authorized_keys` as a folder would lock SSH out; existing key folders take none.
         let refused = [
             ".ssh/authorized_keys",
@@ -772,5 +855,102 @@ mod tests {
             "{refused:?}"
         );
         assert!(allowed.iter().all(Result::is_ok), "{allowed:?}");
+    }
+
+    /// A dotfiles setup: `~/.ssh` and `~/.config` are links into `~/dotfiles`, and the server
+    /// keeps its data in `~/kv-data` (`--data-dir`), also reached through a link.
+    #[cfg(unix)]
+    #[test]
+    fn links_to_key_or_data_folders_are_followed() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("kvistcode-folders-{}", uuid::Uuid::new_v4()));
+        let home = dir.join("home");
+        for d in ["dotfiles/ssh", "dotfiles/config/git", "kv-data/worktrees"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        symlink(home.join("dotfiles/ssh"), home.join(".ssh")).unwrap();
+        symlink("dotfiles/config", home.join(".config")).unwrap();
+        symlink(home.join("kv-data"), home.join("data-link")).unwrap();
+        let roots = [std::fs::canonicalize(&home).unwrap()];
+        let check = |(data, rel): (&str, &str)| {
+            check_creatable_in(&home.join(rel), &roots, &home.join(data), false).map_err(|e| e.0)
+        };
+        let refused = [
+            ("kv-data", ".ssh/authorized_keys"),
+            ("kv-data", "dotfiles/ssh/authorized_keys"),
+            ("kv-data", ".config/gh"),
+            ("kv-data", ".config/git/credentials"),
+            ("kv-data", "dotfiles/config/gh/hosts"),
+            ("kv-data", "kv-data/x"),
+            ("kv-data", "data-link/worktrees/x"),
+            ("data-link", "kv-data/x"),
+        ]
+        .map(check);
+        let allowed = [
+            ("kv-data", ".config/app"),
+            ("kv-data", "dotfiles/notes"),
+            ("data-link", "code/app"),
+        ]
+        .map(check);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            refused.iter().all(|r| *r == Err(StatusCode::FORBIDDEN)),
+            "{refused:?}"
+        );
+        assert!(allowed.iter().all(Result::is_ok), "{allowed:?}");
+    }
+
+    /// (Checked on every system: only the names are compared.)
+    #[test]
+    fn names_are_told_apart_as_macos_and_windows_do() {
+        let key = Path::new("/h/.config/git/credentials");
+        let mac = |p: &str| within_folded(Path::new(p), key, false);
+        let win = |p: &str| within_folded(Path::new(p), key, true);
+        assert!(mac("/h/.config/git/credentials") && mac("/H/.Config/GIT/CREDENTIALS/x"));
+        assert!(!mac("/h/.config/git/credentials.") && !mac("/h/.config/git"));
+        assert!(!mac("/h/.config/git/credential"));
+        assert!(win("/h/.config/git/CREDENTIALS. .") && win("/h/.config/git/credentials. /x"));
+        assert!(win("/h/.config/git/credentials::$INDEX_ALLOCATION"));
+        assert!(win("/h/.config/git::$INDEX_ALLOCATION/credentials"));
+        assert!(!win("/h/.config/git/credentialsx") && !win("/h/.config/git/x.credentials"));
+        // Letters that those systems take as `s` and `k`: the long s and the Kelvin sign.
+        assert!(mac("/h/.config/git/credential\u{17f}"));
+        let keyrings = Path::new("/h/.local/share/keyrings");
+        assert!(within_folded(
+            Path::new("/h/.local/share/\u{212a}eyrings"),
+            keyrings,
+            false
+        ));
+    }
+
+    #[test]
+    fn a_new_project_fills_an_existing_folder_only_where_it_could_make_one() {
+        let dir = std::env::temp_dir().join(format!("kvistcode-folders-{}", uuid::Uuid::new_v4()));
+        let home = dir.join("home");
+        let outside = dir.join("outside").join("empty");
+        let data = home.join("kv-data");
+        for d in [
+            home.join(".ssh"),
+            home.join("code/empty"),
+            data.clone(),
+            outside.clone(),
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let roots = [std::fs::canonicalize(&home).unwrap()];
+        let check =
+            |p: PathBuf, filled| check_creatable_in(&p, &roots, &data, filled).map_err(|e| e.0);
+        // A folder that is already there: `create_dir` changes nothing, so it may.
+        let as_folder = [outside.clone(), home.join(".ssh"), data.clone()].map(|p| check(p, false));
+        // A project sets up git in it, so the same rules as for a new folder apply.
+        let as_project = [outside.clone(), home.join(".ssh"), data.clone()].map(|p| check(p, true));
+        let fine = [home.join("code/empty"), home.join("code/new")].map(|p| check(p, true));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(as_folder.iter().all(Result::is_ok), "{as_folder:?}");
+        assert!(
+            as_project.iter().all(|r| *r == Err(StatusCode::FORBIDDEN)),
+            "{as_project:?}"
+        );
+        assert!(fine.iter().all(Result::is_ok), "{fine:?}");
     }
 }

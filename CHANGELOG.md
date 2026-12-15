@@ -59,6 +59,10 @@ docs/RELEASING.md).
 - Headless server: alerts held during quiet hours or a webhook failure are no longer stuck, and go to the target as it is when they leave. Quiet hours name the server's time zone.
 - Headless server: phone-level devices can only create folders inside the home folder, and never hidden ones.
 - Headless server: "New project" from a phone-level browser follows the same folder rules, and no phone-level browser can make a folder where keys, logins or Kvistcode's data are kept (such as `~/.ssh`).
+- Headless server: those folder rules also hold when `~/.ssh` or `~/.config` is a link (into a dotfiles folder, say), for a data folder set with `--data-dir` or `XDG_DATA_HOME`, and for names typed in other upper or lower case on macOS and Windows.
+- Headless server: a phone-level browser can't turn an existing empty folder outside the home folder, or in a key or data folder, into a new project either.
+- At most 200 share links work at once. Past that, Kvistcode asks you to revoke some first.
+- Headless server: failed sign-ins from a flood of made-up addresses can no longer make it use more and more memory.
 - Headless server: keeps running on SIGHUP when started with `nohup`. Unpairing or revoking a device also ends the terminals it opened.
 - A Claude account you added in Kvistcode no longer runs on a `claude setup-token` token exported in your shell; it uses its own sign-in.
 - Claude and Codex accounts you added in Kvistcode no longer send their requests, and with them their sign-in, to a server address exported in your shell (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`); they talk to Anthropic and OpenAI directly. Your own account still follows your shell.

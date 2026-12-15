@@ -85,6 +85,9 @@ static ICON_192: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/icons/p
 static ICON_512: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/icons/icon.png");
 
 const MAX_FAILURES: u32 = 10;
+/// Addresses whose failed attempts are counted at once (a flood of addresses, such as IPv6
+/// privacy addresses or made-up `X-Forwarded-For` values, can't grow the count without end).
+const MAX_FAILING_ADDRESSES: usize = 4096;
 /// Open connections at once (each SSE stream holds one).
 const MAX_CONNECTIONS: usize = 64;
 /// Connections at once from one peer address that hasn't authenticated.
@@ -100,6 +103,8 @@ const TRUSTED_TTL: Duration = Duration::from_secs(10 * 60);
 const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 /// Paired devices at most (bounds the token file).
 const MAX_DEVICES: usize = 25;
+/// Share links that work at once (bounds the token file and each token check).
+const MAX_SHARES: usize = 200;
 /// Share link lifetimes the UI offers (hours); anything else becomes the default.
 const SHARE_HOURS: [u32; 3] = [1, 24, 24 * 7];
 const DEFAULT_SHARE_HOURS: u32 = 24;
@@ -1575,7 +1580,16 @@ impl Remote {
             created_at: now,
             expires_at: now + i64::from(hours) * 3_600_000,
         };
-        self.tokens.lock().shares.push(share.clone());
+        {
+            let mut tokens = self.tokens.lock();
+            tokens.shares.retain(|s| s.expires_at > now);
+            if tokens.shares.len() >= MAX_SHARES {
+                anyhow::bail!(
+                    "Too many share links. Revoke some in Kvistcode's Settings → Phone & remote first."
+                );
+            }
+            tokens.shares.push(share.clone());
+        }
         self.save_tokens();
         Ok(ShareLink {
             id: share.id(),
@@ -2002,8 +2016,13 @@ impl Remote {
     /// Counts a failed attempt from `ip`: 401, or 429 once it has failed too often.
     fn record_failure(&self, ip: IpAddr, message: &str) -> ApiError {
         let mut failures = self.failures.lock();
-        if failures.len() > 4096 {
+        if failures.len() >= MAX_FAILING_ADDRESSES && !failures.contains_key(&ip) {
             failures.retain(|_, (_, last)| last.elapsed() < LOCKOUT);
+            // Still full: this address isn't counted. Pairing codes and tokens are far too
+            // long to guess, so the count only quiets a client that keeps failing.
+            if failures.len() >= MAX_FAILING_ADDRESSES {
+                return ApiError(StatusCode::UNAUTHORIZED, message.into());
+            }
         }
         let entry = failures.entry(ip).or_insert((0, Instant::now()));
         if entry.1.elapsed() > LOCKOUT {
@@ -5845,5 +5864,42 @@ mod tests {
             "{tz}"
         );
         assert_eq!(offset.len(), "UTC+00:00".len(), "{tz}");
+    }
+
+    /// Made-up addresses can't grow the failure count without end, and those it holds are
+    /// still locked out.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn failed_attempts_are_counted_for_so_many_addresses() {
+        let dir = temp_dir();
+        let (remote, core) = test_remote(&dir);
+        let addr = |i: usize| IpAddr::from(std::net::Ipv6Addr::from((0xfd00 << 112) | i as u128));
+        for i in 0..MAX_FAILING_ADDRESSES + 50 {
+            assert_eq!(
+                remote.record_failure(addr(i), "no").0,
+                StatusCode::UNAUTHORIZED
+            );
+        }
+        assert_eq!(remote.failures.lock().len(), MAX_FAILING_ADDRESSES);
+        assert!(!remote
+            .failures
+            .lock()
+            .contains_key(&addr(MAX_FAILING_ADDRESSES)));
+        for _ in 1..MAX_FAILURES {
+            remote.record_failure(addr(0), "no");
+        }
+        assert!(remote.locked_out(addr(0)));
+        let again = remote.record_failure(addr(0), "no").0;
+        assert_eq!(again, StatusCode::TOO_MANY_REQUESTS);
+        // Once some are past the lockout, new addresses are counted again.
+        if let Some(old) = Instant::now().checked_sub(LOCKOUT + Duration::from_secs(1)) {
+            remote.failures.lock().get_mut(&addr(1)).unwrap().1 = old;
+            let new = addr(MAX_FAILING_ADDRESSES + 100);
+            remote.record_failure(new, "no");
+            let failures = remote.failures.lock();
+            assert!(failures.contains_key(&new) && !failures.contains_key(&addr(1)));
+            assert_eq!(failures.len(), MAX_FAILING_ADDRESSES);
+        }
+        core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

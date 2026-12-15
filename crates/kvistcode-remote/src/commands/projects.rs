@@ -414,6 +414,23 @@ pub(crate) const DATA_PATHS: &[&str] = &[
     "AppData/Roaming/kvistcode-server",
 ];
 
+/// Kvistcode's own data folders in the home folder `home` ([`DATA_PATHS`]), and on Linux
+/// also where `XDG_DATA_HOME` puts them instead.
+pub(crate) fn data_paths(home: &Path) -> Vec<PathBuf> {
+    let xdg =
+        std::env::var_os("XDG_DATA_HOME").filter(|_| cfg!(not(any(windows, target_os = "macos"))));
+    data_paths_in(home, xdg.map(PathBuf::from))
+}
+
+/// [`data_paths`] with `XDG_DATA_HOME` given (ignored unless a full path, as the apps do).
+fn data_paths_in(home: &Path, xdg: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = DATA_PATHS.iter().map(|rel| home.join(rel)).collect();
+    if let Some(xdg) = xdg.filter(|x| x.is_absolute()) {
+        paths.extend(["dev.armada.app", "kvistcode-server"].map(|name| xdg.join(name)));
+    }
+    paths
+}
+
 /// Whether a `phone` device is refused the Files tab of an agent working in `cwd` (and, with
 /// `file`, that file in it). An agent's folder is the device's own choice, so it could
 /// otherwise read the secrets it is shown masked: refused are the home folder itself, a data
@@ -465,11 +482,7 @@ fn check_phone_files(call: &Call<'_>, agent_id: &str, rel: Option<&str>) -> Resu
     let home = providers::home_dir().and_then(|h| h.canonicalize().ok());
     let mut data_dirs: Vec<PathBuf> = core.data_dir().canonicalize().into_iter().collect();
     if let Some(h) = &home {
-        data_dirs.extend(
-            DATA_PATHS
-                .iter()
-                .filter_map(|rel| h.join(rel).canonicalize().ok()),
-        );
+        data_dirs.extend(data_paths(h).iter().filter_map(|d| d.canonicalize().ok()));
     }
     let file = rel.and_then(|r| cwd.join(r).canonicalize().ok());
     if phone_files_refused(&cwd, file.as_deref(), &data_dirs, home.as_deref()) {
@@ -495,12 +508,13 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "create_project" => {
             let a: CreateProjectArgs = args(a)?;
             // Phone level: the folders it makes follow `create_dir`'s rules (inside the home
-            // folder, none hidden). Full: anywhere, like the window.
+            // folder, none hidden, none where keys or data are kept), as does an existing
+            // empty folder it turns into a project. Full: anywhere, like the window.
             let parent = if call.level == Full {
                 a.parent
             } else {
                 let name = newproject::clean_name(&a.name)?;
-                folders::creatable_project_parent(&a.parent, &name).await?
+                folders::creatable_project_parent(&core, &a.parent, &name).await?
             };
             to_json(create_project(&parent, &a.name, a.git).await?)
         }
@@ -584,9 +598,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "create_dir" => {
             let a: PathArg = args(a)?;
-            // Phone level: only inside the home folder, never hidden folders. Full: anywhere
-            // the server user may write (projects can live in /srv or /opt).
-            folders::create_dir(a.path, call.level != Full).await
+            // Phone level: only inside the home folder, never hidden folders, none where keys
+            // or data are kept. Full: anywhere the server user may write (projects can live
+            // in /srv or /opt).
+            folders::create_dir(&core, a.path, call.level != Full).await
         }
         _ => Err(not_served()),
     }
@@ -865,6 +880,25 @@ mod tests {
         assert!(ok("/h/.config", Some("/h/.config/app/settings.toml")));
     }
 
+    /// Both apps keep their data where `XDG_DATA_HOME` says, when it is set to a full path.
+    #[test]
+    fn data_folders_follow_xdg_data_home() {
+        let home = std::env::temp_dir().join("h");
+        let xdg = home.join("xdg");
+        let defaults = super::data_paths_in(&home, None);
+        assert!(defaults.contains(&home.join(".local/share/kvistcode-server")));
+        let moved = super::data_paths_in(&home, Some(xdg.clone()));
+        assert!(
+            moved.contains(&xdg.join("kvistcode-server"))
+                && moved.contains(&xdg.join("dev.armada.app"))
+        );
+        assert!(
+            defaults.iter().all(|d| moved.contains(d)),
+            "the defaults stay"
+        );
+        assert_eq!(super::data_paths_in(&home, Some("xdg".into())), defaults);
+    }
+
     /// An agent's folder is the device's own choice: one in the data folder (where the server
     /// keeps secrets.json) or holding it doesn't open the secrets to a phone device.
     #[cfg(unix)]
@@ -951,12 +985,36 @@ mod tests {
             assert!(!parent.join(name).exists());
         }
         assert!(!base.join(".ssh/authorized_keys").exists() && !base.join("code").exists());
-        // Outside the home (and temp) folder: refused.
-        let outside = PathBuf::from(format!("/kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
+        // Outside the home (and temp) folder: refused. (On Windows `/x` isn't a full path;
+        // there it goes on the temp folder's drive.)
+        let drive = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .unwrap()
+            .to_path_buf();
+        let outside = drive.join(format!("kvistcode-nope-{}", uuid::Uuid::new_v4().simple()));
         let new = json!({ "parent": p(&outside), "name": "x", "git": false });
         let (code, body) = s.invoke("create_project", &phone, new).await;
         assert_eq!(code, 403, "{body}");
         assert!(!outside.exists());
+        // Nor where the server keeps its data (here not a default place): no new folder in it,
+        // no project in an existing empty one, not through a link either.
+        let data = std::fs::canonicalize(s.core.data_dir()).unwrap();
+        std::fs::create_dir_all(data.join("empty")).unwrap();
+        for (parent, name) in [(data.clone(), "x"), (data.clone(), "empty")] {
+            let new = json!({ "parent": p(&parent), "name": name, "git": true });
+            let (code, body) = s.invoke("create_project", &phone, new).await;
+            assert_eq!(code, 403, "{name}: {body}");
+        }
+        assert!(!data.join("x").exists() && !data.join("empty").join(".git").exists());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&data, base.join("data-link")).unwrap();
+            let new = json!({ "parent": p(&base.join("data-link")), "name": "y", "git": false });
+            let (code, body) = s.invoke("create_project", &phone, new).await;
+            assert_eq!(code, 403, "{body}");
+            assert!(!data.join("y").exists());
+        }
         // `..` is resolved before the check, and the folder made is the one checked, even
         // through a link that leads elsewhere.
         #[cfg(unix)]

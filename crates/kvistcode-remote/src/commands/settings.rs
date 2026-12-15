@@ -1497,4 +1497,67 @@ mod tests {
         );
         s.stop().await;
     }
+
+    /// A device can't pile up share links: past the limit it is told to revoke some.
+    /// Expired links don't count.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn share_links_stop_at_a_limit() {
+        let mock = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kvistcode-core/tests/mock_acp.py"
+        );
+        std::env::set_var("KVISTCODE_GROK_COMMAND", format!("python3 {mock}"));
+        let s = Running::start().await;
+        let phone = s.device(Phone);
+        let project = s.dir.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let account = s
+            .core
+            .accounts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.provider == kvistcode_core::Provider::Grok)
+            .unwrap();
+        let agent = s
+            .core
+            .create_agent(kvistcode_core::CreateAgentRequest {
+                provider: kvistcode_core::Provider::Grok,
+                account_id: account.id,
+                project_path: project.to_string_lossy().into_owned(),
+                prompt: "hello".into(),
+                title: None,
+                worktree: false,
+                model: None,
+                group_id: None,
+                custom_agent_id: None,
+                permission_mode: None,
+                attachments: vec![],
+                config_choices: Default::default(),
+            })
+            .await
+            .unwrap();
+        for _ in 1..crate::MAX_SHARES {
+            s.share();
+        }
+        s.remote.tokens.lock().shares.push(crate::Share {
+            token: String::new(),
+            token_hash: crate::hash_token(&crate::new_token()),
+            agent_id: agent.id.clone(),
+            created_at: 1,
+            expires_at: kvistcode_core::now_ms() - 1,
+        });
+        let new = json!({ "agentId": agent.id, "hours": 1 });
+        let (code, link) = s.invoke("create_share_link", &phone, new.clone()).await;
+        assert_eq!(code, 200, "{link}");
+        let (code, body) = s.invoke("create_share_link", &phone, new.clone()).await;
+        assert_eq!(code, 400, "{body}");
+        assert!(body.to_string().contains("Too many share links"), "{body}");
+        assert_eq!(s.remote.tokens.lock().shares.len(), crate::MAX_SHARES);
+        // Revoking one makes room.
+        let id = json!({ "id": link["id"] });
+        assert_eq!(s.invoke("revoke_share_link", &phone, id).await.0, 200);
+        assert_eq!(s.invoke("create_share_link", &phone, new).await.0, 200);
+        s.stop().await;
+    }
 }
