@@ -68,21 +68,25 @@ pub(super) async fn create(
     headers: HeaderMap,
     Json(body): Json<CreateBody>,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&c.auth(&peer, &headers)?)?;
-    create_dir(body.path).await.map(Json)
+    let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    owner(&scope)?;
+    let full = c.remote.device_level(&token) == Some(crate::DeviceLevel::Full);
+    create_dir(body.path, !full).await.map(Json)
 }
 
 /// Creates the folder `path` (and any missing parents), then lists it. Shared by
 /// `POST /api/folders` and the desktop web app's `create_dir`. New folders go inside the
 /// home folder only, and none of them may be hidden (a name starting with a dot), so a
 /// device can't plant something like `~/.ssh/authorized_keys` as a folder.
-pub(crate) async fn create_dir(path: String) -> Result<Value, ApiError> {
+pub(crate) async fn create_dir(path: String, restricted: bool) -> Result<Value, ApiError> {
     let path = absolute(path.trim())?;
     blocking(move || {
         if path.exists() && !path.is_dir() {
             return Err(not_a_folder());
         }
-        check_creatable(&path)?;
+        if restricted {
+            check_creatable(&path)?;
+        }
         std::fs::create_dir_all(&path).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => ApiError(
                 StatusCode::FORBIDDEN,

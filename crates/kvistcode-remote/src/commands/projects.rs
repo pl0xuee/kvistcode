@@ -576,7 +576,9 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "create_dir" => {
             let a: PathArg = args(a)?;
-            folders::create_dir(a.path).await
+            // Phone level: only inside the home folder, never hidden folders. Full: anywhere
+            // the server user may write (projects can live in /srv or /opt).
+            folders::create_dir(a.path, call.level != Full).await
         }
         _ => Err(not_served()),
     }
