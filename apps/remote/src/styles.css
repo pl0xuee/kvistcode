@@ -534,6 +534,17 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+  /* A pair of action buttons: side by side (equal when there's room) while each label fits whole,
+     one under the other when not (a narrow phone, a wide font), never "Switch a…". */
+  .button-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .button-row > .press {
+    flex: 1 1 0%;
+    min-width: max-content;
+  }
   .animate-spin-smooth {
     animation: spin 0.8s linear infinite;
   }

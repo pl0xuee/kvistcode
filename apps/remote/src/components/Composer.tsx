@@ -19,7 +19,7 @@ import { confirmAction } from "@/lib/confirm";
 import { cn } from "@/lib/cn";
 import { agentIdentity, isBusy } from "@/lib/meta";
 import { busySendPlan, type BusySend } from "@/lib/sendOptions";
-import { draftKey } from "@/lib/drafts";
+import { draftGeneration, draftKey, onDraftsPurged, saveDraft } from "@/lib/drafts";
 import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/lib/background";
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
@@ -51,13 +51,9 @@ async function removeWithUndo(agentId: string, qid: string) {
   });
 }
 
-function saveDraft(agentId: string, value: string) {
-  if (value.trim()) storage.set(draftKey(agentId), value);
-  else storage.remove(draftKey(agentId));
-}
-
 /** Photos picked but not sent, per agent (memory only: they can be megabytes). */
 const draftPhotos = new Map<string, Attachment[]>();
+onDraftsPurged((agentId) => (agentId === null ? draftPhotos.clear() : draftPhotos.delete(agentId)));
 
 /**
  * Sticky prompt box. Messages can be sent while the agent works (they queue
@@ -159,14 +155,17 @@ export const Composer = memo(function Composer({
   }, [value]);
 
   // Drafts persist (debounced while typing, and immediately when leaving the
-  // screen, e.g. with Android Back) so they're never lost.
+  // screen, e.g. with Android Back) so they're never lost. Text typed before a
+  // purge (unpaired, revoked, the agent deleted) is never written back after it.
   const latest = useRef(value);
   latest.current = value;
+  const since = useRef(draftGeneration(agent.id));
   useEffect(() => {
-    const t = setTimeout(() => saveDraft(agent.id, value), 300);
+    since.current = draftGeneration(agent.id);
+    const t = setTimeout(() => saveDraft(agent.id, value, since.current), 300);
     return () => clearTimeout(t);
   }, [agent.id, value]);
-  useEffect(() => () => saveDraft(agent.id, latest.current), [agent.id]);
+  useEffect(() => () => saveDraft(agent.id, latest.current, since.current), [agent.id]);
   useEffect(() => {
     if (attachments.length) draftPhotos.set(agent.id, attachments);
     else draftPhotos.delete(agent.id);

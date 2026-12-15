@@ -3,6 +3,7 @@ import { answerQuestion } from "@/lib/controller";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
 import { questionHeadline } from "@/lib/dock";
+import { onDraftsPurged } from "@/lib/drafts";
 import { useNow } from "@/lib/hooks";
 import {
   buildAnswers,
@@ -21,8 +22,9 @@ import type { QuestionField, QuestionItem } from "@/lib/types";
 import { Icon, Spinner } from "../Icon";
 import { Button } from "../ui";
 
-/** Unsent entries survive the card scrolling out of the virtual list. */
+/** Unsent entries survive the card scrolling out of the virtual list (not unpairing). */
 const drafts = new Map<string, Draft>();
+onDraftsPurged((agentId) => agentId === null && drafts.clear());
 
 const INPUT =
   "block h-12 w-full rounded-xl border border-line-strong bg-code px-3.5 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60";

@@ -406,7 +406,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="button-row pt-1">
               <Button
                 size="lg"
                 variant="danger"
@@ -499,7 +499,7 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="button-row">
             {limited && canSwitch ? (
               <Button size="lg" variant="primary" icon="user" onClick={onSwitch}>
                 Switch account
@@ -567,7 +567,7 @@ function DoneCard({ agent, now }: { agent: Agent; now: number }) {
             </span>
             <p className="line-clamp-4 min-w-0 flex-1 pt-0.5 text-[14px] leading-[1.5] break-words text-fg/90">{preview}</p>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="button-row">
             <Button size="lg" variant="secondary" icon="chevronRight" onClick={() => navigate({ name: "agent", agentId: agent.id })}>
               Open
             </Button>

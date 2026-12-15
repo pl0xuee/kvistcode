@@ -437,8 +437,13 @@ function onUnauthorized() {
 }
 
 function resetData() {
-  const { toasts } = getState();
-  setState({ ...initialState, toasts: toasts.filter((t) => !t.agentId) });
+  const { toasts, confirm } = getState();
+  // A question still up was about that data: the action waiting on it is cancelled, not left hanging.
+  confirm?.resolve(false);
+  // An Undo there would act on that data too (its answer is dropped below; a removed message would go to the wrong place).
+  const kept = toasts.filter((t) => !t.agentId && !t.action);
+  for (const t of toasts) if (!kept.includes(t)) clearTimer(t.id);
+  setState({ ...initialState, toasts: kept });
   eventQueue.length = 0;
   for (const d of deferredAnswers.values()) clearTimeout(d.timer);
   deferredAnswers.clear();
@@ -1323,6 +1328,8 @@ function reconcile(agentId: string, items: TimelineItem[]) {
 let toastSeq = 0;
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+const MAX_TOASTS = 3;
+
 export function pushToast(t: Omit<Toast, "id">): string {
   const id = `t${++toastSeq}`;
   setState((s) => {
@@ -1330,8 +1337,16 @@ export function pushToast(t: Omit<Toast, "id">): string {
     const rest = s.toasts.filter(
       (x) => !(t.agentId && x.agentId === t.agentId && x.reason === t.reason),
     );
-    for (const x of s.toasts) if (!rest.includes(x)) clearTimer(x.id);
-    return { toasts: [...rest, { ...t, id }].slice(-3) };
+    // Past the limit the oldest go, but never one with a button (Undo): what it can still take back
+    // happens when its time is up, so it stays on screen until then.
+    let over = rest.length + 1 - MAX_TOASTS;
+    const kept = rest.filter((x) => {
+      if (over <= 0 || x.action) return true;
+      over--;
+      return false;
+    });
+    for (const x of s.toasts) if (!kept.includes(x)) clearTimer(x.id);
+    return { toasts: [...kept, { ...t, id }] };
   });
   if (t.duration > 0)
     toastTimers.set(

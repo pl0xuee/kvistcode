@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { denyWithReason } from "@/lib/controller";
+import { onDraftsPurged } from "@/lib/drafts";
 import { planTitle } from "@shared/planApproval";
 import { agentIdentity, confirmOption, primaryReject } from "@/lib/meta";
 import { useStore } from "@/lib/store";
@@ -7,8 +8,9 @@ import type { PermissionItem } from "@/lib/types";
 import { Sheet } from "./Sheet";
 import { Button } from "./ui";
 
-/** Reasons typed but not sent, per request (so closing the sheet doesn't lose them). */
+/** Reasons typed but not sent, per request (so closing the sheet doesn't lose them; unpairing does). */
 const drafts = new Map<string, string>();
+onDraftsPurged((agentId) => agentId === null && drafts.clear());
 
 /**
  * "Deny with reason": denies the request, then sends what you typed as the

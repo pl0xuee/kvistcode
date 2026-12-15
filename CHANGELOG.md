@@ -25,6 +25,9 @@ docs/RELEASING.md).
 - Phone app: while Kvistcode is closed on a computer reached through Tailscale, the phone says "Can't reach Kvistcode" and reconnects by itself once it's back, instead of "Something went wrong".
 - Phone app: on narrow phones, "Reconnecting" and "Offline" no longer cover the agent list's title.
 - Phone app: an agent opened from a notification or link shows "Couldn't load this agent" with Try again when the agents can't load, instead of loading forever.
+- Phone app: unsent drafts, attached photos, and reply reasons are no longer written back after you unpair, delete an agent, or revoke the phone.
+- Phone app: an Undo toast after swiping to approve stays on screen until its timer runs out, even when other alerts arrive.
+- Phone app: action buttons ("Switch account", "Approve", "Mark done") stack on narrow screens instead of cutting off.
 - Headless server: a link that opens the code-preview page on its own can no longer read the browser's pairing token. Update the server.
 - Headless server: two browsers saving settings at about the same time no longer lose each other's new MCP servers or alert targets, and a phone-level browser is no longer refused for a change it didn't make.
 - Headless server: saving a workspace file larger than 256 KB, or a large CLAUDE.md or AGENTS.md, works from the browser.

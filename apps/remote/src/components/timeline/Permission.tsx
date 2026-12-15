@@ -90,7 +90,7 @@ export function PermissionButtons({
   // own option names ("Always allow", "Allow for this session", …) live under "More options".
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-2">
+      <div className="button-row">
         {reject && (
           <Button
             size="lg"

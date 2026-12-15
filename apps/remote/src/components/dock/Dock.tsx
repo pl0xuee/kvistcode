@@ -216,7 +216,7 @@ function PermissionNeed({
         sub={item.command && item.command !== item.title ? `$ ${item.command.split("\n")[0]}` : null}
         aside={<DetailsButton label="Show the full request and every option" onClick={() => onSheet("options")} />}
       />
-      <div className="grid grid-cols-2 gap-2 px-3.5 pb-3 short:w-[min(320px,45%)] short:shrink-0 short:py-2 short:pl-0">
+      <div className="button-row px-3.5 pb-3 short:w-[min(320px,45%)] short:shrink-0 short:py-2 short:pl-0">
         <Button
           size="lg"
           variant="danger"
@@ -446,9 +446,9 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
         </div>
       </div>
       {kind !== "conflict" && (
-        <div className="mt-2.5 flex gap-2 short:mt-0 short:w-[min(360px,50%)] short:shrink-0">
+        <div className="button-row mt-2.5 short:mt-0 short:w-[min(360px,50%)] short:shrink-0">
           {kind === "usage_limit" && canSwitch && (
-            <Button size="md" variant="primary" icon="user" className="min-w-0 flex-1" onClick={onSwitchAccount}>
+            <Button size="md" variant="primary" icon="user" onClick={onSwitchAccount}>
               Switch account
             </Button>
           )}
@@ -457,7 +457,6 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
               size="md"
               variant={kind === "error" || !canSwitch ? "primary" : "secondary"}
               icon="refresh"
-              className="min-w-0 flex-1"
               onClick={() => void (agent.running ? retryAgent(agent.id) : resumeAgent(agent.id))}
               loading={resuming}
             >
@@ -465,7 +464,7 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
             </Button>
           )}
           {kind === "error" && canSwitch && !agent.rateLimited && (
-            <Button size="md" variant="secondary" icon="user" className="min-w-0 flex-1" onClick={onSwitchAccount}>
+            <Button size="md" variant="secondary" icon="user" onClick={onSwitchAccount}>
               Switch
             </Button>
           )}
@@ -474,7 +473,6 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
               size="md"
               variant="primary"
               icon="play"
-              className="min-w-0 flex-1"
               loading={resuming}
               onClick={() => void resumeAgent(agent.id)}
             >
