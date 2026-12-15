@@ -228,9 +228,11 @@ function TriggerForm({
 
         <div>
           <Label>Provider</Label>
-          <div className="-mx-1 overflow-x-auto px-1 pb-0.5">
+          {/* Wraps like the New agent dialog's: a sideways strip hid Local and custom agents. */}
+          <div>
             <Segmented
               aria-label="Agent runtime"
+              className="max-w-full flex-wrap"
               value={draft.provider}
               onChange={(v) => chooseProvider(v as Provider)}
               options={PROVIDER_ORDER.map((p) => ({

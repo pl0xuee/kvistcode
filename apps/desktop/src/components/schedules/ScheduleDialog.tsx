@@ -230,9 +230,11 @@ function ScheduleForm({
 
         <div>
           <Label>Provider</Label>
-          <div className="-mx-1 overflow-x-auto px-1 pb-0.5">
+          {/* Wraps like the New agent dialog's: a sideways strip hid Local and custom agents. */}
+          <div>
             <Segmented
               aria-label="Agent runtime"
+              className="max-w-full flex-wrap"
               value={runtimeValue}
               onChange={chooseRuntime}
               options={[
