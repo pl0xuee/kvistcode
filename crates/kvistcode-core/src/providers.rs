@@ -1,6 +1,7 @@
 //! Locating, launching and installing the official agent runtimes.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Stdio;
 
 use crate::model::{Provider, ProviderInfo};

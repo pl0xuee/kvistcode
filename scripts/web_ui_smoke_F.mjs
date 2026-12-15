@@ -201,7 +201,7 @@ check(schedules.length === 1 && schedules[0].projectPath === project, `list_sche
 step("Triggers: webhook listener on port " + hookPort);
 await typeInto("[aria-label='Webhook listener port']", hookPort);
 await mouseAt("document.querySelector('[aria-label=\"Webhook listener\"]')");
-await waitFor("the listener to run", "document.body.innerText.includes('Taking webhooks at') || document.body.innerText.includes('Listening on this computer only')");
+await waitFor("the listener to run", "document.body.innerText.includes('Taking webhooks at') || document.body.innerText.includes('Listening on the server only')");
 step(`listener: ${await js("[...document.querySelectorAll('section[aria-label=\"Event triggers\"] span')].map(s => s.innerText).find(t => t.startsWith('Taking webhooks') || t.startsWith('Listening on'))")}`);
 await clickLabel("New trigger");
 await waitFor("the trigger dialog", dialogOpen);
