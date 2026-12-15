@@ -214,23 +214,30 @@ fn drm_gpus() -> Vec<GpuInfo> {
         }
         let dev = e.path().join("device");
         let vendor = std::fs::read_to_string(dev.join("vendor")).unwrap_or_default();
-        let vendor = match vendor.trim() {
-            "0x1002" => "amd",
-            "0x10de" => continue, // NVIDIA is read through nvidia-smi
-            "0x8086" => "intel",
-            _ => "other",
-        };
         let vram = std::fs::read_to_string(dev.join("mem_info_vram_total"))
             .ok()
             .and_then(|s| s.trim().parse::<u64>().ok())
             .filter(|b| *b > 0);
-        out.push(GpuInfo {
-            name: format!("{} GPU", if vendor == "amd" { "AMD" } else { "Intel" }),
-            vendor: vendor.into(),
-            vram_bytes: vram,
-        });
+        out.extend(drm_gpu(&vendor, vram));
     }
     out
+}
+
+/// A `/sys/class/drm` card from its PCI vendor id. None for NVIDIA (read through nvidia-smi).
+#[cfg(target_os = "linux")]
+fn drm_gpu(vendor_id: &str, vram_bytes: Option<u64>) -> Option<GpuInfo> {
+    let (vendor, name) = match vendor_id.trim() {
+        "0x1002" => ("amd", "AMD GPU"),
+        "0x10de" => return None,
+        "0x8086" => ("intel", "Intel GPU"),
+        // A virtual machine's or a server's display adapter: not any of the above.
+        _ => ("other", "Other GPU"),
+    };
+    Some(GpuInfo {
+        name: name.into(),
+        vendor: vendor.into(),
+        vram_bytes,
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -412,5 +419,22 @@ mod tests {
     fn free_disk_of_a_real_folder() {
         assert!(disk_free(&std::env::temp_dir()).is_some_and(|b| b > 0));
         assert!(run("definitely-not-a-program-xyz", &[], Duration::from_secs(1)).is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn drm_cards_are_named_after_their_vendor() {
+        let amd = drm_gpu("0x1002\n", Some(8 * GIB)).unwrap();
+        assert_eq!((amd.name.as_str(), amd.vendor.as_str()), ("AMD GPU", "amd"));
+        assert_eq!(amd.vram_bytes, Some(8 * GIB));
+        let intel = drm_gpu("0x8086", None).unwrap();
+        assert_eq!(intel.name, "Intel GPU");
+        assert!(drm_gpu("0x10de", None).is_none());
+        // A virtual machine's adapter (here virtio) or a server's BMC (ASPEED) was called
+        // "Intel GPU".
+        for id in ["0x1af4", "0x1a03", ""] {
+            let g = drm_gpu(id, None).unwrap();
+            assert_eq!((g.name.as_str(), g.vendor.as_str()), ("Other GPU", "other"));
+        }
     }
 }

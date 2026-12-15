@@ -187,7 +187,8 @@ fn iso_datetime(text: &str, local: &TimeZone) -> Option<i64> {
         {
             end += 1;
         }
-        let token = &text[i..end];
+        // A sentence can end right after it ("... until 2026-11-05T15:00:00Z.").
+        let token = text[i..end].trim_end_matches(['.', ':']);
         // With an offset or Z, jiff parses it as an instant.
         if let Ok(ts) = token.replace(' ', "T").parse::<Timestamp>() {
             return Some(ts.as_millisecond());
@@ -302,16 +303,23 @@ fn relative(words: &[String]) -> Option<i64> {
             i += 1;
             continue;
         }
-        let (num_part, unit_part) = split_number(w)?;
+        // Whatever is not an amount ends them: "wait 5 minutes and try again" is 5 minutes.
+        let Some((num_part, unit_part)) = split_number(w) else {
+            break;
+        };
         let (value, unit) = if unit_part.is_empty() {
             // "2 hours": the unit is the next word.
-            let u = words.get(i + 1)?;
+            let Some(u) = words.get(i + 1) else {
+                break;
+            };
             i += 1;
             (num_part, u.as_str())
         } else {
             (num_part, unit_part)
         };
-        let factor = unit_ms(unit)?;
+        let Some(factor) = unit_ms(unit) else {
+            break;
+        };
         total += value * factor as f64;
         found = true;
         i += 1;

@@ -565,7 +565,10 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
-    std::io::Write::write_all(&mut f, data)
+    std::io::Write::write_all(&mut f, data)?;
+    // On disk before it is renamed over the old file: a crash in between must not leave an
+    // empty triggers.json (which would be moved aside, taking every trigger with it).
+    f.sync_all()
 }
 
 // ---------------------------------------------------------------- signatures

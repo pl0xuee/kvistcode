@@ -164,6 +164,7 @@ pub fn download_model(
 ) -> anyhow::Result<()> {
     let dir = models_dir(data_dir);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    remove_stale_parts(&dir);
     let dest = model_path(data_dir, spec);
     let part = dir.join(format!(
         ".{}.{}.part",
@@ -181,6 +182,33 @@ pub fn download_model(
         return Err(e).with_context(|| format!("moving the model into {}", dest.display()));
     }
     Ok(())
+}
+
+/// A partial download untouched for this long was left by a run that ended mid-download.
+const STALE_PART: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Deletes partial downloads that quitting (or a crash) mid-download left behind: they are
+/// hidden, up to a gigabyte each, and nothing else ever removes them.
+fn remove_stale_parts(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if !(name.starts_with('.') && name.ends_with(".part")) {
+            continue;
+        }
+        let stale = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= STALE_PART);
+        if stale {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 fn fetch_verified(
@@ -441,6 +469,32 @@ mod tests {
         delete_model(&dir, spec).unwrap();
         delete_model(&dir, spec).unwrap(); // already gone is fine
         assert!(!model_path(&dir, spec).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn partial_downloads_left_by_an_earlier_run_are_removed() {
+        let dir = crate::testutil::scratch("voice-parts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = dir.join(".ggml-small.bin.0123abcd.part");
+        let fresh = dir.join(".ggml-small.bin.89abcdef.part");
+        let model = dir.join("ggml-base.en.bin");
+        for p in [&old, &fresh, &model] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for p in [&old, &model] {
+            std::fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        remove_stale_parts(&dir);
+        assert!(!old.exists(), "a quit mid-download left it");
+        assert!(fresh.exists(), "may still be downloading");
+        assert!(model.exists(), "only partial downloads go");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

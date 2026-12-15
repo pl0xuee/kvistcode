@@ -464,3 +464,16 @@ fn a_database_indexed_by_the_earlier_indexer_is_repaired_on_open() {
     drop(db);
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn control_characters_in_a_query_separate_words() {
+    let db = open("control");
+    db.put_item(&user("a", 1, "hello world")).unwrap();
+    // A NUL inside a quoted word ended the query text early ("unterminated string").
+    assert_eq!(ids(&db.search("hello\u{0}world").unwrap()), ["a-1"]);
+    assert_eq!(ids(&db.search("\u{0}hel").unwrap()), ["a-1"]);
+    assert_eq!(
+        match_query("a\u{0}b\u{7}c").as_deref(),
+        Some("\"a\" AND \"b\" AND \"c\"*")
+    );
+}

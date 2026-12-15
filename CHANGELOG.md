@@ -51,6 +51,11 @@ docs/RELEASING.md).
 - A Claude account you added in Kvistcode no longer runs on a `claude setup-token` token exported in your shell; it uses its own sign-in.
 - Gemini: the usage check for your own Google account reads the same profile your agents and your sign-in use. A usage line such as "Weekly: 35% used, resets in 1 day 5 hours" is no longer shown as the 5-hour limit.
 - Setting up tools: Gemini shows as done right away when it is already installed, instead of waiting for the other tools.
+- Agents waiting out a rate limit know when it resets from messages such as "wait 5 minutes and try again" or a reset time at the end of a sentence, instead of guessing.
+- Searching conversations with text that holds an invisible control character (pasted from a terminal, say) finds matches instead of showing an error.
+- Triggers are no longer lost if the computer loses power just as one is saved.
+- A dictation model download cut short by quitting the app no longer leaves a hidden file of up to a gigabyte behind; the next download removes it.
+- Local models: a virtual machine's or server's display adapter is no longer called an "Intel GPU".
 
 ## v1.1.1 — 2026-12-12
 

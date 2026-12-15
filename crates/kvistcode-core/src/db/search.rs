@@ -137,8 +137,9 @@ pub(super) fn item_text(item: &TimelineItem) -> String {
 /// last one as a prefix (search-as-you-type). Words are quoted, so no input is
 /// ever query syntax. None when nothing searchable was typed.
 pub fn match_query(input: &str) -> Option<String> {
+    // Control characters split words too: a NUL inside a quoted word ends FTS5's query text.
     let words: Vec<&str> = input
-        .split_whitespace()
+        .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| w.chars().any(char::is_alphanumeric))
         .take(12)
         .collect();

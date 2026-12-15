@@ -426,3 +426,50 @@ fn the_fable_window_only_holds_fable_agents() {
     }
     assert!(for_model(&u, None).fable.is_none());
 }
+
+#[test]
+fn an_amount_followed_by_more_words_still_counts() {
+    let now = at(NY, 2026, 10, 14, 10, 0);
+    let in_ms = |ms: i64| Some(now + ms);
+    for text in [
+        "Rate limited. Please wait 5 minutes and try again.",
+        "Too many requests: retry in 5 minutes and check your plan",
+        "resets in 5 minutes. And then you can continue",
+    ] {
+        assert_eq!(parse(text, now, NY), in_ms(5 * MINUTE), "{text:?}");
+    }
+    assert_eq!(
+        parse(
+            "try again in 2 hours and 15 minutes and then reload",
+            now,
+            NY
+        ),
+        in_ms(2 * HOUR + 15 * MINUTE)
+    );
+    assert_eq!(parse("try again in 1 hour 30", now, NY), in_ms(HOUR));
+    // Still nothing when no amount comes first.
+    assert_eq!(parse("retry in a moment and see", now, NY), None);
+    assert_eq!(parse("wait for it and try again", now, NY), None);
+}
+
+#[test]
+fn a_timestamp_at_the_end_of_a_sentence() {
+    let now = at("UTC", 2026, 11, 5, 9, 0);
+    let want = Some(at("UTC", 2026, 11, 5, 15, 0));
+    assert_eq!(
+        parse("quota exhausted until 2026-11-05T15:00:00Z.", now, NY),
+        want
+    );
+    assert_eq!(
+        parse("Your quota resets at 2026-11-05T15:00:00.000Z.", now, NY),
+        want
+    );
+    assert_eq!(
+        parse("Your quota resets at 2026-11-05T17:00:00+02:00.", now, NY),
+        want
+    );
+    assert_eq!(
+        parse("Your quota resets at 2026-11-05 15:00 UTC.", now, NY),
+        want
+    );
+}
