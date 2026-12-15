@@ -7,8 +7,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { recallLocalModel, rememberLocalModel } from "@/lib/local";
-import { clearLaunched } from "@/lib/draftRestore";
-import { forgetUnsentPrompt, initialPrompt, keepUnsentPrompt, launchBlocker } from "@/lib/newAgentDraft";
+import { clearLaunched, restoreDraft } from "@/lib/draftRestore";
+import {
+  initialPrompt,
+  keepUnsentPrompt,
+  launchBlocker,
+  launchStarting,
+  onPromptReturned,
+  returnUnsentPrompt,
+} from "@/lib/newAgentDraft";
 import { choicesFor } from "@/lib/modelGuide";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import type { Account, Agent, Provider } from "@/lib/types";
@@ -129,14 +136,27 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
   promptNow.current = prompt;
   /** The prompt a launch that went through started with (the box stays editable while it starts). */
   const launchedPrompt = useRef<string | null>(null);
-  useEffect(
-    () => () => {
+  /** This form was closed (a launch can still answer after that). */
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
       // A preset's own prompt (template, fork, schedule) was never typed here: don't wipe an earlier unsent draft.
       const untouched = !!preset?.prompt && promptNow.current === preset.prompt;
       const launched = launchedPrompt.current;
       if (untouched) return;
+      // (A prompt whose agents are still starting isn't kept: see keepUnsentPrompt.)
       keepUnsentPrompt(launched === null ? promptNow.current : clearLaunched(promptNow.current, launched));
-    },
+    };
+  }, []);
+  // A launch from a dialog closed meanwhile started nothing: its prompt comes back here.
+  useEffect(
+    () =>
+      onPromptReturned((p) => {
+        setPrompt((cur) => restoreDraft(cur, p));
+        setRestored(true);
+      }),
     [],
   );
   const [showAdvanced, setShowAdvanced] = useState(!!preset?.title);
@@ -293,6 +313,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
     // A retry after a partial launch keeps the group even if only one agent is left to start.
     if ((compare || count > 1) && !groupRef.current) groupRef.current = uuid();
     const groupId = groupRef.current;
+    const launchOver = launchStarting(prompt);
     try {
       const results = await Promise.allSettled(
         launches.map((t) =>
@@ -312,6 +333,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
           }),
         ),
       );
+      launchOver();
       const created: Agent[] = [];
       const failed: { target: LaunchTarget; error: string }[] = [];
       results.forEach((r, i) => {
@@ -321,6 +343,16 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
       for (const a of created) useApp.getState().upsertAgent(a);
       if (!compare && provider === "local" && model.trim()) rememberLocalModel(accountId, model.trim());
       const allLaunched = [...launched, ...created];
+      // A comparison (one agent per account) has its own page; several copies of one agent
+      // are shown together as a grid of conversations.
+      const show = () => {
+        if (groupId && allLaunched.length >= 2) {
+          if (compare) openCompare(groupId);
+          else openAgents(allLaunched.map((a) => a.id));
+        } else if (allLaunched[0]) {
+          openAgent(allLaunched[0].id);
+        }
+      };
 
       if (failed.length === 0) {
         if (!compare && chosen[0]) {
@@ -333,20 +365,29 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
           });
         }
         launchedPrompt.current = prompt;
-        // Closed while the agents were starting: the close kept the prompt as unsent.
-        forgetUnsentPrompt(prompt);
+        // Closed while the agents were starting: don't close or leave what is open now (it may be
+        // a New agent dialog opened since, with a new prompt in it). Say they started instead.
+        if (closed.current) {
+          preset?.onLaunched?.();
+          const one = allLaunched.length === 1;
+          toast.success(one ? "Agent launched" : `Launched ${allLaunched.length} agents`, {
+            action: {
+              label: one ? "Open" : compare ? "View comparison" : "View agents",
+              onClick: () => {
+                onDone();
+                show();
+              },
+            },
+          });
+          return;
+        }
         onDone();
         preset?.onLaunched?.();
+        show();
         if (groupId && allLaunched.length >= 2) {
-          // A comparison (one agent per account) has its own page; several copies of one agent
-          // are shown together as a grid of conversations.
-          if (compare) openCompare(groupId);
-          else openAgents(allLaunched.map((a) => a.id));
           toast.success(`Launched ${allLaunched.length} agents`, {
             description: compare ? "Comparing side by side." : "Each has its own worktree.",
           });
-        } else if (allLaunched[0]) {
-          openAgent(allLaunched[0].id);
         }
         return;
       }
@@ -369,6 +410,8 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
           ))}
         </span>
       );
+      // Closed meanwhile and nothing started: the prompt comes back (the close didn't keep it while it launched).
+      if (closed.current && allLaunched.length === 0) returnUnsentPrompt(prompt);
       if (created.length === 0 && launched.length === 0) {
         groupRef.current = null; // nothing started: a retry shouldn't reuse the group
         toast.error(failed.length === 1 ? "Couldn't launch agent" : `Couldn't launch ${failed.length} agents`, {
@@ -379,7 +422,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
           description: (
             <>
               {lines}
-              <span className="mt-1 block">Launch again to retry only the failed ones.</span>
+              {!closed.current && <span className="mt-1 block">Launch again to retry only the failed ones.</span>}
             </>
           ),
           action:
@@ -396,6 +439,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
         });
       }
     } finally {
+      launchOver();
       submittingRef.current = false;
       setSubmitting(false);
     }

@@ -1099,7 +1099,9 @@ export const PermissionCard = memo(function PermissionCard({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              // Enter or Esc that ends an IME composition isn't for us (WebKit reports it as keyCode 229).
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void denyWithReason();
               } else if (e.key === "Escape") {

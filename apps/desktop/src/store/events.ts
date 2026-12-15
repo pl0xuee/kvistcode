@@ -98,7 +98,10 @@ function offerFailover(agent: Agent) {
 const VISIBLE_FALLBACK_MS = 120;
 /** A hidden window has no frames and nobody watching: events are applied in coarse batches (and at once on return). */
 const HIDDEN_FLUSH_MS = 1000;
-/** A resync that couldn't load the state tries again after this, doubling up to RESYNC_RETRY_MAX_MS. */
+/**
+ * A resync that couldn't load the state (or an open conversation) tries again after this, doubling up to
+ * RESYNC_RETRY_MAX_MS. So does a first start that failed.
+ */
 const RESYNC_RETRY_MS = 2000;
 const RESYNC_RETRY_MAX_MS = 60_000;
 
@@ -138,13 +141,53 @@ export function connectEvents(): () => void {
   // A failed resync's next try, and whether it waits for the window to show (no polling while hidden).
   let retry: ReturnType<typeof setTimeout> | null = null;
   let retryWhenVisible = false;
-  let failedResyncs = 0;
+  let failedTries = 0;
+  /** Boots a resync has out: one that fails is that resync's to try again. */
+  let resyncing = 0;
+  /** Open conversations a resync couldn't reload: they show what they had before the drop until a load works. */
+  const stale = new Set<string>();
+  const tryAgain = () => {
+    retryWhenVisible = false;
+    // The state loaded but some conversations didn't: only those load again.
+    if (useApp.getState().bootError) resync();
+    else reload([...stale]);
+  };
+  const retryLater = () => {
+    failedTries++;
+    if (retry) clearTimeout(retry);
+    retry = setTimeout(
+      () => {
+        retry = null;
+        if (document.hidden) retryWhenVisible = true;
+        else tryAgain();
+      },
+      Math.min(RESYNC_RETRY_MAX_MS, RESYNC_RETRY_MS * 2 ** Math.min(failedTries - 1, 5)),
+    );
+  };
   // Coming back: show everything that arrived meanwhile right away.
   const onVisible = () => {
     if (!document.hidden && queue.length > 0) flush();
-    if (!document.hidden && retryWhenVisible) resync();
+    if (!document.hidden && retryWhenVisible) tryAgain();
   };
   document.addEventListener("visibilitychange", onVisible);
+
+  /** Loads these open conversations again; one that fails keeps its old copy and is tried again. */
+  const reload = (ids: string[]) => {
+    const app = useApp.getState();
+    const open = ids.filter((id) => app.agents[id] && app.items[id]);
+    // Closed (dropped from memory) or deleted meanwhile: nothing to bring up to date.
+    for (const id of ids) if (!open.includes(id)) stale.delete(id);
+    void Promise.all(open.map((id) => useApp.getState().ensureItems(id, true))).then(() => {
+      if (disposed) return;
+      const now = useApp.getState();
+      for (const id of open) {
+        if (now.agents[id] && now.items[id] && now.itemsError[id]) stale.add(id);
+        else stale.delete(id);
+      }
+      if (stale.size === 0) failedTries = 0;
+      else if (!retry) retryLater();
+    });
+  };
 
   // Served by kvistcode-server, events can be missed (a lagging or reconnected stream): fetch the
   // state and the open timelines again. Never fires in the app or the mock.
@@ -155,29 +198,22 @@ export function connectEvents(): () => void {
     retryWhenVisible = false;
     flush();
     const before = Object.keys(useApp.getState().agents);
+    resyncing++;
     void useApp
       .getState()
       .boot()
       .then(() => {
+        resyncing--;
         if (disposed) return;
         const app = useApp.getState();
         // Couldn't load the state: the page shows what it had before the drop until a load works. Try again.
         if (app.bootError) {
-          failedResyncs++;
-          retry = setTimeout(
-            () => {
-              retry = null;
-              if (document.hidden) retryWhenVisible = true;
-              else resync();
-            },
-            Math.min(RESYNC_RETRY_MAX_MS, RESYNC_RETRY_MS * 2 ** Math.min(failedResyncs - 1, 5)),
-          );
+          retryLater();
           return;
         }
-        failedResyncs = 0;
         // Agents deleted while the stream was down: move the selection off them, as agent_removed does.
         for (const id of before) if (!app.agents[id]) handleUiEvent({ type: "agent_removed", agentId: id });
-        for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
+        reload(Object.keys(app.items));
       });
   };
   const offResync = host !== "server" ? () => {} : onServerResync(resync);
@@ -190,6 +226,14 @@ export function connectEvents(): () => void {
       : onServerFirstConnect(() => {
           const { booted, bootError } = useApp.getState();
           if (booted || bootError) resync();
+        });
+  // A first start that failed (the page says Kvistcode couldn't start) is tried again too, whichever
+  // answered first, the stream or the state: that boot (App's, or its Try again) isn't a resync's.
+  const offBootFailed =
+    host !== "server"
+      ? () => {}
+      : useApp.subscribe((s) => {
+          if (!s.booted && s.bootError && resyncing === 0 && !retry && !retryWhenVisible && !disposed) retryLater();
         });
 
   void onKvistcodeEvent((e) => {
@@ -227,6 +271,7 @@ export function connectEvents(): () => void {
     if (retry) clearTimeout(retry);
     offResync();
     offFirstConnect();
+    offBootFailed();
     unlisten?.();
   };
 }

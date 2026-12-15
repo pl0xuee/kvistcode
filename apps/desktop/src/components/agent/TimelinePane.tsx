@@ -8,6 +8,7 @@ export function TimelinePane({ agent, focused = true }: { agent: Agent; focused?
   const items = useApp((s) => s.items[agent.id]);
   const loading = useApp((s) => s.itemsLoading[agent.id] ?? false);
   const loadError = useApp((s) => s.itemsError[agent.id]);
+  const retry = () => void useApp.getState().ensureItems(agent.id, true);
   return (
     <Timeline
       agent={agent}
@@ -19,12 +20,18 @@ export function TimelinePane({ agent, focused = true }: { agent: Agent; focused?
           <div className="mx-auto mt-10 max-w-sm rounded-xl border border-err/30 bg-err/[0.06] p-4 text-center">
             <p className="text-body font-medium text-err">Couldn't load this conversation</p>
             <p className="selectable mt-1 break-words font-mono text-meta text-muted">{loadError}</p>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-3"
-              onClick={() => void useApp.getState().ensureItems(agent.id, true)}
-            >
+            <Button size="sm" variant="secondary" className="mt-3" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        ) : loadError ? (
+          // Loaded before, but bringing it up to date failed (after a reconnect, say): it may lack the latest messages.
+          <div
+            role="status"
+            className="mx-auto mt-4 flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-meta text-muted"
+          >
+            <span>Couldn't update this conversation. It may be missing the latest messages.</span>
+            <Button size="sm" variant="ghost" onClick={retry}>
               Try again
             </Button>
           </div>

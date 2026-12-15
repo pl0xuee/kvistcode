@@ -18,7 +18,7 @@ vi.mock("@/lib/api", () => ({ onKvistcodeEvent: () => Promise.resolve(() => {}) 
 const boot = vi.fn(() => Promise.resolve());
 const state = { booted: false, agents: {}, items: {}, boot, applyEvents: vi.fn(), ensureItems: vi.fn() };
 vi.mock("./app", () => ({
-  useApp: { getState: () => state, setState: vi.fn() },
+  useApp: { getState: () => state, setState: vi.fn(), subscribe: () => () => {} },
   onAgentRemoved: vi.fn(),
 }));
 vi.mock("./ui", () => ({ useUi: { getState: () => ({}), setState: vi.fn() } }));

@@ -476,7 +476,8 @@ export function FieldBlock({
                   aria-label={`${field.title ?? "Answer"}: other`}
                   onChange={(e) => onText(other.id, e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") e.currentTarget.blur();
+                    // (Not the Esc that ends an IME composition: WebKit reports it as keyCode 229.)
+                    if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
                   }}
                   className="ml-7 w-[calc(100%-1.75rem)]"
                 />

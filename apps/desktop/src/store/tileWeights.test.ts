@@ -139,3 +139,28 @@ describe("the first agent list of a session", () => {
     expect(saved()[a.main]).toBeDefined();
   });
 });
+
+describe("a load while a delete can still be undone", () => {
+  const agent = (id: string): Agent => ({ ...seedAgents()[0], id });
+
+  it("keeps the hidden agent's divider positions for Undo", async () => {
+    const a = ids();
+    put({
+      [a.main]: { [a.main]: 600, [a.helper]: 400 },
+      [a.other]: { [a.other]: 500, [a.main]: 200 },
+    });
+    // Deleted with Undo: hidden, then the state loads again (a reconnect) while the server still lists it.
+    suppressAgent(a.main, true);
+    try {
+      snapshot = [agent(a.main), agent(a.helper), agent(a.other)];
+      await useApp.getState().boot();
+      expect(useApp.getState().agents[a.main]).toBeUndefined();
+      expect(saved()).toEqual({
+        [a.main]: { [a.main]: 600, [a.helper]: 400 },
+        [a.other]: { [a.other]: 500, [a.main]: 200 },
+      });
+    } finally {
+      suppressAgent(a.main, false);
+    }
+  });
+});

@@ -244,7 +244,9 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              // Enter or Esc that ends an IME composition isn't for us (WebKit reports it as keyCode 229).
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void keepPlanningWithFeedback();
               } else if (e.key === "Escape") {

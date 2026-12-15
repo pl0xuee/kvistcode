@@ -38,8 +38,11 @@ import {
   getDraftPastes,
   onAttachmentsInsert,
   onDraftInsert,
+  onUnsentReturned,
+  returnUnsent,
   setDraft,
   setDraftPastes,
+  type Unsent,
 } from "./drafts";
 import { AttachButton, DropOverlay } from "../AttachControls";
 import { ComposerVoiceButtons } from "../voice/ComposerVoiceButtons";
@@ -330,6 +333,17 @@ function ComposerImpl({
     if (slashQuery(v) === null && mentionQuery(v, nextCaret) === null) setSlashDismissed(false);
   };
 
+  // A message for this agent that couldn't be sent comes back here, in front of what was typed since: also one
+  // sent from a composer that was closed, or moved to another agent, before the send failed.
+  const restoreUnsent = (u: Unsent) => {
+    update(restoreDraft(textRef.current, u.text));
+    if (u.pastes.length) setPastes([...u.pastes, ...pastesRef.current]);
+    if (u.attachments.length) attach.merge(u.attachments);
+  };
+  const restoreUnsentRef = useRef(restoreUnsent);
+  restoreUnsentRef.current = restoreUnsent;
+  useEffect(() => onUnsentReturned(agent.id, (u) => restoreUnsentRef.current(u)), [agent.id]);
+
   // Text sent in from elsewhere (e.g. terminal output from the workspace panel).
   const updateRef = useRef(update);
   updateRef.current = update;
@@ -494,9 +508,7 @@ function ComposerImpl({
       await api.sendPrompt(agent.id, value, images, deliver);
     } catch (e) {
       announcePromptSent(agent.id, startsTurn, true);
-      update(restoreDraft(textRef.current, typed));
-      setPastes([...held, ...pastesRef.current]);
-      attach.merge(images);
+      returnUnsent(agent.id, { text: typed, pastes: held, attachments: images });
       toast.error("Couldn't send prompt", { description: errorMessage(e) });
     } finally {
       setSending(false);
@@ -522,9 +534,7 @@ function ComposerImpl({
         action: { label: "Open", onClick: () => useUi.getState().openAgent(helper.id) },
       });
     } catch (e) {
-      update(restoreDraft(textRef.current, typed));
-      setPastes([...held, ...pastesRef.current]);
-      attach.merge(images);
+      returnUnsent(agent.id, { text: typed, pastes: held, attachments: images });
       toast.error("Couldn't start a helper", { description: errorMessage(e) });
     } finally {
       setSending(false);
@@ -583,7 +593,7 @@ function ComposerImpl({
       const entry = await api.askSideQuestion(agent.id, question);
       useSideChat.getState().upsert(entry);
     } catch (e) {
-      update(restoreDraft(textRef.current, raw));
+      returnUnsent(agent.id, { text: raw, pastes: [], attachments: [] });
       toast.error("Couldn't run side question", { description: errorMessage(e) });
     } finally {
       setSending(false);

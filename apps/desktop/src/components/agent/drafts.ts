@@ -2,6 +2,8 @@
 // persisted to localStorage (debounced) so they survive restarts. Bounded and pruned.
 import type { Attachment } from "@/lib/types";
 import type { BigPaste } from "@/lib/composerExtras";
+import { mergeAttachments } from "@/lib/attachments";
+import { restoreDraft } from "@/lib/draftRestore";
 import { isSuppressed, useApp } from "@/store/app";
 
 const KEY = "armada.drafts";
@@ -41,9 +43,10 @@ function persist() {
 export function flushDrafts() {
   if (timer) clearTimeout(timer);
   timer = null;
-  // Drop drafts of agents that no longer exist (once agents are loaded).
-  const agents = useApp.getState().agents;
-  const loaded = Object.keys(agents).length > 0;
+  // Drop drafts of agents that no longer exist (once agents are loaded). Before the first load works, the
+  // list holds only agents that events brought in (the browser build's stream can be up while it fails).
+  const { agents, booted } = useApp.getState();
+  const loaded = booted && Object.keys(agents).length > 0;
   const gone = (id: string) => loaded && !agents[id] && !isSuppressed(id);
   for (const id of [...drafts.keys()]) if (gone(id)) drafts.delete(id);
   // Keep the most recently written drafts (Map preserves insertion order).
@@ -186,4 +189,42 @@ export function insertAttachments(agentId: string, attachments: Attachment[]): b
   if (!subs || subs.size === 0) return false;
   for (const fn of subs) fn(attachments);
   return true;
+}
+
+/** A message that couldn't be sent: its text, big pastes and pictures. */
+export interface Unsent {
+  text: string;
+  pastes: BigPaste[];
+  attachments: Attachment[];
+}
+
+// The composer showing an agent now takes back that agent's messages that failed to send. The one that sent
+// it may be gone meanwhile (closed and opened again, a new composer), or show another agent now.
+type UnsentListener = (unsent: Unsent) => void;
+const unsentListeners = new Map<string, UnsentListener[]>();
+
+export function onUnsentReturned(agentId: string, fn: UnsentListener): () => void {
+  unsentListeners.set(agentId, [...(unsentListeners.get(agentId) ?? []), fn]);
+  return () => {
+    const rest = (unsentListeners.get(agentId) ?? []).filter((f) => f !== fn);
+    if (rest.length) unsentListeners.set(agentId, rest);
+    else unsentListeners.delete(agentId);
+  };
+}
+
+/**
+ * Puts a message that failed to send back into its agent's composer, in front of anything typed since:
+ * the one showing the agent now, or its stored draft when none is.
+ */
+export function returnUnsent(agentId: string, unsent: Unsent) {
+  const subs = unsentListeners.get(agentId);
+  if (subs?.length) {
+    subs[subs.length - 1](unsent);
+    return;
+  }
+  setDraft(agentId, restoreDraft(getDraft(agentId), unsent.text));
+  if (unsent.pastes.length) setDraftPastes(agentId, [...unsent.pastes, ...getDraftPastes(agentId)]);
+  if (unsent.attachments.length) {
+    setDraftAttachments(agentId, mergeAttachments(getDraftAttachments(agentId), unsent.attachments).next);
+  }
 }

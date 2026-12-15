@@ -438,7 +438,8 @@ function OtherBox({
         aria-label={`${group.field.title ?? "Answer"}: other`}
         onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
+          // Esc that ends an IME composition isn't for us (WebKit reports it as keyCode 229).
+          if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
             e.preventDefault();
             e.stopPropagation();
             onCancel();

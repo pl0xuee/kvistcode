@@ -379,8 +379,9 @@ export const useApp = create<AppStore>((set, get) => ({
       });
       // Deleted while the page wasn't listening: forget them the way their agent_removed would.
       if (gone.length) get().applyEvents(gone.map((agentId) => ({ type: "agent_removed", agentId })));
-      // Divider positions saved for agents that were deleted in an earlier session.
-      if (s.agents.length > 0) pruneTileWeights((id) => id in agents);
+      // Divider positions saved for agents that were deleted in an earlier session (one hidden while its
+      // delete can still be undone keeps them: Undo brings it back as it was).
+      if (s.agents.length > 0) pruneTileWeights((id) => id in agents || suppressed.has(id));
       // Agents with pending approvals are always loaded so Needs you can list them.
       for (const a of s.agents) {
         if (a.pendingPermissions > 0 && a.id in agents) void get().ensureItems(a.id);
