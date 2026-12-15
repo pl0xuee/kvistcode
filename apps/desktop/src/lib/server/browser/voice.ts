@@ -42,12 +42,14 @@ export interface MicOptions {
   deviceName: string | null;
   /** Mono samples at the microphone's rate, as they come. */
   onAudio: (samples: Float32Array, rate: number) => void;
+  /** The microphone went away (unplugged, permission revoked) while open. */
+  onEnded?: () => void;
 }
 
 export type MicFactory = (opts: MicOptions) => Promise<Mic>;
 
 /** getUserMedia + a ScriptProcessor (an AudioWorklet would need a script URL the CSP forbids). */
-const openBrowserMic: MicFactory = async ({ deviceName, onAudio }) => {
+const openBrowserMic: MicFactory = async ({ deviceName, onAudio, onEnded }) => {
   if (!voiceAllowedHere() || !navigator.mediaDevices?.getUserMedia) throw VOICE_NEEDS_HTTPS;
   const constraints = (deviceId?: string): MediaStreamConstraints => ({
     audio: {
@@ -77,6 +79,7 @@ const openBrowserMic: MicFactory = async ({ deviceName, onAudio }) => {
   mute.connect(ctx.destination);
   void ctx.resume().catch(() => {});
   let closed = false;
+  for (const t of stream.getTracks()) t.onended = () => !closed && onEnded?.();
   return {
     running: () => ctx.state === "running",
     close() {
@@ -201,6 +204,13 @@ export async function startDictation(): Promise<void> {
         if (!rec.resampler || rec.resampler.from !== rate) rec.resampler = new Resampler(rate, SPEECH_RATE);
         rec.peak = Math.max(rec.peak, meterLevel(samples));
         rec.audio.push(rec.resampler.process(samples));
+      },
+      onEnded: () => {
+        if (recording !== rec) return;
+        // Unplugged mid-recording: end it and say so (the window would show "recording" forever).
+        endRecording(rec);
+        void server("voice_cancel", { id }).catch(() => {});
+        emitVoiceBus("voice-error", "The microphone stopped working.");
       },
     });
   } catch (e) {
