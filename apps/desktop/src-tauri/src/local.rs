@@ -120,11 +120,11 @@ pub async fn local_delete_model(
 }
 
 #[tauri::command]
-pub fn get_local_prefs(core: State<'_, Core>) -> LocalPrefs {
-    shared::get_local_prefs(&core)
+pub async fn get_local_prefs(core: State<'_, Core>) -> CmdResult<LocalPrefs> {
+    Ok(shared::get_local_prefs(&core))
 }
 
 #[tauri::command]
-pub fn set_local_prefs(core: State<'_, Core>, prefs: LocalPrefs) -> CmdResult<()> {
+pub async fn set_local_prefs(core: State<'_, Core>, prefs: LocalPrefs) -> CmdResult<()> {
     shared::set_local_prefs(&core, &prefs).map_err(err)
 }

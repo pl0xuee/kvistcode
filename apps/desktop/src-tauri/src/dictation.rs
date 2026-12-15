@@ -145,7 +145,7 @@ struct LevelEvent {
 // ---- status & devices ------------------------------------------------------------
 
 #[tauri::command]
-pub fn voice_status(
+pub async fn voice_status(
     core: State<'_, Core>,
     shell: State<'_, Shell>,
     dict: State<'_, Dictation>,
@@ -206,7 +206,7 @@ pub fn voice_cancel_download(shell: State<'_, Shell>, dict: State<'_, Dictation>
 }
 
 #[tauri::command]
-pub fn voice_delete_model(
+pub async fn voice_delete_model(
     app: AppHandle,
     shell: State<'_, Shell>,
     dict: State<'_, Dictation>,

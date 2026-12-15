@@ -250,7 +250,7 @@ pub async fn answer_question(
 
 /// "Don't auto-resume this one": the agent stays stopped at its usage limit for the user.
 #[tauri::command]
-pub fn cancel_limit_resume(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
+pub async fn cancel_limit_resume(core: State<'_, Core>, agent_id: String) -> CmdResult<Agent> {
     shared::agents::cancel_limit_resume(&core, &agent_id).map_err(err)
 }
 
@@ -334,7 +334,7 @@ pub async fn set_agent_config(
 
 /// Sets the model and effort a Claude agent's helpers run on (None: follow the settings).
 #[tauri::command]
-pub fn set_agent_subagents(
+pub async fn set_agent_subagents(
     core: State<'_, Core>,
     agent_id: String,
     model: Option<String>,
@@ -351,7 +351,7 @@ pub fn config_defaults(core: State<'_, Core>) -> shared::agents::ConfigDefaults 
 
 /// Forgets remembered composer choices: one provider identity, or all.
 #[tauri::command]
-pub fn clear_config_defaults(
+pub async fn clear_config_defaults(
     core: State<'_, Core>,
     key: Option<String>,
     clear_agents: Option<bool>,
@@ -361,7 +361,7 @@ pub fn clear_config_defaults(
 
 /// Sets what new agents of one provider identity start with (an empty value forgets that option).
 #[tauri::command]
-pub fn set_config_defaults(
+pub async fn set_config_defaults(
     core: State<'_, Core>,
     key: String,
     values: std::collections::BTreeMap<String, String>,

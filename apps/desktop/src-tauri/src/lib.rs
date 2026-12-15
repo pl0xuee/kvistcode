@@ -829,6 +829,71 @@ mod tests {
             bad.join("\n")
         );
     }
+
+    /// A command that isn't `async` runs on the main thread, which also draws the window:
+    /// a database write waiting on a busy database (up to 5 s) or a file read freezes the
+    /// whole app. Only commands that touch memory alone may stay sync.
+    #[test]
+    fn sync_commands_only_touch_memory() {
+        const IN_MEMORY: &[&str] = &[
+            "budget_status",
+            "voice_cancel_download",
+            "cancel_local_pull",
+            "va_wake_status",
+            "config_defaults",
+            "take_pending_navigation",
+            "take_pending_voice_assistant",
+            "set_interface_zoom",
+            "default_projects_folder",
+            "va_stop",
+            "va_set_muted",
+            "va_set_screen",
+            "va_confirm",
+            "va_active",
+            "va_voices",
+        ];
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut sync = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).unwrap();
+            let mut lines = text.lines().map(str::trim);
+            while let Some(line) = lines.next() {
+                // Split so scripts/check_contract.py doesn't take this for a command.
+                if line != concat!("#[tauri::", "command]") {
+                    continue;
+                }
+                let Some(sig) = lines.find(|l| !l.starts_with("///") && !l.starts_with("#["))
+                else {
+                    continue;
+                };
+                if let Some(rest) = sig.strip_prefix("pub fn ") {
+                    let name = rest.split(['(', '<']).next().unwrap_or(rest);
+                    if !IN_MEMORY.contains(&name) {
+                        sync.push(format!("{}: {name}", f.display()));
+                    }
+                }
+            }
+        }
+        assert!(
+            sync.is_empty(),
+            "make these commands `async` (or add them here if they only touch memory):\n{}",
+            sync.join("\n")
+        );
+    }
 }
 
 /// Drives every registered command through the real IPC path (mock runtime, the real

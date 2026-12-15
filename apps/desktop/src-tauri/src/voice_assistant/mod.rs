@@ -84,8 +84,8 @@ pub async fn shutdown(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn va_usage(core: State<'_, Core>) -> MonthUsage {
-    assistant::usage(&core)
+pub async fn va_usage(core: State<'_, Core>) -> CmdResult<MonthUsage> {
+    Ok(assistant::usage(&core))
 }
 
 #[tauri::command]
