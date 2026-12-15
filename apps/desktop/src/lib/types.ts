@@ -1476,6 +1476,8 @@ export interface WorktreeSetupState {
   scriptHash: string | null;
   error: string | null;
   output: string | null;
+  /** The repo's file patterns copied into the worktree once approved (absent from older servers). */
+  copyFiles?: string[];
 }
 
 /** A detected code editor installed on this machine. */

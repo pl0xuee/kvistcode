@@ -100,6 +100,7 @@ impl Core {
                 script_hash: repo.and_then(|r| r.script_hash.clone()),
                 error: None,
                 output: None,
+                copy_files: resolved.repo_copy_files().to_vec(),
             };
             let _ = self.update_agent(&agent.id, |a| {
                 a.status = AgentStatus::Idle;
@@ -182,6 +183,7 @@ impl Core {
                     script_hash: Some(current.clone()),
                     error: None,
                     output: None,
+                    copy_files: resolved.repo_copy_files().to_vec(),
                 };
                 let _ = self.update_agent(agent_id, |a| {
                     a.worktree_setup = Some(refreshed.clone());
@@ -250,6 +252,7 @@ impl Core {
                 script_hash: repo.and_then(|r| r.script_hash.clone()),
                 error: None,
                 output: None,
+                copy_files: resolved.repo_copy_files().to_vec(),
             };
             let mut already_running = false;
             self.update_agent(agent_id, |a| {
@@ -439,6 +442,7 @@ impl Core {
                         script_hash: resolved.repo.as_ref().and_then(|r| r.script_hash.clone()),
                         error: Some(err_msg.clone()),
                         output: output.clone(),
+                        copy_files: Vec::new(),
                     };
                     let _ = core.update_agent(&agent_id, |a| {
                         a.status = AgentStatus::Error;
@@ -537,5 +541,6 @@ fn running_state(resolved: &ResolvedWorktreeHooks) -> WorktreeSetupState {
         script_hash: resolved.repo.as_ref().and_then(|r| r.script_hash.clone()),
         error: None,
         output: None,
+        copy_files: Vec::new(),
     }
 }

@@ -49,10 +49,15 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
             <ShieldAlert className="h-4 w-4" aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-body font-semibold text-fg">Approve worktree commands?</div>
+            <div className="text-body font-semibold text-fg">
+              {setup.setupCommand || setup.teardownCommand ? "Approve worktree commands?" : "Approve copying files?"}
+            </div>
             <div className="text-caption leading-snug text-muted">
-              <code className="font-mono text-fg">{setup.sourcePath ?? "This repository"}</code> defines shell
-              commands to run for new worktrees. Only approve repos you trust.
+              <code className="font-mono text-fg">{setup.sourcePath ?? "This repository"}</code>{" "}
+              {setup.setupCommand || setup.teardownCommand
+                ? "defines shell commands to run for new worktrees"
+                : "asks to copy files into new worktrees"}
+              . Only approve repos you trust.
             </div>
           </div>
         </div>
@@ -71,6 +76,14 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
               <div className="text-micro font-medium text-steel">Teardown</div>
               <pre className="mt-0.5 max-h-24 overflow-auto rounded-lg border border-line bg-base/70 px-2.5 py-1.5 font-mono text-caption text-fg">
                 {setup.teardownCommand}
+              </pre>
+            </div>
+          )}
+          {!!setup.copyFiles?.length && (
+            <div>
+              <div className="text-micro font-medium text-steel">Files copied from the project folder</div>
+              <pre className="mt-0.5 max-h-24 overflow-auto rounded-lg border border-line bg-base/70 px-2.5 py-1.5 font-mono text-caption text-fg">
+                {setup.copyFiles.join("\n")}
               </pre>
             </div>
           )}

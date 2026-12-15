@@ -309,6 +309,11 @@ async fn repo_copy_files_need_approval_but_settings_copy_files_do_not() {
         .unwrap();
     let setup = agent.worktree_setup.as_ref().expect("needs_trust state");
     assert_eq!(setup.status, WorktreeSetupStatus::NeedsTrust);
+    // The card shows which repo files would be copied (not the user's own patterns).
+    assert_eq!(
+        setup.copy_files,
+        vec![".env".to_string(), "*.pem".to_string()]
+    );
     let wt = PathBuf::from(&agent.cwd);
     assert!(!wt.join(".env").exists());
     assert!(!wt.join("key.pem").exists());

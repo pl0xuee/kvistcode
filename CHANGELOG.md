@@ -21,6 +21,23 @@ docs/RELEASING.md).
 - Approving worktree setup twice (from a second window or the phone) no longer runs it again while the agent works.
 - A closed /btw answer no longer opens again as more of it arrives. Account usage no longer jumps back to an older reading after "Check all".
 - Pressing Enter to pick a Japanese or Chinese input candidate no longer submits a new board card or alert target.
+- Restoring a checkpoint no longer overwrites or deletes files the checkpoint doesn't hold (such as ignored secret files); they are left as they are and listed. The safety checkpoint taken first never removes the one you are restoring.
+- /btw side questions stop when their agent is stopped or deleted, and at most two run at once per agent.
+- A message sent mid-turn whose delivery timed out is held in the queue with a note instead of being sent twice.
+- A review now covers a turn that ended while it was running, and an automatic fix is skipped if the code changed since the review started.
+- Claude Code's Mode and Model pickers no longer disappear for agents that report them the older way. Codex's Reasoning picker shows the levels the chosen model supports. Cancelling /compact in Codex right after starting it now stops it.
+- Files a repository asks to copy into new worktrees (such as `.env`) need your approval like its setup commands, and the approval card lists them. Skip copies only your own patterns.
+- CI triggers skip pull requests from forks unless the trigger allows outside contributors.
+- Starting with `--voice-assistant` when the app isn't running opens the assistant once the window is ready. A microphone that stops working during dictation ends the recording and says so, on the desktop and in the browser.
+- Alerts that arrive after you already answered the question are dropped. Windows: clicking the tray icon hides the window again. Linux: pasting from a huge or stuck clipboard can't hang the app.
+- The timeline no longer leaves a gap after a long disconnect. Drafts in one tab no longer bring back sent drafts or erase another tab's drafts. Pressing Up twice quickly no longer says the queued message "already ran".
+- Phone app: account and layout changes that arrive while the app loads are no longer lost.
+- Headless server: the browser app no longer misses events that happen while it first connects.
+- Headless server: each agent gets its own MCP token. Agents started over MCP always ask before acting, and an agent can only start or message agents sandboxed at least as strictly as itself.
+- Headless server: the install before browser sign-in has a time limit and stops on Cancel. Testing an MCP server or custom agent from the browser keeps a renamed variable's value.
+- Headless server: alerts held during quiet hours or a webhook failure are no longer stuck, and go to the target as it is when they leave. Quiet hours name the server's time zone.
+- Headless server: phone-level devices can only create folders inside the home folder, and never hidden ones.
+- Headless server: keeps running on SIGHUP when started with `nohup`. Unpairing or revoking a device also ends the terminals it opened.
 
 ## v1.1.1 — 2026-12-12
 

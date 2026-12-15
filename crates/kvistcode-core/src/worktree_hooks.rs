@@ -250,6 +250,9 @@ pub struct WorktreeSetupState {
     /// Redacted tail of stdout/stderr from the failed setup command.
     #[serde(default)]
     pub output: Option<String>,
+    /// The repo's file patterns copied into the worktree once approved (shown on the card).
+    #[serde(default)]
+    pub copy_files: Vec<String>,
 }
 
 /// Summary returned by [`copy_files`].
