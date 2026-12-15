@@ -339,9 +339,24 @@ fn spawn_gui_editor(program: &str, args: &[String], cwd: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    cmd.spawn()
+    let child = cmd
+        .spawn()
         .map_err(|e| anyhow!("Couldn't start {program}: {e}"))?;
+    reap(child);
     Ok(())
+}
+
+/// Waits for a started editor or terminal on a thread of its own, so it doesn't stay
+/// behind as a zombie process until Kvistcode quits.
+fn reap(mut child: std::process::Child) {
+    let spawned = std::thread::Builder::new()
+        .name("editor-reap".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("couldn't wait for the editor: {e}");
+    }
 }
 
 fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
@@ -369,8 +384,10 @@ fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null());
-                cmd.spawn()
+                let child = cmd
+                    .spawn()
                     .map_err(|e| anyhow!("Couldn't launch {term} for {program}: {e}"))?;
+                reap(child);
                 return Ok(());
             }
         }
@@ -397,8 +414,10 @@ fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        cmd.spawn()
+        let child = cmd
+            .spawn()
             .map_err(|e| anyhow!("Couldn't launch Terminal for {program}: {e}"))?;
+        reap(child);
         Ok(())
     }
     #[cfg(windows)]
@@ -427,8 +446,10 @@ fn spawn_in_terminal(program: &str, args: &[String], cwd: &Path) -> Result<()> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        cmd.spawn()
+        let child = cmd
+            .spawn()
             .map_err(|e| anyhow!("Couldn't launch terminal for {program}: {e}"))?;
+        reap(child);
         Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -516,5 +537,22 @@ mod tests {
         assert!(is_known_editor("zed"));
         assert!(is_known_editor("nvim"));
         assert!(!is_known_editor("rm -rf /"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_finished_editor_is_not_left_as_a_zombie() {
+        let child = Command::new("true").spawn().unwrap();
+        let proc_dir = PathBuf::from(format!("/proc/{}", child.id()));
+        reap(child);
+        // Unreaped, the exited process keeps its /proc entry (as a zombie) until we quit.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while proc_dir.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the editor process was never reaped"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 }

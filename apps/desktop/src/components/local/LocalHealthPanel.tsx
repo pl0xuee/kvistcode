@@ -6,12 +6,14 @@ import { Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { describeModel, formatBytes, formatContext } from "@/lib/local";
+import { describeModel, formatBytes, formatContext, oneAtATime } from "@/lib/local";
 import { CONTEXT_CHOICES, describeHardware } from "@/lib/localFit";
 import type { Account, Hardware, HealthIssue, LocalHealth, LocalPrefs, SpeedResult } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 
 const ICON = { error: CircleAlert, warn: TriangleAlert, info: Info } as const;
+/** Every panel's prefs saves, one after another: a quick second change can't land first. */
+const savePrefsInOrder = oneAtATime();
 const TONE = {
   error: "border-err/30 bg-err/[0.06] text-err",
   warn: "border-warn/30 bg-warn/[0.07] text-warn",
@@ -88,7 +90,9 @@ export function LocalHealthPanel({ account }: { account: Account }) {
   const assistOn = prefs.assistAccountId === account.id && !!prefs.assistModel;
   const savePrefs = (next: LocalPrefs) => {
     setPrefs(next);
-    api.setLocalPrefs(next).catch((e) => toast.error("Couldn't save", { description: errorMessage(e) }));
+    savePrefsInOrder(() => api.setLocalPrefs(next)).catch((e) =>
+      toast.error("Couldn't save", { description: errorMessage(e) }),
+    );
   };
   const choice = prefs.contextTokens == null ? "auto" : String(prefs.contextTokens);
 

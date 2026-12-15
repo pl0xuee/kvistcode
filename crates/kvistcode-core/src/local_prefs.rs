@@ -1,9 +1,16 @@
 //! Preferences for local models, kept in `local_prefs.json` next to the database.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
+
+use crate::project_config::write_atomic;
+
+/// One save at a time: commands run on a thread pool, and the settings page sends a save
+/// per change without waiting for the last.
+static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,10 +43,10 @@ pub fn save(data_dir: &Path, prefs: &LocalPrefs) -> anyhow::Result<()> {
             bail!("The context size must be between 4k and 1M tokens");
         }
     }
-    let tmp = path(data_dir).with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(prefs)?)?;
-    std::fs::rename(tmp, path(data_dir))?;
-    Ok(())
+    let json = serde_json::to_string_pretty(prefs)?;
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // A temporary file of its own and a rename, so a reader never sees half a file.
+    write_atomic(&path(data_dir), &json)
 }
 
 #[cfg(test)]
@@ -67,6 +74,39 @@ mod tests {
         .is_err());
         std::fs::write(dir.join("local_prefs.json"), "garbage").unwrap();
         assert_eq!(load(&dir), LocalPrefs::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saves_at_once_all_succeed_and_leave_one_whole_file() {
+        let dir = std::env::temp_dir().join(format!("kvistcode-prefs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Different lengths, so a write landing over another would leave junk at the end.
+        let choices: Vec<LocalPrefs> = (0..8)
+            .map(|i| LocalPrefs {
+                context_tokens: Some(8_192 * (i + 1)),
+                assist_account_id: (i % 2 == 0).then(|| "acct".repeat(i as usize + 1)),
+                assist_model: (i % 3 == 0).then(|| format!("model-{i}")),
+            })
+            .collect();
+        std::thread::scope(|s| {
+            for p in &choices {
+                let dir = &dir;
+                s.spawn(move || {
+                    for _ in 0..5 {
+                        save(dir, p).unwrap();
+                    }
+                });
+            }
+        });
+        let raw = std::fs::read_to_string(dir.join("local_prefs.json")).unwrap();
+        let saved: LocalPrefs = serde_json::from_str(&raw).unwrap();
+        assert!(choices.contains(&saved));
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["local_prefs.json"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -118,3 +118,16 @@ export function rememberLocalModel(accountId: string, model: string) {
 export function isLocalAccount(a: Pick<Account, "provider"> | undefined | null): boolean {
   return a?.provider === "local";
 }
+
+/**
+ * Runs each task once the one before it has finished (or failed), so saves reach the
+ * backend in the order they were made and the last choice is the one kept.
+ */
+export function oneAtATime() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(task: () => Promise<T>): Promise<T> => {
+    const run = last.then(task);
+    last = run.catch(() => undefined);
+    return run;
+  };
+}

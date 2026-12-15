@@ -50,6 +50,8 @@ docs/RELEASING.md).
 - Starting with `--voice-assistant` when the app isn't running opens the assistant once the window is ready. A microphone that stops working during dictation ends the recording and says so, on the desktop and in the browser.
 - Alerts that arrive after you already answered the question are dropped. Windows: clicking the tray icon hides the window again. Linux: pasting from a huge or stuck clipboard can't hang the app.
 - Saving remembered model choices, helper models or local model preferences, and opening the voice settings, no longer freeze the window while the database or disk is busy.
+- Local models: changing the context window or the model for condensing handoff briefs several times quickly no longer shows a false "Couldn't save", resets them, or keeps an older choice.
+- Editors and terminals opened from Kvistcode no longer leave a finished process behind until you quit Kvistcode.
 - macOS: the microphone permission prompt now says that the voice assistant sends your voice to OpenAI. Dictation and the wake phrase stay on your Mac.
 - The timeline no longer leaves a gap after a long disconnect. Drafts in one tab no longer bring back sent drafts or erase another tab's drafts. Pressing Up twice quickly no longer says the queued message "already ran".
 - Phone app: account and layout changes that arrive while the app loads are no longer lost.
