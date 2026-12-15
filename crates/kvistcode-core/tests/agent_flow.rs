@@ -446,6 +446,24 @@ async fn failover_mcp_commands_and_export() {
         approve_and_finish(&core, &mut rx, &agent.id).await,
         "You said: mcp=1"
     );
+    // The HTTP one it can't use is named, not left out silently; the disabled one isn't.
+    let left_out: Vec<String> = core
+        .items(&agent.id)
+        .unwrap()
+        .into_iter()
+        .filter_map(|i| match i.body {
+            ItemBody::Notice { text, .. } if text.contains("remote (HTTP) MCP servers") => {
+                Some(text)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert!(
+        left_out[0].contains("\u{201c}remote\u{201d}"),
+        "{left_out:?}"
+    );
+    assert!(!left_out[0].contains("\u{201c}off\u{201d}"), "{left_out:?}");
 
     let a = core.agent(&agent.id).unwrap();
     assert_eq!(

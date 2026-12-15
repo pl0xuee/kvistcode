@@ -59,6 +59,11 @@ docs/RELEASING.md).
 - Headless server: "New project" from a phone-level browser follows the same folder rules, and no phone-level browser can make a folder where keys, logins or Kvistcode's data are kept (such as `~/.ssh`).
 - Headless server: keeps running on SIGHUP when started with `nohup`. Unpairing or revoking a device also ends the terminals it opened.
 - A Claude account you added in Kvistcode no longer runs on a `claude setup-token` token exported in your shell; it uses its own sign-in.
+- Claude and Codex accounts you added in Kvistcode no longer send their requests, and with them their sign-in, to a server address exported in your shell (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`); they talk to Anthropic and OpenAI directly. Your own account still follows your shell.
+- Grok: when your shell sets `GROK_HOME`, your own account's status is read from that folder, the one your agents use, instead of showing as signed out.
+- A tool check that hangs (a version manager's wrapper, say) is stopped together with everything it started when it times out, instead of leaving them running.
+- An agent that can't use remote (HTTP) MCP servers says which ones it started without, instead of leaving them out silently.
+- Leftovers from a Gemini (Antigravity CLI) download that was cut short are cleaned up by the next install.
 - Gemini: the usage check for your own Google account reads the same profile your agents and your sign-in use. A usage line such as "Weekly: 35% used, resets in 1 day 5 hours" is no longer shown as the 5-hour limit.
 - Setting up tools: Gemini shows as done right away when it is already installed, instead of waiting for the other tools.
 - Agents waiting out a rate limit know when it resets from messages such as "wait 5 minutes and try again" or a reset time at the end of a sentence, instead of guessing.

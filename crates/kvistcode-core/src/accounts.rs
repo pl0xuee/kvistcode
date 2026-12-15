@@ -47,8 +47,18 @@ fn provider_env_vars(provider: Provider) -> &'static [&'static str] {
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
             "CLAUDE_CODE_USE_FOUNDRY",
+            // An exported endpoint (a company proxy) would get the account's own sign-in.
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_CUSTOM_HEADERS",
         ],
-        Provider::Codex => &["OPENAI_API_KEY", "CODEX_HOME"],
+        Provider::Codex => &[
+            "OPENAI_API_KEY",
+            "CODEX_HOME",
+            "OPENAI_BASE_URL",
+            // Sent as headers with every request: the person's own organization and project.
+            "OPENAI_ORGANIZATION",
+            "OPENAI_PROJECT",
+        ],
         Provider::Local => &["OPENAI_API_KEY", "CODEX_HOME", crate::local::KEY_ENV],
         Provider::Grok => &["XAI_API_KEY", "GROK_HOME"],
         Provider::Gemini => &[
@@ -210,13 +220,16 @@ pub async fn codex_store_api_key(account: &Account, key: &str) -> anyhow::Result
         .into_iter()
         .filter(|(k, _)| k != "OPENAI_API_KEY")
         .collect();
-    let mut child = account_command(cli, account, env)
-        .args(["login", "--with-api-key"])
+    let mut cmd = account_command(cli, account, env);
+    cmd.args(["login", "--with-api-key"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("starting codex login")?;
+        .stderr(Stdio::piped());
+    // Its own process group: npm's `codex` launcher runs the real Codex as its child.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd.spawn().context("starting codex login")?;
+    let pid = child.id();
     let mut stdin = child.stdin.take().context("codex stdin")?;
     let input = key.to_string();
     let run = async move {
@@ -225,10 +238,14 @@ pub async fn codex_store_api_key(account: &Account, key: &str) -> anyhow::Result
         drop(stdin);
         child.wait_with_output().await
     };
-    // `kill_on_drop` stops codex if the timeout drops the future.
-    let out = tokio::time::timeout(CODEX_LOGIN_TIMEOUT, run)
-        .await
-        .map_err(|_| anyhow::anyhow!("codex login --with-api-key timed out"))??;
+    tokio::pin!(run);
+    let out = tokio::select! {
+        out = &mut run => out?,
+        () = tokio::time::sleep(CODEX_LOGIN_TIMEOUT) => {
+            stop_tree(pid).await;
+            anyhow::bail!("codex login --with-api-key timed out");
+        }
+    };
     if !out.status.success() {
         anyhow::bail!(
             "codex login failed: {}",
@@ -255,6 +272,63 @@ pub(crate) fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> tokio::proc
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     cmd
+}
+
+/// Runs a helper command (with no input) for at most `limit`; `None` when it timed out.
+/// One still running then is stopped with everything it started: a CLI found on PATH may be
+/// a wrapper (a version manager's shim, npm's `.cmd`) that runs node as its child, and
+/// `kill_on_drop` alone ends only the wrapper.
+pub(crate) async fn output_within(
+    mut cmd: tokio::process::Command,
+    limit: std::time::Duration,
+) -> Option<std::io::Result<std::process::Output>> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // Its own process group, so a timeout can stop the whole group.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return Some(Err(e)),
+    };
+    let pid = child.id();
+    let output = child.wait_with_output();
+    tokio::pin!(output);
+    tokio::select! {
+        out = &mut output => Some(out),
+        () = tokio::time::sleep(limit) => {
+            stop_tree(pid).await;
+            None
+        }
+    }
+}
+
+/// Kills the process group `pid` leads (on Windows, its process tree).
+async fn stop_tree(pid: Option<u32>) {
+    let Some(pid) = pid else {
+        return;
+    };
+    // A group's id isn't reused while anything in it still runs.
+    #[cfg(unix)]
+    if let Ok(pgid) = libc::pid_t::try_from(pid) {
+        // SAFETY: plain syscall on the group created at spawn (`process_group(0)`).
+        unsafe {
+            libc::killpg(pgid, libc::SIGKILL);
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = quiet_command("taskkill");
+        cmd.args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.status()).await;
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = pid;
 }
 
 /// Why a status command gave no answer.
@@ -294,12 +368,12 @@ async fn run(
         providers::resolve_program(&program.to_string_lossy()).ok_or(RunError::NotFound)?
     };
     let mut cmd = account_command(cli, account, account_env(account));
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args);
     // A status check never starts a browser login, even for a signed-out CLI.
     crate::nobrowser::no_browser(cmd.as_std_mut());
-    let out = tokio::time::timeout(STATUS_TIMEOUT, cmd.output())
+    let out = output_within(cmd, STATUS_TIMEOUT)
         .await
-        .map_err(|_| RunError::TimedOut)?
+        .ok_or(RunError::TimedOut)?
         .map_err(|e| RunError::Failed(e.to_string()))?;
     Ok((
         out.status.success(),
@@ -413,12 +487,11 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
             Err(e) => status.error = Some(e.message("Codex CLI")),
         },
         Provider::Grok => {
-            let home = account
-                .config_dir
-                .clone()
-                .filter(|_| !account.is_system)
-                .map(PathBuf::from)
-                .or_else(|| providers::home_dir().map(|h| h.join(".grok")));
+            let home = grok_home(
+                account,
+                std::env::var_os("GROK_HOME"),
+                providers::home_dir(),
+            );
             let auth = home.map(|h| h.join("auth.json"));
             match auth.and_then(|p| std::fs::read(p).ok()) {
                 Some(bytes) => {
@@ -480,6 +553,27 @@ pub async fn check_status(account: &Account, data_dir: &Path) -> AccountStatus {
         }
     }
     status
+}
+
+/// The Grok CLI's home folder for `account`: a dedicated account's own folder; for the
+/// system account `grok_home_var` (`GROK_HOME`, which its agents inherit) when set,
+/// otherwise `.grok` in `home`.
+fn grok_home(
+    account: &Account,
+    grok_home_var: Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    account
+        .config_dir
+        .clone()
+        .filter(|_| !account.is_system)
+        .map(PathBuf::from)
+        .or_else(|| {
+            grok_home_var
+                .filter(|v| account.is_system && !v.is_empty())
+                .map(PathBuf::from)
+        })
+        .or_else(|| home.map(|h| h.join(".grok")))
 }
 
 /// An account is "not set up" when the tool it signs in with isn't on this machine at all
@@ -938,5 +1032,125 @@ mod claude_isolation_tests {
             "{shown}"
         );
         assert!(shown.starts_with("Error: invalid key"), "{shown}");
+    }
+
+    /// An endpoint exported for the person's own work (a company proxy) must not receive a
+    /// dedicated account's requests, and with them its sign-in.
+    #[test]
+    fn an_exported_endpoint_does_not_reach_a_dedicated_account() {
+        let removed = env_to_remove(&claude(false));
+        for var in ["ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"] {
+            assert!(removed.iter().any(|v| v == var), "{var}: {removed:?}");
+        }
+        let mut codex = claude(false);
+        codex.provider = Provider::Codex;
+        let removed = env_to_remove(&codex);
+        for var in ["OPENAI_BASE_URL", "OPENAI_ORGANIZATION", "OPENAI_PROJECT"] {
+            assert!(removed.iter().any(|v| v == var), "{var}: {removed:?}");
+        }
+        codex.is_system = true;
+        assert!(
+            env_to_remove(&codex).is_empty(),
+            "the system account keeps them"
+        );
+    }
+
+    /// The system Grok account's status reads the folder its agents use: an exported
+    /// `GROK_HOME`. A dedicated account always uses its own folder.
+    #[test]
+    fn grok_status_reads_the_folder_its_agents_use() {
+        let mut grok = claude(true);
+        grok.provider = Provider::Grok;
+        let home = Some(PathBuf::from("/home/me"));
+        let var = || Some(std::ffi::OsString::from("/work/grok"));
+        assert_eq!(
+            grok_home(&grok, var(), home.clone()),
+            Some(PathBuf::from("/work/grok"))
+        );
+        assert_eq!(
+            grok_home(&grok, None, home.clone()),
+            Some(PathBuf::from("/home/me/.grok"))
+        );
+        assert_eq!(
+            grok_home(&grok, Some("".into()), home.clone()),
+            Some(PathBuf::from("/home/me/.grok")),
+            "an empty GROK_HOME is unset"
+        );
+        grok.is_system = false;
+        assert_eq!(
+            grok_home(&grok, var(), home),
+            Some(PathBuf::from("/nonexistent/kvistcode-claude-isolation"))
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod output_within_tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Whether `pid` still runs (a zombie waiting to be reaped has stopped).
+    fn running(pid: i32) -> bool {
+        // SAFETY: signal 0 only checks that the process exists.
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return false;
+        }
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .expect("ps");
+        let stat = String::from_utf8_lossy(&out.stdout);
+        !stat.trim().is_empty() && !stat.trim().starts_with('Z')
+    }
+
+    /// A check that hangs is stopped with what it started: a wrapper script's child (node,
+    /// a version manager) used to keep running after the wrapper was killed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timed_out_check_stops_what_it_started() {
+        let dir = crate::testutil::scratch("output-within");
+        let pid_file = dir.join("child.pid");
+        // The wrapper runs through `sh` rather than as its own executable file, which another
+        // test's fork could hold open for writing ("text file busy").
+        let mut wrapper = quiet_command("sh");
+        wrapper
+            .args([
+                "-c",
+                "sleep 60 & echo $! > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; wait",
+                "sh",
+            ])
+            .arg(&pid_file);
+
+        let out = output_within(wrapper, Duration::from_secs(3)).await;
+        assert!(out.is_none(), "the check should time out");
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .expect("the wrapper started its child")
+            .trim()
+            .parse()
+            .unwrap();
+        // SIGKILL is delivered at once, but give a slow machine a moment.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while running(pid) && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let survived = running(pid);
+        if survived {
+            // SAFETY: plain syscall; don't leave the test's own child behind.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+        assert!(!survived, "the wrapper's child outlived the timeout");
+
+        // A check that answers in time gives its output.
+        let mut echo = quiet_command("sh");
+        echo.args(["-c", "echo 1.2.3; echo oops >&2"]);
+        let out = output_within(echo, Duration::from_secs(30))
+            .await
+            .expect("in time")
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "1.2.3");
+        assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), "oops");
     }
 }

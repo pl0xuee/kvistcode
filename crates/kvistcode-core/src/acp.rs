@@ -389,6 +389,20 @@ impl AcpDriver {
         *driver.session_id.lock() = session_id;
         driver.apply_session_config(&resp);
         ctx.set_steerable(driver.steerable());
+        let left_out = http_servers_left_out(opts.mcp_servers, caps);
+        if !left_out.is_empty() {
+            let names: Vec<String> = left_out
+                .iter()
+                .map(|n| format!("\u{201c}{n}\u{201d}"))
+                .collect();
+            ctx.notice(
+                NoticeLevel::Warn,
+                format!(
+                    "This agent can't use remote (HTTP) MCP servers, so it started without {}.",
+                    names.join(", ")
+                ),
+            );
+        }
         Ok(driver)
     }
 
@@ -1683,7 +1697,6 @@ pub async fn one_shot_prompt(
     work
 }
 
-/// MCP servers in ACP's wire format (HTTP ones only if the agent supports them).
 /// Kvistcode's note to the agent (see `guidance`), appended to its own system prompt, for agents that
 /// advertise `sessionCapabilities.systemPrompt`; others never see the field.
 fn system_prompt(caps: &Value, guidance: &str) -> Option<Value> {
@@ -1697,6 +1710,21 @@ fn system_prompt(caps: &Value, guidance: &str) -> Option<Value> {
     }))
 }
 
+/// The names of the enabled remote (HTTP) MCP servers `mcp_json` leaves out because the
+/// agent doesn't support them, so the user can be told instead of finding them missing.
+fn http_servers_left_out<'a>(servers: &'a [McpServer], caps: &Value) -> Vec<&'a str> {
+    if caps["mcpCapabilities"]["http"].as_bool().unwrap_or(false) {
+        return Vec::new();
+    }
+    servers
+        .iter()
+        .filter(|s| s.enabled && s.transport == McpTransport::Http && !s.url.trim().is_empty())
+        .map(|s| s.name.trim())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// MCP servers in ACP's wire format (HTTP ones only if the agent supports them).
 fn mcp_json(servers: &[McpServer], caps: &Value) -> Value {
     let http_ok = caps["mcpCapabilities"]["http"].as_bool().unwrap_or(false);
     let kv = |list: &[KeyValue]| -> Vec<Value> {
@@ -2834,5 +2862,67 @@ mod session_meta_tests {
         std::fs::write(inner.join(".git"), "gitdir: meta\n").unwrap();
         assert!(worktree_git_dirs(&inner).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    fn server(name: &str, transport: McpTransport, enabled: bool) -> McpServer {
+        McpServer {
+            id: name.into(),
+            name: name.into(),
+            enabled,
+            transport,
+            command: if transport == McpTransport::Stdio {
+                "npx".into()
+            } else {
+                String::new()
+            },
+            args: Vec::new(),
+            env: Vec::new(),
+            url: if transport == McpTransport::Http {
+                "https://mcp.example.com/mcp".into()
+            } else {
+                String::new()
+            },
+            headers: Vec::new(),
+            project_path: String::new(),
+        }
+    }
+
+    /// An agent without HTTP support gets only the local servers, and the user is told
+    /// which remote ones it went without (never the turned-off ones).
+    #[test]
+    fn remote_servers_an_agent_cannot_use_are_named() {
+        let servers = vec![
+            server("files", McpTransport::Stdio, true),
+            server("linear", McpTransport::Http, true),
+            server("off", McpTransport::Http, false),
+            server(" kvistcode ", McpTransport::Http, true),
+        ];
+        let without = json!({ "mcpCapabilities": { "http": false } });
+        let sent = mcp_json(&servers, &without);
+        let names: Vec<&str> = sent
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["files"]);
+        assert_eq!(
+            http_servers_left_out(&servers, &without),
+            vec!["linear", "kvistcode"]
+        );
+        assert_eq!(
+            http_servers_left_out(&servers, &json!({})),
+            vec!["linear", "kvistcode"],
+            "no capabilities means no HTTP"
+        );
+
+        let with = json!({ "mcpCapabilities": { "http": true } });
+        assert_eq!(mcp_json(&servers, &with).as_array().unwrap().len(), 3);
+        assert!(http_servers_left_out(&servers, &with).is_empty());
     }
 }

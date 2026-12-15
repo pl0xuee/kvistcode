@@ -144,11 +144,11 @@ fn hidden(cmd: &mut tokio::process::Command) {
 
 async fn node_major(node: &Path) -> Option<u32> {
     let mut cmd = tokio::process::Command::new(node);
-    cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
+    cmd.arg("--version");
     hidden(&mut cmd);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
-        .await
-        .ok()?
+    // A version manager's `node` shim may start the real node as its child.
+    let out = crate::accounts::output_within(cmd, std::time::Duration::from_secs(10))
+        .await?
         .ok()?;
     let v = String::from_utf8_lossy(&out.stdout);
     v.trim()
@@ -311,7 +311,11 @@ fn is_scratch_name(name: &str) -> bool {
     if name.starts_with(".staging-") {
         return true; // older builds
     }
-    let short = name.strip_prefix(".s").or_else(|| name.strip_prefix(".o"));
+    // `.agy-…`: the Antigravity CLI download (`install_agy`).
+    let short = name
+        .strip_prefix(".s")
+        .or_else(|| name.strip_prefix(".o"))
+        .or_else(|| name.strip_prefix(".agy-"));
     short.is_some_and(|h| h.len() == 8 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
@@ -1090,11 +1094,11 @@ async fn install_with(
         tokio::task::spawn_blocking(move || install_agy(&dir, &log2)).await??;
         let cli = agy_binary(data_dir);
         let mut cmd = tokio::process::Command::new(&cli);
-        cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
+        cmd.arg("--version");
         hidden(&mut cmd);
-        let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output())
+        let out = crate::accounts::output_within(cmd, std::time::Duration::from_secs(30))
             .await
-            .map_err(|_| anyhow!("`{} --version` timed out", cli.display()))??;
+            .ok_or_else(|| anyhow!("`{} --version` timed out", cli.display()))??;
         if !out.status.success() {
             bail!("Antigravity CLI did not start");
         }
@@ -1140,11 +1144,12 @@ async fn check_runs(provider: Provider, data_dir: &Path) -> anyhow::Result<Strin
         )
     })?;
     let mut cmd = tokio::process::Command::new(&cli);
-    cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
+    cmd.arg("--version");
     hidden(&mut cmd);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(120), cmd.output())
+    // `cli` may be a wrapper script that runs node as its child: a timeout stops both.
+    let out = crate::accounts::output_within(cmd, std::time::Duration::from_secs(120))
         .await
-        .map_err(|_| anyhow!("`{} --version` timed out", cli.display()))??;
+        .ok_or_else(|| anyhow!("`{} --version` timed out", cli.display()))??;
     if !out.status.success() {
         bail!(
             "{name} was installed but doesn't run: {}",
@@ -1707,6 +1712,10 @@ mod tests {
         assert!(!is_scratch_name("node"));
         assert!(!is_scratch_name(".settings"));
         assert!(!is_scratch_name(".s1a2b3c4"));
+        // The Antigravity CLI's download folder, left by an install that was killed.
+        assert!(is_scratch_name(&format!(".agy-{}", short_id())));
+        assert!(!is_scratch_name(".agy-notahexid"));
+        assert!(!is_scratch_name("agy"));
     }
 
     #[test]
@@ -1737,6 +1746,7 @@ mod tests {
         // Leftovers from a crashed install are swept.
         std::fs::create_dir_all(runtime.join(".staging-abc")).unwrap();
         std::fs::create_dir_all(runtime.join(".s0000beef")).unwrap();
+        std::fs::create_dir_all(runtime.join(".agy-0000beef").join("unpacked")).unwrap();
         sweep_scratch(&data);
         assert_eq!(std::fs::read_dir(&runtime).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&data);

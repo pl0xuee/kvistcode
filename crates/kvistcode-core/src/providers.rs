@@ -711,11 +711,10 @@ pub fn docs_url(provider: Provider) -> &'static str {
 
 async fn version_of(cli: PathBuf) -> Option<String> {
     let mut cmd = crate::accounts::quiet_command(&cli);
-    cmd.arg("--version").stdin(Stdio::null());
+    cmd.arg("--version");
     crate::nobrowser::no_browser(cmd.as_std_mut());
-    let out = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output())
-        .await
-        .ok()?
+    let out = crate::accounts::output_within(cmd, std::time::Duration::from_secs(15))
+        .await?
         .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     let line = s.lines().next()?.trim();
