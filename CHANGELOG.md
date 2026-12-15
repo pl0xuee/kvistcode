@@ -57,6 +57,7 @@ docs/RELEASING.md).
 - Triggers are no longer lost if the computer loses power just as one is saved.
 - A dictation model download cut short by quitting the app no longer leaves a hidden file of up to a gigabyte behind; the next download removes it.
 - Local models: a virtual machine's or server's display adapter is no longer called an "Intel GPU".
+- Headless server: two servers (or `--update`) updating the same installed copy at once can no longer leave it unable to start.
 
 ## v1.1.1 — 2026-12-12
 

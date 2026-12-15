@@ -210,9 +210,14 @@ pub fn can_replace(exe: &Path) -> Result<(), String> {
 
 /// Unpacks the binary from `tarball`, checks it runs as `version`, and renames it over `exe`.
 pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    let staged = exe.with_file_name(".kvistcode-server.new");
-    let _ = std::fs::remove_file(&staged);
+    static STAGE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // Its own name: two servers (or `--update`) on one binary can install at the same time, and
+    // a shared name let one rename the other's half-written, not yet executable file into place.
+    let seq = STAGE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let staged = exe.with_file_name(format!(
+        ".kvistcode-server.new-{}-{seq}",
+        std::process::id()
+    ));
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(tarball));
     let mut found = false;
     for entry in archive
@@ -235,9 +240,10 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
             .read_to_end(&mut bytes)
             .map_err(|_| "the update is damaged".to_string())?;
         // Synced before the rename below, so a power cut can't leave an empty binary behind.
-        write_synced(&staged, &bytes)
-            .and_then(|_| std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)))
-            .map_err(|e| format!("couldn't write the update next to {}: {e}", exe.display()))?;
+        write_synced(&staged, &bytes).map_err(|e| {
+            let _ = std::fs::remove_file(&staged);
+            format!("couldn't write the update next to {}: {e}", exe.display())
+        })?;
         found = true;
         break;
     }
@@ -281,9 +287,17 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// Writes a new executable file at `path` (never an existing one).
 fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o755)
+        .open(path)?;
+    // Whatever the umask: the same mode the installer gives it.
+    f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
     f.write_all(bytes)?;
     f.sync_all()
 }
@@ -718,8 +732,17 @@ mod tests {
             String::from_utf8_lossy(&out.stdout).trim(),
             "kvistcode-server 9.9.9"
         );
-        assert!(!dir.join(".kvistcode-server.new").exists());
+        assert_eq!(leftovers(&dir), Vec::<String>::new());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Files in `dir` other than the binary itself.
+    fn leftovers(dir: &Path) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n != "kvistcode-server")
+            .collect()
     }
 
     #[test]
@@ -734,7 +757,42 @@ mod tests {
         // Isn't a tarball at all.
         assert!(install(&exe, b"garbage", "9.9.9").is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "old");
-        assert!(!dir.join(".kvistcode-server.new").exists());
+        assert_eq!(leftovers(&dir), Vec::<String>::new());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn installs_at_the_same_time_leave_a_binary_that_runs() {
+        use std::os::unix::fs::PermissionsExt;
+        // Two servers on one binary (different data folders) find the same release together.
+        let dir = scratch("install-race");
+        let exe = dir.join("kvistcode-server");
+        std::fs::write(&exe, "old").unwrap();
+        let data = tarball("9.9.9", "kvistcode-server");
+        let handles: Vec<_> = (0..6)
+            .map(|_| {
+                let (exe, data) = (exe.clone(), data.clone());
+                std::thread::spawn(move || {
+                    for _ in 0..5 {
+                        install(&exe, &data, "9.9.9").unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let mode = std::fs::metadata(&exe).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        let out = std::process::Command::new(&exe)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "kvistcode-server 9.9.9"
+        );
+        assert_eq!(leftovers(&dir), Vec::<String>::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
