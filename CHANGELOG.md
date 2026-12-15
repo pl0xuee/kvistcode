@@ -58,6 +58,8 @@ docs/RELEASING.md).
 - A dictation model download cut short by quitting the app no longer leaves a hidden file of up to a gigabyte behind; the next download removes it.
 - Local models: a virtual machine's or server's display adapter is no longer called an "Intel GPU".
 - Headless server: two servers (or `--update`) updating the same installed copy at once can no longer leave it unable to start.
+- Headless server: alerts held back by the rate limit when the server stops or updates no longer go out for an event you switched off for that target meanwhile.
+- Headless server: its log in the journal or `nohup.out` no longer has colour codes around every line, and the "Need a new link?" command works when the data folder's path has spaces or was given relative.
 
 ## v1.1.1 — 2026-12-12
 

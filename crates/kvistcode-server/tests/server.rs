@@ -409,3 +409,21 @@ fn pair_works_as_soon_as_the_port_answers() {
         200
     );
 }
+
+#[test]
+fn a_taken_port_is_reported_plainly() {
+    let scratch = Scratch::new();
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let out = server_command(&scratch)
+        .arg("--port")
+        .arg(port.to_string())
+        .output()
+        .expect("running kvistcode-server");
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("Couldn't listen"), "{err}");
+    // Not a terminal (the journal, nohup.out): no colour codes around the lines.
+    assert!(!err.contains('\u{1b}'), "{err:?}");
+    assert!(!err.contains("panicked"), "{err}");
+}

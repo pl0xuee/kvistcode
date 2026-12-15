@@ -649,9 +649,12 @@ fn init_logging(log_dir: &Path) -> Option<tracing_appender::non_blocking::Worker
             "info,kvistcode_core=debug,kvistcode_remote=debug,kvistcode::agent_stderr=warn,kvistcode::rpc=warn",
         )
     });
+    // Colours only on a terminal: under systemd or `nohup` stderr is the journal or a file,
+    // where the escape codes show up as clutter around every line.
+    let ansi = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let _ = tracing_subscriber::registry()
         .with(filter)
-        .with(fmt::layer().with_writer(std::io::stderr))
+        .with(fmt::layer().with_ansi(ansi).with_writer(std::io::stderr))
         .with(fmt::layer().with_ansi(false).with_writer(file_writer))
         .try_init();
     Some(guard)

@@ -33,12 +33,25 @@ pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>) -> String
         out.push('\n');
     }
     let dir = hint_dir
-        .map(|d| format!(" --data-dir {}", d.display()))
+        .map(|d| format!(" --data-dir {}", shell_word(d)))
         .unwrap_or_default();
     out.push_str(&format!(
         "Need a new link? Run: kvistcode-server --pair{dir}\n"
     ));
     out
+}
+
+/// `path` as one word to paste into a shell: absolute (the command may run from another
+/// folder), and quoted when it holds a space or another character the shell would read.
+fn shell_word(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let s = path.display().to_string();
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+,:@%=".contains(c);
+    if !s.is_empty() && s.chars().all(plain) {
+        s
+    } else {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
 }
 
 /// The HTTPS certificate's fingerprint, and what to do with it.
@@ -78,5 +91,27 @@ mod tests {
         let text = pairing("http://127.0.0.1:1/#pair=x", in_five, None);
         assert!(text.contains("expires in 5 minutes"));
         assert!(text.contains("kvistcode-server --pair"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_renew_hint_names_the_data_folder_as_one_pasteable_word() {
+        let hint = |dir: &str| {
+            let text = pairing("http://127.0.0.1:1/#pair=x", 0, Some(Path::new(dir)));
+            text.lines()
+                .find_map(|l| l.strip_prefix("Need a new link? Run: kvistcode-server --pair "))
+                .unwrap()
+                .to_string()
+        };
+        assert_eq!(hint("/srv/kvistcode"), "--data-dir /srv/kvistcode");
+        assert_eq!(hint("/srv/my server"), "--data-dir '/srv/my server'");
+        assert_eq!(hint("/srv/it's"), r"--data-dir '/srv/it'\''s'");
+        // Relative: from wherever the server was started.
+        let cwd = std::env::current_dir().unwrap();
+        assert_eq!(
+            hint("data"),
+            format!("--data-dir {}", shell_word(&cwd.join("data")))
+        );
+        assert!(hint("data").contains('/'));
     }
 }

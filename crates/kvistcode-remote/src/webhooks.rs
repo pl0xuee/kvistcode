@@ -546,7 +546,14 @@ impl Hub {
             }
             let coalescer = self.coalescers.lock().get(&target.id).cloned();
             let held = coalescer.and_then(|c| c.lock().flush(Instant::now()));
-            if let Some(batch) = held {
+            // As `send_held`: only the events the target still wants.
+            if let Some(batch) = held
+                .map(|mut b| {
+                    b.retain(|e| e.event.wanted_by(target));
+                    b
+                })
+                .filter(|b| !b.is_empty())
+            {
                 spawn_send(target.clone(), batch, self.sending());
             }
         }
@@ -1094,5 +1101,39 @@ mod tests {
         assert_eq!(seen.len(), 1, "{seen:?}");
         assert!(seen[0].contains("Held"), "{seen:?}");
         assert!(old_bodies.lock().is_empty());
+    }
+
+    #[test]
+    fn stopping_skips_held_alerts_the_target_no_longer_wants() {
+        let (url, bodies) = serve(&[200, 200]);
+        let hub = Hub::default();
+        let mut target = AlertTarget {
+            id: "t".into(),
+            kind: AlertKind::Webhook,
+            url,
+            enabled: true,
+            events: AlertEvents {
+                needs_you: true,
+                finished: true,
+                failed: true,
+                budget: true,
+            },
+            ..Default::default()
+        };
+        // The first goes at once; the second is held for the gap.
+        hub.dispatch(
+            std::slice::from_ref(&target),
+            &ev(Event::Finished, "First", "x"),
+        );
+        hub.dispatch(
+            std::slice::from_ref(&target),
+            &ev(Event::Failed, "Held", "y"),
+        );
+        // "Failed" is switched off before the server stops.
+        target.events.failed = false;
+        assert!(hub.finish(std::slice::from_ref(&target), Duration::from_secs(20)));
+        let seen = bodies.lock().clone();
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert!(!seen[0].contains("Held"), "{seen:?}");
     }
 }
