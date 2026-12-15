@@ -41,9 +41,12 @@ fn provider_env_vars(provider: Provider) -> &'static [&'static str] {
         Provider::Claude => &[
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
+            // A `claude setup-token` token wins over the account's own sign-in.
+            "CLAUDE_CODE_OAUTH_TOKEN",
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
         ],
         Provider::Codex => &["OPENAI_API_KEY", "CODEX_HOME"],
         Provider::Local => &["OPENAI_API_KEY", "CODEX_HOME", crate::local::KEY_ENV],
@@ -215,9 +218,9 @@ pub async fn codex_store_api_key(account: &Account, key: &str) -> anyhow::Result
         .spawn()
         .context("starting codex login")?;
     let mut stdin = child.stdin.take().context("codex stdin")?;
-    let key = key.to_string();
+    let input = key.to_string();
     let run = async move {
-        stdin.write_all(key.as_bytes()).await?;
+        stdin.write_all(input.as_bytes()).await?;
         // Close stdin so codex sees the end of the key.
         drop(stdin);
         child.wait_with_output().await
@@ -229,10 +232,19 @@ pub async fn codex_store_api_key(account: &Account, key: &str) -> anyhow::Result
     if !out.status.success() {
         anyhow::bail!(
             "codex login failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
+            login_error(&String::from_utf8_lossy(&out.stderr), key)
         );
     }
     Ok(())
+}
+
+/// `codex login`'s error output as shown to the user: never the key it was given.
+fn login_error(stderr: &str, key: &str) -> String {
+    let mut text = crate::redact::redact_secrets(stderr.trim()).into_owned();
+    if key.trim().len() >= 6 {
+        text = text.replace(key.trim(), crate::redact::REDACTED);
+    }
+    text
 }
 
 /// A helper command: no console window on Windows, killed if it times out.
@@ -875,5 +887,56 @@ mod not_set_up_tests {
         assert!(!st.not_set_up);
         let v = serde_json::to_value(&st).unwrap();
         assert_eq!(v["notSetUp"], false);
+    }
+}
+
+#[cfg(test)]
+mod claude_isolation_tests {
+    use super::*;
+
+    fn claude(is_system: bool) -> Account {
+        Account {
+            id: "acc-claude-isolation".into(),
+            provider: Provider::Claude,
+            name: "Work".into(),
+            color: "#D97757".into(),
+            auth_kind: AuthKind::Oauth,
+            is_system,
+            config_dir: Some("/nonexistent/kvistcode-claude-isolation".into()),
+            created_at: 0,
+            status: None,
+            usage: None,
+            local: None,
+        }
+    }
+
+    /// A long-lived token from `claude setup-token` in the person's shell beats the
+    /// account's own sign-in, so a dedicated account must not inherit it.
+    #[test]
+    fn an_exported_claude_token_does_not_reach_a_dedicated_account() {
+        let removed = env_to_remove(&claude(false));
+        for var in [
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_USE_FOUNDRY",
+        ] {
+            assert!(removed.iter().any(|v| v == var), "{var}: {removed:?}");
+        }
+        assert!(env_to_remove(&claude(true)).is_empty());
+    }
+
+    #[test]
+    fn a_failed_codex_login_never_shows_the_key() {
+        let key = "plain-key-without-a-known-shape-1234";
+        let shown = login_error(
+            &format!("  Error: invalid key {key}; also sk-proj-abcdefghijklmnopqrstuvwxyz012345\n"),
+            key,
+        );
+        assert!(!shown.contains(key), "{shown}");
+        assert!(
+            !shown.contains("abcdefghijklmnopqrstuvwxyz012345"),
+            "{shown}"
+        );
+        assert!(shown.starts_with("Error: invalid key"), "{shown}");
     }
 }

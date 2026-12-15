@@ -144,7 +144,7 @@ fn hidden(cmd: &mut tokio::process::Command) {
 
 async fn node_major(node: &Path) -> Option<u32> {
     let mut cmd = tokio::process::Command::new(node);
-    cmd.arg("--version").stdin(Stdio::null());
+    cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
     hidden(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output())
         .await
@@ -1080,16 +1080,17 @@ async fn install_with(
     let name = provider.display_name();
     if provider == Provider::Gemini {
         if agy_binary(data_dir).is_file() {
-            log("✓ Antigravity CLI is already installed.");
+            // The app's install screen knows the tool by its name.
+            log(&line_already(name));
             return Ok(());
         }
-        log("Setting up Gemini");
+        log(&line_setting_up(name));
         let dir = data_dir.to_path_buf();
         let log2 = log.clone();
         tokio::task::spawn_blocking(move || install_agy(&dir, &log2)).await??;
         let cli = agy_binary(data_dir);
         let mut cmd = tokio::process::Command::new(&cli);
-        cmd.arg("--version").stdin(Stdio::null());
+        cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
         hidden(&mut cmd);
         let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output())
             .await
@@ -1097,9 +1098,9 @@ async fn install_with(
         if !out.status.success() {
             bail!("Antigravity CLI did not start");
         }
-        log(&format!(
-            "✓ Gemini is ready ({})",
-            String::from_utf8_lossy(&out.stdout).trim()
+        log(&line_ready(
+            name,
+            String::from_utf8_lossy(&out.stdout).trim(),
         ));
         return Ok(());
     }
@@ -1139,7 +1140,7 @@ async fn check_runs(provider: Provider, data_dir: &Path) -> anyhow::Result<Strin
         )
     })?;
     let mut cmd = tokio::process::Command::new(&cli);
-    cmd.arg("--version").stdin(Stdio::null());
+    cmd.arg("--version").stdin(Stdio::null()).kill_on_drop(true);
     hidden(&mut cmd);
     let out = tokio::time::timeout(std::time::Duration::from_secs(120), cmd.output())
         .await
@@ -1261,13 +1262,13 @@ pub fn updates_checked_at() -> Option<i64> {
 
 /// A newer release than Kvistcode's own copy exists (false when it has no copy yet).
 pub fn update_available(provider: Provider, data_dir: &Path) -> bool {
-    match (
-        installed_version(provider, data_dir),
-        latest_known(provider),
-    ) {
-        (Some(have), Some(latest)) => version_cmp(&latest, &have) == std::cmp::Ordering::Greater,
-        _ => false,
-    }
+    // Nothing to compare with (Gemini never has a known release): don't look at the copy,
+    // which for Gemini means running it, blocking the caller.
+    let Some(latest) = latest_known(provider) else {
+        return false;
+    };
+    installed_version(provider, data_dir)
+        .is_some_and(|have| version_cmp(&latest, &have) == std::cmp::Ordering::Greater)
 }
 
 /// The `latest` release of an npm package, from the official registry.
@@ -1976,5 +1977,46 @@ mod registry_link_tests {
         found.sort();
         assert_eq!(found, vec![dir.join("a/b/in"), dir.join("a/b/out")]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod gemini_tool_tests {
+    use super::*;
+
+    /// A Gemini copy that is already there is reported in the words the install screen
+    /// reads, and the update check never runs it (it has no known release to compare with).
+    #[tokio::test]
+    async fn an_installed_gemini_is_reported_and_not_run_by_the_update_check() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = crate::testutil::scratch("agy-present");
+        let ran = data.join("ran");
+        let bin = agy_binary(&data);
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(
+            &bin,
+            format!("#!/bin/sh\ntouch '{}'\necho 1.0.0\n", ran.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(!update_available(Provider::Gemini, &data));
+        assert!(!ran.exists(), "the update check ran the Gemini CLI");
+
+        let said = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let s = said.clone();
+        let log: Log = Arc::new(move |l: &str| s.lock().unwrap().push(l.to_string()));
+        install_with(
+            Provider::Gemini,
+            &data,
+            log,
+            &tokio::sync::Mutex::new(NodeSetup::default()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            said.lock().unwrap().as_slice(),
+            [line_already(Provider::Gemini.display_name())]
+        );
     }
 }

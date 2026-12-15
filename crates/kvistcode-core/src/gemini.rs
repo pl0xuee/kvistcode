@@ -70,16 +70,33 @@ child.stdout.on("data", (chunk) => {
 send(1, "initialize", { protocolVersion: 1, clientCapabilities: {} });
 "#;
 
-/// The account's Gemini folder (`.gemini` under its own home, or the user's for the
-/// system account).
+/// The account's Gemini folder (`.gemini` under its own home, or [`default_profile`] for
+/// the system account, the folder its sign-in uses).
 pub fn config_dir(account: &Account) -> Option<PathBuf> {
+    if account.is_system {
+        return system_profile(
+            std::env::var_os("KVISTCODE_GEMINI_PROFILE"),
+            providers::home_dir(),
+        );
+    }
     account
         .config_dir
         .clone()
-        .filter(|_| !account.is_system)
         .map(PathBuf::from)
         .or_else(providers::home_dir)
         .map(|h| h.join(".gemini"))
+}
+
+/// The system account's Gemini folder: `profile_var` (`KVISTCODE_GEMINI_PROFILE`) when set,
+/// otherwise `.gemini` in `home`.
+fn system_profile(
+    profile_var: Option<std::ffi::OsString>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    profile_var
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|h| h.join(".gemini")))
 }
 
 /// ACP arguments for a profile. Antigravity expects `--app_data_dir` to be a relative
@@ -185,10 +202,11 @@ pub fn google_sign_in(dir: &Path) -> (bool, Option<String>) {
 /// `providers::launch_spec_for_account`) and the sign-in uses it: `KVISTCODE_GEMINI_PROFILE`
 /// when set, otherwise `~/.gemini`.
 pub fn default_profile() -> PathBuf {
-    std::env::var_os("KVISTCODE_GEMINI_PROFILE")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| providers::home_dir().unwrap_or_default().join(".gemini"))
+    system_profile(
+        std::env::var_os("KVISTCODE_GEMINI_PROFILE"),
+        providers::home_dir(),
+    )
+    .unwrap_or_else(|| PathBuf::from(".gemini"))
 }
 
 /// Arguments that point the Antigravity CLI at the Gemini folder `profile`.
@@ -235,9 +253,9 @@ pub async fn check_usage(account: &Account) -> UsageCheck {
     }
     let env = crate::accounts::account_env(account);
     let env_remove = crate::accounts::env_to_remove(account);
-    // Dedicated accounts stay strictly isolated to their own profile directory;
-    // never fall back to the default system profile, which would leak another account's quota.
-    let profile = config_dir(account).filter(|_| !account.is_system);
+    // Each account's own folder, passed the way its agents and its sign-in pass it (the
+    // system account's too, so the check reads the profile that was signed in).
+    let profile = config_dir(account);
     let check = usage_in(profile.as_deref(), &env, &env_remove).await;
     if matches!(check, UsageCheck::NeedsSignIn) {
         tracing::debug!(account = %account.id, "gemini usage check: not signed in");
@@ -716,7 +734,10 @@ fn parse_usage_text(raw: &str) -> Option<AccountUsage> {
             }
             continue;
         }
-        let Some(window_mins) = parse_window_mins(&lower) else {
+        // The window is named before the reset time: "Weekly: 35% used, resets in 1 day 5
+        // hours" is the weekly window, not a 5-hour one.
+        let label = lower.split("reset").next().unwrap_or(&lower);
+        let Some(window_mins) = parse_window_mins(label) else {
             continue;
         };
         let Some(pct) = extract_percent(&lower) else {
@@ -1143,5 +1164,61 @@ mod tests {
         assert!(matches!(check, UsageCheck::Unavailable), "{check:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
         wait_dead(&pid_file).await;
+    }
+}
+
+#[cfg(test)]
+mod profile_and_window_tests {
+    use super::*;
+
+    /// The system account's folder (its status, usage check and agents) is the one its
+    /// sign-in uses, `KVISTCODE_GEMINI_PROFILE` included.
+    #[test]
+    fn the_system_folder_follows_the_profile_variable() {
+        let home = Some(PathBuf::from("/home/me"));
+        assert_eq!(
+            system_profile(Some("/srv/gemini".into()), home.clone()),
+            Some(PathBuf::from("/srv/gemini"))
+        );
+        assert_eq!(
+            system_profile(Some("".into()), home.clone()),
+            Some(PathBuf::from("/home/me/.gemini"))
+        );
+        assert_eq!(
+            system_profile(None, home),
+            Some(PathBuf::from("/home/me/.gemini"))
+        );
+        assert_eq!(system_profile(None, None), None);
+        let system = Account {
+            id: "sys".into(),
+            provider: Provider::Gemini,
+            name: "Gemini".into(),
+            color: String::new(),
+            auth_kind: AuthKind::Oauth,
+            is_system: true,
+            config_dir: Some("/profiles/ignored".into()),
+            created_at: 0,
+            status: None,
+            usage: None,
+            local: None,
+        };
+        assert_eq!(config_dir(&system), Some(default_profile()));
+    }
+
+    /// A reset time after the percentage doesn't decide which window a line is about.
+    #[test]
+    fn the_reset_time_does_not_name_the_window() {
+        let usage = parse_usage_text(
+            "5-hour window: 80% remaining, resets in 2h\nWeekly: 35% used, resets in 1 day 5 hours",
+        )
+        .expect("parsed");
+        let p = usage.primary.expect("5-hour window");
+        assert_eq!(p.window_mins, Some(300));
+        assert!((p.used_percent - 20.0).abs() < 1e-6);
+        let s = usage.secondary.expect("weekly window");
+        assert_eq!(s.window_mins, Some(10080));
+        assert!((s.used_percent - 35.0).abs() < 1e-6);
+        let daily = parse_usage_text("Daily: 50% used (resets in 15h)").expect("parsed");
+        assert_eq!(daily.primary.expect("daily").window_mins, Some(1440));
     }
 }

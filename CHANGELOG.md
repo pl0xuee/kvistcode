@@ -45,6 +45,9 @@ docs/RELEASING.md).
 - Headless server: alerts held during quiet hours or a webhook failure are no longer stuck, and go to the target as it is when they leave. Quiet hours name the server's time zone.
 - Headless server: phone-level devices can only create folders inside the home folder, and never hidden ones.
 - Headless server: keeps running on SIGHUP when started with `nohup`. Unpairing or revoking a device also ends the terminals it opened.
+- A Claude account you added in Kvistcode no longer runs on a `claude setup-token` token exported in your shell; it uses its own sign-in.
+- Gemini: the usage check for your own Google account reads the same profile your agents and your sign-in use. A usage line such as "Weekly: 35% used, resets in 1 day 5 hours" is no longer shown as the 5-hour limit.
+- Setting up tools: Gemini shows as done right away when it is already installed, instead of waiting for the other tools.
 
 ## v1.1.1 — 2026-12-12
 
