@@ -805,6 +805,7 @@ mod tests {
         assert_eq!(code, 200, "{view}");
         assert_eq!(view["triggers"][0]["pathToken"], super::MASKED);
         assert!(view["webhook"].get("reachableAt").is_none(), "{view}");
+        assert_eq!(view["hidden"], 0, "no trigger from a newer version: {view}");
         let (_, view) = s.invoke("list_triggers", &full, json!({})).await;
         let token = view["triggers"][0]["pathToken"]
             .as_str()

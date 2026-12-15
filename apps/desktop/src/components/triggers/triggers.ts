@@ -76,3 +76,11 @@ export function authHelp(auth: Trigger["auth"]): string {
     ? "Sign the raw request body with HMAC-SHA256 using the secret and send it as X-Hub-Signature-256: sha256=<hex> (X-Kvistcode-Signature, Linear-Signature and Sentry-Hook-Signature also work)."
     : "Send the secret as Authorization: Bearer <secret>.";
 }
+
+/** The line under the list when saved triggers came from a newer Kvistcode (null: none did). */
+export function hiddenNote(hidden: number | undefined): string | null {
+  if (!hidden || hidden < 1) return null;
+  return hidden === 1
+    ? "1 trigger was made by a newer version of Kvistcode and can't be shown here. It's kept, and comes back when you update."
+    : `${hidden} triggers were made by a newer version of Kvistcode and can't be shown here. They're kept, and come back when you update.`;
+}

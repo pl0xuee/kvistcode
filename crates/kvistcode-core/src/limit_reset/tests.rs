@@ -473,3 +473,29 @@ fn a_timestamp_at_the_end_of_a_sentence() {
         want
     );
 }
+
+#[test]
+fn a_month_alone_names_no_time() {
+    let now = at(NY, 2026, 10, 14, 10, 0);
+    for text in [
+        "Your monthly limit resets in November",
+        "resets Nov",
+        "resets in November 2026",
+    ] {
+        assert_eq!(parse(text, now, NY), None, "{text:?}");
+    }
+    // A clearer time later in the message still counts.
+    assert_eq!(
+        parse(
+            "Your limit resets in November. Try again in 3 hours.",
+            now,
+            NY
+        ),
+        Some(now + 3 * HOUR)
+    );
+    // "may" is a word as well as a month: the clock time before it still counts.
+    assert_eq!(
+        parse("resets at 6pm. You may continue then", now, NY),
+        Some(at(NY, 2026, 10, 14, 18, 0))
+    );
+}

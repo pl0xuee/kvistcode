@@ -531,7 +531,8 @@ fn absolute(words: &[String], now_ms: i64, tz: &TimeZone) -> Option<i64> {
         }
         i += 1;
     }
-    if !got_time && spec.month.is_none() && spec.weekday.is_none() && spec.plus_days.is_none() {
+    // A month without a day ("resets in November") names no moment: better unknown than a guess.
+    if !got_time && spec.day.is_none() && spec.weekday.is_none() && spec.plus_days.is_none() {
         return None;
     }
     // A date alone ("resets Nov 5") means the start of that day.

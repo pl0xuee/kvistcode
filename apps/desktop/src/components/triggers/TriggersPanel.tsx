@@ -15,12 +15,13 @@ import { Spinner } from "../ui/misc";
 import { Switch } from "../ui/switch";
 import { NeedsCommand } from "../ui/Unavailable";
 import { TriggerDialog } from "./TriggerDialog";
-import { blankTrigger, firedToday, SOURCE_LABEL } from "./triggers";
+import { blankTrigger, firedToday, hiddenNote, SOURCE_LABEL } from "./triggers";
 
 /** Event triggers: the Schedules page's counterpart for things that happen elsewhere. */
 export function TriggersPanel() {
   const [triggers, setTriggers] = useState<Trigger[] | null>(null);
   const [webhook, setWebhook] = useState<TriggerWebhookStatus | null>(null);
+  const [hidden, setHidden] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Trigger | null>(null);
   const [deleting, setDeleting] = useState<Trigger | null>(null);
@@ -33,6 +34,7 @@ export function TriggersPanel() {
       const v = await api.listTriggers();
       setTriggers(v.triggers);
       setWebhook(v.webhook);
+      setHidden(v.hidden ?? 0);
       setPort((p) => p || String(v.webhook.port));
       setLoadError(null);
     } catch (e) {
@@ -259,6 +261,7 @@ export function TriggersPanel() {
           ))}
         </ul>
       )}
+      {!loadError && hiddenNote(hidden) && <p className="mt-2.5 text-meta text-muted">{hiddenNote(hidden)}</p>}
 
       <TriggerDialog
         trigger={editing}

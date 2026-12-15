@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authHelp, firedToday, starterPrompt } from "./triggers";
+import { authHelp, firedToday, hiddenNote, starterPrompt } from "./triggers";
 
 describe("firedToday", () => {
   const day = new Date(2026, 10, 24, 12);
@@ -22,5 +22,14 @@ describe("authHelp", () => {
   it("names the header each mode uses", () => {
     expect(authHelp("hmac")).toContain("X-Hub-Signature-256");
     expect(authHelp("bearer")).toContain("Authorization: Bearer");
+  });
+});
+
+describe("hiddenNote", () => {
+  it("speaks only when a newer Kvistcode's triggers are kept aside", () => {
+    expect(hiddenNote(undefined)).toBeNull();
+    expect(hiddenNote(0)).toBeNull();
+    expect(hiddenNote(1)).toMatch(/^1 trigger was .*It's kept/);
+    expect(hiddenNote(3)).toMatch(/^3 triggers were .*They're kept/);
   });
 });

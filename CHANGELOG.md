@@ -72,6 +72,9 @@ docs/RELEASING.md).
 - Searching conversations with text that holds an invisible control character (pasted from a terminal, say) finds matches instead of showing an error.
 - Triggers are no longer lost if the computer loses power just as one is saved.
 - A dictation model download cut short by quitting the app no longer leaves a hidden file of up to a gigabyte behind; the next download removes it.
+- The larger dictation models now download on slower connections too, instead of stopping after a minute with "download interrupted".
+- If you go back to this version from a newer Kvistcode, a trigger the newer one made no longer takes all your other triggers with it: they keep working, and that one is kept for when you update.
+- A rate limit message that names only a month (such as "resets in November") is no longer read as a reset at midnight.
 - Local models: a virtual machine's or server's display adapter is no longer called an "Intel GPU".
 - Headless server: two servers (or `--update`) updating the same installed copy at once can no longer leave it unable to start.
 - Headless server: alerts held back by the rate limit when the server stops or updates no longer go out for an event you switched off for that target meanwhile.

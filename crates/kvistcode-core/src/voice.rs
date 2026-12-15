@@ -211,25 +211,50 @@ fn remove_stale_parts(dir: &Path) {
     }
 }
 
+/// A download that receives nothing for this long has stalled and is given up.
+const STALL: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The HTTP client for model downloads. There is no limit on the whole download (a large
+/// model on a slow line takes many minutes, and the user can cancel it): only a single
+/// read that waits `stall` without any data ends it.
+fn download_agent(stall: std::time::Duration) -> ureq::Agent {
+    ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .tls_config(crate::toolchain::platform_tls())
+            .timeout_connect(Some(std::time::Duration::from_secs(20)))
+            .timeout_recv_response(Some(stall))
+            .timeout_per_read(Some(stall))
+            .user_agent(concat!("Kvistcode/", env!("CARGO_PKG_VERSION")))
+            .build(),
+    )
+}
+
 fn fetch_verified(
     spec: &ModelSpec,
     part: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> anyhow::Result<()> {
-    let agent = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .tls_config(crate::toolchain::platform_tls())
-            .timeout_connect(Some(std::time::Duration::from_secs(20)))
-            .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
-            // Bounded by `cancel` and the stall check below, not a total time.
-            .timeout_recv_body(Some(std::time::Duration::from_secs(60)))
-            .user_agent(concat!("Kvistcode/", env!("CARGO_PKG_VERSION")))
-            .build(),
-    );
-    let url = spec.url();
+    fetch_from(
+        &download_agent(STALL),
+        &spec.url(),
+        spec,
+        part,
+        cancel,
+        progress,
+    )
+}
+
+fn fetch_from(
+    agent: &ureq::Agent,
+    url: &str,
+    spec: &ModelSpec,
+    part: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> anyhow::Result<()> {
     let resp = agent
-        .get(&url)
+        .get(url)
         .call()
         .with_context(|| format!("downloading {}", spec.file_name()))?;
     let mut reader = resp.into_body().into_reader();
@@ -552,5 +577,119 @@ mod tests {
         assert_eq!(meter_level(&[1.0; 10]), 1.0);
         let quiet = meter_level(&[0.05; 10]);
         assert!(quiet > 0.0 && quiet < 1.0);
+    }
+
+    fn test_spec(body: &[u8]) -> ModelSpec {
+        ModelSpec {
+            id: "test",
+            label: "Test",
+            description: "",
+            size_bytes: body.len() as u64,
+            sha256: Box::leak(crate::toolchain::hex_lower(&Sha256::digest(body)).into_boxed_str()),
+            multilingual: false,
+        }
+    }
+
+    /// Answers one request on a local port with `body`, `piece` bytes at a time and `gap`
+    /// apart. With `stall_at`, it stops sending after that many bytes until `done` is dropped.
+    fn serve_slowly(
+        body: Vec<u8>,
+        piece: usize,
+        gap: std::time::Duration,
+        stall_at: Option<usize>,
+    ) -> (
+        String,
+        std::sync::mpsc::Sender<()>,
+        std::thread::JoinHandle<()>,
+    ) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ggml-test.bin", listener.local_addr().unwrap());
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let Ok((mut conn, _)) = listener.accept() else {
+                return;
+            };
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && matches!(conn.read(&mut byte), Ok(1)) {
+                head.push(byte[0]);
+            }
+            let _ = write!(
+                conn,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let mut sent = 0;
+            for chunk in body.chunks(piece) {
+                if stall_at.is_some_and(|at| sent >= at) {
+                    let _ = wait.recv_timeout(std::time::Duration::from_secs(60));
+                    return;
+                }
+                if conn.write_all(chunk).and_then(|()| conn.flush()).is_err() {
+                    return;
+                }
+                sent += chunk.len();
+                std::thread::sleep(gap);
+            }
+        });
+        (url, done, server)
+    }
+
+    #[test]
+    fn a_slow_download_keeps_going_while_data_arrives() {
+        let body: Vec<u8> = (0..64 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let spec = test_spec(&body);
+        // 16 pieces 250 ms apart take about 4 s, twice the 2 s a single read may wait.
+        let (url, _done, server) = serve_slowly(
+            body.clone(),
+            4 * 1024,
+            std::time::Duration::from_millis(250),
+            None,
+        );
+        let dir = crate::testutil::scratch("voice-slow");
+        let part = dir.join(".ggml-test.bin.part");
+        let mut last = (0, 0);
+        fetch_from(
+            &download_agent(std::time::Duration::from_secs(2)),
+            &url,
+            &spec,
+            &part,
+            &AtomicBool::new(false),
+            &mut |done, total| last = (done, total),
+        )
+        .expect("a slow but steady download finishes");
+        assert_eq!(std::fs::read(&part).unwrap(), body);
+        assert_eq!(last, (body.len() as u64, body.len() as u64));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_download_that_stops_sending_gives_up() {
+        let body: Vec<u8> = (0..64 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let spec = test_spec(&body);
+        let (url, done, server) =
+            serve_slowly(body, 4 * 1024, std::time::Duration::ZERO, Some(16 * 1024));
+        let dir = crate::testutil::scratch("voice-stall");
+        let part = dir.join(".ggml-test.bin.part");
+        let started = std::time::Instant::now();
+        let err = fetch_from(
+            &download_agent(std::time::Duration::from_millis(500)),
+            &url,
+            &spec,
+            &part,
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .expect_err("a stalled download fails");
+        assert!(
+            format!("{err:#}").contains("download interrupted"),
+            "{err:#}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "the stall limit, not the server, ended it"
+        );
+        drop(done);
+        server.join().unwrap();
     }
 }

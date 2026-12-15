@@ -1696,6 +1696,8 @@ export interface TriggerWebhookStatus {
 export interface TriggersView {
   triggers: Trigger[];
   webhook: TriggerWebhookStatus;
+  /** Saved triggers this version can't read (a newer Kvistcode made them); kept, not listed. */
+  hidden?: number;
 }
 
 export interface TriggerWebhookInfo {

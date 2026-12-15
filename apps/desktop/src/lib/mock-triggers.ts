@@ -13,6 +13,7 @@ export function createTriggerMock(getApi: () => KvistcodeApi) {
   const view = (): TriggersView => ({
     triggers: structuredClone(triggers).sort((a, b) => a.name.localeCompare(b.name)),
     webhook: { ...webhook },
+    hidden: 0,
   });
 
   return {

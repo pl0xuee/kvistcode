@@ -370,6 +370,7 @@ impl Engine {
                 error: l.error.clone(),
                 reachable_at: None,
             },
+            hidden: self.store.unreadable_count(),
         }
     }
 }
@@ -456,6 +457,9 @@ pub struct WebhookStatus {
 pub struct TriggersView {
     pub triggers: Vec<Trigger>,
     pub webhook: WebhookStatus,
+    /// Saved triggers this version can't read (a newer Kvistcode made them): not listed,
+    /// but kept for when Kvistcode is updated again.
+    pub hidden: usize,
 }
 
 /// What the user pastes into the sending service.

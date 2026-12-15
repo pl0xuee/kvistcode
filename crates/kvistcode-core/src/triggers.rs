@@ -165,6 +165,37 @@ struct State {
     baselined: Vec<String>,
     webhook_enabled: bool,
     webhook_port: Option<u16>,
+    /// Triggers this build can't read (a newer Kvistcode saved them): left as they are and
+    /// saved again with the others, so they are back after an update.
+    #[serde(skip)]
+    unreadable: Vec<serde_json::Value>,
+}
+
+/// Reads `triggers.json` one trigger at a time, so a trigger this build can't read is kept
+/// aside instead of costing every other one. Also returns what had to be left out. None
+/// when the file isn't a JSON object at all.
+fn parse_state(bytes: &[u8]) -> Option<(State, Vec<String>)> {
+    let mut stored = serde_json::from_slice::<serde_json::Value>(bytes).ok()?;
+    let items = stored.as_object_mut()?.remove("triggers");
+    let (mut state, mut dropped) = crate::db::from_value_lenient::<State>(&stored);
+    match items {
+        Some(serde_json::Value::Array(items)) => {
+            for item in items {
+                match serde_json::from_value::<Trigger>(item.clone()) {
+                    Ok(t) => state.triggers.push(t),
+                    Err(e) => {
+                        tracing::warn!(
+                            "a trigger isn't readable by this version ({e}); keeping it"
+                        );
+                        state.unreadable.push(item);
+                    }
+                }
+            }
+        }
+        None | Some(serde_json::Value::Null) => {}
+        Some(_) => dropped.push("triggers".into()),
+    }
+    Some((state, dropped))
 }
 
 /// Why an event did not start an agent, or the trigger to start one for.
@@ -207,20 +238,52 @@ pub fn clean_error(e: &str) -> String {
 }
 
 impl TriggerStore {
-    /// Opens (or creates) `triggers.json` in `dir`. A file this build can't read is moved
-    /// aside rather than overwritten.
+    /// Opens (or creates) `triggers.json` in `dir`. Triggers this build can't read are kept
+    /// in the file; anything else it can't read is copied to `triggers-unreadable-<hash>.json`
+    /// first, one copy per distinct content, so a later save never overwrites it.
     pub fn open(dir: &Path) -> Self {
         let path = dir.join("triggers.json");
-        let state = match std::fs::read_to_string(&path) {
-            Ok(text) => match serde_json::from_str::<State>(&text) {
-                Ok(s) => s,
-                Err(e) => {
-                    tracing::warn!("triggers.json isn't readable ({e}); keeping a copy");
-                    let _ = std::fs::rename(&path, dir.join("triggers.json.unreadable"));
-                    State::default()
+        let state = match std::fs::read(&path) {
+            Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => State::default(),
+            Ok(bytes) => {
+                let hash = crate::toolchain::hex_lower(&Sha256::digest(&bytes));
+                let backup = dir.join(format!("triggers-unreadable-{}.json", &hash[..12]));
+                match parse_state(&bytes) {
+                    Some((state, dropped)) => {
+                        if !dropped.is_empty() {
+                            tracing::warn!(
+                                "parts of triggers.json aren't readable ({}); the original is in {}",
+                                dropped.join(", "),
+                                backup.display()
+                            );
+                            if !backup.exists() {
+                                if let Err(e) = write_private(&backup, &bytes) {
+                                    tracing::error!("saving {}: {e}", backup.display());
+                                }
+                            }
+                        }
+                        state
+                    }
+                    None => {
+                        tracing::warn!(
+                            "triggers.json isn't readable; moving it to {}",
+                            backup.display()
+                        );
+                        let _ = std::fs::rename(&path, &backup);
+                        State::default()
+                    }
                 }
-            },
-            Err(_) => State::default(),
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
+            Err(e) => {
+                let aside = dir.join(format!("triggers-unreadable-{}.json", now_ms()));
+                tracing::warn!(
+                    "triggers.json can't be read ({e}); moving it to {}",
+                    aside.display()
+                );
+                let _ = std::fs::rename(&path, &aside);
+                State::default()
+            }
         };
         TriggerStore {
             path,
@@ -229,9 +292,19 @@ impl TriggerStore {
         }
     }
 
+    /// How many saved triggers this build can't read (and so doesn't list or run).
+    pub fn unreadable_count(&self) -> usize {
+        self.state.lock().unreadable.len()
+    }
+
     fn persist(&self, state: &State) {
         let write = || -> anyhow::Result<()> {
-            let json = serde_json::to_vec_pretty(state)?;
+            let mut value = serde_json::to_value(state)?;
+            // Triggers this build can't read go back exactly as they were.
+            if let Some(serde_json::Value::Array(list)) = value.get_mut("triggers") {
+                list.extend(state.unreadable.iter().cloned());
+            }
+            let json = serde_json::to_vec_pretty(&value)?;
             let tmp = self.path.with_extension("json.tmp");
             write_private(&tmp, &json)?;
             std::fs::rename(&tmp, &self.path)?;
@@ -567,7 +640,7 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     }
     std::io::Write::write_all(&mut f, data)?;
     // On disk before it is renamed over the old file: a crash in between must not leave an
-    // empty triggers.json (which would be moved aside, taking every trigger with it).
+    // empty triggers.json (which reads as no triggers at all).
     f.sync_all()
 }
 
@@ -1336,6 +1409,119 @@ mod tests {
         assert!(store.set_webhook_config(true, Some(80)).is_err());
         store.set_webhook_config(true, Some(5000)).unwrap();
         assert_eq!(TriggerStore::open(&dir).webhook_config(), (true, 5000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn backups(dir: &Path) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("triggers-unreadable-")
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_trigger_from_a_newer_version_is_kept_and_costs_no_other() {
+        let dir = scratch("newer");
+        let file = dir.join("triggers.json");
+        let future = serde_json::json!({
+            "id": "b",
+            "name": "From the future",
+            "provider": "future_ai",
+            "source": "github_release",
+            "pathToken": "t-b"
+        });
+        let text = serde_json::json!({
+            "triggers": [{"id": "a", "name": "Sentry", "provider": "claude"}, future],
+            "seen": {"b": ["x"]},
+            "webhookEnabled": true,
+            "webhookPort": 5000
+        });
+        std::fs::write(&file, serde_json::to_vec(&text).unwrap()).unwrap();
+
+        let store = TriggerStore::open(&dir);
+        let ids: Vec<String> = store.list().into_iter().map(|t| t.id).collect();
+        assert_eq!(ids, ["a"]);
+        assert_eq!(store.unreadable_count(), 1);
+        assert_eq!(store.webhook_config(), (true, 5000));
+        assert!(store.find_by_token("t-b").is_none());
+        assert!(backups(&dir).is_empty(), "nothing was lost, so no copy");
+
+        // Saving and deleting the others writes the hidden one back unchanged.
+        let saved = store.save(draft(&dir, TriggerSource::Webhook)).unwrap();
+        store.delete("a");
+        let on_disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let list = on_disk["triggers"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list.contains(&future), "{on_disk:#}");
+        assert_eq!(on_disk["seen"]["b"], serde_json::json!(["x"]));
+
+        let again = TriggerStore::open(&dir);
+        assert_eq!(again.unreadable_count(), 1);
+        assert_eq!(again.list().len(), 1);
+        assert!(again.get(&saved.id).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_file_is_kept_under_a_name_of_its_own() {
+        let dir = scratch("unreadable");
+        let file = dir.join("triggers.json");
+        let first: &[u8] = br#"{"triggers": [{"id""#;
+        std::fs::write(&file, first).unwrap();
+        let store = TriggerStore::open(&dir);
+        assert!(store.list().is_empty());
+        store.save(draft(&dir, TriggerSource::Webhook)).unwrap();
+        assert_eq!(backups(&dir).len(), 1);
+
+        // A second bad file doesn't overwrite the first copy.
+        std::fs::write(&file, b"\xff\xfe not json").unwrap();
+        let store = TriggerStore::open(&dir);
+        assert!(store.list().is_empty());
+        let copies = backups(&dir);
+        assert_eq!(copies.len(), 2);
+        assert!(copies.iter().any(|p| std::fs::read(p).unwrap() == first));
+
+        // A field that doesn't fit keeps its default; the triggers stay, the original is copied.
+        let text = r#"{"triggers":[{"id":"a","provider":"claude"}],"webhookPort":"high"}"#;
+        std::fs::write(&file, text).unwrap();
+        let store = TriggerStore::open(&dir);
+        assert_eq!(store.list().len(), 1);
+        assert_eq!(store.webhook_config(), (false, DEFAULT_WEBHOOK_PORT));
+        assert_eq!(backups(&dir).len(), 3);
+        assert!(file.exists());
+
+        // An empty file is no file.
+        std::fs::write(&file, b"").unwrap();
+        assert!(TriggerStore::open(&dir).list().is_empty());
+        assert_eq!(backups(&dir).len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cant_be_read_is_moved_aside_not_overwritten() {
+        let dir = scratch("cant-read");
+        // Reading a folder fails the way a damaged or locked file does.
+        let file = dir.join("triggers.json");
+        std::fs::create_dir(&file).unwrap();
+        std::fs::write(file.join("inside"), b"keep me").unwrap();
+        let store = TriggerStore::open(&dir);
+        assert!(store.list().is_empty());
+        store.save(draft(&dir, TriggerSource::Webhook)).unwrap();
+        let aside = backups(&dir);
+        assert_eq!(aside.len(), 1);
+        assert_eq!(std::fs::read(aside[0].join("inside")).unwrap(), b"keep me");
+        assert_eq!(TriggerStore::open(&dir).list().len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
