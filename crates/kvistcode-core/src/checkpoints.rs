@@ -90,6 +90,10 @@ pub struct RestoreResult {
     /// The checkpoint of the state before the restore; restoring it undoes this.
     pub safety_id: String,
     pub files_changed: usize,
+    /// Files left as they are: what's on disk there now isn't in the safety
+    /// checkpoint (an ignored or secret file, or a folder holding them), so
+    /// overwriting it couldn't be undone.
+    pub skipped: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -641,7 +645,7 @@ pub(crate) async fn take_for_turn(
     }
     let work = async {
         let _guard = lock_agent(&agent.id).await;
-        take_locked(db, &git, agent, "turn", item_id).await
+        take_locked(db, &git, agent, "turn", item_id, None).await
     };
     match tokio::time::timeout(TURN_BUDGET, work).await {
         Ok(r) => r.map(Some),
@@ -658,6 +662,8 @@ async fn take_locked(
     agent: &Agent,
     kind: &str,
     item_id: Option<String>,
+    // Never pruned by this call (the checkpoint a restore is about to bring back).
+    keep: Option<&str>,
 ) -> anyhow::Result<Checkpoint> {
     let existing = db.checkpoints(&agent.id)?;
     let prev = existing.last();
@@ -697,7 +703,11 @@ async fn take_locked(
     // Past the cap: forget the oldest.
     if existing.len() + 1 > KEEP {
         let drop_n = existing.len() + 1 - KEEP;
-        let old = &existing[..drop_n];
+        let old: Vec<&Checkpoint> = existing
+            .iter()
+            .filter(|c| Some(c.id.as_str()) != keep)
+            .take(drop_n)
+            .collect();
         let deletes: String = old
             .iter()
             .map(|c| format!("delete {}{}\n", ref_prefix(&agent.id), c.seq))
@@ -1111,7 +1121,7 @@ pub(crate) async fn restore(
     )
     .await
     .context("The saved files for that checkpoint are gone")?;
-    let safety = take_locked(db, &git, agent, "safety", None).await?;
+    let safety = take_locked(db, &git, agent, "safety", None, Some(&target.id)).await?;
     let list = changes(&git, &safety.tree, &target.tree).await?;
 
     // Files that didn't exist then go first (so a file can become a folder).
@@ -1130,9 +1140,18 @@ pub(crate) async fn restore(
         let _ = std::fs::remove_dir(cwd.join(d));
     }
 
+    // Whatever is still on disk where a file gets written now was not in the safety
+    // checkpoint (the removals above took everything that was): an ignored or secret
+    // file, or a folder holding them. Overwriting it couldn't be undone, so it stays.
     let mut paths: Vec<u8> = Vec::new();
     let mut count = removed.len();
+    let mut skipped = Vec::new();
     for c in list.iter().filter(|c| c.status != b'D') {
+        let safe = rel_path(&c.path).is_some_and(|rel| !holds_unsaved(cwd, &rel, c.status != b'A'));
+        if !safe {
+            skipped.push(String::from_utf8_lossy(&c.path).into_owned());
+            continue;
+        }
         paths.extend_from_slice(&c.path);
         paths.push(0);
         count += 1;
@@ -1152,7 +1171,50 @@ pub(crate) async fn restore(
     Ok(RestoreResult {
         safety_id: safety.id,
         files_changed: count,
+        skipped,
     })
+}
+
+/// Would writing `rel` destroy something the safety checkpoint doesn't hold? True
+/// when a file or symlink sits where one of its folders goes, when `rel` is a
+/// folder with any file inside, or when `rel` is a file the checkpoint lacks
+/// (`in_safety` false).
+fn holds_unsaved(root: &Path, rel: &Path, in_safety: bool) -> bool {
+    let mut at = root.to_path_buf();
+    let parts: Vec<_> = rel.components().collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return true,
+            Err(_) => return false,
+        }
+    }
+    match std::fs::symlink_metadata(root.join(rel)) {
+        Ok(m) if m.is_dir() => has_files(&root.join(rel)),
+        Ok(_) => !in_safety,
+        Err(_) => false,
+    }
+}
+
+/// Whether a folder (not following symlinks) holds anything but empty folders.
+/// Unreadable counts as yes.
+fn has_files(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else { return true };
+        match entry.file_type() {
+            Ok(t) if t.is_dir() => {
+                if has_files(&entry.path()) {
+                    return true;
+                }
+            }
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// A repository-relative path from git, only if it stays inside the folder.
@@ -1679,5 +1741,79 @@ mod tests {
         let (cut, truncated) = truncate_patch(p, 45);
         assert!(truncated);
         assert_eq!(cut, "diff --git a/one.txt b/one.txt\n+1\n");
+    }
+
+    /// A file that is a folder now keeps the folder when it holds files no snapshot
+    /// has (ignored ones): restoring would delete them for good.
+    #[tokio::test]
+    async fn restore_keeps_a_folder_with_ignored_files_where_a_file_was() {
+        let r = Repo::new();
+        r.write("x", "file\n");
+        let c = take_for_turn(&r.db, &r.agent, None).await.unwrap().unwrap();
+        std::fs::remove_file(r.dir.join("x")).unwrap();
+        r.write("x/keep.log", "precious\n");
+        r.write("x/tracked.txt", "snapshotted\n");
+        r.write("a.txt", "changed\n");
+        let res = restore(&r.db, &r.agent, &c.id).await.unwrap();
+        assert_eq!(r.read("x/keep.log").as_deref(), Some("precious\n"));
+        assert_eq!(res.skipped, ["x"]);
+        assert_eq!(res.files_changed, 2, "a.txt back, x/tracked.txt gone");
+        assert_eq!(r.read("a.txt").as_deref(), Some("one\n"));
+        assert!(r.read("x/tracked.txt").is_none());
+        // Once the folder is gone the file comes back.
+        std::fs::remove_dir_all(r.dir.join("x")).unwrap();
+        let res = restore(&r.db, &r.agent, &c.id).await.unwrap();
+        assert!(res.skipped.is_empty());
+        assert_eq!(r.read("x").as_deref(), Some("file\n"));
+    }
+
+    /// A secret file tracked at the checkpoint but untracked now isn't in the safety
+    /// snapshot, so restoring must not overwrite it.
+    #[tokio::test]
+    async fn restore_never_overwrites_a_file_the_safety_snapshot_lacks() {
+        let r = Repo::new();
+        r.write(".env", "OLD=1\n");
+        r.git(&["add", "-f", ".env"]);
+        r.git(&["commit", "-q", "-m", "env"]);
+        let c = take_for_turn(&r.db, &r.agent, None).await.unwrap().unwrap();
+        r.git(&["rm", "-q", "--cached", ".env"]);
+        r.git(&["commit", "-q", "-m", "untrack env"]);
+        r.write(".env", "REAL=key\n");
+        r.write("a.txt", "changed\n");
+        let res = restore(&r.db, &r.agent, &c.id).await.unwrap();
+        assert_eq!(r.read(".env").as_deref(), Some("REAL=key\n"));
+        assert_eq!(res.skipped, [".env"]);
+        assert_eq!(r.read("a.txt").as_deref(), Some("one\n"));
+        // A missing one is brought back.
+        std::fs::remove_file(r.dir.join(".env")).unwrap();
+        let res = restore(&r.db, &r.agent, &c.id).await.unwrap();
+        assert!(res.skipped.is_empty());
+        assert_eq!(r.read(".env").as_deref(), Some("OLD=1\n"));
+    }
+
+    /// With the list full, the safety checkpoint a restore takes must not prune the
+    /// checkpoint being restored.
+    #[tokio::test]
+    async fn restoring_the_oldest_of_a_full_list_keeps_it() {
+        let r = Repo::new();
+        for i in 0..KEEP {
+            r.write("a.txt", &format!("{i}\n"));
+            take_for_turn(&r.db, &r.agent, None).await.unwrap();
+        }
+        let all = r.db.checkpoints("a1").unwrap();
+        assert_eq!(all.len(), KEEP);
+        let oldest = all[0].clone();
+        r.write("a.txt", "latest\n");
+        restore(&r.db, &r.agent, &oldest.id).await.unwrap();
+        assert_eq!(r.read("a.txt").as_deref(), Some("0\n"));
+        let after = r.db.checkpoints("a1").unwrap();
+        assert_eq!(after.len(), KEEP);
+        assert!(after.iter().any(|c| c.id == oldest.id), "the target stays");
+        assert!(
+            !after.iter().any(|c| c.id == all[1].id),
+            "the next oldest went"
+        );
+        let refs = r.git(&["for-each-ref", "refs/kvistcode/checkpoints/a1/"]);
+        assert_eq!(refs.lines().count(), KEEP);
     }
 }

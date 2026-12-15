@@ -55,6 +55,9 @@ const CONTINUE_PROMPT: &str =
 /// Refusal text while `Core::shutdown` runs (UI and remote may show it).
 pub const SHUTTING_DOWN: &str = "Kvistcode is shutting down";
 
+/// Shown when a message sent into the running turn got no answer in time.
+const STEER_UNCONFIRMED: &str = "The agent didn't confirm it got your message, so it may already have read it. To keep it from running twice, it's on hold in the queue: send it if the agent didn't act on it, or remove it.";
+
 /// How long a cancelled turn may take to end before its process is restarted.
 const CANCEL_WATCHDOG_MS: u64 = 20_000;
 /// Interrupted agents resumed at the same time on startup.
@@ -209,6 +212,9 @@ struct Inner {
     running_reviews: Mutex<HashSet<String>>,
     /// Agents that already used their single critical auto-fix pass in the current user-prompt episode.
     auto_fix_used: Mutex<HashSet<String>>,
+    /// Agent id → its running `/btw` side questions (entry id → task). Aborting a task
+    /// kills its process.
+    side_chats: Mutex<HashMap<String, HashMap<String, tokio::task::AbortHandle>>>,
 }
 
 /// Marks a schedule as starting; released on drop.
@@ -368,6 +374,7 @@ impl Core {
                 pending_starts: Mutex::default(),
                 running_reviews: Mutex::default(),
                 auto_fix_used: Mutex::default(),
+                side_chats: Mutex::default(),
             }),
         };
         core.restore_queues();
@@ -410,6 +417,13 @@ impl Core {
         self.inner
             .cancel_watchdog_ms
             .store(timeout.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// How long a message sent into a running turn waits for the agent to take it
+    /// (default 30 s; process-wide). For tests.
+    #[doc(hidden)]
+    pub fn set_steer_timeout(&self, timeout: std::time::Duration) {
+        crate::session::set_steer_timeout(timeout);
     }
 
     /// Reads accounts (creating missing system accounts), agents (settling what a
@@ -2823,6 +2837,13 @@ impl Core {
                         }
                         // The turn ended meanwhile, or this agent can't after all: normal send.
                         Ok(Steer::NotRunning | Steer::Unsupported) => {}
+                        // It went out but no answer came: the agent may have read it.
+                        // Queued on hold, so it can't run a second time on its own.
+                        Err(e) if crate::jsonrpc::timed_out(&e) => {
+                            ctx.requeue_paused_at(usize::MAX, prompt);
+                            ctx.notice(NoticeLevel::Warn, STEER_UNCONFIRMED);
+                            return Ok(());
+                        }
                         Err(e) => {
                             ctx.notice(
                                 NoticeLevel::Warn,
@@ -3151,6 +3172,7 @@ impl Core {
         // Stopping an agent that waits out a usage limit takes it out of the automatic resume.
         self.limit_wait_ended(agent_id);
         self.inner.pending_starts.lock().remove(agent_id);
+        self.stop_side_chats(agent_id);
         let ctx = self.ctx(agent_id);
         // A start in progress is abandoned and its process killed right away (a
         // hung handshake would otherwise linger until its timeout).
@@ -3248,6 +3270,12 @@ impl Core {
                             Ok(Steer::NotRunning | Steer::Unsupported) => {
                                 ctx.put_back_queued(pos, queued_id, prompt);
                             }
+                            // Maybe read: back in its place but on hold (see deliver_prompt).
+                            Err(e) if crate::jsonrpc::timed_out(&e) => {
+                                ctx.requeue_paused_at(pos, prompt);
+                                ctx.notice(NoticeLevel::Warn, STEER_UNCONFIRMED);
+                                return Ok(());
+                            }
                             Err(e) => {
                                 ctx.put_back_queued(pos, queued_id, prompt);
                                 return Err(e.context("Couldn't add it to the running turn"));
@@ -3334,6 +3362,7 @@ impl Core {
         }
         let ctx = self.ctx(agent_id);
         self.inner.pending_starts.lock().remove(agent_id);
+        self.stop_side_chats(agent_id);
         // A start in progress is abandoned and its (maybe hung) process killed now.
         self.abort_start(agent_id).await;
         let lock = self.start_lock(agent_id);
@@ -3419,6 +3448,9 @@ impl Core {
         self.inner.agents.lock().remove(agent_id);
         self.inner.running_reviews.lock().remove(agent_id);
         self.inner.auto_fix_used.lock().remove(agent_id);
+        self.inner.task_launches.lock().remove(agent_id);
+        // Also one asked while the delete was under way.
+        self.stop_side_chats(agent_id);
         self.helper_deleted(&agent).await;
         self.inner.ctxs.lock().remove(agent_id);
         self.inner.start_locks.lock().remove(agent_id);
@@ -5330,5 +5362,47 @@ mod recheck_tests {
         assert!(recheck_due(&mut seen, "b", 30_000), "per account");
         assert!(recheck_due(&mut seen, "a", 61_000));
         assert!(background_probes_off(), "never under tests");
+    }
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+
+    struct NullSink;
+    impl crate::EventSink for NullSink {
+        fn emit(&self, _: KvistcodeEvent) {}
+    }
+
+    /// Deleting an agent forgets its cached background-task launches.
+    #[tokio::test]
+    async fn delete_forgets_the_agents_task_launches() {
+        let root = crate::testutil::scratch("delete-launches");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        let core = Core::open(root.join("data"), Arc::new(NullSink)).unwrap();
+        let agent: Agent = serde_json::from_value(serde_json::json!({
+            "id": "a1", "title": "a1", "provider": "claude", "accountId": "x",
+            "projectPath": work.to_string_lossy(), "cwd": work.to_string_lossy(),
+            "worktree": false, "status": "idle", "running": false, "branch": null,
+            "baseBranch": null, "baseCommit": null, "sessionId": null, "groupId": null,
+            "createdAt": 0, "updatedAt": 0, "lastActivityAt": 0, "costUsd": 0.0,
+            "tokensUsed": 0, "contextUsed": null, "contextSize": null, "unread": false,
+            "archived": false, "lastMessage": null, "pendingPermissions": 0
+        }))
+        .unwrap();
+        core.inner.agents.lock().insert(
+            "a1".into(),
+            AgentRow {
+                agent,
+                title_custom: false,
+            },
+        );
+        core.inner
+            .task_launches
+            .lock()
+            .insert("a1".into(), (1, 1, Vec::new()));
+        core.delete_agent("a1", false, false).await.unwrap();
+        assert!(core.inner.task_launches.lock().is_empty());
     }
 }

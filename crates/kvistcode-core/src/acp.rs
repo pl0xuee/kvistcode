@@ -854,7 +854,7 @@ impl AcpDriver {
                 .request_timeout(
                     GROK_INTERJECT_METHOD,
                     json!({ "sessionId": self.session_id(), "text": prompt.text }),
-                    Some(Duration::from_secs(30)),
+                    Some(crate::session::steer_timeout()),
                 )
                 .await?;
             return Ok(Steer::Injected);
@@ -871,7 +871,7 @@ impl AcpDriver {
                     // wouldn't be tracking: the caller sends it as a normal prompt.
                     "_meta": { "steering": { "idleBehavior": "promptRequired" } }
                 }),
-                Some(Duration::from_secs(30)),
+                Some(crate::session::steer_timeout()),
             )
             .await?;
         Ok(match resp["outcome"].as_str() {

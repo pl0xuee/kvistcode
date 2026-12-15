@@ -2493,7 +2493,7 @@ export const mockApi: KvistcodeApi = {
       kind: "safety",
     };
     mockSafety.set(agentId, [...list, safety]);
-    return { safetyId: safety.id, filesChanged: 3 };
+    return { safetyId: safety.id, filesChanged: 3, skipped: [] };
   },
 
   async secretLookingFiles() {

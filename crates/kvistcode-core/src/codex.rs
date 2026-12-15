@@ -728,7 +728,7 @@ impl CodexDriver {
             .request_timeout(
                 "turn/steer",
                 json!({ "threadId": self.thread_id, "expectedTurnId": turn_id, "input": input }),
-                Some(Duration::from_secs(30)),
+                Some(crate::session::steer_timeout()),
             )
             .await;
         match res {
@@ -743,8 +743,11 @@ impl CodexDriver {
                     self.ctx.set_steerable(false);
                     return Ok(Steer::Unsupported);
                 }
-                // The turn ended (or moved on) while the request was in flight.
-                if self.turn.lock().id.as_deref() != Some(turn_id.as_str()) {
+                // The turn ended (or moved on) while the request was in flight. Not
+                // after a timeout: Codex may have taken it before the turn ended.
+                if !crate::jsonrpc::timed_out(&e)
+                    && self.turn.lock().id.as_deref() != Some(turn_id.as_str())
+                {
                     return Ok(Steer::NotRunning);
                 }
                 Err(e)

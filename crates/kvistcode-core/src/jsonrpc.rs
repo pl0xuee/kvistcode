@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{anyhow, Context};
+use anyhow::Context;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
@@ -77,6 +77,24 @@ impl std::fmt::Display for ProcessGone {
 }
 
 impl std::error::Error for ProcessGone {}
+
+/// A request that was sent but got no answer in time: the agent may or may not
+/// have acted on it.
+#[derive(Debug)]
+pub struct TimedOut(String);
+
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TimedOut {}
+
+/// Whether `err` is a request that went out but was never answered in time.
+pub fn timed_out(err: &anyhow::Error) -> bool {
+    err.chain().any(|e| e.downcast_ref::<TimedOut>().is_some())
+}
 
 /// Whether `err` says the agent process is gone (exited, killed, or its pipe broke).
 pub fn process_gone(err: &anyhow::Error) -> bool {
@@ -432,7 +450,7 @@ impl Peer {
                 Ok(r) => r,
                 Err(_) => {
                     self.closer.pending.lock().remove(&id_key(&id));
-                    return Err(anyhow!("{method} timed out"));
+                    return Err(anyhow::Error::new(TimedOut(format!("{method} timed out"))));
                 }
             },
             None => rx.await,

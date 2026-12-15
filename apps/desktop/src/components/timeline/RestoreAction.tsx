@@ -67,7 +67,9 @@ export function RestoreAction({ item }: { item: UserItem }) {
         ? "Files already matched"
         : `Restored ${res.filesChanged} file${res.filesChanged === 1 ? "" : "s"}`,
       {
-        description: "Your previous state was saved first.",
+        description: res.skipped?.length
+          ? `Your previous state was saved first. Left as they are, because they couldn't be brought back afterwards: ${res.skipped.join(", ")}`
+          : "Your previous state was saved first.",
         duration: 12000,
         action: {
           label: "Undo",

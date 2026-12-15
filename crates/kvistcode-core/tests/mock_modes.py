@@ -2,7 +2,7 @@
 Modes: normal, die, badstderr, slowinit, hanginit, replay, noresume, flood, steer, queue, hangconfig.
 (queue: like claude-agent-acp, a session/prompt sent while a turn waits is queued and read by that turn;
 _session/steering is advertised too but would abort the response, so using it shows as "!steered".)
-Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
+Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), STEERHANG (steer mode: a steer is taken but never answered), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
 import json, sys, os, time
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
 # Agents that take another `session/prompt` mid-turn (Claude, Antigravity).
@@ -173,6 +173,10 @@ while True:
                 r = read()
                 if r.get("method") == "_session/steering" and "STEERFAIL" in r["params"]["prompt"][0]["text"]:
                     send({"jsonrpc": "2.0", "id": r["id"], "error": {"code": -32603, "message": "steering failed"}})
+                    continue
+                if r.get("method") == "_session/steering" and "STEERHANG" in r["params"]["prompt"][0]["text"]:
+                    # Taken into the turn, but the answer never comes.
+                    steered.append(r["params"]["prompt"][0]["text"])
                     continue
                 if r.get("method") == "_x.ai/interject":
                     steered.append(r["params"]["text"])

@@ -16,6 +16,27 @@ use crate::jsonrpc::{Incoming, Peer, SpawnOptions};
 const SIDE_CHAT_TIMEOUT: Duration = Duration::from_secs(120);
 const STREAM_EMIT_INTERVAL: Duration = Duration::from_millis(60);
 const ACP_PROTOCOL_VERSION: i64 = 1;
+/// Side questions one agent may have running at once.
+const MAX_SIDE_CHATS: usize = 2;
+
+/// Sends a side question's last update when its task ends, also when the task is
+/// cancelled (the agent was stopped or deleted) and the question never finished.
+struct SideChatFinish {
+    core: Core,
+    entry: SideChatEntry,
+}
+
+impl Drop for SideChatFinish {
+    fn drop(&mut self) {
+        let mut entry = self.entry.clone();
+        if entry.status == SideChatStatus::Running {
+            entry.status = SideChatStatus::Error;
+            entry.error = Some("Stopped".to_string());
+            entry.finished_at = Some(now_ms());
+        }
+        self.core.emit(KvistcodeEvent::SideChatUpdated { entry });
+    }
+}
 
 const READ_ONLY_INSTRUCTIONS: &str = "\
 You are answering a quick, non-interrupting side question (/btw) from the user while \
@@ -55,19 +76,32 @@ impl Core {
             created_at: now_ms(),
             finished_at: None,
         };
+
+        let context = self.transcript(&agent.id, 3_000);
+        // Checked and recorded under one lock so two quick asks can't both pass the cap.
+        let mut running = self.inner.side_chats.lock();
+        let mine = running.entry(agent.id.clone()).or_default();
+        mine.retain(|_, h| !h.is_finished());
+        if mine.len() >= MAX_SIDE_CHATS {
+            bail!(
+                "{MAX_SIDE_CHATS} side questions are already running for this agent. Wait for one to finish."
+            );
+        }
         self.emit(KvistcodeEvent::SideChatUpdated {
             entry: entry.clone(),
         });
-
-        let context = self.transcript(&agent.id, 3_000);
         let core = self.clone();
-        let mut live_entry = entry.clone();
-        tokio::spawn(async move {
+        let mut finish = SideChatFinish {
+            core: self.clone(),
+            entry: entry.clone(),
+        };
+        let task = tokio::spawn(async move {
             let outcome = tokio::time::timeout(
                 SIDE_CHAT_TIMEOUT,
-                core.run_side_question(&agent, &account, &cwd, &context, &mut live_entry),
+                core.run_side_question(&agent, &account, &cwd, &context, &mut finish.entry),
             )
             .await;
+            let live_entry = &mut finish.entry;
             match outcome {
                 Ok(Ok(())) => {
                     live_entry.status = SideChatStatus::Done;
@@ -84,10 +118,19 @@ impl Core {
                     live_entry.finished_at = Some(now_ms());
                 }
             }
-            core.emit(KvistcodeEvent::SideChatUpdated { entry: live_entry });
+            // `finish` reports the result as it drops.
         });
+        mine.insert(entry.id.clone(), task.abort_handle());
 
         Ok(entry)
+    }
+
+    /// Ends the agent's running side questions (their processes go with them).
+    pub(crate) fn stop_side_chats(&self, agent_id: &str) {
+        let tasks = self.inner.side_chats.lock().remove(agent_id);
+        for task in tasks.into_iter().flat_map(|m| m.into_values()) {
+            task.abort();
+        }
     }
 
     async fn run_side_question(
@@ -177,6 +220,7 @@ impl Core {
 
         let prompt = build_side_prompt(context, &entry.question);
         let label = format!("btw:{}", &entry.id[..8.min(entry.id.len())]);
+        let children_file = self.inner.data_dir.join("children.json");
         let (peer, rx) = Peer::spawn(SpawnOptions {
             program: &wrapped.program,
             args: &wrapped.args,
@@ -184,7 +228,7 @@ impl Core {
             env: &env,
             env_remove: &env_remove,
             label: &label,
-            children_file: None,
+            children_file: Some(&children_file),
         })?;
 
         let result = match agent.provider {

@@ -1231,6 +1231,8 @@ export interface RestoreResult {
   /** Restore this checkpoint to undo the restore. */
   safetyId: string;
   filesChanged: number;
+  /** Files left as they are: what's there now isn't in the saved previous state. */
+  skipped?: string[];
 }
 
 export interface TurnDiffFile {

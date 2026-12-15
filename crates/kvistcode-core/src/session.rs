@@ -49,6 +49,21 @@ pub struct Prompt {
     pub token: u64,
 }
 
+/// How long a message sent into the running turn waits for the agent's answer
+/// (process-wide; tests shorten it).
+static STEER_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(30_000);
+
+pub(crate) fn steer_timeout() -> Duration {
+    Duration::from_millis(STEER_TIMEOUT_MS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub(crate) fn set_steer_timeout(timeout: Duration) {
+    STEER_TIMEOUT_MS.store(
+        timeout.as_millis() as u64,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
 /// What became of a message sent into the running turn (steering).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Steer {
