@@ -5,6 +5,7 @@ import { cancelTurn, resumeAgent } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { canStartHelper, decideBusySend, type BusyIntent } from "@/lib/helpers";
 import { restoreDraft } from "@/lib/draftRestore";
+import { QueueRecall } from "@/lib/queueRecall";
 import { isSlashCommand } from "@/lib/sendNow";
 import { commandRank, expandCommandShortcut } from "@/lib/slashCommands";
 import type { Agent, SlashCommand, Attachment } from "@/lib/types";
@@ -128,6 +129,9 @@ function ComposerImpl({
   };
   // Up/Down through what you sent: the entry shown now (null = not browsing). Read at key time, never subscribed.
   const histIdx = useRef<number | null>(null);
+  // Queued messages taken back with Up (the queue in the store catches up later).
+  const recall = useRef<QueueRecall>(null);
+  recall.current ??= new QueueRecall();
   // Measured outside the padding that `tight` picks, so the padding can't feed back into the width:
   // content-box measuring made a pane 544-568px wide flip between the two paddings every frame.
   // `width` stays the content width at the roomy padding (2 × 24px), so the breakpoints below hold.
@@ -601,10 +605,12 @@ function ComposerImpl({
 
   /** Up arrow on an empty composer: the newest queued message comes back for editing. */
   const recallQueued = async () => {
-    const last = agent.queue[agent.queue.length - 1];
+    const r = recall.current!;
+    // A press while the last one is still out waits for it, instead of asking for the same message twice.
+    const last = r.next(agent.queue);
     if (!last) return;
     try {
-      const removed = await api.removeQueued(agent.id, last.id);
+      const removed = await r.take(last, () => api.removeQueued(agent.id, last.id));
       if (removed === null) toast("That message already ran", { description: "It's in the conversation now." });
       else takeBack(removed.text, removed.attachments);
     } catch (e) {

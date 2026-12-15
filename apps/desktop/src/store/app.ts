@@ -411,7 +411,11 @@ export const useApp = create<AppStore>((set, get) => ({
       // A refetch only reloads the tail: keep already-loaded older items before it.
       const prev = get().items[agentId];
       const firstTailSeq = tail[0]?.seq ?? Infinity;
-      const older = prev ? prev.filter((i) => i.seq < firstTailSeq) : [];
+      // Unless a full page doesn't reach back to what we had (more than a page arrived while the
+      // stream was down): the middle is missing, so start over from the tail and page in the rest.
+      const lastPrevSeq = prev?.length ? prev[prev.length - 1].seq : -Infinity;
+      const cut = !!prev && snapshot.length >= PAGE_SIZE && lastPrevSeq < firstTailSeq;
+      const older = prev && !cut ? prev.filter((i) => i.seq < firstTailSeq) : [];
       let list = older.length ? [...older, ...tail] : tail;
       let gap = false;
       for (const ev of buffered.get(agentId) ?? []) {
@@ -423,10 +427,10 @@ export const useApp = create<AppStore>((set, get) => ({
       const next = { ...get().items, [agentId]: list };
       set({
         items: evictTimelines(next, get().agents, useUi.getState().selectedAgentId) ?? next,
-        // First load: a full page means there's more before it. A tail refetch keeps what we knew.
+        // First load (or a cut): a full page means there's more before it. A tail refetch keeps what we knew.
         hasOlder: {
           ...get().hasOlder,
-          [agentId]: prev ? (get().hasOlder[agentId] ?? false) : snapshot.length >= PAGE_SIZE,
+          [agentId]: prev && !cut ? (get().hasOlder[agentId] ?? false) : snapshot.length >= PAGE_SIZE,
         },
       });
       if (gap) scheduleRefetch(agentId);

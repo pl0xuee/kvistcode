@@ -291,6 +291,17 @@ function resync() {
   for (const cb of [...resyncListeners]) cb();
 }
 
+const connectedListeners = new Set<() => void>();
+
+/**
+ * Called when the event stream connects for the first time (a reconnect is a resync). State
+ * loaded before this moment may have missed events: the listener decides whether to refetch.
+ */
+export function onServerFirstConnect(cb: () => void): () => void {
+  connectedListeners.add(cb);
+  return () => connectedListeners.delete(cb);
+}
+
 const windowListeners = new Map<string, Set<(payload: unknown) => void>>();
 
 /**
@@ -383,6 +394,7 @@ export function serverEvents(deliver: (event: unknown) => void): () => void {
         setConnection("online");
         // Back after a drop: whatever happened meanwhile was missed.
         if (connectedBefore) resync();
+        else for (const cb of [...connectedListeners]) cb();
         connectedBefore = true;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         const parser = new SseParser((data) => handleMessage(data, deliver));

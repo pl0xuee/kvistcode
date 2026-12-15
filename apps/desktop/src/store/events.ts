@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { api, onKvistcodeEvent } from "@/lib/api";
 import { host } from "@/lib/host";
-import { onServerResync } from "@/lib/server/transport";
+import { onServerFirstConnect, onServerResync } from "@/lib/server/transport";
 import { tileNeighbour } from "@/lib/helpers";
 import { publishScheduleEvent } from "@/lib/scheduleEvents";
 import { TURN_ONLY_PREFIX } from "@/lib/background";
@@ -131,22 +131,28 @@ export function connectEvents(): () => void {
 
   // Served by kvistcode-server, events can be missed (a lagging or reconnected stream): fetch the
   // state and the open timelines again. Never fires in the app or the mock.
-  const offResync =
+  const resync = () => {
+    if (disposed) return;
+    flush();
+    const before = Object.keys(useApp.getState().agents);
+    void useApp
+      .getState()
+      .boot()
+      .then(() => {
+        const app = useApp.getState();
+        // Agents deleted while the stream was down: move the selection off them, as agent_removed does.
+        for (const id of before) if (!app.agents[id]) handleUiEvent({ type: "agent_removed", agentId: id });
+        for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
+      });
+  };
+  const offResync = host !== "server" ? () => {} : onServerResync(resync);
+  // State loaded before the stream first connected misses what happened in between: load it again.
+  // Not while the first boot is still out (it answers about when the stream comes up): no second boot.
+  const offFirstConnect =
     host !== "server"
       ? () => {}
-      : onServerResync(() => {
-          if (disposed) return;
-          flush();
-          const before = Object.keys(useApp.getState().agents);
-          void useApp
-            .getState()
-            .boot()
-            .then(() => {
-              const app = useApp.getState();
-              // Agents deleted while the stream was down: move the selection off them, as agent_removed does.
-              for (const id of before) if (!app.agents[id]) handleUiEvent({ type: "agent_removed", agentId: id });
-              for (const id of Object.keys(app.items)) if (app.agents[id]) void app.ensureItems(id, true);
-            });
+      : onServerFirstConnect(() => {
+          if (useApp.getState().booted) resync();
         });
 
   void onKvistcodeEvent((e) => {
@@ -182,6 +188,7 @@ export function connectEvents(): () => void {
     if (raf) cancelAnimationFrame(raf);
     if (fallback) clearTimeout(fallback);
     offResync();
+    offFirstConnect();
     unlisten?.();
   };
 }

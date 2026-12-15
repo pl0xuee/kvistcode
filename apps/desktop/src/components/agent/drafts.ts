@@ -12,6 +12,12 @@ const MAX_CHARS = 20_000;
 const MAX_MEMORY_CHARS = 2_000_000;
 
 const drafts = new Map<string, string>(load());
+/**
+ * Drafts this tab changed (or cleared) since its last write. Tabs of the web app share the stored
+ * copy: a write touches only these, so it can't bring back a draft another tab sent, or drop one
+ * another tab typed.
+ */
+const changed = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 function load(): [string, string][] {
@@ -37,21 +43,48 @@ export function flushDrafts() {
   timer = null;
   // Drop drafts of agents that no longer exist (once agents are loaded).
   const agents = useApp.getState().agents;
-  if (Object.keys(agents).length > 0) {
-    for (const id of [...drafts.keys()]) if (!agents[id] && !isSuppressed(id)) drafts.delete(id);
-  }
+  const loaded = Object.keys(agents).length > 0;
+  const gone = (id: string) => loaded && !agents[id] && !isSuppressed(id);
+  for (const id of [...drafts.keys()]) if (gone(id)) drafts.delete(id);
   // Keep the most recently written drafts (Map preserves insertion order).
-  while (drafts.size > MAX_DRAFTS) {
-    const oldest = drafts.keys().next().value;
-    if (oldest === undefined) break;
-    drafts.delete(oldest);
-  }
+  trim(drafts);
   try {
+    // Start from what is stored now (another tab may have written since) and apply only our changes.
+    const stored = new Map(load());
+    for (const id of changed) {
+      stored.delete(id);
+      const text = drafts.get(id);
+      if (text) stored.set(id, text);
+    }
+    for (const id of [...stored.keys()]) if (gone(id)) stored.delete(id);
+    trim(stored);
     const out: Record<string, string> = {};
-    for (const [id, text] of drafts) out[id] = text.slice(0, MAX_CHARS);
+    for (const [id, text] of stored) out[id] = text.slice(0, MAX_CHARS);
     localStorage.setItem(KEY, JSON.stringify(out));
+    changed.clear();
   } catch {
     /* storage full or unavailable: in-memory drafts still work */
+  }
+}
+
+function trim(map: Map<string, string>) {
+  while (map.size > MAX_DRAFTS) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+/** Another tab wrote the drafts: take its copy of every draft this tab hasn't changed itself. */
+export function syncDraftsFromStorage() {
+  const stored = new Map(load());
+  for (const id of [...drafts.keys()]) if (!changed.has(id) && !stored.has(id)) drafts.delete(id);
+  for (const [id, text] of stored) {
+    if (changed.has(id)) continue;
+    // Our copy may be longer than what fits on disk: keep it while the stored part matches.
+    const mine = drafts.get(id);
+    if (mine !== undefined && mine.slice(0, MAX_CHARS) === text) continue;
+    drafts.set(id, text);
   }
 }
 
@@ -60,6 +93,10 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushDrafts();
   });
+  // Other tabs of the web app share the stored drafts.
+  window.addEventListener("storage", (e) => {
+    if (e.key === KEY || e.key === null) syncDraftsFromStorage();
+  });
 }
 
 export function getDraft(agentId: string): string {
@@ -67,6 +104,7 @@ export function getDraft(agentId: string): string {
 }
 
 export function setDraft(agentId: string, text: string) {
+  changed.add(agentId);
   drafts.delete(agentId);
   if (text) drafts.set(agentId, text.slice(0, MAX_MEMORY_CHARS));
   persist();
