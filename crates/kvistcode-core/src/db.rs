@@ -737,6 +737,35 @@ impl Db {
         )?)
     }
 
+    /// The agent's tool calls from `since_ts` (ms) on whose stored form contains one of
+    /// `marks` verbatim, oldest first: however long the timeline, without parsing the rest.
+    pub fn tool_calls_since_containing(
+        &self,
+        agent_id: &str,
+        since_ts: i64,
+        marks: &[&str],
+    ) -> anyhow::Result<Vec<TimelineItem>> {
+        if marks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let any = (0..marks.len())
+            .map(|i| format!("instr(data, ?{}) > 0", i + 3))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let conn = self.reader.lock();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, seq, ts, data FROM items
+             WHERE agent_id = ?1 AND kind = 'tool_call' AND ts >= ?2 AND ({any})
+             ORDER BY seq"
+        ))?;
+        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&agent_id, &since_ts];
+        args.extend(marks.iter().map(|m| m as &dyn rusqlite::ToSql));
+        let rows = stmt.query_map(args.as_slice(), |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?;
+        Db::rows_to_items(agent_id, rows)
+    }
+
     /// Whether `needle` occurs verbatim in any of the agent's stored items.
     pub fn items_contain(&self, agent_id: &str, needle: &str) -> anyhow::Result<bool> {
         if needle.is_empty() {
@@ -1314,6 +1343,71 @@ mod tests {
         db.put_item(&msg("hi there.")).unwrap();
         assert!(db.item_writes("a") > second);
         assert_eq!(db.item_writes("b"), 0);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Tool calls with a given text are found however far back (no page limit), only from
+    /// `since_ts` on, only the agent's own, and only tool calls.
+    #[test]
+    fn tool_calls_with_a_text_are_found_however_far_back() {
+        let dir = temp("tool-calls-since");
+        let db = Db::open(&dir.join("armada.db")).unwrap();
+        let call = |agent: &str, seq: i64, output: &str| TimelineItem {
+            id: format!("{agent}-{seq}"),
+            agent_id: agent.into(),
+            seq,
+            ts: seq * 10,
+            body: ItemBody::ToolCall {
+                tool_call_id: format!("t{seq}"),
+                title: "Bash".into(),
+                tool_kind: crate::model::ToolKind::Execute,
+                status: crate::model::ToolStatus::Completed,
+                locations: vec![],
+                diffs: vec![],
+                output: output.into(),
+                command: None,
+                images: vec![],
+                subagent: None,
+                parent_tool_call_id: None,
+            },
+        };
+        db.put_item(&call("a", 1, "Command running in background with ID: old"))
+            .unwrap();
+        db.put_item(&call("a", 2, "Command running in background with ID: dev"))
+            .unwrap();
+        for seq in 3..1_000 {
+            db.put_item(&call("a", seq, "ok")).unwrap();
+        }
+        db.put_item(&TimelineItem {
+            id: "a-msg".into(),
+            agent_id: "a".into(),
+            seq: 1_000,
+            ts: 10_000,
+            body: ItemBody::AgentMessage {
+                text: "TaskStop".into(),
+                images: Vec::new(),
+            },
+        })
+        .unwrap();
+        db.put_item(&call("a", 1_001, "[exited with code 0]"))
+            .unwrap();
+        db.put_item(&call(
+            "b",
+            1,
+            "Command running in background with ID: theirs",
+        ))
+        .unwrap();
+        let marks = ["in background with ID:", "[exited with code"];
+        let found = db.tool_calls_since_containing("a", 20, &marks).unwrap();
+        assert_eq!(
+            found.iter().map(|i| i.seq).collect::<Vec<_>>(),
+            vec![2, 1_001]
+        );
+        assert!(db
+            .tool_calls_since_containing("a", 20, &[])
+            .unwrap()
+            .is_empty());
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -46,10 +46,24 @@ impl Core {
         Some(root.join(first))
     }
 
-    /// Marks `folder` as in use (a terminal open in it) until the hold is dropped: its
-    /// build output isn't removed meanwhile.
+    /// Marks `folder` as in use (a script running in it, a worktree being made) until the
+    /// hold is dropped: its build output isn't removed meanwhile, and it is no leftover.
     pub fn hold_folder(&self, folder: &Path) -> storage::FolderHold {
-        storage::FolderHold::new(&self.inner.folder_holds, folder)
+        storage::FolderHold::new(&self.inner.folder_holds, folder, None)
+    }
+
+    /// Like `hold_folder`, but in use only while `in_use` says so (a shell is in use while
+    /// it runs a command, not while it waits at its prompt). Asked whenever it matters.
+    pub fn hold_folder_while(
+        &self,
+        folder: &Path,
+        in_use: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> storage::FolderHold {
+        storage::FolderHold::new(
+            &self.inner.folder_holds,
+            folder,
+            Some(std::sync::Arc::new(in_use)),
+        )
     }
 
     /// Something may be using the worktree's build output right now: a turn, a running
@@ -58,9 +72,37 @@ impl Core {
         agent.status.is_busy()
             || agent.worktree_setup.is_some()
             || self.ctx(&agent.id).is_turn_active()
-            || self
-                .background_tasks(&agent.id)
-                .is_ok_and(|t| t.total() > 0)
+            || self.has_background_work(agent)
+    }
+
+    /// Commands, helpers or monitors the agent's current process started that may still
+    /// run. Unlike `background_tasks` (what the agent list shows), an archived agent's count
+    /// too (archiving doesn't stop them), and so do ones started long ago (a dev server runs
+    /// for days, however much the agent did since). When the timeline can't be read, it may
+    /// have some.
+    fn has_background_work(&self, agent: &Agent) -> bool {
+        let ctx = self.inner.ctxs.lock().get(&agent.id).cloned();
+        let since = ctx.map_or(0, |c| c.up_since());
+        if !agent.running || since == 0 {
+            return false;
+        }
+        self.flush_ctx(&agent.id);
+        let Ok(items) = self.inner.db.tool_calls_since_containing(
+            &agent.id,
+            since,
+            crate::background::TASK_CALL_MARKS,
+        ) else {
+            return true;
+        };
+        let now = now_ms();
+        let launches = crate::background::launches_of_any_age(&items, since, now);
+        if launches.is_empty() {
+            return false;
+        }
+        match self.workflow_roots(&agent.id) {
+            Ok(roots) => crate::background::running(&launches, &roots, now).total() > 0,
+            Err(_) => true,
+        }
     }
 
     /// Every worktree folder agents use, with the agents in it. A folder can have several:
@@ -137,7 +179,7 @@ impl Core {
                 Err(_) => Vec::new(),
             };
             let (bytes, build_bytes) = tokio::task::spawn_blocking(move || {
-                let build: u64 = builds.iter().map(|d| storage::dir_size(d)).sum();
+                let build = storage::removable_bytes(&builds);
                 (storage::dir_size(&folder), build)
             })
             .await
@@ -158,7 +200,10 @@ impl Core {
         agents.sort_by_key(|a| std::cmp::Reverse(a.bytes));
         let mut leftovers = Vec::new();
         for path in self.leftover_folders(&known) {
-            let has_changes = git::has_uncommitted_changes(&path).await;
+            // Without a `.git` of its own, git would answer for a repository further up
+            // (a dotfiles one in the home folder): nothing tells what in it is unsaved.
+            let has_changes = std::fs::symlink_metadata(path.join(".git")).is_err()
+                || git::has_uncommitted_changes(&path).await;
             let p = path.clone();
             let bytes = tokio::task::spawn_blocking(move || storage::dir_size(&p))
                 .await
@@ -186,7 +231,7 @@ impl Core {
     }
 
     /// Folders in the worktrees folder no agent uses (`known` are the worktree folders
-    /// agents are in, real paths).
+    /// agents are in, real paths), and that aren't being made for a new agent right now.
     fn leftover_folders(&self, known: &[PathBuf]) -> Vec<PathBuf> {
         let Ok(entries) = std::fs::read_dir(self.worktrees_root()) else {
             return Vec::new();
@@ -198,6 +243,7 @@ impl Core {
             .filter(|p| {
                 let real = p.canonicalize().unwrap_or_else(|_| p.clone());
                 !known.iter().any(|k| k.starts_with(&real))
+                    && !storage::is_held(&self.inner.folder_holds, &real)
             })
             .collect();
         out.sort();
@@ -260,7 +306,8 @@ impl Core {
         if self.folder_in_use(&w.folder) {
             return None;
         }
-        let freed = tokio::task::spawn_blocking(move || storage::remove_dirs(&dirs))
+        let root = folder.clone();
+        let freed = tokio::task::spawn_blocking(move || storage::remove_dirs(&root, &dirs))
             .await
             .unwrap_or_default();
         if freed > 0 {

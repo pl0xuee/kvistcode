@@ -462,3 +462,205 @@ async fn a_folder_held_by_a_terminal_is_left_alone() {
     assert!(!wt.join("target").exists());
     core.delete_agent(&agent.id, true, true).await.unwrap();
 }
+
+/// A dev server the agent left running in the background keeps the build output, also once
+/// the agent is archived (archiving doesn't stop it). It can go once the server has ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn archiving_an_agent_whose_dev_server_runs_keeps_its_build_output() {
+    let project = repo("devserver");
+    let (core, account_id) = core_with_mock("devserver").await;
+    let agent = core
+        .create_agent(create_req(&account_id, &project))
+        .await
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none() && a.status == AgentStatus::Idle)
+    })
+    .await;
+    let wt = PathBuf::from(&agent.cwd);
+    fill(&wt);
+    let tasks = common::scratch("storage-devserver-tasks").join("tasks");
+    std::fs::create_dir_all(&tasks).unwrap();
+    let output = tasks.join("bdev1.output");
+    std::fs::write(&output, "> vite\n  ready in 300 ms\n").unwrap();
+    core.send_prompt(
+        &agent.id,
+        &format!("BACKGROUND {}", output.display()),
+        vec![],
+    )
+    .await
+    .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.background_tasks(&agent.id)
+            .is_ok_and(|t| t.commands == 1)
+            && core
+                .agent(&agent.id)
+                .is_ok_and(|a| a.status == AgentStatus::Idle)
+    })
+    .await;
+
+    core.archive_agent(&agent.id, true).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(wt.join("target/debug/app").exists(), "removed on archive");
+    let report = core.storage_report().await.unwrap();
+    assert!(
+        report
+            .agents
+            .iter()
+            .any(|a| a.agent_id == agent.id && a.busy),
+        "{:?}",
+        report.agents
+    );
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
+    assert!(wt.join("node_modules/left-pad/index.js").exists());
+
+    // The server ended: now it goes.
+    std::fs::write(&output, "> vite\n[exited with code 0]\n").unwrap();
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 1, "{r:?}");
+    assert!(!wt.join("target").exists());
+    assert!(wt.join("src/main.rs").exists());
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+}
+
+/// A worktree still being made for a new agent (`git worktree add` takes a while in a big
+/// repository) is no leftover and can't be removed as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_being_made_is_not_a_leftover() {
+    let (core, _) = core_with_mock("making").await;
+    let root = core.data_dir().join("worktrees");
+    let making = root.join("repo-12345678");
+    std::fs::create_dir_all(making.join("src")).unwrap();
+    let hold = core.hold_folder(&making);
+    let report = core.storage_report().await.unwrap();
+    assert!(report.leftovers.is_empty(), "{:?}", report.leftovers);
+    let err = core
+        .remove_leftover_worktree(&making.to_string_lossy())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("still uses"), "{err:#}");
+    assert!(making.join("src").exists());
+    drop(hold);
+    let report = core.storage_report().await.unwrap();
+    assert_eq!(report.leftovers.len(), 1, "{:?}", report.leftovers);
+}
+
+/// A worktree whose `.git` file is gone isn't cleaned by the rules of some repository further
+/// up (git would look there for them).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worktree_without_its_git_file_is_not_cleaned() {
+    let project = repo("nogit");
+    let (core, account_id) = core_with_mock("nogit").await;
+    let agent = core
+        .create_agent(create_req(&account_id, &project))
+        .await
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none() && a.status == AgentStatus::Idle)
+    })
+    .await;
+    let wt = PathBuf::from(&agent.cwd);
+    fill(&wt);
+    // A repository further up (say, dotfiles in the home folder) that ignores `target/`.
+    let above = core.data_dir();
+    git(above, &["init", "-q"]);
+    std::fs::write(above.join(".gitignore"), "target/\nnode_modules/\n").unwrap();
+    let git_file = std::fs::read(wt.join(".git")).unwrap();
+    std::fs::remove_file(wt.join(".git")).unwrap();
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 0, "{r:?}");
+    assert!(wt.join("target/debug/app").exists());
+    let report = core.storage_report().await.unwrap();
+    let row = report
+        .agents
+        .iter()
+        .find(|a| a.agent_id == agent.id)
+        .expect("listed");
+    assert_eq!(row.build_bytes, 0, "{row:?}");
+    std::fs::write(wt.join(".git"), git_file).unwrap();
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+}
+
+/// A leftover folder without a `.git` of its own counts as holding unsaved work, also when a
+/// repository further up (dotfiles in the home folder) ignores it and so reports nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leftover_without_git_counts_as_unsaved() {
+    let (core, _) = core_with_mock("leftover-nogit").await;
+    let above = core.data_dir();
+    git(above, &["init", "-q"]);
+    std::fs::write(above.join(".gitignore"), "*\n").unwrap();
+    let stray = above.join("worktrees").join("stray-9999");
+    std::fs::create_dir_all(&stray).unwrap();
+    std::fs::write(stray.join("notes.md"), "mine\n").unwrap();
+    let report = core.storage_report().await.unwrap();
+    assert_eq!(report.leftovers.len(), 1, "{:?}", report.leftovers);
+    assert!(report.leftovers[0].has_changes, "{:?}", report.leftovers);
+}
+
+/// A dev server keeps the build output however much the agent did after starting it (more
+/// than the agent list looks back over).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dev_server_started_long_before_keeps_its_build_output() {
+    let project = repo("devserver-old");
+    let (core, account_id) = core_with_mock("devserver-old").await;
+    let agent = core
+        .create_agent(create_req(&account_id, &project))
+        .await
+        .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.agent(&agent.id)
+            .ok()
+            .is_some_and(|a| a.worktree_setup.is_none() && a.status == AgentStatus::Idle)
+    })
+    .await;
+    let wt = PathBuf::from(&agent.cwd);
+    fill(&wt);
+    let tasks = common::scratch("storage-devserver-old-tasks").join("tasks");
+    std::fs::create_dir_all(&tasks).unwrap();
+    let output = tasks.join("bdev1.output");
+    std::fs::write(&output, "> vite\n  ready in 300 ms\n").unwrap();
+    core.send_prompt(
+        &agent.id,
+        &format!("BACKGROUND {}", output.display()),
+        vec![],
+    )
+    .await
+    .unwrap();
+    wait_until(Duration::from_secs(15), || {
+        core.background_tasks(&agent.id)
+            .is_ok_and(|t| t.commands == 1)
+            && core
+                .agent(&agent.id)
+                .is_ok_and(|a| a.status == AgentStatus::Idle)
+    })
+    .await;
+    core.send_prompt(&agent.id, "BUSYWORK 400", vec![])
+        .await
+        .unwrap();
+    // So much later that the agent list no longer sees the server.
+    wait_until(Duration::from_secs(30), || {
+        core.background_tasks(&agent.id)
+            .is_ok_and(|t| t.commands == 0)
+            && core
+                .agent(&agent.id)
+                .is_ok_and(|a| a.status == AgentStatus::Idle)
+    })
+    .await;
+
+    core.archive_agent(&agent.id, true).unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(wt.join("target/debug/app").exists(), "removed on archive");
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
+
+    std::fs::write(&output, "> vite\n[exited with code 0]\n").unwrap();
+    let r = core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 1, "{r:?}");
+    assert!(wt.join("src/main.rs").exists());
+    core.delete_agent(&agent.id, true, true).await.unwrap();
+}

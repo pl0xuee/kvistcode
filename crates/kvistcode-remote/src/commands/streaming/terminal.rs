@@ -44,6 +44,10 @@ struct Term {
     /// never reads can't make us buffer without limit.
     input: mpsc::SyncSender<Vec<u8>>,
     proc: Arc<Proc>,
+    /// A line was typed into it (Enter): a shell may be running a command since. Unix asks
+    /// the terminal instead (see `runs_a_command`).
+    #[cfg(not(unix))]
+    entered: AtomicBool,
 }
 
 /// The terminal's process, for signalling it (and on Unix its whole process group:
@@ -573,6 +577,8 @@ impl Terminals {
                 master,
                 input: input_tx,
                 proc,
+                #[cfg(not(unix))]
+                entered: AtomicBool::new(false),
             },
         );
         Ok((done_rx, stop))
@@ -663,6 +669,10 @@ impl Terminals {
         }
         let map = self.inner.lock();
         let term = map.get(id).ok_or_else(|| anyhow!("terminal not found"))?;
+        #[cfg(not(unix))]
+        if data.contains(['\r', '\n']) {
+            term.entered.store(true, Ordering::SeqCst);
+        }
         // Never blocks: the terminal's writer thread does the (possibly blocking) write.
         term.input
             .try_send(data.as_bytes().to_vec())
@@ -709,6 +719,29 @@ impl Terminals {
             .spawn(move || proc.terminate(KILL_GRACE))
             .context("starting the terminal kill thread")?;
         Ok(())
+    }
+
+    /// Whether the shell in terminal `id` is running a command rather than waiting at its
+    /// prompt (false once it has ended). Unix: the terminal's foreground process group isn't
+    /// the shell's own (a command sent to the background with `&` isn't seen). Elsewhere that
+    /// can't be told: once a line has been typed into it, it may be.
+    pub fn runs_a_command(&self, id: &str) -> bool {
+        let map = self.inner.lock();
+        let Some(term) = map.get(id) else {
+            return false;
+        };
+        #[cfg(unix)]
+        {
+            match (term.master.process_group_leader(), term.proc.pid) {
+                (Some(group), Some(pid)) => u32::try_from(group).ok() != Some(pid),
+                // Can't tell: it may be.
+                _ => true,
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            term.entered.load(Ordering::SeqCst)
+        }
     }
 
     /// Whether terminal (or job) `id` is still open.

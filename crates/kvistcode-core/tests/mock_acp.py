@@ -76,6 +76,27 @@ while True:
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000,
                   "message": "You've hit your usage limit for this account"}})
             continue
+        if text.startswith("BACKGROUND "):
+            # Claude Code's Bash with run_in_background (a dev server): the call ends at once,
+            # the command runs on and writes to the output file named after the prefix.
+            output_file = text[len("BACKGROUND "):].strip()
+            update(sid, {"sessionUpdate": "tool_call", "toolCallId": "bg1", "title": "npm run dev",
+                         "kind": "execute", "status": "pending", "rawInput": {"command": "npm run dev"}})
+            update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "bg1", "status": "completed",
+                         "content": [{"type": "content", "content": {"type": "text", "text":
+                             "Command running in background with ID: bdev1. Output is being written to: "
+                             + output_file + ". You will be notified when it completes."}}]})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
+        if text.startswith("BUSYWORK "):
+            # A long stretch of ordinary work: this many tool calls in one turn.
+            for i in range(int(text.split()[1])):
+                update(sid, {"sessionUpdate": "tool_call", "toolCallId": "work-%d-%d" % (next_id, i),
+                             "title": "Read src/main.rs", "kind": "read", "status": "completed",
+                             "content": [{"type": "content", "content": {"type": "text", "text": "fn main() {}"}}]})
+            next_id += 1
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
         if "SUBAGENT" in text:
             # A Claude Code style sub-agent: a Task call, tool calls made under it, and
             # the sub-agent's own text (which must stay out of the main stream).

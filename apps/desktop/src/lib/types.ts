@@ -746,7 +746,8 @@ export interface AgentStorage {
   /** Ignored build folders inside it, which cleaning removes. */
   buildBytes: number;
   archived: boolean;
-  /** Working or setting up: its build files are left alone. */
+  /** Working, setting up, or something still runs in it (a dev server, a command in a
+   * terminal): its build files are left alone. */
   busy: boolean;
   lastActivityAt: number;
 }

@@ -12,8 +12,10 @@ docs/RELEASING.md).
 - Worktree folders left behind with no agent (after a crash, for example) are listed in Settings → Storage and can be removed there; their git branch is kept.
 - Settings → Storage shows that it is measuring while it does, the total size of all worktrees, and Kvistcode's own data even when the disk's free space can't be read. In a browser paired with phone access it says which pairing it needs instead of an error.
 - A warning when the disk Kvistcode uses is almost full (less than 10% or 10 GB left), as a notification, phone push and alert. On by default; quiet hours apply.
-- Build output stays while anyone still uses the worktree: an agent you handed the work off to, or a shell or dev server open in Kvistcode's terminal. Such a worktree is never listed as left behind, also when the agent's sub-folder is missing for now.
-- Cleaning never removes a build folder reached through a link, or one that holds a git repository of its own.
+- Build output stays while the worktree is in use: by an agent you handed the work off to, a dev server the agent left running (also after you archive the agent, however long ago it started), or a script or command running in Kvistcode's terminal. A terminal waiting at its prompt doesn't count (on Windows, one you have typed a command in counts until you close it). Settings → Storage marks such a worktree "in use".
+- A worktree in use is never listed as left behind, also when the agent's sub-folder is missing for now or while a new agent's worktree is still being made.
+- Cleaning never removes a build folder reached through a link, or one with a repository anywhere inside it (such as a package you installed from git to edit, in `.venv/src`). Each folder is checked again right before it goes, and a worktree that has lost its `.git` file isn't cleaned.
+- A left-behind folder that isn't a git checkout is shown as having unsaved changes before you remove it, since Kvistcode can't tell what in it is unsaved.
 - Deleting an agent with its worktree counts new files as unsaved work even when the repository hides them from `git status`, so they are no longer deleted without asking.
 - The model menu fits the window: Claude's effort levels sit in one row again instead of a long list, and any menu taller than the window scrolls.
 - A model Claude Code no longer offers in a conversation shows by its name (such as "Opus 5.5") instead of its ID, with a note saying so.

@@ -751,11 +751,28 @@ async fn terminals_end_with_their_devices_pairing() {
     s.stop().await;
 }
 
-/// A shell open in an agent's worktree (a dev server, a build) keeps its build output until
-/// it ends.
+/// A shell open in an agent's worktree keeps its build output while it runs a command (a dev
+/// server, a build). Waiting at its prompt it keeps nothing: the shell the app opens by
+/// itself for every agent you look at doesn't stop clean-ups.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_terminal_keeps_the_worktrees_build_output() {
+    async fn busy(core: &Core, agent_id: &str) -> bool {
+        let report = core.storage_report().await.unwrap();
+        report
+            .agents
+            .iter()
+            .any(|a| a.agent_id == agent_id && a.busy)
+    }
+    async fn settles(core: &Core, agent_id: &str, want: bool) -> bool {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while busy(core, agent_id).await != want {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .is_ok()
+    }
     let s = Running::start().await;
     let full = s.device(DeviceLevel::Full);
     let project = s.dir.join("wt-project");
@@ -827,25 +844,36 @@ async fn an_open_terminal_keeps_the_worktrees_build_output() {
         .await;
     assert_eq!(code, 200, "{id}");
     let id = id.as_str().unwrap().to_string();
+    assert!(
+        settles(&s.core, &agent.id, false).await,
+        "a shell at its prompt keeps the worktree busy"
+    );
+
+    // A command running in it (a dev server) keeps the build output.
+    terminals().write(&id, "sleep 60\r").unwrap();
+    assert!(
+        settles(&s.core, &agent.id, true).await,
+        "the running command wasn't seen"
+    );
     let r = s.core.clean_build_files(None).await.unwrap();
     assert_eq!((r.cleaned, r.skipped_busy), (0, 1), "{r:?}");
     assert!(wt.join("node_modules/dep/index.js").exists());
+
+    // Stopped (Ctrl-C), back at the prompt: it can go, though the shell is still open.
+    terminals().write(&id, "\u{3}").unwrap();
+    assert!(
+        settles(&s.core, &agent.id, false).await,
+        "still busy after the command ended"
+    );
+    let r = s.core.clean_build_files(None).await.unwrap();
+    assert_eq!(r.cleaned, 1, "{r:?}");
+    assert!(!wt.join("node_modules").exists());
+    assert!(terminals().is_open(&id));
 
     let (code, _) = s
         .invoke("terminal_kill", &full, json!({ "terminalId": id }))
         .await;
     assert_eq!(code, 200);
-    let cleaned = tokio::time::timeout(Duration::from_secs(10), async {
-        while s.core.clean_build_files(None).await.unwrap().cleaned == 0 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await;
-    assert!(
-        cleaned.is_ok(),
-        "the build output stayed after the shell ended"
-    );
-    assert!(!wt.join("node_modules").exists());
     s.core.delete_agent(&agent.id, true, true).await.unwrap();
     s.stop().await;
 }

@@ -203,6 +203,7 @@ export function StorageSection({ settings }: { settings: Settings }) {
                   <p className="truncate text-caption text-muted">
                     {a.project}
                     {a.archived && " · archived"}
+                    {a.busy && " · in use"}
                     {a.lastActivityAt > 0 && ` · last active ${relativeTimeLong(a.lastActivityAt)}`}
                   </p>
                 </div>
@@ -217,7 +218,7 @@ export function StorageSection({ settings }: { settings: Settings }) {
                     disabled={a.busy || a.buildBytes === 0 || cleaning !== null}
                     title={
                       a.busy
-                        ? "Working: its build files are left alone"
+                        ? "In use (the agent is working, or a dev server or terminal command runs there): its build files are left alone"
                         : a.buildBytes === 0
                           ? "No build files"
                           : "Remove this worktree's build files"

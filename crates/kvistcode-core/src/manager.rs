@@ -2485,6 +2485,9 @@ impl Core {
         });
 
         let mut worktree_error = None;
+        // A new worktree's folder is no leftover while it is being made (`git worktree add`
+        // can take minutes in a big repository) and until the agent is saved.
+        let mut making = None;
         let (cwd, worktree, branch, base_branch, base_commit) =
             match (shared_checkout, &helper, &fork) {
                 (Some(src), _, _) => (
@@ -2504,6 +2507,11 @@ impl Core {
                         head_commit: seed.commit.clone(),
                         ..repo
                     };
+                    making = Some(self.hold_folder(&git::worktree_root(
+                        &from_snapshot,
+                        &self.inner.data_dir,
+                        &id,
+                    )));
                     let wt = git::create_worktree(
                         &project,
                         &from_snapshot,
@@ -2529,6 +2537,11 @@ impl Core {
                         head_commit: seed.commit.clone(),
                         ..repo
                     };
+                    making = Some(self.hold_folder(&git::worktree_root(
+                        &from_snapshot,
+                        &self.inner.data_dir,
+                        &id,
+                    )));
                     let wt = git::create_worktree(
                         &project,
                         &from_snapshot,
@@ -2547,6 +2560,11 @@ impl Core {
                 }
                 (None, None, None) => match git::repo_info(&project).await {
                     Some(repo) if req.worktree => {
+                        making = Some(self.hold_folder(&git::worktree_root(
+                            &repo,
+                            &self.inner.data_dir,
+                            &id,
+                        )));
                         match git::create_worktree(
                             &project,
                             &repo,
@@ -2700,6 +2718,7 @@ impl Core {
                 },
             );
         }
+        drop(making);
         self.emit(KvistcodeEvent::AgentUpdated {
             agent: agent.clone(),
         });

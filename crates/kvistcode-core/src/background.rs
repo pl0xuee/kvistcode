@@ -43,6 +43,18 @@ const MONITOR_DEFAULT_MS: i64 = 30 * 60 * 1000;
 const EXIT_TAIL_BYTES: u64 = 256;
 /// What Claude Code appends to a background task's output file when it ends.
 const EXIT_MARK: &str = "[exited with code";
+/// Text in every call that launches a task or tells it ended (a stop, a read of the exit
+/// line): a timeline narrowed to calls with one of these still has every launch. Helpers'
+/// own calls aren't among them, so a helper is then judged by its transcript alone.
+pub const TASK_CALL_MARKS: &[&str] = &[
+    "Command running in background with ID:",
+    crate::model::ASYNC_LAUNCH_PREFIX,
+    "Monitor started (task",
+    EXIT_MARK,
+    "TaskStop",
+    "KillShell",
+    "KillBash",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskKind {
@@ -249,11 +261,32 @@ pub fn launches<'a>(
     since: i64,
     now_ms: i64,
 ) -> Vec<TaskLaunch> {
+    launches_within(items, since, now_ms, TASK_MAX_AGE_MS, TASK_MAX)
+}
+
+/// Like [`launches`], however long ago they were launched and however many: what the agent's
+/// current process may still be running (a dev server runs for days), for keeping the build
+/// output it uses.
+pub fn launches_of_any_age<'a>(
+    items: impl IntoIterator<Item = &'a TimelineItem>,
+    since: i64,
+    now_ms: i64,
+) -> Vec<TaskLaunch> {
+    launches_within(items, since, now_ms, i64::MAX, usize::MAX)
+}
+
+fn launches_within<'a>(
+    items: impl IntoIterator<Item = &'a TimelineItem>,
+    since: i64,
+    now_ms: i64,
+    max_age_ms: i64,
+    max: usize,
+) -> Vec<TaskLaunch> {
     let mut items: Vec<&TimelineItem> = items.into_iter().collect();
     items.sort_by_key(|it| it.seq);
     let mut found: Vec<(usize, TimelineItem, TaskLaunch)> = Vec::new();
     for (i, it) in items.iter().enumerate() {
-        if it.ts < since || now_ms - it.ts >= TASK_MAX_AGE_MS {
+        if it.ts < since || now_ms.saturating_sub(it.ts) >= max_age_ms {
             continue;
         }
         if let Some(l) = launch_of(it) {
@@ -262,7 +295,7 @@ pub fn launches<'a>(
     }
     let mut out = Vec::new();
     for (i, launch_item, l) in found.into_iter().rev() {
-        if out.len() >= TASK_MAX {
+        if out.len() >= max {
             break;
         }
         if l.expires_at.is_some_and(|e| e <= now_ms) {

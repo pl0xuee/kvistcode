@@ -152,8 +152,17 @@ pub fn workspace_terminal_open(
             None => env_remove.push(name),
         }
     }
-    // While it is open (a dev server, a build), the folder's build output stays.
-    let hold = core.hold_folder(&dir);
+    // The folder's build output stays while a script runs (a dev server, a build), and while
+    // a shell runs a command; a shell waiting at its prompt uses nothing.
+    let id_slot = Arc::new(std::sync::OnceLock::<String>::new());
+    let hold = if command.is_some() {
+        core.hold_folder(&dir)
+    } else {
+        let (terminals, id_slot) = (terminals.clone(), id_slot.clone());
+        core.hold_folder_while(&dir, move || {
+            id_slot.get().is_none_or(|id| terminals.runs_a_command(id))
+        })
+    };
     let spec = SpawnSpec {
         program,
         args,
@@ -161,7 +170,9 @@ pub fn workspace_terminal_open(
         env,
         cwd: Some(dir),
     };
-    terminals.spawn(core.clone(), spec, move |_| drop(hold))
+    let id = terminals.spawn(core.clone(), spec, move |_| drop(hold))?;
+    let _ = id_slot.set(id.clone());
+    Ok(id)
 }
 
 /// Runnable commands detected in the agent's folder.

@@ -441,3 +441,91 @@ fn launches_read_earlier_drop_what_has_aged_out_or_expired() {
         .collect();
     assert_eq!(ids, ["fresh", "watching"]);
 }
+
+/// What may still run, for keeping build output: launches of the current process however old
+/// (a dev server started days ago), and more than the newest few.
+#[test]
+fn launches_of_any_age_keep_old_and_many() {
+    let day = 24 * 3600 * 1000;
+    let mut items = vec![
+        call(1, NOW - 3 * day, "t1", "x", &command_output("bdev", TASKS)),
+        call(2, NOW - 2 * day, "t2", "x", &command_output("bprev", TASKS)),
+    ];
+    for i in 0..10 {
+        items.push(call(
+            10 + i,
+            NOW - 1_000 + i,
+            &format!("u{i}"),
+            "x",
+            &command_output(&format!("b{i}"), TASKS),
+        ));
+    }
+    // The process came up between the two old launches.
+    let since = NOW - 2 * day - 1;
+    let all = launches_of_any_age(items.iter(), since, NOW);
+    assert_eq!(all.len(), 11, "{:?}", ids(&all));
+    assert!(all.iter().any(|l| l.task_id == "bprev"));
+    assert!(
+        !all.iter().any(|l| l.task_id == "bdev"),
+        "before the process"
+    );
+    // What the agent list shows stays limited.
+    let shown = launches(items.iter(), since, NOW);
+    assert!(shown.len() <= TASK_MAX);
+    assert!(!shown.iter().any(|l| l.task_id == "bprev"));
+}
+
+/// The timeline narrowed to calls with a `TASK_CALL_MARKS` text (as the database finds them)
+/// keeps every launch and every call that tells one ended.
+#[test]
+fn calls_with_a_task_mark_keep_every_launch_and_end() {
+    let read_exit = {
+        let mut it = call(
+            4,
+            NOW - 7_000,
+            "t4",
+            &format!("cat {TASKS}/bdone.output"),
+            "```console\nok\n[exited with code 0]\n```",
+        );
+        if let ItemBody::ToolCall { command, .. } = &mut it.body {
+            *command = Some(format!("cat {TASKS}/bdone.output"));
+        }
+        it
+    };
+    let items = [
+        call(1, NOW - 9_000, "t1", "x", &command_output("bdone", TASKS)),
+        call(2, NOW - 8_500, "t2", "x", &command_output("bstop", TASKS)),
+        call(3, NOW - 8_000, "t3", "x", &command_output("brun", TASKS)),
+        read_exit,
+        call(5, NOW - 6_000, "t5", "npm test", "```console\nok\n```"),
+        call(
+            6,
+            NOW - 5_000,
+            "t6",
+            "TaskStop",
+            r#"{"message":"Successfully stopped task: bstop (gh run watch 1)"}"#,
+        ),
+        call(7, NOW - 4_000, "t7", "Monitor", &monitor_output("bmon")),
+        helper_call(8, NOW - 3_000, "h1", &helper_output("a7298364f", TASKS)),
+        call(9, NOW - 2_000, "t9", "Read", "fn main() {}"),
+    ];
+    let narrowed: Vec<&TimelineItem> = items
+        .iter()
+        .filter(|it| {
+            let stored = serde_json::to_string(it).unwrap();
+            TASK_CALL_MARKS.iter().any(|m| stored.contains(m))
+        })
+        .collect();
+    assert_eq!(narrowed.len(), 7, "{narrowed:?}");
+    let all = launches_of_any_age(items.iter(), 0, NOW);
+    let found = launches_of_any_age(narrowed.iter().copied(), 0, NOW);
+    assert_eq!(ids(&found), ids(&all));
+    assert_eq!(
+        ids(&found),
+        [
+            ("a7298364f", TaskKind::Helper),
+            ("bmon", TaskKind::Monitor),
+            ("brun", TaskKind::Command)
+        ]
+    );
+}

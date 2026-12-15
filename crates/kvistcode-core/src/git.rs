@@ -379,8 +379,13 @@ fn empty_hooks_dir(data_dir: &Path) -> anyhow::Result<PathBuf> {
 }
 
 /// Whole folders git ignores in the checkout at `cwd` (not descended into), NUL-separated,
-/// each ending in `/`. For finding build output that can go (see `storage.rs`).
+/// each ending in `/`. For finding build output that can go (see `storage.rs`). `cwd` must
+/// be the top of a checkout: without a `.git` of its own, git would use the ignore rules of
+/// whatever repository is further up (a dotfiles repository in the home folder).
 pub async fn ignored_folders(cwd: &Path) -> anyhow::Result<String> {
+    if std::fs::symlink_metadata(cwd.join(".git")).is_err() {
+        anyhow::bail!("{} isn't a git checkout any more", cwd.display());
+    }
     git(
         cwd,
         &[
@@ -450,6 +455,19 @@ pub async fn repair_worktrees(repo: &Path, paths: &[PathBuf]) -> anyhow::Result<
     git(repo, &args).await.map(|_| ())
 }
 
+/// The folder `create_worktree` makes for agent `agent_id`: `<data>/worktrees/<repo>-<id8>`.
+pub fn worktree_root(repo: &RepoInfo, data_dir: &Path, agent_id: &str) -> PathBuf {
+    let short = &agent_id[..8.min(agent_id.len())];
+    let repo_name = repo
+        .toplevel
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "repo".into());
+    data_dir
+        .join("worktrees")
+        .join(format!("{}-{short}", slugify(&repo_name)))
+}
+
 /// Creates `<data>/worktrees/<repo>-<id8>` on a new branch `kvistcode/<slug>-<id8>`.
 /// Returns the directory matching `project_path` inside the new worktree.
 pub async fn create_worktree(
@@ -460,20 +478,13 @@ pub async fn create_worktree(
     title: &str,
 ) -> anyhow::Result<Worktree> {
     let short = &agent_id[..8.min(agent_id.len())];
-    let repo_name = repo
-        .toplevel
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "repo".into());
     let slug = slugify(title);
     let branch = if slug.is_empty() {
         format!("kvistcode/{short}")
     } else {
         format!("kvistcode/{slug}-{short}")
     };
-    let root = data_dir
-        .join("worktrees")
-        .join(format!("{}-{short}", slugify(&repo_name)));
+    let root = worktree_root(repo, data_dir, agent_id);
     std::fs::create_dir_all(root.parent().unwrap_or(data_dir))?;
     let root_str = root.to_string_lossy().into_owned();
     // Checkout would run the repo's (or the user's) post-checkout hook; an automatic
