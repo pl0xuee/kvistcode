@@ -3356,6 +3356,10 @@ export const mockApi: KvistcodeApi = {
     return null;
   },
 
+  async takePendingVoiceAssistant() {
+    return false;
+  },
+
   async setInterfaceZoom(percent) {
     (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = String(percent / 100);
   },
@@ -3926,9 +3930,18 @@ export const mockApi: KvistcodeApi = {
     await sleep(120);
     if (mockVoice.timer) clearInterval(mockVoice.timer);
     const t0 = Date.now();
-    mockVoice.timer = setInterval(() => {
-      emitVoiceBus("voice-level", { level: Math.random() * 0.8, elapsedMs: Date.now() - t0 });
+    const timer = setInterval(() => {
+      const elapsedMs = Date.now() - t0;
+      // The mock's "USB Headset" gets unplugged after 3 seconds (what the core reports then).
+      if (db.settings.voice.inputDevice === "USB Headset" && elapsedMs >= 3000) {
+        clearInterval(timer);
+        if (mockVoice.timer === timer) mockVoice.timer = null;
+        emitVoiceBus("voice-error", "The microphone stopped working: The requested device is no longer available.");
+        return;
+      }
+      emitVoiceBus("voice-level", { level: Math.random() * 0.8, elapsedMs });
     }, 80);
+    mockVoice.timer = timer;
   },
 
   async voiceStop() {

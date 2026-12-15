@@ -112,6 +112,67 @@ fn push_image(out: &mut ClipboardImages, mime: &str, bytes: Vec<u8>) {
     });
 }
 
+/// How long one `wl-paste` may take (a clipboard owner that never answers would hang it).
+#[cfg(all(unix, not(target_os = "macos")))]
+const WL_PASTE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Runs `cmd`, keeping at most `max + 1` bytes of its output (one more than allowed, so the
+/// caller can tell it was too big). The output when it succeeded or was cut off; None when
+/// it failed, couldn't start or took longer than `timeout` (then it is killed).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn capped_output(
+    mut cmd: std::process::Command,
+    max: usize,
+    timeout: std::time::Duration,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.take(max as u64 + 1).read_to_end(&mut buf);
+        buf
+    });
+    let start = std::time::Instant::now();
+    let mut reader = Some(reader);
+    let mut read: Option<Vec<u8>> = None;
+    loop {
+        if reader.as_ref().is_some_and(|r| r.is_finished()) {
+            let bytes = reader.take()?.join().ok()?;
+            if bytes.len() > max {
+                // Too big: no need to wait for the rest.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(bytes);
+            }
+            read = Some(bytes);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                return match read {
+                    Some(bytes) => Some(bytes),
+                    None => reader.take()?.join().ok(),
+                };
+            }
+            Ok(Some(_)) => return None,
+            Ok(None) if start.elapsed() < timeout => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 fn wayland(out: &mut ClipboardImages, paths: &mut Vec<ClipPath>) {
     fn wl_paste() -> std::process::Command {
@@ -119,23 +180,24 @@ fn wayland(out: &mut ClipboardImages, paths: &mut Vec<ClipPath>) {
         kvistcode_core::childenv::sanitize_std_command(&mut cmd);
         cmd
     }
-    let Ok(list) = wl_paste().arg("--list-types").output() else {
+    // Every read is capped like an image: a list of types or of paths is far smaller.
+    let run = |cmd: std::process::Command| capped_output(cmd, MAX_BYTES, WL_PASTE_TIMEOUT);
+    let mut list = wl_paste();
+    list.arg("--list-types");
+    let Some(list) = run(list) else {
         return;
     };
-    if !list.status.success() {
-        return;
-    }
-    let types = String::from_utf8_lossy(&list.stdout).to_string();
+    let types = String::from_utf8_lossy(&list).to_string();
     let has = |t: &str| types.lines().any(|l| l.trim() == t);
     if let Some(mime) = ["image/png", "image/jpeg", "image/webp", "image/gif"]
         .into_iter()
         .find(|m| has(m))
     {
-        if let Ok(o) = wl_paste().args(["--no-newline", "--type", mime]).output() {
-            if o.status.success() && !o.stdout.is_empty() {
-                push_image(out, mime, o.stdout);
-                return;
-            }
+        let mut cmd = wl_paste();
+        cmd.args(["--no-newline", "--type", mime]);
+        if let Some(bytes) = run(cmd).filter(|b| !b.is_empty()) {
+            push_image(out, mime, bytes);
+            return;
         }
     }
     for (t, from_text) in [
@@ -145,12 +207,12 @@ fn wayland(out: &mut ClipboardImages, paths: &mut Vec<ClipPath>) {
         ("text/plain", true),
     ] {
         if has(t) {
-            if let Ok(o) = wl_paste().args(["--no-newline", "--type", t]).output() {
-                if o.status.success() {
-                    paths.extend(clip_paths(&String::from_utf8_lossy(&o.stdout), from_text));
-                    if !paths.is_empty() {
-                        return;
-                    }
+            let mut cmd = wl_paste();
+            cmd.args(["--no-newline", "--type", t]);
+            if let Some(text) = run(cmd).filter(|b| b.len() <= MAX_BYTES) {
+                paths.extend(clip_paths(&String::from_utf8_lossy(&text), from_text));
+                if !paths.is_empty() {
+                    return;
                 }
             }
         }
@@ -355,6 +417,36 @@ mod tests {
         assert!(!inside(&d.join("../escape.png"), &d));
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn clipboard_reads_are_capped_and_time_out() {
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+        let sh = |script: &str| {
+            let mut c = Command::new("sh");
+            c.args(["-c", script]);
+            c
+        };
+        let t = Duration::from_secs(3);
+        assert_eq!(
+            capped_output(sh("printf hello"), 10, t),
+            Some(b"hello".to_vec())
+        );
+        assert_eq!(capped_output(sh("printf hello; exit 1"), 10, t), None);
+        // Endless output: cut off one byte past the cap, without waiting for the timeout.
+        let start = Instant::now();
+        let big = capped_output(sh("yes"), 1000, t).expect("cut off");
+        assert_eq!(big.len(), 1001);
+        assert!(start.elapsed() < t, "{:?}", start.elapsed());
+        // Hangs: killed at the timeout.
+        let start = Instant::now();
+        assert_eq!(
+            capped_output(sh("exec sleep 30"), 10, Duration::from_millis(300)),
+            None
+        );
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 
     /// Reads the real clipboard (needs wl-copy). Run manually with `--ignored`.

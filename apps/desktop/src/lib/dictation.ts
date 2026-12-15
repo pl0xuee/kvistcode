@@ -4,7 +4,7 @@
 
 import { toast } from "sonner";
 import { create } from "zustand";
-import { api, isTauri, onVoiceLevel, onVoiceLimit } from "./api";
+import { api, isTauri, onVoiceError, onVoiceLevel, onVoiceLimit } from "./api";
 import { capability } from "./capabilities";
 import { isServerHost } from "./host";
 import { matchesShortcut } from "./shortcuts";
@@ -96,6 +96,7 @@ let generation = 0;
 let keyBound = false;
 let levelOff = false;
 let limitOff = false;
+let errorOff = false;
 
 function ensureListeners() {
   if (!keyBound) {
@@ -124,6 +125,23 @@ function ensureListeners() {
       limitOff = false;
     });
   }
+  if (!errorOff) {
+    errorOff = true;
+    onVoiceError(dictationFailed).catch(() => {
+      errorOff = false;
+    });
+  }
+}
+
+/** The microphone failed mid-recording (unplugged): end the recording and say why. */
+export function dictationFailed(message: string): void {
+  const { phase } = useDictation.getState();
+  if (phase !== "recording" && phase !== "starting") return;
+  generation++;
+  useDictation.setState({ phase: "idle", owner: null, level: 0 });
+  toast.error("Dictation stopped", { description: message });
+  // The recorder already ended; this only makes sure nothing is left holding the microphone.
+  void api.voiceCancel().catch(() => {});
 }
 
 function onKey(e: KeyboardEvent) {

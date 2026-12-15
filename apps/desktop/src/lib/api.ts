@@ -515,6 +515,8 @@ const tauriApi = {
   setInterfaceZoom: (percent: number) => invoke<void>("set_interface_zoom", { percent }),
   /** Where a cold start asked to go (`kvistcode --new-agent`), once; null when nothing is pending. */
   takePendingNavigation: () => invoke<NavigateTarget | null>("take_pending_navigation"),
+  /** Whether a cold start asked for the voice assistant (`kvistcode --voice-assistant`), once. */
+  takePendingVoiceAssistant: () => invoke<boolean>("take_pending_voice_assistant"),
   previewSound: (reason: AttentionReason) => invoke<void>("preview_sound", { reason }),
   /** Shows a test notification; also sends a phone push to `ntfyUrl` (or the saved one) when set. */
   testNotification: (ntfyUrl?: string | null) => invoke<void>("test_notification", { ntfyUrl: ntfyUrl ?? null }),
@@ -740,6 +742,12 @@ export function onHotkeyWarning(cb: (message: string) => void): Promise<Unlisten
 export function onVoiceLimit(cb: () => void): Promise<UnlistenFn> {
   if (!isTauri()) return Promise.resolve(onVoiceBus("voice-limit", cb));
   return listen("voice-limit", () => cb());
+}
+
+/** The microphone failed mid-dictation (unplugged): the recording is over; the text says why. */
+export function onVoiceError(cb: (message: string) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return Promise.resolve(onVoiceBus("voice-error", cb));
+  return listen<string>("voice-error", (e) => cb(e.payload));
 }
 
 export function onVoiceDownload(cb: (e: VoiceDownloadEvent) => void): Promise<UnlistenFn> {

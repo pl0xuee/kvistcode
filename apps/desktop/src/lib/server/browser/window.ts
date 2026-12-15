@@ -8,6 +8,9 @@ browserCommand("set_window_title", (args) => {
   if (typeof args.title === "string") document.title = args.title;
 });
 
+// A tab is never started with `kvistcode --voice-assistant`.
+browserCommand("take_pending_voice_assistant", () => false);
+
 let plainIcon: string | null = null;
 let iconImage: Promise<HTMLImageElement | null> | null = null;
 let drawn = "";

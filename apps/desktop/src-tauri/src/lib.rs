@@ -199,6 +199,7 @@ macro_rules! handler {
             budget::budget_resolve,
             commands::set_interface_zoom,
             commands::take_pending_navigation,
+            commands::take_pending_voice_assistant,
             commands::preview_sound,
             commands::test_notification,
             commands::test_alert_target,
@@ -471,6 +472,13 @@ fn setup(app: &AppHandle, startup_data_dir: Option<&Path>) -> anyhow::Result<()>
         // (it asks with `take_pending_navigation`).
         *app.state::<Shell>().pending_nav.lock() = Some(kvistcode_core::NavigateTarget::NewAgent);
         window::show_main(app);
+    } else if std::env::args().any(|a| a == "--voice-assistant") {
+        // Cold start via `kvistcode --voice-assistant`: the UI starts it once it listens for
+        // the hotkey (it asks with `take_pending_voice_assistant`).
+        app.state::<Shell>()
+            .pending_voice_assistant
+            .store(true, Ordering::SeqCst);
+        hotkey::bring_up_for_voice_assistant(app);
     }
 
     updater::spawn_background_checks(app.clone());

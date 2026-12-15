@@ -1,6 +1,7 @@
 # Chunk H: the computer the app runs on (notifications, sounds, window, clipboard, exports), adapted for a browser; every desktop-only row. Area file: crates/kvistcode-remote/src/commands/platform.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
 take_pending_navigation	H	adapted	phone	no notification clicks on the server: always null
+take_pending_voice_assistant	H	adapted	-	browser: a browser tab is never started with `kvistcode --voice-assistant`: always false
 set_focus	H	adapted	-	browser: the page knows its own focus and which agent is on screen (smart mute, chimes)
 chime_watched	H	adapted	-	browser: the page plays the chime while it is visible and focused
 background_finished	H	adapted	-	browser: a sound and a browser notification, with the usual switches, quiet hours and smart mute

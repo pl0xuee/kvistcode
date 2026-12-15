@@ -15,7 +15,7 @@ use kvistcode_remote::voice::dictation::SpeechEngine;
 pub use kvistcode_remote::voice::dictation::{Transcript, VoiceStatus};
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 
 use crate::commands::CmdResult;
 use crate::state::Shell;
@@ -72,6 +72,27 @@ impl<T> Slot<T> {
                 None
             }
             Slot::Idle => None,
+        }
+    }
+
+    /// The capture ended by itself (the microphone failed): frees the slot if it is still
+    /// this recording's, opening or active (`stop_of` gives an active recording's flag).
+    fn release_own(
+        &mut self,
+        stop: &Arc<AtomicBool>,
+        stop_of: impl Fn(&T) -> &Arc<AtomicBool>,
+    ) -> Option<T> {
+        let ours = match self {
+            Slot::Starting(s) => Arc::ptr_eq(s, stop),
+            Slot::Active(r) => Arc::ptr_eq(stop_of(r), stop),
+            Slot::Idle => false,
+        };
+        if !ours {
+            return None;
+        }
+        match std::mem::replace(self, Slot::Idle) {
+            Slot::Active(r) => Some(r),
+            _ => None,
         }
     }
 
@@ -392,6 +413,13 @@ fn run_capture(
     }
     drop(stream);
     if let Some(e) = failure.lock().take() {
+        // Unplugged or failed mid-recording: the UI still shows "recording", so tell it, and
+        // free the slot so the wake phrase listens again even if no one calls stop.
+        if let Some(dict) = app.try_state::<Dictation>() {
+            // Dropping our own handle only detaches this thread.
+            drop(dict.recording.lock().release_own(&stop, |r| &r.stop));
+        }
+        let _ = app.emit("voice-error", &e);
         return Err(e);
     }
     let mono = std::mem::take(&mut *buf.lock());
@@ -542,6 +570,29 @@ mod tests {
         assert!(!slot.is_idle());
         slot.release(&c);
         assert!(slot.is_idle());
+    }
+
+    #[test]
+    fn a_failed_capture_frees_only_its_own_slot() {
+        let stop = || Arc::new(AtomicBool::new(false));
+        let mut slot: Slot<Arc<AtomicBool>> = Slot::Idle;
+        let (a, b) = (stop(), stop());
+        // Failing while the open is still being confirmed.
+        slot.reserve(&a).unwrap();
+        assert!(slot.release_own(&a, |r| r).is_none());
+        assert!(slot.is_idle());
+        // Failing while recording hands the recording back.
+        slot.reserve(&a).unwrap();
+        slot.activate(&a, a.clone()).unwrap();
+        assert!(slot
+            .release_own(&a, |r| r)
+            .is_some_and(|r| Arc::ptr_eq(&r, &a)));
+        assert!(slot.is_idle());
+        // An old capture never ends a newer recording.
+        slot.reserve(&b).unwrap();
+        slot.activate(&b, b.clone()).unwrap();
+        assert!(slot.release_own(&a, |r| r).is_none());
+        assert!(!slot.is_idle());
     }
 
     use super::*;

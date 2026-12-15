@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import "./useShortcutMap";
 import { shortcutFor, type ShortcutId } from "@/lib/shortcuts";
 import { shortcutOrder } from "@/store/shortcutOrder";
-import { onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
+import { api, onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
 import { selectNextTriage, triageQueueNow } from "@/components/triage/useTriage";
 import { showOrHideAgentList } from "./useAgentListLayout";
 import { isEditableTarget, isMac } from "@/lib/utils";
@@ -227,7 +227,14 @@ export function useGlobalShortcuts(enabled: boolean) {
       if (gone) un();
       else offs.push(un);
     };
-    void onVaHotkey(toggleVoiceAssistant).then(keep);
+    void onVaHotkey(toggleVoiceAssistant)
+      .then(keep)
+      .then(() => !gone && api.takePendingVoiceAssistant())
+      // A cold start via `kvistcode --voice-assistant`: as if the hotkey was pressed now.
+      .then((pending) => {
+        if (pending && !gone) toggleVoiceAssistant();
+      })
+      .catch(() => {});
     void onVaWake((e) => void wakeVoiceAssistant(e.request)).then(keep);
     // A shortcut was saved but this desktop doesn't let apps grab one (Wayland).
     void onHotkeyWarning((message) => toast.warning("Shortcut saved", { description: message, duration: 15000 })).then(

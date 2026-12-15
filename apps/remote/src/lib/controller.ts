@@ -54,6 +54,7 @@ import { loadLocalImage } from "./localImages";
 import { applyConfigValue } from "./config";
 import { isResponseStyle } from "./responseStyle";
 import { parseLayout, sameLayout } from "./projectLayout";
+import { applyStateJournal, newStateJournal, type StateJournal } from "./stateJournal";
 import { parseBudget, parseUsage } from "./usage";
 import { buildAddRequests } from "./together";
 import { rememberGroup } from "./togetherStore";
@@ -662,9 +663,8 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
 /** The connection generation whose `/api/state` is in flight (null: none). */
 let stateInFlight: number | null = null;
 let stateAgain = false;
-/** Agent events seen while `/api/state` is in flight, re-applied on top of the snapshot. */
-let stateJournal: { updated: Map<string, Agent>; removed: Set<string> } | null =
-  null;
+/** Agent, account and layout events seen while `/api/state` is in flight, re-applied on top of the snapshot. */
+let stateJournal: StateJournal | null = null;
 
 const itemsInFlight = new Map<string, boolean>(); // agentId -> refetch again when done
 /** Events for an agent received while its timeline fetch is in flight. */
@@ -714,10 +714,6 @@ export async function resync() {
   }
 }
 
-function agentRecency(a: Agent) {
-  return Math.max(a.updatedAt || 0, a.lastActivityAt || 0);
-}
-
 export async function refreshState() {
   const b = backend;
   if (!b) return;
@@ -730,7 +726,7 @@ export async function refreshState() {
   const gen = generation;
   stateInFlight = gen;
   stateAgain = false;
-  stateJournal = { updated: new Map(), removed: new Set() };
+  stateJournal = newStateJournal();
   if (getState().stateStatus !== "ready")
     setState({ stateStatus: "loading", stateError: null });
   try {
@@ -746,23 +742,21 @@ export async function refreshState() {
     // Drain any rAF-queued SSE events before merging `stateJournal` so a freshly
     // received `agent_updated` can't be overwritten by an older snapshot for a frame.
     if (eventQueue.length) flushEvents();
-    const agents: Record<string, Agent> = {};
+    const snapAgents: Record<string, Agent> = {};
     for (const a of snap.agents)
-      if (a && typeof a.id === "string") agents[a.id] = a;
-    for (const [id, a] of stateJournal.updated) {
-      const snapA = agents[id];
-      if (!snapA || agentRecency(a) > agentRecency(snapA)) agents[id] = a;
-    }
-    for (const id of stateJournal.removed) delete agents[id];
+      if (a && typeof a.id === "string") snapAgents[a.id] = a;
     const serverClockOffset =
       typeof snap.serverNow === "number" && Number.isFinite(snap.serverNow)
         ? Math.round(snap.serverNow - Date.now())
         : getState().serverClockOffset;
 
-    const accounts = Object.fromEntries(
-      snap.accounts.filter((a) => a && a.id).map((a) => [a.id, a]),
-    );
-    const projectLayout = parseLayout(snap.projectLayout);
+    const { agents, accounts, projectLayout } = applyStateJournal(stateJournal, {
+      agents: snapAgents,
+      accounts: Object.fromEntries(
+        snap.accounts.filter((a) => a && a.id).map((a) => [a.id, a]),
+      ),
+      projectLayout: parseLayout(snap.projectLayout),
+    });
     const customAgents = Object.fromEntries(
       (snap.customAgents ?? []).filter((c) => c && c.id).map((c) => [c.id, c]),
     );
@@ -1230,10 +1224,13 @@ function handleEvent(ev: RemoteEvent) {
       return;
     case "account_updated": {
       const a = toRemoteAccount(ev.account);
-      if (a) setState((s) => ({ accounts: { ...s.accounts, [a.id]: a } }));
+      if (!a) return;
+      stateJournal?.accounts.set(a.id, a);
+      setState((s) => ({ accounts: { ...s.accounts, [a.id]: a } }));
       return;
     }
     case "account_removed":
+      stateJournal?.accounts.set(ev.accountId, null);
       setState((s) => {
         if (!s.accounts[ev.accountId]) return {};
         const accounts = { ...s.accounts };
@@ -1244,6 +1241,7 @@ function handleEvent(ev: RemoteEvent) {
     case "project_layout": {
       // The sections and order were changed on the computer.
       const projectLayout = parseLayout(ev.projectLayout);
+      if (stateJournal) stateJournal.projectLayout = projectLayout;
       setState((s) => (sameLayout(s.projectLayout, projectLayout) ? {} : { projectLayout }));
       return;
     }

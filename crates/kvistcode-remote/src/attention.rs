@@ -7,7 +7,7 @@
 //! it sends webhooks and pushes only. Settings and agents come through [`Source`] (the core),
 //! time through [`Clock`], so tests can drive it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +27,9 @@ use crate::webhooks;
 
 /// How often waiting approvals are checked for escalation.
 pub const ESCALATION_TICK: Duration = Duration::from_secs(30);
+
+/// How many answered request ids are remembered (alerts are only ever a moment late).
+const ANSWERED_KEPT: usize = 64;
 
 /// An OS notification.
 #[derive(Debug, Clone)]
@@ -127,6 +130,9 @@ pub struct Engine {
     window_focused: AtomicBool,
     /// needs_permission bookkeeping for escalation, keyed by agent id.
     pending: Mutex<HashMap<String, PendingApproval>>,
+    /// Requests answered lately, newest last. The alert for a request runs on a blocking
+    /// thread and can come after its answer: it is dropped then, not shown with live buttons.
+    answered: Mutex<VecDeque<String>>,
     /// Slack, Discord and webhook targets.
     webhooks: webhooks::Hub,
 }
@@ -151,6 +157,7 @@ impl Engine {
             focused_agent: Mutex::new(None),
             window_focused: AtomicBool::new(window_focused),
             pending: Mutex::new(HashMap::new()),
+            answered: Mutex::new(VecDeque::new()),
             webhooks: webhooks::Hub::default(),
         }
     }
@@ -246,6 +253,10 @@ impl Engine {
         body: &str,
         request_id: Option<&str>,
     ) {
+        if request_id.is_some_and(|id| self.was_answered(id)) {
+            debug!(%agent_id, ?reason, "attention dropped: already answered");
+            return;
+        }
         if reason == AttentionReason::Permission {
             // Start the escalation clock now rather than at the next poll; a new
             // request for the same agent restarts it.
@@ -273,6 +284,15 @@ impl Engine {
             return;
         }
         self.alert(agent_id, reason, title, body, request_id);
+        // Answered while the alert went out: its cleanup may have run before there was a
+        // notification to close.
+        if let Some(id) = request_id.filter(|id| self.was_answered(id)) {
+            self.surface.close_for_request(id);
+        }
+    }
+
+    fn was_answered(&self, request_id: &str) -> bool {
+        self.answered.lock().iter().any(|a| a == request_id)
     }
 
     /// A permission request was answered (in the app, from the phone, from a
@@ -283,6 +303,15 @@ impl Engine {
     /// `ItemBody::Permission { resolution: Some(_), .. }`. As a fallback, the
     /// escalation tick also closes notifications of approvals no longer pending.
     pub fn on_permission_resolved(&self, agent_id: &str, request_id: &str) {
+        {
+            let mut answered = self.answered.lock();
+            if !answered.iter().any(|a| a == request_id) {
+                if answered.len() >= ANSWERED_KEPT {
+                    answered.pop_front();
+                }
+                answered.push_back(request_id.to_string());
+            }
+        }
         {
             let mut pending = self.pending.lock();
             if pending
@@ -1229,5 +1258,34 @@ mod engine_tests {
         let typed = format!("{base}/typed-topic");
         assert_eq!(test_push(Some(&saved), Some(&typed)), Ok(true));
         assert!(rx.next_to("/typed-topic").is_some());
+    }
+
+    #[test]
+    fn an_alert_late_for_an_answered_request_is_dropped() {
+        let r = rig(events(false, false, false));
+        // Answered before the alert's blocking thread got to it.
+        r.engine.on_permission_resolved("a1", "r1");
+        r.engine.on_attention(
+            "a1",
+            AttentionReason::Permission,
+            "Fix login",
+            "Run `ls`?",
+            Some("r1"),
+        );
+        assert!(r.surface.toasts.lock().is_empty());
+        // Nothing left to escalate either.
+        r.source.settings.lock().escalate_after_mins = 1;
+        r.clock.advance(Duration::from_secs(120));
+        r.engine.escalation_tick();
+        assert!(r.surface.toasts.lock().is_empty());
+        // Another request still alerts.
+        r.engine.on_attention(
+            "a1",
+            AttentionReason::Permission,
+            "Fix login",
+            "Run `pwd`?",
+            Some("r2"),
+        );
+        assert_eq!(r.surface.toasts.lock().len(), 1);
     }
 }

@@ -1,6 +1,7 @@
 //! Shell-side shared state (things the core doesn't own).
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 
 use kvistcode_core::{NavigateTarget, ProviderInfo};
 use kvistcode_remote::commands::ProviderCache;
@@ -16,6 +17,9 @@ pub struct Shell {
     pub va_hotkey: Mutex<Option<String>>,
     /// Where a cold start asked to go (`kvistcode --new-agent`), until the UI takes it.
     pub pending_nav: Mutex<Option<NavigateTarget>>,
+    /// A cold start asked for the voice assistant (`kvistcode --voice-assistant`), until
+    /// the UI takes it.
+    pub pending_voice_assistant: AtomicBool,
 }
 
 impl Shell {
@@ -26,6 +30,7 @@ impl Shell {
             hotkey: Mutex::new(None),
             va_hotkey: Mutex::new(None),
             pending_nav: Mutex::new(None),
+            pending_voice_assistant: AtomicBool::new(false),
         }
     }
 

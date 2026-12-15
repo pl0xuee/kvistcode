@@ -46,6 +46,15 @@ fn is_voice_assistant_key(app: &AppHandle, shortcut: &Shortcut) -> Option<bool> 
 /// panel and the in-app shortcut behave the same); the window is only brought up when
 /// there is something to see, and then without taking focus from the app in front.
 pub fn toggle_voice_assistant(app: &AppHandle) {
+    bring_up_for_voice_assistant(app);
+    if let Err(e) = app.emit(VA_HOTKEY_EVENT, ()) {
+        warn!("could not send the voice assistant hotkey to the window: {e}");
+    }
+}
+
+/// The window part of [`toggle_voice_assistant`] (also used by a cold start, whose UI
+/// isn't listening for the hotkey yet).
+pub fn bring_up_for_voice_assistant(app: &AppHandle) {
     let enabled = app
         .try_state::<Core>()
         .and_then(|core| core.settings().ok())
@@ -55,9 +64,6 @@ pub fn toggle_voice_assistant(app: &AppHandle) {
         window::show_main(app);
     } else if !crate::voice_assistant::va_active(app.state()) {
         window::reveal_main(app);
-    }
-    if let Err(e) = app.emit(VA_HOTKEY_EVENT, ()) {
-        warn!("could not send the voice assistant hotkey to the window: {e}");
     }
 }
 

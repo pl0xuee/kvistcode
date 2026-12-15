@@ -1283,6 +1283,15 @@ pub fn take_pending_navigation(shell: State<'_, Shell>) -> Option<NavigateTarget
     shell.pending_nav.lock().take()
 }
 
+/// Whether a cold start asked for the voice assistant (`kvistcode --voice-assistant`),
+/// handed out once. The UI asks once it listens for the voice assistant hotkey.
+#[tauri::command]
+pub fn take_pending_voice_assistant(shell: State<'_, Shell>) -> bool {
+    shell
+        .pending_voice_assistant
+        .swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Zooms the whole webview (layout, scrollbars and measurements stay consistent).
 #[tauri::command]
 pub fn set_interface_zoom(app: AppHandle, percent: u32) -> CmdResult<()> {

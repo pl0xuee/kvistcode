@@ -2,6 +2,8 @@
 
 use crate::{AppHandle, Rt};
 use kvistcode_core::{Core, KvistcodeEvent, NavigateTarget};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{Manager, WindowEvent};
 type WebviewWindow = tauri::WebviewWindow<Rt>;
 type Window = tauri::Window<Rt>;
@@ -120,12 +122,35 @@ pub fn hide_main(app: &AppHandle) {
     }
 }
 
+/// When the main window last lost focus (None while it has it).
+static FOCUS_LOST_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// On Windows, clicking the tray icon takes focus from the window before the click
+/// arrives; a window that lost focus this recently counts as having been in front.
+const TRAY_FOCUS_GRACE: Duration = if cfg!(windows) {
+    Duration::from_millis(600)
+} else {
+    Duration::ZERO
+};
+
+/// Whether the window was in front at the tray click: focused now, or (Windows) until
+/// the click itself took focus away.
+fn was_in_front(focused: bool, lost_at: Option<Instant>, now: Instant, grace: Duration) -> bool {
+    focused || lost_at.is_some_and(|t| now.saturating_duration_since(t) < grace)
+}
+
 /// Tray left-click: hide when the window is in front, otherwise bring it up.
 pub fn toggle_main(app: &AppHandle) {
     let Some(w) = main_window(app) else { return };
     let visible = w.is_visible().unwrap_or(false);
     let minimized = w.is_minimized().unwrap_or(false);
-    let focused = w.is_focused().unwrap_or(false);
+    let lost_at = *FOCUS_LOST_AT.lock().unwrap_or_else(|e| e.into_inner());
+    let focused = was_in_front(
+        w.is_focused().unwrap_or(false),
+        lost_at,
+        Instant::now(),
+        TRAY_FOCUS_GRACE,
+    );
     if visible && !minimized && focused {
         hide_main(app);
     } else {
@@ -148,6 +173,8 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let app = window.app_handle();
     match event {
         WindowEvent::Focused(focused) => {
+            *FOCUS_LOST_AT.lock().unwrap_or_else(|e| e.into_inner()) =
+                (!*focused).then(Instant::now);
             if let Some(att) = app.try_state::<std::sync::Arc<Attention>>() {
                 att.set_window_focused(*focused);
             }
@@ -171,7 +198,23 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 #[cfg(test)]
 mod tests {
-    use super::fit_to_work_area;
+    use super::{fit_to_work_area, was_in_front};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn tray_click_knows_the_window_was_in_front() {
+        let now = Instant::now();
+        let grace = Duration::from_millis(600);
+        let ago = |ms| now.checked_sub(Duration::from_millis(ms));
+        assert!(was_in_front(true, None, now, grace));
+        // Windows: the click itself just took focus away.
+        assert!(was_in_front(false, ago(100), now, grace));
+        // Focus went elsewhere a while ago: bring it up instead.
+        assert!(!was_in_front(false, ago(5_000), now, grace));
+        assert!(!was_in_front(false, None, now, grace));
+        // Other platforms: only real focus counts.
+        assert!(!was_in_front(false, ago(100), now, Duration::ZERO));
+    }
 
     #[test]
     fn window_fits_the_work_area() {
