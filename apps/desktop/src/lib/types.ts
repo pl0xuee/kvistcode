@@ -527,7 +527,9 @@ export type KvistcodeEvent =
   /** `revision` grows with every settings write: the newest copy wins. */
   | { type: "settings_changed"; settings: Settings; revision: number }
   /** A non-interrupting `/btw` side-chat question started, streamed text, or finished. */
-  | { type: "side_chat_updated"; entry: SideChatEntry };
+  | { type: "side_chat_updated"; entry: SideChatEntry }
+  /** The disk Kvistcode keeps its data and worktrees on is nearly full (sent once per episode). */
+  | { type: "disk_low"; freeBytes: number; totalBytes: number };
 
 export type SideChatStatus = "running" | "done" | "error";
 
@@ -715,6 +717,66 @@ export interface Settings {
   projectLayout: ProjectLayout;
   /** Preferred external code editor id (e.g. "cursor", "vscode", "zed"); null = first detected. */
   preferredEditor?: string | null;
+  /** Settings → Storage: cleaning up agents' build output and the low-disk warning. */
+  storage: StorageSettings;
+}
+
+export interface StorageSettings {
+  /** Remove build folders (target, node_modules, ...) from worktrees idle this long, and on archive. */
+  autoClean: boolean;
+  /** Days idle before auto-clean removes an agent's build folders (1-365). */
+  cleanAfterDays: number;
+  /** Warn when the disk is nearly full. */
+  lowDiskWarning: boolean;
+}
+
+export interface DiskSpace {
+  free: number;
+  total: number;
+}
+
+/** One agent worktree (agents sharing a folder are listed once). */
+export interface AgentStorage {
+  agentId: string;
+  title: string;
+  project: string;
+  path: string;
+  /** The whole folder. */
+  bytes: number;
+  /** Ignored build folders inside it, which cleaning removes. */
+  buildBytes: number;
+  archived: boolean;
+  /** Working or setting up: its build files are left alone. */
+  busy: boolean;
+  lastActivityAt: number;
+}
+
+/** A worktree folder no agent uses any more. */
+export interface LeftoverWorktree {
+  path: string;
+  bytes: number;
+  /** Has changes that were never committed. */
+  hasChanges: boolean;
+}
+
+export interface DataPart {
+  label: string;
+  bytes: number;
+}
+
+export interface StorageReport {
+  disk: DiskSpace | null;
+  diskLow: boolean;
+  dataDir: string;
+  data: DataPart[];
+  agents: AgentStorage[];
+  leftovers: LeftoverWorktree[];
+}
+
+export interface CleanResult {
+  freedBytes: number;
+  cleaned: number;
+  skippedBusy: number;
 }
 
 /** How the sidebar lists projects. Paths are project folders as `projectKey` writes them. */

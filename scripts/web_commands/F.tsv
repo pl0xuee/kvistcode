@@ -19,3 +19,6 @@ delete_board_card	F	served	phone
 list_external_sessions	F	served	phone
 import_external_session	F	served	phone
 diagnostics	F	served	phone	redacted report
+storage_report	F	served	full	paths of the server's folders
+clean_build_files	F	served	full	deletes build folders
+remove_leftover_worktree	F	served	full	deletes a folder

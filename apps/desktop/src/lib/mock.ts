@@ -9,6 +9,7 @@ import { emitVoiceBus } from "./voiceBus";
 import { budgetLevel } from "./budget";
 import { searchItems } from "./mock-search";
 import { mockBackgroundTasks } from "./mock-background";
+import { mockCleanBuildFiles, mockRemoveLeftover, mockStorageReport } from "./mock-storage";
 import { mockWorkflowProgress, mockWorkflowStart } from "./mock-workflow";
 import { pluralize } from "./format";
 import { LOCAL_KIND_LABEL } from "./local";
@@ -2279,6 +2280,18 @@ export const mockApi: KvistcodeApi = {
     return MOCK_DIAGNOSTICS;
   },
 
+  async storageReport() {
+    return delay(mockStorageReport(db.agents), 250);
+  },
+
+  async cleanBuildFiles(agentIds?: string[]) {
+    return delay(mockCleanBuildFiles(db.agents, agentIds), 400);
+  },
+
+  async removeLeftoverWorktree(path: string) {
+    return delay(mockRemoveLeftover(path), 300);
+  },
+
   async saveDiagnostics() {
     await sleep(300);
     return "/home/sam/Downloads/kvistcode-diagnostics-20260101-120000.txt";
@@ -4505,6 +4518,9 @@ function validateSettings(s: Settings): string | null {
     return "The auto-compact size must be between 100,000 and 1,000,000 tokens (or empty for Claude's default)";
   if (s.autoCompactPercent != null && (s.autoCompactPercent < 50 || s.autoCompactPercent > 95))
     return "Compact automatically must be between 50% and 95% full (or off)";
+  const days = s.storage?.cleanAfterDays;
+  if (days != null && (!Number.isInteger(days) || days < 1 || days > 365))
+    return "Build files are removed after 1 to 365 days idle";
   const ts = s.tokenSaver;
   if (ts.bashOutputMaxChars != null && (ts.bashOutputMaxChars < 4_000 || ts.bashOutputMaxChars > 128_000))
     return "The command output limit must be between 4,000 and 128,000 characters (or empty for Claude's default)";

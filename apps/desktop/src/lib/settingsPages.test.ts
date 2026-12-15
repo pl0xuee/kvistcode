@@ -14,6 +14,7 @@ import {
 const OLD_IDS: SettingsSection[] = [
   "appearance", "sounds", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
   "providers", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
+  "storage",
 ]; // prettier-ignore
 
 describe("settings pages", () => {

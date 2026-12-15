@@ -378,6 +378,41 @@ fn empty_hooks_dir(data_dir: &Path) -> anyhow::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Whole folders git ignores in the checkout at `cwd` (not descended into), NUL-separated,
+/// each ending in `/`. For finding build output that can go (see `storage.rs`).
+pub async fn ignored_folders(cwd: &Path) -> anyhow::Result<String> {
+    git(
+        cwd,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+    )
+    .await
+}
+
+/// Whether the checkout at `cwd` has changes that aren't committed (or can't be checked).
+pub async fn has_uncommitted_changes(cwd: &Path) -> bool {
+    match git(cwd, &["status", "--porcelain"]).await {
+        Ok(out) => !out.trim().is_empty(),
+        Err(_) => true,
+    }
+}
+
+/// The main checkout a linked worktree belongs to.
+pub async fn main_checkout(cwd: &Path) -> Option<PathBuf> {
+    let common = git(cwd, &["rev-parse", "--git-common-dir"]).await.ok()?;
+    let common = cwd.join(common.trim());
+    if common.file_name()? != ".git" {
+        return None;
+    }
+    common.parent().map(Path::to_path_buf)
+}
+
 /// Where a project's folder lives now, found from one of its linked worktrees (which
 /// still records its repository). `cwd` is the worktree directory matching the project
 /// folder; the answer is the same place inside the main checkout. `None` when `cwd`

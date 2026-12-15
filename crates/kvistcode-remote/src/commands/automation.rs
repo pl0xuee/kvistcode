@@ -232,6 +232,26 @@ async fn server_hook(
     crate::triggers::hook(State(eng), UrlPath(token), req).await
 }
 
+// ---- storage (Settings → Storage) -----------------------------------------------
+
+/// What agents' worktrees and Kvistcode's own data take, and how full the disk is.
+pub async fn storage_report(core: &Core) -> Result<kvistcode_core::storage::StorageReport> {
+    core.storage_report().await
+}
+
+/// Removes build output from the given agents' worktrees (every idle agent's when None).
+pub async fn clean_build_files(
+    core: &Core,
+    agent_ids: Option<Vec<String>>,
+) -> Result<kvistcode_core::storage::CleanResult> {
+    core.clean_build_files(agent_ids).await
+}
+
+/// Deletes a worktree folder no agent uses. Bytes freed.
+pub async fn remove_leftover_worktree(core: &Core, path: &str) -> Result<u64> {
+    core.remove_leftover_worktree(path).await
+}
+
 // ---- served over HTTP (POST /api/invoke; see docs/WEB-UI.md) ------------------
 
 /// The commands this area serves to the desktop web app, and the device level each needs.
@@ -255,6 +275,9 @@ pub(crate) const SERVED: Served = &[
     ("list_external_sessions", Phone),
     ("import_external_session", Phone),
     ("diagnostics", Phone),
+    ("storage_report", Full),
+    ("clean_build_files", Full),
+    ("remove_leftover_worktree", Full),
 ];
 
 /// The served commands that may carry pictures (the large body limit).
@@ -263,6 +286,18 @@ pub(crate) const UPLOADS: &[&str] = &[];
 #[derive(Deserialize)]
 struct SearchArgs {
     query: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CleanArgs {
+    #[serde(default)]
+    agent_ids: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct LeftoverArgs {
+    path: String,
 }
 
 #[derive(Deserialize)]
@@ -345,6 +380,15 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "search_conversations" => {
             let a: SearchArgs = args(a)?;
             to_json(search_conversations(&core, a.query).await?)
+        }
+        "storage_report" => to_json(storage_report(&core).await?),
+        "clean_build_files" => {
+            let a: CleanArgs = args(a)?;
+            to_json(clean_build_files(&core, a.agent_ids).await?)
+        }
+        "remove_leftover_worktree" => {
+            let a: LeftoverArgs = args(a)?;
+            to_json(remove_leftover_worktree(&core, &a.path).await?)
         }
         "list_schedules" => to_json(list_schedules(&core)?),
         "save_schedule" => {

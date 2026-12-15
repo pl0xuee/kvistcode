@@ -34,7 +34,8 @@ export type SettingsSection =
   | "assistant"
   | "about"
   | "keyboard"
-  | "models";
+  | "models"
+  | "storage";
 
 export interface TerminalSession {
   terminalId: string;

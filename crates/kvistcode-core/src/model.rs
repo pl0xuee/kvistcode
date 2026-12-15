@@ -1097,6 +1097,11 @@ pub enum KvistcodeEvent {
     SideChatUpdated {
         entry: SideChatEntry,
     },
+    /// The disk holding Kvistcode's data is nearly full (sent once until it has room again).
+    DiskLow {
+        free_bytes: u64,
+        total_bytes: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1497,6 +1502,8 @@ pub struct Settings {
     pub token_saver: crate::token_saver::TokenSaverOptions,
     /// Preferred external code editor id (e.g. "cursor", "vscode", "zed"); None = first detected.
     pub preferred_editor: Option<String>,
+    /// Settings → Storage: build-output clean-up and the low-disk alert.
+    pub storage: crate::storage::StorageSettings,
 }
 
 /// The voice assistant: talk to Kvistcode through OpenAI's Realtime API. Off by default;
@@ -1795,6 +1802,16 @@ impl Settings {
                 "Interface scale must be between {MIN_INTERFACE_SCALE}% and {MAX_INTERFACE_SCALE}%"
             ));
         }
+        {
+            use crate::storage::{MAX_CLEAN_AFTER_DAYS, MIN_CLEAN_AFTER_DAYS};
+            if !(MIN_CLEAN_AFTER_DAYS..=MAX_CLEAN_AFTER_DAYS)
+                .contains(&self.storage.clean_after_days)
+            {
+                return Err(format!(
+                    "Build files are removed after {MIN_CLEAN_AFTER_DAYS} to {MAX_CLEAN_AFTER_DAYS} days idle"
+                ));
+            }
+        }
         if self.remote.port == 0 {
             return Err("The remote control port must be between 1 and 65535".into());
         }
@@ -1927,6 +1944,12 @@ impl Settings {
         if !(MIN_INTERFACE_SCALE..=MAX_INTERFACE_SCALE).contains(&self.interface_scale) {
             self.interface_scale = defaults.interface_scale;
             reset.push("interfaceScale");
+        }
+        if !(crate::storage::MIN_CLEAN_AFTER_DAYS..=crate::storage::MAX_CLEAN_AFTER_DAYS)
+            .contains(&self.storage.clean_after_days)
+        {
+            self.storage.clean_after_days = defaults.storage.clean_after_days;
+            reset.push("storage");
         }
         if self.remote.port == 0 {
             self.remote.port = defaults.remote.port;
@@ -2167,6 +2190,7 @@ impl Default for Settings {
             auto_compact_percent: None,
             token_saver: Default::default(),
             preferred_editor: None,
+            storage: Default::default(),
         }
     }
 }

@@ -14,6 +14,7 @@ export type SettingsPage =
   | "templates"
   | "remote"
   | "voice"
+  | "storage"
   | "about";
 
 export const PAGE_LABEL: Record<SettingsPage, string> = {
@@ -27,6 +28,7 @@ export const PAGE_LABEL: Record<SettingsPage, string> = {
   templates: "Templates",
   remote: "Phone & remote",
   voice: "Voice",
+  storage: "Storage",
   about: "About",
 };
 
@@ -34,7 +36,7 @@ export const PAGE_LABEL: Record<SettingsPage, string> = {
 export const NAV_GROUPS: { title: string | null; pages: SettingsPage[] }[] = [
   { title: "App", pages: ["appearance", "keyboard", "notifications"] },
   { title: "Agents", pages: ["behavior", "models", "providers"] },
-  { title: "Workspace", pages: ["projects", "templates"] },
+  { title: "Workspace", pages: ["projects", "templates", "storage"] },
   { title: "Phone & voice", pages: ["remote", "voice"] },
   { title: null, pages: ["about"] },
 ];
@@ -60,6 +62,7 @@ export const PAGE_OF: Record<SettingsSection, SettingsPage> = {
   remote: "remote",
   voice: "voice",
   assistant: "voice",
+  storage: "storage",
   about: "about",
 };
 
@@ -92,6 +95,8 @@ const WORDS: Record<string, SettingsSection> = {
   "agent-tools": "tools",
   mobile: "remote",
   phone: "remote",
+  disk: "storage",
+  "disk-space": "storage",
 };
 
 /** The id for something typed in a link or said aloud, or null when it isn't a settings section. */
@@ -222,6 +227,13 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   { label: "Phone push", page: "remote", anchor: "push", keywords: ["ntfy", "push", "notifications"] },
   { label: "Voice dictation", page: "voice", keywords: ["microphone", "speech", "dictate", "whisper"] },
   { label: "Voice assistant", page: "voice", anchor: "assistant", keywords: ["openai", "talk", "wake phrase"] },
+  {
+    label: "Storage and disk space",
+    page: "storage",
+    keywords: ["disk", "space", "clean", "build files", "node_modules", "target", "worktrees", "leftover"],
+  },
+  { label: "Clean up build files automatically", page: "storage", keywords: ["auto clean", "idle", "days"] },
+  { label: "Low disk warning", page: "storage", keywords: ["disk full", "space", "warning"] },
   { label: "Copy diagnostics", page: "about", anchor: "diagnostics", keywords: ["bug", "logs", "report"] },
   { label: "Show the tour again", page: "about", anchor: "tour", keywords: ["welcome", "tour", "onboarding"] },
   { label: "About Kvistcode", page: "about", keywords: ["version", "github", "sponsor", "license"] },

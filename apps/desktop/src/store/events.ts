@@ -10,6 +10,7 @@ import { routeTerminalExit, routeTerminalOutput } from "@/lib/terminal-bus";
 import { switchAccount, switchCandidates } from "@/lib/actions";
 import type { Agent, KvistcodeEvent } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
+import { formatBytes } from "@/lib/format";
 import { useApp } from "./app";
 import { useSideChat } from "./sideChat";
 import { useUi } from "./ui";
@@ -58,6 +59,14 @@ function handleUiEvent(e: KvistcodeEvent) {
       break;
     case "side_chat_updated":
       useSideChat.getState().upsert(e.entry);
+      break;
+    case "disk_low":
+      toast.warning("Disk almost full", {
+        id: "disk-low",
+        duration: 20_000,
+        description: `${formatBytes(e.freeBytes)} left of ${formatBytes(e.totalBytes)}. Removing old build files can free space.`,
+        action: { label: "Open Storage", onClick: () => useUi.getState().openSettings("storage") },
+      });
       break;
     case "agent_removed": {
       const ui = useUi.getState();

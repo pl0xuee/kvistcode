@@ -249,8 +249,61 @@ impl Engine {
                     this.on_attention(&agent_id, reason, &title, &body, request_id.as_deref())
                 });
             }
+            KvistcodeEvent::DiskLow {
+                free_bytes,
+                total_bytes,
+            } => {
+                let this = self.clone();
+                let (free, total) = (*free_bytes, *total_bytes);
+                let sending = self.webhooks.sending();
+                tokio::task::spawn_blocking(move || {
+                    let _sending = sending;
+                    this.on_disk_low(free, total)
+                });
+            }
             _ => {}
         }
+    }
+
+    /// Called (on a blocking thread) for `KvistcodeEvent::DiskLow`: the disk Kvistcode keeps
+    /// its data and worktrees on is nearly full. Not about any one agent; quiet hours apply.
+    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64) -> bool {
+        let settings = self.settings();
+        if self.quiet_now(&settings) {
+            debug!("disk warning suppressed: quiet hours");
+            return false;
+        }
+        let (title, body) = disk_low_text(free_bytes, total_bytes);
+        if settings.alert_targets.iter().any(|t| t.enabled) {
+            let event = webhooks::AlertEvent::new(webhooks::Event::Failed, &title, "", &body);
+            self.webhooks.dispatch(&settings.alert_targets, &event);
+        }
+        if !settings.notifications.enabled {
+            return true;
+        }
+        self.surface.request_attention();
+        self.surface.notify(Toast {
+            agent_id: None,
+            reason: None,
+            request_id: None,
+            title: title.clone(),
+            body: body.clone(),
+        });
+        if !self.window_focused() {
+            if let Some(url) = settings.ntfy_url.as_deref().map(str::trim) {
+                if !url.is_empty() {
+                    // Sizes only: nothing private, so minimal and full pushes say the same.
+                    push_ntfy(
+                        url.to_string(),
+                        AttentionReason::Error,
+                        title,
+                        body,
+                        self.webhooks.sending(),
+                    );
+                }
+            }
+        }
+        true
     }
 
     /// Called (on a blocking thread) for every `KvistcodeEvent::Attention`.
@@ -651,6 +704,24 @@ fn flashes_taskbar(
 
 /// What a phone push says. The ntfy server is third-party, so by default ("minimal")
 /// only generic text goes out; "full" sends the agent's text with secrets scrubbed.
+/// Title and text of the low-disk alert.
+fn disk_low_text(free_bytes: u64, total_bytes: u64) -> (String, String) {
+    const GB: f64 = 1_000_000_000.0;
+    let free = free_bytes as f64 / GB;
+    let free = if free < 10.0 {
+        format!("{free:.1} GB")
+    } else {
+        format!("{free:.0} GB")
+    };
+    (
+        "Disk almost full".to_string(),
+        format!(
+            "{free} left of {:.0} GB on the disk Kvistcode uses. Settings → Storage can free space.",
+            total_bytes as f64 / GB
+        ),
+    )
+}
+
 fn push_text(detail: &str, reason: AttentionReason, title: &str, body: &str) -> (String, String) {
     use kvistcode_core::redact::redact_secrets;
     if detail == "full" {
@@ -1063,6 +1134,40 @@ mod engine_tests {
         serde_json::json!({
             "needsYou": needs_you, "finished": finished, "failed": failed, "budget": false
         })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_low_disk_event_alerts_everywhere_but_not_in_quiet_hours() {
+        let r = rig(events(false, false, true));
+        r.engine.on_event(&KvistcodeEvent::DiskLow {
+            free_bytes: 4_200_000_000,
+            total_bytes: 230_000_000_000,
+        });
+        let rx = r.rx;
+        let (hook, push, rx) = tokio::task::spawn_blocking(move || {
+            let hook = rx.next_to("/hook").expect("a webhook");
+            let push = rx.next_to("/secret-topic").expect("a push");
+            (hook, push, rx)
+        })
+        .await
+        .unwrap();
+        let sent: serde_json::Value = serde_json::from_str(&hook.body).unwrap();
+        assert_eq!(sent["event"], "failed", "{sent}");
+        assert!(push.body.contains("4.2 GB left of 230 GB"), "{}", push.body);
+        let toasts = r.surface.toasts.lock().clone();
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].title, "Disk almost full");
+        assert!(toasts[0].agent_id.is_none());
+
+        // Quiet hours: nothing at all.
+        let mut s = r.source.settings.lock().clone();
+        s.quiet_hours.enabled = true;
+        s.quiet_hours.start = "11:00".into();
+        s.quiet_hours.end = "13:00".into();
+        *r.source.settings.lock() = s;
+        assert!(!r.engine.on_disk_low(1, 2));
+        assert_eq!(r.surface.toasts.lock().len(), 1);
+        drop(rx);
     }
 
     #[tokio::test(flavor = "multi_thread")]

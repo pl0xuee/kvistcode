@@ -18,6 +18,7 @@ import {
   Volume2,
   Wallet,
   Mic,
+  HardDrive,
   ExternalLink,
   Heart,
   Download,
@@ -54,6 +55,7 @@ import { VoiceAssistantSection } from "@/components/settings/VoiceAssistantSecti
 import { SectionHeader, SettingGroup, SettingRow } from "@/components/settings/SettingRow";
 import { ToolsSection } from "@/components/settings/ToolsSection";
 import { TemplatesSection } from "@/components/settings/TemplatesSection";
+import { StorageSection } from "@/components/settings/StorageSection";
 import { ThemeCard } from "@/components/settings/ThemeCard";
 import { rememberPreferredEditor, useEditors } from "@/store/editors";
 import { openShortcutHelp } from "@/components/shell/ShortcutHelp";
@@ -113,6 +115,7 @@ const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
   templates: FileText,
   remote: Smartphone,
   voice: Mic,
+  storage: HardDrive,
   about: Info,
 };
 
@@ -219,6 +222,7 @@ export function SettingsView() {
                 </Part>
               </>
             )}
+            {page === "storage" && <StorageSection settings={settings} />}
             {page === "about" && <About />}
           </div>
         </div>

@@ -459,7 +459,7 @@ impl Core {
     }
 }
 
-fn basename(path: &str) -> String {
+pub(super) fn basename(path: &str) -> String {
     Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

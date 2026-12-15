@@ -94,6 +94,33 @@ pub async fn background_tasks(
         .map_err(err)
 }
 
+/// Settings → Storage: worktree sizes, build output, Kvistcode's data and the disk.
+#[tauri::command]
+pub async fn storage_report(
+    core: State<'_, Core>,
+) -> CmdResult<kvistcode_core::storage::StorageReport> {
+    shared::automation::storage_report(&core).await.map_err(err)
+}
+
+/// Removes build output from agents' worktrees (every idle agent's when `agent_ids` is None).
+#[tauri::command]
+pub async fn clean_build_files(
+    core: State<'_, Core>,
+    agent_ids: Option<Vec<String>>,
+) -> CmdResult<kvistcode_core::storage::CleanResult> {
+    shared::automation::clean_build_files(&core, agent_ids)
+        .await
+        .map_err(err)
+}
+
+/// Deletes a worktree folder no agent uses. Bytes freed.
+#[tauri::command]
+pub async fn remove_leftover_worktree(core: State<'_, Core>, path: String) -> CmdResult<u64> {
+    shared::automation::remove_leftover_worktree(&core, &path)
+        .await
+        .map_err(err)
+}
+
 /// Full-text search over every conversation, archived ones included, grouped by agent.
 #[tauri::command]
 pub async fn search_conversations(

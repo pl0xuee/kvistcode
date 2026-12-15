@@ -125,6 +125,11 @@ impl Attention {
             .on_attention(agent_id, reason, title, body, request_id);
     }
 
+    /// Called (on a blocking thread) when the disk is nearly full.
+    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64) {
+        self.engine.on_disk_low(free_bytes, total_bytes);
+    }
+
     /// A permission request was answered: stops its escalation and takes its notification
     /// off the screen. Called by events.rs for every resolved permission or question.
     pub fn on_permission_resolved(&self, agent_id: &str, request_id: &str) {

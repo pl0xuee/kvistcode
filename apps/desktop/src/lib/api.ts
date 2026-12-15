@@ -80,6 +80,8 @@ import type {
   WakeStatus,
   WorkflowProgress,
   BackgroundTasks,
+  CleanResult,
+  StorageReport,
   ResolvedWorktreeHooks,
   SandboxCapabilities,
   EditorInfo,
@@ -289,6 +291,12 @@ const tauriApi = {
   diagnostics: () => invoke<string>("diagnostics"),
   /** Writes the diagnostics report to the Downloads folder, reveals it and returns its path. */
   saveDiagnostics: () => invoke<string>("save_diagnostics"),
+  /** Settings → Storage: worktree sizes, their build output, Kvistcode's own data and the disk. */
+  storageReport: () => invoke<StorageReport>("storage_report"),
+  /** Removes build folders from these agents' worktrees (every idle agent's when omitted). */
+  cleanBuildFiles: (agentIds?: string[]) => invoke<CleanResult>("clean_build_files", { agentIds: agentIds ?? null }),
+  /** Deletes a worktree folder no agent uses. Bytes freed. */
+  removeLeftoverWorktree: (path: string) => invoke<number>("remove_leftover_worktree", { path }),
   /** Removes a queued prompt; returns its text and images (null if it already ran). */
   removeQueued: (agentId: string, queuedId: string) =>
     invoke<{ text: string; attachments: Attachment[] } | null>("remove_queued", { agentId, queuedId }),

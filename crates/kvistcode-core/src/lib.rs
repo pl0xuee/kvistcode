@@ -35,6 +35,7 @@ pub mod scripts;
 pub mod signin;
 pub mod skill_prefs;
 pub mod skills;
+pub mod storage;
 pub mod toolchain;
 pub mod triggers;
 pub mod triggers_github;

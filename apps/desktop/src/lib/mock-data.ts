@@ -408,6 +408,7 @@ export function seedSettings(onboarded: boolean): Settings {
         }
       : { customOrder: false, order: [], sections: [] },
     preferredEditor: null,
+    storage: { autoClean: true, cleanAfterDays: 7, lowDiskWarning: true },
     remote: { enabled: false, lan: false, port: 47821, tailscale: false, lanAddress: null },
     localMcp: {
       enabled: false,

@@ -180,6 +180,7 @@ const SETTINGS_SECTIONS: { id: SettingsSection; label: string; keywords: string[
   { id: "templates", label: "Templates", keywords: ["prompts", "snippets"] },
   { id: "remote", label: "Phone & remote", keywords: ["phone", "share", "pairing", "lan", "ntfy", "push"] },
   { id: "voice", label: "Voice", keywords: ["dictation", "microphone", "assistant"] },
+  { id: "storage", label: "Storage", keywords: ["disk", "space", "clean", "build files", "worktrees", "node_modules"] },
   { id: "about", label: "About", keywords: ["version", "diagnostics", "tour"] },
 ];
 

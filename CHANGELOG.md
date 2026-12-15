@@ -7,6 +7,10 @@ docs/RELEASING.md).
 
 ## v1.1.2 — 2026-12-15
 
+- New Settings → Storage page: how much disk space each agent's worktree takes, how much of that is build output (target, node_modules, dist, .venv and the like), and what Kvistcode's own data uses. Clean one agent or all idle ones at once; your code, commits, `.env` files and uncommitted changes stay.
+- Build output is now cleaned up automatically: when an agent is archived, and from worktrees idle for 7 days (change the days or turn it off in Settings → Storage). Agents that are working or setting up are never touched.
+- Worktree folders left behind with no agent (after a crash, for example) are listed in Settings → Storage and can be removed there; their git branch is kept.
+- A warning when the disk Kvistcode uses is almost full (less than 10% or 10 GB left), as a notification, phone push and alert. On by default; quiet hours apply.
 - The model menu fits the window: Claude's effort levels sit in one row again instead of a long list, and any menu taller than the window scrolls.
 - A model Claude Code no longer offers in a conversation shows by its name (such as "Opus 5.5") instead of its ID, with a note saying so.
 - Right-click menus that are taller than the window now scroll too.

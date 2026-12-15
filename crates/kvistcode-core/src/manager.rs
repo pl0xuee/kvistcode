@@ -24,6 +24,7 @@ mod fork;
 mod helper_sync;
 mod limit_wait;
 mod side_chat;
+mod storage;
 mod worktree_setup;
 
 /// Starts an agent as a helper of `parent_id`, from `commit` (a snapshot of the
@@ -195,6 +196,8 @@ struct Inner {
     running_schedules: Mutex<HashSet<String>>,
     /// Set first thing in `shutdown`: no new agent processes or turns start.
     shutting_down: AtomicBool,
+    /// The low-disk alert was sent and the disk hasn't had room since (see `storage.rs`).
+    disk_warned: AtomicBool,
     /// See `CANCEL_WATCHDOG_MS` (adjustable for tests).
     cancel_watchdog_ms: AtomicU64,
     /// Spending-cap bookkeeping (see `budgets.rs`).
@@ -368,6 +371,7 @@ impl Core {
                 start_locks: Mutex::default(),
                 running_schedules: Mutex::default(),
                 shutting_down: AtomicBool::new(false),
+                disk_warned: AtomicBool::new(false),
                 cancel_watchdog_ms: AtomicU64::new(CANCEL_WATCHDOG_MS),
                 budget: Mutex::new(budgets::BudgetState::load(&budget_dir)),
                 limit_wait: Mutex::default(),
@@ -560,6 +564,7 @@ impl Core {
     pub async fn startup(&self) {
         self.spawn_scheduler();
         self.spawn_limit_watch();
+        self.spawn_storage_watch();
         // A merge that was running when the app closed is simply pending again.
         let stuck: Vec<String> = self
             .inner
@@ -3480,6 +3485,9 @@ impl Core {
 
     pub fn archive_agent(&self, agent_id: &str, archived: bool) -> Result<()> {
         self.update_agent(agent_id, |a| a.archived = archived)?;
+        if archived {
+            self.clean_on_archive(agent_id);
+        }
         Ok(())
     }
 
