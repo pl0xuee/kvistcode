@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.4 — 2026-12-15
 
 - The Preview pane no longer tries to show Kvistcode itself when the server is shared over Tailscale (it showed "refused to connect"). It now only offers your project's own dev servers.
 
