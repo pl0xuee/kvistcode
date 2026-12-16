@@ -185,13 +185,13 @@ pub async fn workspace_scripts(core: &Core, agent_id: &str) -> Result<Vec<Projec
 
 /// Which of `ports` accept a TCP connection on loopback right now (a quick connect with a
 /// short timeout, IPv4 then IPv6). Backs the Preview tab: only servers that are really up
-/// are offered. At most 32 ports are probed per call.
+/// are offered, and never Kvistcode's own server. At most 32 ports are probed per call.
 pub async fn probe_ports(ports: Vec<u16>) -> Vec<u16> {
     blocking(move || {
         Ok(ports
             .into_iter()
             .take(32)
-            .filter(|&p| p != 0 && port_is_listening(p))
+            .filter(|&p| p != 0 && !preview_proxy::is_own_port(p) && port_is_listening(p))
             .collect())
     })
     .await
@@ -233,7 +233,7 @@ pub async fn probe_loopback(ports: Vec<u16>) -> Vec<PortFamilies> {
         Ok(ports
             .into_iter()
             .take(32)
-            .filter(|&p| p != 0)
+            .filter(|&p| p != 0 && !preview_proxy::is_own_port(p))
             .map(port_families)
             .filter(|f| f.v4 || f.v6)
             .collect())

@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -97,6 +97,30 @@ impl Target {
     }
 }
 
+/// The loopback ports Kvistcode's own server listens on (with Tailscale, or LAN access off, it
+/// listens on 127.0.0.1). They are never offered or proxied as a preview: the page would be
+/// Kvistcode itself, which refuses to be framed.
+static OWN_PORTS: LazyLock<Mutex<HashMap<u16, usize>>> = LazyLock::new(Default::default);
+
+/// Notes that Kvistcode's server started (`true`) or stopped listening on loopback `port`.
+pub fn own_port(port: u16, listening: bool) {
+    let mut ports = OWN_PORTS.lock();
+    let n = ports.entry(port).or_default();
+    if listening {
+        *n += 1;
+    } else {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            ports.remove(&port);
+        }
+    }
+}
+
+/// Whether `port` is one Kvistcode's own server listens on.
+pub fn is_own_port(port: u16) -> bool {
+    OWN_PORTS.lock().contains_key(&port)
+}
+
 /// Accepts only `http://localhost|127.0.0.1|[::1][:port][/path]`. Anything else (other hosts, https,
 /// userinfo, other schemes) is refused before any socket is opened.
 pub fn parse_target(raw: &str) -> Result<Target, String> {
@@ -137,6 +161,11 @@ pub fn parse_target(raw: &str) -> Result<Target, String> {
     };
     if port == 0 {
         return Err("Invalid port".into());
+    }
+    if is_own_port(port) {
+        return Err(format!(
+            "Port {port} is Kvistcode itself, not a dev server. Start the project's dev server and pick its address."
+        ));
     }
     let path = path.split('#').next().unwrap_or("");
     let path = if path.is_empty() {

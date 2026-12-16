@@ -877,3 +877,34 @@ async fn an_open_terminal_keeps_the_worktrees_build_output() {
     s.core.delete_agent(&agent.id, true, true).await.unwrap();
     s.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_preview_never_takes_kvistcode_itself_for_a_dev_server() {
+    // With Tailscale (or LAN access off) the server listens on 127.0.0.1, where dev servers are.
+    let s = Running::start().await;
+    let own: u16 = s.base.rsplit(':').next().unwrap().parse().unwrap();
+    let full = s.device(DeviceLevel::Full);
+    let (code, body) = s
+        .invoke("probe_ports", &full, json!({ "ports": [own] }))
+        .await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body, json!([]));
+    let (_, body) = s
+        .invoke("probe_loopback", &full, json!({ "ports": [own] }))
+        .await;
+    assert_eq!(body, json!([]));
+    let (code, body) = s
+        .invoke(
+            "preview_proxy_start",
+            &full,
+            json!({ "agentId": "a1", "target": format!("http://localhost:{own}/") }),
+        )
+        .await;
+    assert!(code >= 400, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("Kvistcode itself"),
+        "{body}"
+    );
+    s.stop().await;
+    assert!(!preview_proxy::is_own_port(own), "released when it stops");
+}

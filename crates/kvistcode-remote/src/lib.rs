@@ -471,6 +471,39 @@ struct Running {
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
+impl Running {
+    fn new(
+        addr: SocketAddr,
+        tls: Option<TlsInfo>,
+        epoch: u64,
+        settings: RemoteSettings,
+        shutdown: oneshot::Sender<()>,
+        task: tokio::task::JoinHandle<()>,
+    ) -> Self {
+        // On loopback (Tailscale, or LAN access off) the Preview must not take this server for
+        // an agent's dev server.
+        if addr.ip().is_loopback() {
+            commands::streaming::preview_proxy::own_port(addr.port(), true);
+        }
+        Running {
+            addr,
+            tls,
+            epoch,
+            settings,
+            shutdown: Some(shutdown),
+            task: Some(task),
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if self.addr.ip().is_loopback() {
+            commands::streaming::preview_proxy::own_port(self.addr.port(), false);
+        }
+    }
+}
+
 /// What a running HTTPS server's certificate covers.
 struct TlsInfo {
     fingerprint: String,
@@ -1841,14 +1874,7 @@ impl Remote {
         let task = self
             .handle
             .spawn(serve(listener, router, rx, self.limiter.clone(), https));
-        *self.running.lock() = Some(Running {
-            addr,
-            tls: info,
-            epoch,
-            settings: settings.clone(),
-            shutdown: Some(tx),
-            task: Some(task),
-        });
+        *self.running.lock() = Some(Running::new(addr, info, epoch, settings.clone(), tx, task));
         self.bump_generation();
         Ok(addr)
     }

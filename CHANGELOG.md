@@ -5,6 +5,10 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- The Preview pane no longer tries to show Kvistcode itself when the server is shared over Tailscale (it showed "refused to connect"). It now only offers your project's own dev servers.
+
 ## v1.1.3 — 2026-12-15
 
 - Claude agents can ask you multiple-choice questions again: they show as a picker with buttons instead of a numbered list to answer by letter. The same goes for OpenCode and Antigravity agents.
