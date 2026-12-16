@@ -1933,7 +1933,9 @@ fn codex_config(servers: &[McpServer]) -> Value {
     }
     // Network access follows the user's own Codex config (agents can't write it from the
     // workspace-write sandbox), so it isn't overridden here.
-    let mut config = json!({});
+    // Codex offers its question tool (request_user_input, shown as a picker) only in Plan mode
+    // unless this is on; Kvistcode can show the questions in any mode.
+    let mut config = json!({ "features.default_mode_request_user_input": true });
     if !map.is_empty() {
         config["mcp_servers"] = Value::Object(map);
     }
@@ -2703,5 +2705,20 @@ mod subagent_state_tests {
         let msg = error_message(&json!({ "message": format!("bad key {key}") }));
         assert!(!msg.contains(&key), "{msg}");
         assert!(msg.contains("bad key"), "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod question_tool_tests {
+    use super::*;
+
+    #[test]
+    fn every_thread_may_ask_questions_outside_plan_mode() {
+        let config = codex_config(&[]);
+        assert_eq!(
+            config["features.default_mode_request_user_input"],
+            json!(true)
+        );
+        assert!(config.get("mcp_servers").is_none());
     }
 }

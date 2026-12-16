@@ -1894,8 +1894,13 @@ impl Core {
         let helper_note = held
             .as_ref()
             .and_then(|h| crate::token_saver::helper_note(h, false));
+        // What Kvistcode can show and do, read when needed; every agent is pointed at it.
+        let app_note = crate::app_guide::ensure(&self.inner.data_dir)
+            .map(|p| format!("\n\n{}", crate::app_guide::note(&p)))
+            .unwrap_or_default();
         let mut guidance =
             crate::guidance::guidance(response_style, &language, report_guide.as_deref());
+        guidance.push_str(&app_note);
         let mut guide_tag = crate::guidance::tag(response_style, &language, report_guide.is_some());
         if let Some(n) = &helper_note {
             guidance.push_str(&format!("\n\n{n}"));
@@ -2022,6 +2027,7 @@ impl Core {
                 report_guide.as_deref(),
                 !agent.guide_tag.is_empty(),
             );
+            note.push_str(&app_note);
             let resume_helper_note = helper_note.clone().or_else(|| {
                 (agent.provider == Provider::Claude && agent.guide_tag.contains(":helpers:"))
                     .then(|| {

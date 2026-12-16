@@ -27,7 +27,8 @@ if MODE == "badstderr":
 while True:
     msg = read(); method = msg.get("method"); mid = msg.get("id")
     if method == "initialize":
-        forms = bool(msg["params"].get("clientCapabilities", {}).get("elicitation", {}).get("form"))
+        # Strict like claude-agent-acp's schema: only an object counts (`true` is dropped).
+        forms = isinstance(msg["params"].get("clientCapabilities", {}).get("elicitation", {}).get("form"), dict)
         if MODE == "slowinit":
             time.sleep(3)
         if MODE == "hanginit":
@@ -107,6 +108,33 @@ while True:
                 if r.get("id") == pid and "method" not in r:
                     break
             text = text + " outcome=" + r["result"]["outcome"]["outcome"]
+        if "GROKQ" in text:
+            # Grok's ask_user_question extension, wrapped the way its leader forwards it.
+            next_id += 1; qid = next_id
+            send({"jsonrpc": "2.0", "id": qid, "method": "_x.ai/ask_user_question", "params": {
+                "method": "x.ai/ask_user_question", "params": {
+                    "sessionId": sid, "toolCallId": "tq", "mode": "default", "questions": [
+                        {"question": "Which database?", "multiSelect": None, "options": [
+                            {"label": "Postgres", "description": "Relational"},
+                            {"label": "SQLite", "description": "A file", "preview": "<p/>"}]}]}}})
+            while True:
+                r = read()
+                if r.get("id") == qid and "method" not in r:
+                    break
+            text = text + " grok=" + json.dumps(r.get("result"), sort_keys=True)
+        if "GROKLATE" in text:
+            # A Grok question that times out: no $/cancel_request, only interaction_resolved.
+            next_id += 1; qid = next_id
+            send({"jsonrpc": "2.0", "id": qid, "method": "_x.ai/ask_user_question", "params": {
+                "sessionId": sid, "toolCallId": "tl", "mode": "default", "questions": [
+                    {"question": "Pick one", "options": [{"label": "A", "description": ""}]}]}})
+            time.sleep(0.3)
+            send({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {
+                "sessionId": sid, "update": {"sessionUpdate": "interaction_resolved", "toolCallId": "tl"}}})
+            time.sleep(0.3)
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "moved on"}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
         if "ASK" in text:
             # Claude's AskUserQuestion as claude-agent-acp sends it; the tool is off
             # unless the client said it can show forms.

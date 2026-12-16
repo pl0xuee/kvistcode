@@ -2076,3 +2076,83 @@ async fn send_now_reaches_antigravity_as_a_queued_prompt() {
     assert_eq!(env.core.agent(&agent.id).unwrap().status, AgentStatus::Idle);
     env.core.shutdown().await;
 }
+
+/// Grok's own question request (`_x.ai/ask_user_question`, here wrapped as its leader forwards
+/// it) shows as a picker, and the answer goes back keyed by question text; typed words go in
+/// as `Other` with a note.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn grok_questions_are_shown_and_answered() {
+    let mut env = setup("grok-question", mode("normal")).await;
+    let agent = env.core.create_agent(request(&env, "GROKQ")).await.unwrap();
+    let question = |e: &KvistcodeEvent| matches!(e, KvistcodeEvent::ItemUpserted { item } if matches!(item.body, ItemBody::Question { resolution: None, .. }));
+    let ev = wait_for(&mut env.rx, 15, question).await.expect("question");
+    let KvistcodeEvent::ItemUpserted { item } = ev else {
+        unreachable!()
+    };
+    let ItemBody::Question {
+        request_id, fields, ..
+    } = item.body
+    else {
+        unreachable!()
+    };
+    let ids: Vec<&str> = fields.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, ["q0", "q0__other"]);
+    assert_eq!(fields[0].description.as_deref(), Some("Which database?"));
+    let answers: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_value(serde_json::json!({ "q0": "SQLite", "q0__other": "DuckDB" }))
+            .unwrap();
+    env.core
+        .answer_question(&agent.id, &request_id, Some(answers))
+        .await
+        .unwrap();
+    wait_for(&mut env.rx, 20, |e| is_attention(e, AttentionReason::Done))
+        .await
+        .expect("the turn finishes");
+    let texts = agent_texts(&env, &agent.id);
+    assert_eq!(
+        texts.last().map(String::as_str),
+        Some(
+            r#"reply to GROKQ grok={"annotations": {"Which database?": {"notes": "DuckDB"}}, "answers": {"Which database?": ["Other"]}, "outcome": "accepted"}"#
+        ),
+        "{texts:?}"
+    );
+    env.core.shutdown().await;
+}
+
+/// A Grok question that times out on Grok's side (it sends `interaction_resolved`, never
+/// `$/cancel_request`) is closed instead of waiting for an answer nobody reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grok_question_it_stopped_waiting_for_is_closed() {
+    let mut env = setup("grok-late", mode("normal")).await;
+    let agent = env
+        .core
+        .create_agent(request(&env, "GROKLATE"))
+        .await
+        .unwrap();
+    // Grok gives up 0.3 s in and keeps working for another 0.3 s: the question must close
+    // then, not only when the turn ends.
+    let mut closed_while_working = false;
+    for _ in 0..150 {
+        let items = env.core.items(&agent.id).unwrap();
+        let closed = items.iter().any(|i| {
+            matches!(&i.body, ItemBody::Question { resolution: Some(r), .. } if r == "cancelled")
+        });
+        if closed {
+            let moved_on = items.iter().any(|i| {
+                matches!(&i.body, ItemBody::AgentMessage { text, .. } if text.contains("moved on"))
+            });
+            closed_while_working = !moved_on;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        closed_while_working,
+        "closed when Grok gave up, before it went on"
+    );
+    wait_for(&mut env.rx, 20, |e| is_attention(e, AttentionReason::Done))
+        .await
+        .expect("the turn finishes");
+    assert_eq!(env.core.agent(&agent.id).unwrap().pending_permissions, 0);
+    env.core.shutdown().await;
+}

@@ -68,6 +68,28 @@ fn worse(a: TurnOutcome, b: TurnOutcome) -> TurnOutcome {
     }
 }
 
+/// How a question shown in the timeline is answered.
+enum QuestionWire {
+    /// A form elicitation, answered with content for its requested schema.
+    Form(Value),
+    /// Grok's `_x.ai/ask_user_question` (outcome `accepted` / `cancelled`), for its tool call.
+    Grok(Option<String>),
+}
+
+impl QuestionWire {
+    /// The reply when the question goes unanswered (skipped, or the turn was cancelled).
+    fn unanswered(&self, skipped: bool) -> Value {
+        match self {
+            QuestionWire::Form(_) if skipped => json!({ "action": "decline" }),
+            QuestionWire::Form(_) => json!({ "action": "cancel" }),
+            QuestionWire::Grok(_) => json!({ "outcome": "cancelled" }),
+        }
+    }
+}
+
+/// Grok's question method, as it arrives (the SDK adds the leading `_`).
+const GROK_ASK_METHOD: &str = "_x.ai/ask_user_question";
+
 pub struct AcpDriver {
     peer: Arc<Peer>,
     ctx: Arc<AgentCtx>,
@@ -76,8 +98,9 @@ pub struct AcpDriver {
     session_id: Mutex<String>,
     /// our request id → JSON-RPC id of the agent's `session/request_permission`
     perms: Mutex<HashMap<String, Value>>,
-    /// our request id → (JSON-RPC id, requested schema) of an `elicitation/create`
-    questions: Mutex<HashMap<String, (Value, Value)>>,
+    /// our request id → (JSON-RPC id, how to answer) of an `elicitation/create` or Grok's
+    /// `_x.ai/ask_user_question`
+    questions: Mutex<HashMap<String, (Value, QuestionWire)>>,
     accepts_images: std::sync::atomic::AtomicBool,
     /// The agent takes `_session/steering` (see `steer`).
     steering: std::sync::atomic::AtomicBool,
@@ -264,7 +287,9 @@ impl AcpDriver {
                         "terminal": false,
                         // Questions (Claude's AskUserQuestion, MCP servers' forms) as
                         // forms in the timeline; without this the adapter turns them off.
-                        "elicitation": { "form": true }
+                        // An object, as the ACP schema has it: `true` fails the adapter's
+                        // check and reads as no forms at all.
+                        "elicitation": { "form": {} }
                     },
                     "clientInfo": { "name": "kvistcode", "title": "Kvistcode", "version": opts.version }
                 }),
@@ -946,12 +971,10 @@ impl AcpDriver {
                 .await;
             self.ctx.permission_resolved(&req, "cancelled");
         }
-        let questions: Vec<(String, (Value, Value))> = self.questions.lock().drain().collect();
-        for (req, (rpc_id, _)) in questions {
-            let _ = self
-                .peer
-                .respond(rpc_id, json!({ "action": "cancel" }))
-                .await;
+        let questions: Vec<(String, (Value, QuestionWire))> =
+            self.questions.lock().drain().collect();
+        for (req, (rpc_id, wire)) in questions {
+            let _ = self.peer.respond(rpc_id, wire.unanswered(false)).await;
             self.ctx.question_resolved(&req, "cancelled", None);
         }
         self.peer
@@ -976,23 +999,24 @@ impl AcpDriver {
             .ctx
             .begin_answer(request_id)
             .ok_or_else(|| anyhow!("This question is no longer waiting for an answer."))?;
-        let (rpc_id, schema) = self
+        let (rpc_id, wire) = self
             .questions
             .lock()
             .remove(request_id)
             .ok_or_else(|| anyhow!("This question is no longer waiting for an answer."))?;
-        let reply = match &answers {
-            Some(a) => json!({
+        let reply = match (&answers, &wire) {
+            (Some(a), QuestionWire::Form(schema)) => json!({
                 "action": "accept",
-                "content": crate::questions::content_for_schema(&schema, a),
+                "content": crate::questions::content_for_schema(schema, a),
             }),
-            None => json!({ "action": "decline" }),
+            (Some(a), QuestionWire::Grok(_)) => crate::questions::grok_answers(&fields, a),
+            (None, wire) => wire.unanswered(true),
         };
         if let Err(e) = self.peer.respond(rpc_id.clone(), reply).await {
             // Still answerable if the write failed (e.g. a transient pipe error).
             self.questions
                 .lock()
-                .insert(request_id.to_string(), (rpc_id, schema));
+                .insert(request_id.to_string(), (rpc_id, wire));
             return Err(e);
         }
         let resolution = if answers.is_some() {
@@ -1249,10 +1273,53 @@ impl AcpDriver {
         let request_id = uuid::Uuid::new_v4().to_string();
         self.questions
             .lock()
-            .insert(request_id.clone(), (rpc_id, schema));
+            .insert(request_id.clone(), (rpc_id, QuestionWire::Form(schema)));
         self.ctx
             .question_requested(&request_id, message, None, fields);
         true
+    }
+
+    /// Grok's `_x.ai/ask_user_question`: questions with options, shown like any other.
+    /// Returns false when it can't be shown (the caller answers `cancelled`, which Grok
+    /// takes as unanswered; an error would fail its tool call).
+    fn on_grok_question(&self, rpc_id: Value, params: &Value) -> bool {
+        if self.ctx.cancel_was_requested() {
+            return false;
+        }
+        let questions = params["questions"].as_array().cloned().unwrap_or_default();
+        let fields = crate::questions::fields_from_grok(&questions);
+        if fields.is_empty() {
+            return false;
+        }
+        let message = if questions.len() == 1 {
+            "The agent has a question"
+        } else {
+            "The agent has some questions"
+        };
+        let tool_call = params["toolCallId"].as_str().map(str::to_string);
+        let request_id = uuid::Uuid::new_v4().to_string();
+        self.questions
+            .lock()
+            .insert(request_id.clone(), (rpc_id, QuestionWire::Grok(tool_call)));
+        self.ctx
+            .question_requested(&request_id, message.to_string(), None, fields);
+        true
+    }
+
+    /// Grok stopped waiting for the question of tool call `tool_call_id` (it timed out):
+    /// it sends no `$/cancel_request`, only this, so the card is closed here.
+    fn on_grok_interaction_resolved(&self, tool_call_id: &str) {
+        let question = {
+            let mut questions = self.questions.lock();
+            let key = questions
+                .iter()
+                .find(|(_, (_, w))| matches!(w, QuestionWire::Grok(Some(t)) if t == tool_call_id))
+                .map(|(k, _)| k.clone());
+            key.and_then(|k| questions.remove(&k).map(|_| k))
+        };
+        if let Some(req) = question {
+            self.ctx.question_resolved(&req, "cancelled", None);
+        }
     }
 
     /// The agent withdrew its request `rpc_id` (JSON-RPC `$/cancel_request`).
@@ -1422,6 +1489,14 @@ async fn event_loop(
                         if let Some(d) = driver.upgrade() {
                             d.handle_update(&params["update"], &params["_meta"]);
                         }
+                    } else if method == "_x.ai/session_notification"
+                        && params["update"]["sessionUpdate"] == "interaction_resolved"
+                    {
+                        if let (Some(d), Some(t)) =
+                            (driver.upgrade(), params["update"]["toolCallId"].as_str())
+                        {
+                            d.on_grok_interaction_resolved(t);
+                        }
                     } else if method == "$/cancel_request" {
                         // The agent gave up on a request it made (an approval or a question):
                         // nobody is listening for the answer anymore.
@@ -1451,6 +1526,22 @@ async fn event_loop(
                     });
                     if shown == Some(false) {
                         let _ = peer.respond(id, json!({ "action": "decline" })).await;
+                    }
+                }
+                GROK_ASK_METHOD => {
+                    // Grok's leader may forward it wrapped: `{method, params}` around the request.
+                    let inner = if params["method"].is_string() {
+                        &params["params"]
+                    } else {
+                        &params
+                    };
+                    let shown = ctx.with_current_generation(generation, || {
+                        driver
+                            .upgrade()
+                            .is_some_and(|d| d.on_grok_question(id.clone(), inner))
+                    });
+                    if shown != Some(true) {
+                        let _ = peer.respond(id, json!({ "outcome": "cancelled" })).await;
                     }
                 }
                 _ => {

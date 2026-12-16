@@ -6,7 +6,7 @@ use crate::model::ResponseStyle;
 use std::path::Path;
 
 /// Bump when any text in this file changes, so resumed sessions are briefed again, once.
-const GUIDANCE_VERSION: u32 = 4;
+const GUIDANCE_VERSION: u32 = 5;
 
 /// Added to the agent's own instructions (Claude: `systemPrompt` append; Codex:
 /// `developerInstructions`). Keep it short and factual: every session pays for it.

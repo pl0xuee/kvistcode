@@ -4,7 +4,8 @@
 //!   claude-agent-acp presents Claude Code's AskUserQuestion (`question_<n>` with a
 //!   `question_<n>_custom` "Other" box) and MCP servers' forms;
 //! - Codex's `item/tool/requestUserInput` questions;
-//! - Codex's `mcpServer/elicitation/request` (the same JSON Schema forms).
+//! - Codex's `mcpServer/elicitation/request` (the same JSON Schema forms);
+//! - Grok's `_x.ai/ask_user_question` (questions with options, answered by question text).
 
 use serde_json::{json, Map, Value};
 
@@ -257,6 +258,113 @@ pub fn codex_answers(fields: &[QuestionField], answers: &Map<String, Value>) -> 
         }
     }
     json!({ "answers": out })
+}
+
+/// Suffix of the free-text box Kvistcode adds to each Grok question (Grok always takes the
+/// user's own words: an answer of `Other` with the text as the question's `notes`).
+const GROK_OTHER: &str = "__other";
+
+/// Fields of Grok's `_x.ai/ask_user_question` questions (`{question, options[{label,
+/// description}], multiSelect}`). Field ids are `q<index>`, since Grok's own ids are optional.
+pub fn fields_from_grok(questions: &[Value]) -> Vec<QuestionField> {
+    let mut fields = Vec::new();
+    for (i, q) in questions.iter().enumerate() {
+        let Some(question) = text(&q["question"]) else {
+            continue;
+        };
+        let options: Vec<QuestionOption> = q["options"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|o| {
+                        let label = text(&o["label"])?;
+                        Some(QuestionOption {
+                            value: label.clone(),
+                            label,
+                            description: text(&o["description"]),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let id = format!("q{i}");
+        let choice = !options.is_empty();
+        let kind = match (choice, q["multiSelect"].as_bool().unwrap_or(false)) {
+            (false, _) => QuestionKind::Text,
+            (true, true) => QuestionKind::Multi,
+            (true, false) => QuestionKind::Single,
+        };
+        fields.push(QuestionField {
+            id: id.clone(),
+            title: None,
+            description: Some(question),
+            kind,
+            options,
+            other_for: None,
+            required: false,
+            secret: false,
+        });
+        if choice {
+            fields.push(QuestionField {
+                id: format!("{id}{GROK_OTHER}"),
+                title: Some("Other".into()),
+                description: Some("Type your own answer instead (optional).".into()),
+                kind: QuestionKind::Text,
+                options: Vec::new(),
+                other_for: Some(id),
+                required: false,
+                secret: false,
+            });
+        }
+    }
+    fields
+}
+
+/// Grok's `accepted` reply: per question text, the chosen labels; typed words go in as
+/// `["Other"]` with the text in `annotations[question].notes`. Unanswered questions are left out.
+pub fn grok_answers(fields: &[QuestionField], answers: &Map<String, Value>) -> Value {
+    let mut out = Map::new();
+    let mut notes = Map::new();
+    for f in fields.iter().filter(|f| f.other_for.is_none()) {
+        let Some(question) = f.description.clone() else {
+            continue;
+        };
+        let typed = |key: &str| {
+            answers
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let own = if f.kind == QuestionKind::Text {
+            typed(&f.id)
+        } else {
+            typed(&format!("{}{GROK_OTHER}", f.id))
+        };
+        if let Some(own) = own {
+            out.insert(question.clone(), json!(["Other"]));
+            notes.insert(question, json!({ "notes": own }));
+            continue;
+        }
+        let picked: Vec<String> = match answers.get(&f.id) {
+            Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
+            _ => Vec::new(),
+        };
+        if !picked.is_empty() {
+            out.insert(question, json!(picked));
+        }
+    }
+    let mut reply = json!({ "outcome": "accepted", "answers": out });
+    if !notes.is_empty() {
+        reply["annotations"] = Value::Object(notes);
+    }
+    reply
 }
 
 /// The answers in one line, by field label: "Database: Postgres · Features: Auth, Search".
@@ -554,5 +662,44 @@ mod tests {
             codex_answers(&fields, &Map::new()),
             json!({ "answers": {} })
         );
+    }
+
+    #[test]
+    fn grok_questions_become_fields_and_answers_go_back_by_question_text() {
+        let qs = vec![
+            json!({ "question": "Which database?", "multiSelect": null, "options": [
+                { "label": "Redis", "description": "In-memory store", "preview": "<div/>" },
+                { "label": "Postgres", "description": "Relational DB" } ] }),
+            json!({ "question": "Which features?", "multiSelect": true, "options": [
+                { "label": "Auth", "description": "" }, { "label": "Search", "description": "x" } ] }),
+            json!({ "question": "Anything else?", "options": [] }),
+            json!({ "options": [ { "label": "no question", "description": "" } ] }),
+        ];
+        let fields = fields_from_grok(&qs);
+        let ids: Vec<&str> = fields.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["q0", "q0__other", "q1", "q1__other", "q2"]);
+        assert_eq!(fields[0].kind, QuestionKind::Single);
+        assert_eq!(fields[2].kind, QuestionKind::Multi);
+        assert_eq!(fields[4].kind, QuestionKind::Text);
+        assert_eq!(fields[1].other_for.as_deref(), Some("q0"));
+        assert_eq!(fields[0].options[1].label, "Postgres");
+
+        let answers = json!({ "q0": "Postgres", "q1": ["Auth", "Search"], "q2": "  " });
+        let reply = grok_answers(&fields, answers.as_object().unwrap());
+        assert_eq!(
+            reply,
+            json!({ "outcome": "accepted", "answers": {
+                "Which database?": ["Postgres"], "Which features?": ["Auth", "Search"] } })
+        );
+
+        let typed = json!({ "q0": "Redis", "q0__other": "SQLite please", "q2": "No" });
+        let reply = grok_answers(&fields, typed.as_object().unwrap());
+        assert_eq!(reply["answers"]["Which database?"], json!(["Other"]));
+        assert_eq!(
+            reply["annotations"]["Which database?"]["notes"],
+            "SQLite please"
+        );
+        assert_eq!(reply["answers"]["Anything else?"], json!(["Other"]));
+        assert_eq!(reply["annotations"]["Anything else?"]["notes"], "No");
     }
 }

@@ -5,6 +5,13 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Claude agents can ask you multiple-choice questions again: they show as a picker with buttons instead of a numbered list to answer by letter. The same goes for OpenCode and Antigravity agents.
+- Codex and local-model agents can ask you questions as a picker in normal work too, not only while planning.
+- Grok agents' questions now show as a picker as well, and close by themselves if Grok stops waiting for an answer.
+- Every agent now knows what Kvistcode can show and do for it (the picker, plan and permission cards, pictures, file links, the Preview pane), from a short guide it reads when it needs to.
+
 ## v1.1.2 — 2026-12-15
 
 - New Settings → Storage page: how much disk space each agent's worktree takes, how much of that is build output (target, node_modules, dist, .venv and the like), and what Kvistcode's own data uses. Clean one agent or all idle ones at once; your code, commits, `.env` files and uncommitted changes stay.
