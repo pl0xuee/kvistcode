@@ -34,3 +34,19 @@ export function scrollToProgrammatic(top: number) {
   programmaticUntil = performance.now() + 200;
   window.scrollTo({ top, behavior: "instant" });
 }
+
+/**
+ * The conversation's follow-the-bottom check. Rows are measured by a ResizeObserver, and the list's height
+ * changes in the render that follows; the screen's own observer of the conversation sits higher in the page,
+ * so the browser only tells it a frame later, and that frame shows the new text below the fold for a moment
+ * (the "Working…" line hops down and back). The list calls this right after it grows, before the frame is drawn.
+ */
+let grew: (() => void) | null = null;
+
+export function onTimelineGrew(fn: (() => void) | null) {
+  grew = fn;
+}
+
+export function timelineGrew() {
+  grew?.();
+}

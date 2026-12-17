@@ -24,7 +24,7 @@ import { agentIdentity, isBusy, isResumable, safeColor, statusMeta } from "@/lib
 import { useDelayed } from "@/lib/hooks";
 import { resumesLabel } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
-import { isProgrammaticScroll, isUserLayoutChange } from "@/lib/scroll";
+import { isProgrammaticScroll, isUserLayoutChange, onTimelineGrew } from "@/lib/scroll";
 import { accountOf, useBackground, useCostIsEquivalent, useOtherNeedsYouCount } from "@/lib/selectors";
 import { EQUIVALENT_NOTE } from "@/lib/cost";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
@@ -392,17 +392,26 @@ function AgentView({
     const el = listRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let lastHeight = el.offsetHeight;
-    const ro = new ResizeObserver(() => {
+    const check = () => {
       const h = el.offsetHeight;
       const grew = h > lastHeight;
       lastHeight = h;
-      if (!grew || !initialScrollDone.current) return;
-      if (isUserLayoutChange() || focusing.current) return;
-      if (pinned.current) scrollToBottom();
-      else setJump("new");
-    });
+      if (!initialScrollDone.current || isUserLayoutChange() || focusing.current) return;
+      // A reader following the bottom stays there, also when the change is a net shrink: the "Working…" line
+      // going away as the last message lands lets the browser pull the page up first (it clamps), and that
+      // frame would show the jump.
+      if (pinned.current) {
+        if (distanceFromBottom() > 2) scrollToBottom();
+      } else if (grew) setJump("new");
+    };
+    const ro = new ResizeObserver(check);
     ro.observe(el);
-    return () => ro.disconnect();
+    // Also straight from the list when it grows: the observer alone would follow a frame late.
+    onTimelineGrew(check);
+    return () => {
+      ro.disconnect();
+      onTimelineGrew(null);
+    };
   }, []);
 
   const editPrompt = useCallback((text: string, photos: Attachment[]) => composer.current?.setText(text, photos), []);

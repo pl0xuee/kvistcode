@@ -10,7 +10,7 @@
  * so the two mechanisms don't fight.
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { noteUserLayoutChange, scrollByProgrammatic, scrollToProgrammatic } from "@/lib/scroll";
+import { noteUserLayoutChange, scrollByProgrammatic, scrollToProgrammatic, timelineGrew } from "@/lib/scroll";
 import { prefixSums, visibleRange } from "@/lib/virtual";
 
 const OVERSCAN = 600;
@@ -114,6 +114,12 @@ export function VirtualList<T>({
     // `version` changes when measurements do.
   }, [items, keys, estimate, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = offsets[items.length] ?? 0;
+  // Taller (a row measured bigger, streaming text): let the conversation follow before this frame is drawn.
+  const lastTotal = useRef(total);
+  useLayoutEffect(() => {
+    if (total > lastTotal.current) timelineGrew();
+    lastTotal.current = total;
+  }, [total]);
 
   const widen = useRef(0);
   const update = useCallback(() => {

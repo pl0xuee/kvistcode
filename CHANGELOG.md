@@ -5,6 +5,10 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Phone app: the conversation no longer hops up and down while an agent works. New text and steps stay in place under the "Working…" line, and the end of a turn no longer jerks the page.
+
 ## v1.1.4 — 2026-12-15
 
 - The Preview pane no longer tries to show Kvistcode itself when the server is shared over Tailscale (it showed "refused to connect"). It now only offers your project's own dev servers.

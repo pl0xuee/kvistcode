@@ -38,6 +38,8 @@ export interface Scenario {
   server: boolean;
   /** `&update=1` (with `&server=1`): a newer server version is out. */
   update?: boolean;
+  /** `&live=1`: agent a5 works through an endless turn shaped like a real one (runs of commands, thoughts, short messages). */
+  live?: boolean;
 }
 
 export function scenarioFromParams(p: URLSearchParams): Scenario {
@@ -60,6 +62,7 @@ export function scenarioFromParams(p: URLSearchParams): Scenario {
     relayoutSecs: Math.max(0, Number(p.get("relayout") ?? 0) || 0),
     server: p.get("server") === "1",
     update: p.get("update") === "1",
+    live: p.get("live") === "1",
   };
 }
 
@@ -136,6 +139,7 @@ export class MockBackend implements Backend {
     this.streamItemId = a3?.[a3.length - 1]?.id ?? null;
     if (scenario.stream && !scenario.empty) setInterval(() => this.tick(), 140);
     if (scenario.stressItems) this.startStress(scenario.stressItems, scenario.stressRate);
+    if (scenario.live && !scenario.empty) this.startLive("a5");
     if (scenario.relayoutSecs && !scenario.old) {
       setTimeout(() => {
         this.layout = projectLayoutAfter;
@@ -143,6 +147,51 @@ export class MockBackend implements Backend {
         if (this.s.scope === "owner") this.emit({ type: "project_layout", projectLayout: this.layout });
       }, scenario.relayoutSecs * 1000);
     }
+  }
+
+  /** A turn shaped like a real one (mostly commands, each running for a moment, now and then a thought or a short
+   *  message), for checking how the conversation moves while an agent works. Never ends. */
+  private startLive(agentId: string) {
+    if (!this.agents.has(agentId)) return;
+    this.update(agentId, { status: "working", running: true });
+    let n = 0;
+    const commands = ["git status --short", "cargo test -p kvistcode-remote preview", "grep -rn \"LiveStatus\" src", "npx tsc --noEmit", "sed -n 1,80p src/lib/scroll.ts"];
+    const step = () => {
+      n++;
+      if (n % 9 === 0) {
+        const msg = this.newItem<"agent_message">(agentId, { kind: "agent_message", text: "" });
+        this.push(msg);
+        const words = "The status line moves when the run above it folds; checking the scroll follow next.".split(" ");
+        words.forEach((w, i) => setTimeout(() => this.appendText(msg, `${i ? " " : ""}${w}`), 60 * (i + 1)));
+        setTimeout(() => this.push(structuredClone(msg)), 60 * (words.length + 1));
+        setTimeout(step, 60 * (words.length + 2) + 300);
+        return;
+      }
+      if (n % 5 === 0) {
+        this.push(this.newItem<"thought">(agentId, { kind: "thought", text: "Looking at what changes height near the bottom." }));
+        setTimeout(step, 400);
+        return;
+      }
+      const command = commands[n % commands.length];
+      const call = this.newItem<"tool_call">(agentId, {
+        kind: "tool_call",
+        toolCallId: `tc-live-${n}`,
+        title: `Run ${command}`,
+        toolKind: "execute",
+        status: "in_progress",
+        locations: [],
+        diffs: [],
+        output: "",
+        command,
+      });
+      this.push(call);
+      const lines = Array.from({ length: 1 + (n % 7) }, (_, i) => `line ${i + 1} of the output of ${command}`).join("\n");
+      setTimeout(() => {
+        this.push({ ...(call as Extract<TimelineItem, { kind: "tool_call" }>), status: "completed", output: lines });
+        setTimeout(step, 150 + (n % 3) * 200);
+      }, 300 + (n % 4) * 400);
+    };
+    setTimeout(step, 1500);
   }
 
   /** Huge timeline + fast deltas on agent s1 (and status churn on others). */
