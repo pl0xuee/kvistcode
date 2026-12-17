@@ -1599,6 +1599,11 @@ impl AgentCtx {
         self.st.lock().turn_active
     }
 
+    /// Whether an approval or question is still waiting (its card is open).
+    pub fn is_pending(&self, request_id: &str) -> bool {
+        self.st.lock().pending_permissions.contains(request_id)
+    }
+
     /// The current turn's token, if a turn is running.
     pub fn active_turn(&self) -> Option<u64> {
         let st = self.st.lock();

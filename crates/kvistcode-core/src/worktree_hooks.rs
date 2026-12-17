@@ -1088,12 +1088,27 @@ pub async fn run_hook_command(
     sandbox: Option<&crate::sandbox::LaunchSandbox>,
 ) -> HookRunOutcome {
     let mut env: Vec<(String, String)> = vec![
-        ("KVISTCODE_WORKTREE_PATH".into(), worktree_path.to_string_lossy().into_owned()),
-        ("KVISTCODE_PROJECT_PATH".into(), project_path.to_string_lossy().into_owned()),
+        (
+            "KVISTCODE_WORKTREE_PATH".into(),
+            worktree_path.to_string_lossy().into_owned(),
+        ),
+        (
+            "KVISTCODE_PROJECT_PATH".into(),
+            project_path.to_string_lossy().into_owned(),
+        ),
         ("KVISTCODE_AGENT_ID".into(), agent_id.into()),
-        ("ROOT_WORKTREE_PATH".into(), project_path.to_string_lossy().into_owned()),
-        ("CONDUCTOR_ROOT_PATH".into(), project_path.to_string_lossy().into_owned()),
-        ("CONDUCTOR_WORKSPACE_PATH".into(), worktree_path.to_string_lossy().into_owned()),
+        (
+            "ROOT_WORKTREE_PATH".into(),
+            project_path.to_string_lossy().into_owned(),
+        ),
+        (
+            "CONDUCTOR_ROOT_PATH".into(),
+            project_path.to_string_lossy().into_owned(),
+        ),
+        (
+            "CONDUCTOR_WORKSPACE_PATH".into(),
+            worktree_path.to_string_lossy().into_owned(),
+        ),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ("NO_COLOR".into(), "1".into()),
     ];
@@ -1561,7 +1576,10 @@ mod tests {
             Some(&sb),
         )
         .await;
-        assert!(!marker.exists(), "the hook wrote outside the worktree: {out:?}");
+        assert!(
+            !marker.exists(),
+            "the hook wrote outside the worktree: {out:?}"
+        );
         if crate::sandbox::detect_sandbox_backends().bwrap_available {
             assert!(out.success, "{out:?}");
             assert!(wt.join("inside").exists());

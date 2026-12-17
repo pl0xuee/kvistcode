@@ -887,7 +887,7 @@ impl CodexDriver {
         if let Some(a) = &answers {
             crate::questions::validate(&fields, a).map_err(|e| anyhow!(e))?;
         }
-        let _answering = self
+        let answering = self
             .ctx
             .begin_answer(request_id)
             .ok_or_else(|| anyhow!("This question is no longer waiting for an answer."))?;
@@ -898,9 +898,14 @@ impl CodexDriver {
             .ok_or_else(|| anyhow!("This question is no longer waiting for an answer."))?;
         let reply = question.reply(answers.as_ref(), false);
         if let Err(e) = self.peer.respond(rpc_id.clone(), reply).await {
-            self.questions
-                .lock()
-                .insert(request_id.to_string(), (rpc_id, question));
+            // Still answerable while its turn runs; otherwise releasing it closes the card
+            // (`AnswerGuard`), and the entry goes with it.
+            drop(answering);
+            if self.ctx.is_pending(request_id) {
+                self.questions
+                    .lock()
+                    .insert(request_id.to_string(), (rpc_id, question));
+            }
             return Err(e);
         }
         let resolution = if answers.is_some() {
@@ -921,7 +926,7 @@ impl CodexDriver {
         request_id: &str,
         option_id: &str,
     ) -> anyhow::Result<()> {
-        let _answering = self
+        let answering = self
             .ctx
             .begin_answer(request_id)
             .ok_or_else(|| anyhow!("This approval is no longer pending."))?;
@@ -935,9 +940,12 @@ impl CodexDriver {
             .respond(rpc_id.clone(), kind.response(option_id))
             .await
         {
-            self.perms
-                .lock()
-                .insert(request_id.to_string(), (rpc_id, kind));
+            drop(answering);
+            if self.ctx.is_pending(request_id) {
+                self.perms
+                    .lock()
+                    .insert(request_id.to_string(), (rpc_id, kind));
+            }
             return Err(e);
         }
         self.ctx.permission_resolved(request_id, option_id);

@@ -2,7 +2,7 @@
 Modes: normal, die, badstderr, slowinit, hanginit, replay, noresume, flood, steer, queue, hangconfig.
 (queue: like claude-agent-acp, a session/prompt sent while a turn waits is queued and read by that turn;
 _session/steering is advertised too but would abort the response, so using it shows as "!steered".)
-Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), STEERHANG (steer mode: a steer is taken but never answered), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW."""
+Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), STEERHANG (steer mode: a steer is taken but never answered), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW, GROKQ, GROKLATE, GROKENV, GROKNOID."""
 import json, sys, os, time
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
 # Agents that take another `session/prompt` mid-turn (Claude, Antigravity).
@@ -131,6 +131,23 @@ while True:
             time.sleep(0.3)
             send({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {
                 "sessionId": sid, "update": {"sessionUpdate": "interaction_resolved", "toolCallId": "tl"}}})
+            time.sleep(0.3)
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "moved on"}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
+        if "GROKENV" in text or "GROKNOID" in text:
+            # Timed-out Grok questions whose tool call id sits on the forwarding wrapper
+            # (GROKENV) or is missing altogether (GROKNOID).
+            next_id += 1; qid = next_id
+            inner = {"sessionId": sid, "mode": "default", "questions": [
+                {"question": "Pick one", "options": [{"label": "A", "description": ""}]}]}
+            outer = {"method": "x.ai/ask_user_question", "params": inner}
+            if "GROKENV" in text:
+                outer["toolCallId"] = "te"
+            send({"jsonrpc": "2.0", "id": qid, "method": "_x.ai/ask_user_question", "params": outer})
+            time.sleep(0.3)
+            send({"jsonrpc": "2.0", "method": "_x.ai/session_notification", "params": {
+                "sessionId": sid, "update": {"sessionUpdate": "interaction_resolved", "toolCallId": "te"}}})
             time.sleep(0.3)
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "moved on"}})
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})

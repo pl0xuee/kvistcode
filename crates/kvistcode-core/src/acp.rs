@@ -649,19 +649,13 @@ impl AcpDriver {
                         .ctx
                         .turn_finished_for(me.generation, prompt.token, outcome),
                 };
+                // Requests from the finished turn can't be answered anymore (ending it closed
+                // their cards). One that arrived as it ended still has an open card: keep it
+                // answerable rather than dropping it without a reply.
+                me.forget_closed_requests();
                 match finished {
-                    Some(next) => {
-                        // Approvals from the finished turn can't be answered anymore.
-                        me.perms.lock().clear();
-                        me.questions.lock().clear();
-                        prompt = next;
-                    }
-                    None => {
-                        // Requests from the finished turn can't be answered anymore.
-                        me.perms.lock().clear();
-                        me.questions.lock().clear();
-                        break;
-                    }
+                    Some(next) => prompt = next,
+                    None => break,
                 }
             }
         });
@@ -995,7 +989,7 @@ impl AcpDriver {
         if let Some(a) = &answers {
             crate::questions::validate(&fields, a).map_err(|e| anyhow!(e))?;
         }
-        let _answering = self
+        let answering = self
             .ctx
             .begin_answer(request_id)
             .ok_or_else(|| anyhow!("This question is no longer waiting for an answer."))?;
@@ -1013,10 +1007,15 @@ impl AcpDriver {
             (None, wire) => wire.unanswered(true),
         };
         if let Err(e) = self.peer.respond(rpc_id.clone(), reply).await {
-            // Still answerable if the write failed (e.g. a transient pipe error).
-            self.questions
-                .lock()
-                .insert(request_id.to_string(), (rpc_id, wire));
+            // Still answerable if the write failed (e.g. a transient pipe error), unless its
+            // turn is over: then releasing it closes the card (`AnswerGuard`), and the entry
+            // goes with it.
+            drop(answering);
+            if self.ctx.is_pending(request_id) {
+                self.questions
+                    .lock()
+                    .insert(request_id.to_string(), (rpc_id, wire));
+            }
             return Err(e);
         }
         let resolution = if answers.is_some() {
@@ -1037,7 +1036,7 @@ impl AcpDriver {
         request_id: &str,
         option_id: &str,
     ) -> anyhow::Result<()> {
-        let _answering = self
+        let answering = self
             .ctx
             .begin_answer(request_id)
             .ok_or_else(|| anyhow!("This approval is no longer pending."))?;
@@ -1054,7 +1053,10 @@ impl AcpDriver {
             )
             .await
         {
-            self.perms.lock().insert(request_id.to_string(), rpc_id);
+            drop(answering);
+            if self.ctx.is_pending(request_id) {
+                self.perms.lock().insert(request_id.to_string(), rpc_id);
+            }
             return Err(e);
         }
         self.ctx.permission_resolved(request_id, option_id);
@@ -1282,7 +1284,7 @@ impl AcpDriver {
     /// Grok's `_x.ai/ask_user_question`: questions with options, shown like any other.
     /// Returns false when it can't be shown (the caller answers `cancelled`, which Grok
     /// takes as unanswered; an error would fail its tool call).
-    fn on_grok_question(&self, rpc_id: Value, params: &Value) -> bool {
+    fn on_grok_question(&self, rpc_id: Value, params: &Value, envelope: &Value) -> bool {
         if self.ctx.cancel_was_requested() {
             return false;
         }
@@ -1296,7 +1298,11 @@ impl AcpDriver {
         } else {
             "The agent has some questions"
         };
-        let tool_call = params["toolCallId"].as_str().map(str::to_string);
+        // A forwarded request may carry the tool call id on its wrapper instead.
+        let tool_call = params["toolCallId"]
+            .as_str()
+            .or_else(|| envelope["toolCallId"].as_str())
+            .map(str::to_string);
         let request_id = uuid::Uuid::new_v4().to_string();
         self.questions
             .lock()
@@ -1307,19 +1313,39 @@ impl AcpDriver {
     }
 
     /// Grok stopped waiting for the question of tool call `tool_call_id` (it timed out):
-    /// it sends no `$/cancel_request`, only this, so the card is closed here.
+    /// it sends no `$/cancel_request`, only this, so the card is closed here. A question
+    /// that came without a tool call id is matched when it is the only such one open.
     fn on_grok_interaction_resolved(&self, tool_call_id: &str) {
         let question = {
             let mut questions = self.questions.lock();
             let key = questions
                 .iter()
                 .find(|(_, (_, w))| matches!(w, QuestionWire::Grok(Some(t)) if t == tool_call_id))
-                .map(|(k, _)| k.clone());
+                .map(|(k, _)| k.clone())
+                .or_else(|| {
+                    let mut unnamed = questions
+                        .iter()
+                        .filter(|(_, (_, w))| matches!(w, QuestionWire::Grok(None)))
+                        .map(|(k, _)| k.clone());
+                    match (unnamed.next(), unnamed.next()) {
+                        (Some(k), None) => Some(k),
+                        _ => None,
+                    }
+                });
             key.and_then(|k| questions.remove(&k).map(|_| k))
         };
         if let Some(req) = question {
             self.ctx.question_resolved(&req, "cancelled", None);
         }
+    }
+
+    /// Drops approvals and questions whose cards are closed (their turn ended); one that
+    /// arrived as the turn ended keeps its open card and stays answerable.
+    fn forget_closed_requests(&self) {
+        self.perms.lock().retain(|id, _| self.ctx.is_pending(id));
+        self.questions
+            .lock()
+            .retain(|id, _| self.ctx.is_pending(id));
     }
 
     /// The agent withdrew its request `rpc_id` (JSON-RPC `$/cancel_request`).
@@ -1538,7 +1564,7 @@ async fn event_loop(
                     let shown = ctx.with_current_generation(generation, || {
                         driver
                             .upgrade()
-                            .is_some_and(|d| d.on_grok_question(id.clone(), inner))
+                            .is_some_and(|d| d.on_grok_question(id.clone(), inner, &params))
                     });
                     if shown != Some(true) {
                         let _ = peer.respond(id, json!({ "outcome": "cancelled" })).await;

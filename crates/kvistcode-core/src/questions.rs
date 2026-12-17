@@ -268,10 +268,15 @@ const GROK_OTHER: &str = "__other";
 /// description}], multiSelect}`). Field ids are `q<index>`, since Grok's own ids are optional.
 pub fn fields_from_grok(questions: &[Value]) -> Vec<QuestionField> {
     let mut fields = Vec::new();
+    // Grok's answers are keyed by question text, so a repeat could only collide: shown once.
+    let mut seen = std::collections::HashSet::new();
     for (i, q) in questions.iter().enumerate() {
         let Some(question) = text(&q["question"]) else {
             continue;
         };
+        if !seen.insert(question.clone()) {
+            continue;
+        }
         let options: Vec<QuestionOption> = q["options"]
             .as_array()
             .map(|a| {
@@ -701,5 +706,16 @@ mod tests {
         );
         assert_eq!(reply["answers"]["Anything else?"], json!(["Other"]));
         assert_eq!(reply["annotations"]["Anything else?"]["notes"], "No");
+    }
+
+    #[test]
+    fn a_repeated_grok_question_is_shown_once() {
+        let qs = vec![
+            json!({ "question": "Which database?", "options": [ { "label": "Redis" } ] }),
+            json!({ "question": " Which database? ", "options": [ { "label": "Postgres" } ] }),
+            json!({ "question": "Anything else?", "options": [] }),
+        ];
+        let ids: Vec<String> = fields_from_grok(&qs).into_iter().map(|f| f.id).collect();
+        assert_eq!(ids, ["q0", "q0__other", "q2"]);
     }
 }

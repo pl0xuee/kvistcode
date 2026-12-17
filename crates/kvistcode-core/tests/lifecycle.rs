@@ -2156,3 +2156,34 @@ async fn a_grok_question_it_stopped_waiting_for_is_closed() {
     assert_eq!(env.core.agent(&agent.id).unwrap().pending_permissions, 0);
     env.core.shutdown().await;
 }
+
+/// Like `a_grok_question_it_stopped_waiting_for_is_closed`, for a question whose tool call
+/// id came on the forwarding wrapper, and for one that came without any.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grok_question_closes_when_its_tool_call_id_is_on_the_wrapper_or_missing() {
+    for keyword in ["GROKENV", "GROKNOID"] {
+        let mut env = setup(&format!("grok-{}", keyword.to_lowercase()), mode("normal")).await;
+        let agent = env.core.create_agent(request(&env, keyword)).await.unwrap();
+        let mut closed_while_working = false;
+        for _ in 0..150 {
+            let items = env.core.items(&agent.id).unwrap();
+            let closed = items.iter().any(|i| {
+                matches!(&i.body, ItemBody::Question { resolution: Some(r), .. } if r == "cancelled")
+            });
+            if closed {
+                let moved_on = items.iter().any(|i| {
+                    matches!(&i.body, ItemBody::AgentMessage { text, .. } if text.contains("moved on"))
+                });
+                closed_while_working = !moved_on;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(closed_while_working, "{keyword}: closed when Grok gave up");
+        wait_for(&mut env.rx, 20, |e| is_attention(e, AttentionReason::Done))
+            .await
+            .expect("the turn finishes");
+        assert_eq!(env.core.agent(&agent.id).unwrap().pending_permissions, 0);
+        env.core.shutdown().await;
+    }
+}
