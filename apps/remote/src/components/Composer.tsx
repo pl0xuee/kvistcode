@@ -19,12 +19,12 @@ import { confirmAction } from "@/lib/confirm";
 import { cn } from "@/lib/cn";
 import { agentIdentity, isBusy } from "@/lib/meta";
 import { busySendPlan, type BusySend } from "@/lib/sendOptions";
-import { draftGeneration, draftKey, onDraftsPurged, saveDraft } from "@/lib/drafts";
+import { draftGeneration, draftKey, onDraftsPurged, saveDraft, takeUnsent } from "@/lib/drafts";
 import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/lib/background";
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { storage } from "@/lib/storage";
-import { useStore } from "@/lib/store";
+import { getState, useStore } from "@/lib/store";
 import type { Agent, Attachment, QueuedPrompt } from "@/lib/types";
 import { AttachButton, AttachmentTray, usePhotoPicker } from "./Attachments";
 import { Icon, Spinner } from "./Icon";
@@ -33,7 +33,14 @@ import { TemplateSheet } from "./TemplateSheet";
 const MAX_HEIGHT = 168;
 
 export function loadDraft(agentId: string) {
-  return storage.get(draftKey(agentId)) ?? "";
+  const draft = storage.get(draftKey(agentId)) ?? "";
+  // Messages that failed before a reload come back into the box, ahead of what was typed.
+  const shown = new Set((getState().pendingPrompts[agentId] ?? []).map((p) => p.key));
+  const back = takeUnsent(agentId, shown);
+  if (!back.length) return draft;
+  const text = [...back, draft].filter((t) => t.trim()).join("\n\n");
+  storage.set(draftKey(agentId), text);
+  return text;
 }
 
 /** One tap removes a queued message, so the tap can be taken back. */

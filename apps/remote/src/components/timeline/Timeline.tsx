@@ -240,10 +240,22 @@ export const Timeline = memo(function Timeline({
   const hasMore = useStore((s) => !!s.timelines[agent.id]?.hasMore);
   const loadingOlder = useStore((s) => !!s.timelines[agent.id]?.loadingOlder);
   const onReachTop = useCallback(() => void loadOlder(agent.id), [agent.id]);
+  // Once the last page is in, the row's slot stays (marking the start) instead of vanishing: the
+  // older messages arrive in the same update and are anchored, so a row gone from above them
+  // would move everything on screen up by its height.
+  const hadMore = useRef<string | null>(null);
+  const moreRow = hasMore || loadingOlder;
+  if (moreRow) hadMore.current = agent.id;
+  const startRow = !moreRow && hadMore.current === agent.id;
 
   return (
     <div>
-      {(hasMore || loadingOlder) && (
+      {startRow && (
+        <div className="flex h-10 items-center justify-center text-[12.5px] text-steel" data-timeline-start>
+          Start of the conversation
+        </div>
+      )}
+      {moreRow && (
         <div className="flex h-10 items-center justify-center gap-2 text-[12.5px] text-steel" role="status">
           {loadingOlder ? (
             <>

@@ -46,7 +46,7 @@ import {
   type Toast,
 } from "./store";
 import { coalesceDeltas, reconcilePending } from "./composerLogic";
-import { purgeAllDrafts, purgeDraft } from "./drafts";
+import { forgetUnsent, purgeAllDrafts, purgeDraft, rememberUnsent } from "./drafts";
 import { denyThenSend } from "./denyReason";
 import { commitResult, conflictPrompt, isSecretsRefusal, needsResultSheet, shipResult, type CommitOutcome } from "./gitResult";
 import { throttledProgress } from "./outcomes";
@@ -1680,6 +1680,7 @@ export async function sendPrompt(
       sendMode === "interrupt",
     );
     patchPending(agentId, id, { sent: true, progress: null });
+    forgetUnsent(agentId, key);
     // Sent from outside the conversation (Needs you): nothing shows it, and once the conversation
     // loads only its newest page could settle it, so it is done here.
     if (!getState().timelines[agentId]) {
@@ -1691,6 +1692,8 @@ export async function sendPrompt(
     return true;
   } catch (e) {
     patchPending(agentId, id, { failed: true, progress: null });
+    // Kept on the device too: a reload would lose the bubble, and the text with it.
+    rememberUnsent(agentId, key, body);
     if (!handleAuthError(e))
       // The toast sits over the bubble's own Retry, so it offers one too.
       pushToast({
@@ -1713,6 +1716,8 @@ export async function sendPrompt(
 }
 
 export function discardPrompt(agentId: string, id: string) {
+  const gone = getState().pendingPrompts[agentId]?.find((p) => p.id === id);
+  if (gone) forgetUnsent(agentId, gone.key);
   setState((s) => ({
     pendingPrompts: {
       ...s.pendingPrompts,

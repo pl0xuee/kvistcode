@@ -34,6 +34,7 @@ export function saveDraft(agentId: string, value: string, since: number) {
 export function purgeDraft(agentId: string) {
   agentPurges.set(agentId, (agentPurges.get(agentId) ?? 0) + 1);
   storage.remove(draftKey(agentId));
+  storage.remove(unsentKey(agentId));
   for (const forget of memoryDrafts) forget(agentId);
 }
 
@@ -48,9 +49,49 @@ export function purgeAllDrafts() {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k?.startsWith(PREFIX)) localStorage.removeItem(k);
+      if (k?.startsWith(PREFIX) || k?.startsWith(UNSENT_PREFIX)) localStorage.removeItem(k);
     }
   } catch {
     // storage unavailable
   }
+}
+
+/**
+ * Messages that failed to send, per agent, by idempotency key. The bubble with Retry lives in memory
+ * only, so without this a reload lost the text; the next composer for the agent takes it back.
+ */
+const UNSENT_PREFIX = "kvistcode.unsent.";
+const unsentKey = (agentId: string) => `${UNSENT_PREFIX}${agentId}`;
+type Unsent = { key: string; text: string };
+
+function readUnsent(agentId: string): Unsent[] {
+  try {
+    const list: unknown = JSON.parse(storage.get(unsentKey(agentId)) ?? "[]");
+    return Array.isArray(list) ? list.filter((u): u is Unsent => typeof u?.key === "string" && typeof u?.text === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeUnsent(agentId: string, list: Unsent[]) {
+  if (list.length) storage.set(unsentKey(agentId), JSON.stringify(list));
+  else storage.remove(unsentKey(agentId));
+}
+
+export function rememberUnsent(agentId: string, key: string, text: string) {
+  if (!text.trim()) return;
+  writeUnsent(agentId, [...readUnsent(agentId).filter((u) => u.key !== key), { key, text }]);
+}
+
+export function forgetUnsent(agentId: string, key: string) {
+  const list = readUnsent(agentId);
+  if (list.some((u) => u.key === key)) writeUnsent(agentId, list.filter((u) => u.key !== key));
+}
+
+/** The failed messages this page no longer shows (it was reloaded), oldest first; they leave the store. */
+export function takeUnsent(agentId: string, shown: ReadonlySet<string>): string[] {
+  const list = readUnsent(agentId);
+  const back = list.filter((u) => !shown.has(u.key));
+  if (back.length) writeUnsent(agentId, list.filter((u) => shown.has(u.key)));
+  return back.map((u) => u.text);
 }
