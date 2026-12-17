@@ -76,10 +76,13 @@ export const Composer = memo(function Composer({
   banner,
   handle,
   tools,
+  onSend,
 }: {
   agent: Agent;
   banner?: ReactNode;
   handle?: RefObject<ComposerHandle | null>;
+  /** A message was sent from the box (the screen shows the end of the conversation, where it lands). */
+  onSend?: () => void;
   /** The desktop layout (headless server, wide window): the box takes the desktop's shape, with these in its bottom row. */
   tools?: ReactNode;
 }) {
@@ -180,9 +183,10 @@ export const Composer = memo(function Composer({
     storage.remove(draftKey(agent.id));
     void sendPrompt(agent.id, text, attachments, undefined, plan.mode);
     setChosen(null);
+    onSend?.();
     // Keep the keyboard up on phones so follow-ups are quick.
     ref.current?.focus({ preventScroll: true });
-  }, [agent.id, agent.availableCommands, attachments, onChange, value, plan.mode]);
+  }, [agent.id, agent.availableCommands, attachments, onChange, value, plan.mode, onSend]);
 
   /** Open the template list, remembering where the caret was (the box blurs when the sheet opens). */
   const openTemplates = () => {
@@ -206,9 +210,19 @@ export const Composer = memo(function Composer({
   };
 
   /** The explicit way to interrupt: stop the turn, then run this message. Asks first. */
+  const stopping = useRef(false);
   const stopAndSend = async () => {
     const text = expandCommandShortcut(value.trim(), agent.availableCommands ?? []);
-    if (!text && !attachments.length) return;
+    if ((!text && !attachments.length) || stopping.current) return;
+    // One at a time: a second tap while the first is out would stop the turn twice.
+    stopping.current = true;
+    try {
+      await stopThenSend(text);
+    } finally {
+      stopping.current = false;
+    }
+  };
+  const stopThenSend = async (text: string) => {
     const ok = await confirmAction({
       title: "Stop the current turn?",
       body: `${name} stops what it's doing and runs this message instead.`,
@@ -222,6 +236,7 @@ export const Composer = memo(function Composer({
       onChange("");
       setAttachments([]);
       storage.remove(draftKey(agent.id));
+      onSend?.();
     }
   };
 

@@ -7,6 +7,7 @@ import { CUSTOM_ACCOUNT_ID, PROVIDERS } from "@/lib/providers";
 import type { BusySend, HelperDefaults, Settings } from "@/lib/types";
 import { useApp } from "@/store/app";
 import { SettingGroup, SettingRow } from "./SettingRow";
+import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { saveSettingsPatch } from "./settingsErrors";
 
 const SAME = "same";
@@ -66,6 +67,7 @@ export function HelperSettings({ settings }: { settings: Settings }) {
     const next = model.trim() || null;
     if (next !== d.model) setDefaults({ ...d, model: next });
   };
+  useCommitOnUnmount(commitModel);
 
   const options = [
     { value: SAME, label: "Same as the main agent" },

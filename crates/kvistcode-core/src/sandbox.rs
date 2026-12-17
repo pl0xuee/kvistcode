@@ -559,6 +559,13 @@ fn protected_paths(provider: Provider, writable: &[PathBuf], cwd: &Path) -> Vec<
                 out.push(p);
             }
         }
+    } else if git
+        .symlink_metadata()
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
+    {
+        // A worktree's `.git` file says where its git folder is: pointed at one the agent wrote,
+        // a commit the user clicks would run the agent's hooks outside the sandbox.
+        out.push(git);
     }
     out
 }

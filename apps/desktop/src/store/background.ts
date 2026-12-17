@@ -34,6 +34,7 @@ import {
   workflowKey,
   type WorkflowCall,
 } from "@/lib/workflows";
+import { shownInAgentsView } from "@/lib/helpers";
 import { onAgentRemoved, useApp } from "./app";
 import { useIsDone } from "./completion";
 import { useUi } from "./ui";
@@ -121,7 +122,7 @@ const blurred = () => document.documentElement.dataset.window === "blurred" || d
 /** Said to the user only when they aren't looking at the agent. */
 function watching(agentId: string): boolean {
   const ui = useUi.getState();
-  return ui.view === "agents" && ui.windowFocused && ui.selectedAgentId === agentId;
+  return ui.view === "agents" && ui.windowFocused && shownInAgentsView(useApp.getState().agents, agentId, ui);
 }
 
 /**

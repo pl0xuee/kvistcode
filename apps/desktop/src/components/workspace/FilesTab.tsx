@@ -32,6 +32,13 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Edits not saved when the tab went away (another tab, the panel hidden, another agent opened),
+ * by agent and file: opening the file again brings them back, if the file hasn't changed since.
+ */
+const unsaved = new Map<string, { base: string; draft: string }>();
+const unsavedKey = (agentId: string, path: string) => `${agentId}\0${path}`;
+
 /** Lightweight project file tree, Shiki viewer, and quick inline edit/save inside the WorkspacePanel. */
 export function FilesTab({ agent }: { agent: Agent }) {
   const { preferred } = useEditors();
@@ -55,6 +62,7 @@ export function FilesTab({ agent }: { agent: Agent }) {
 
   const listReq = useRef(0);
   const docReq = useRef(0);
+  const docPath = useRef<string | null>(null);
 
   const loadList = useCallback(() => {
     const req = ++listReq.current;
@@ -85,6 +93,15 @@ export function FilesTab({ agent }: { agent: Agent }) {
         .then((f) => {
           if (docReq.current !== req) return;
           setDoc(f);
+          docPath.current = relPath;
+          const kept = unsaved.get(unsavedKey(agent.id, relPath));
+          unsaved.delete(unsavedKey(agent.id, relPath));
+          if (kept && kept.base === f.content) {
+            setDraft(kept.draft);
+            setEditing(true);
+            return;
+          }
+          if (kept) toast.warning(`${relPath} changed on disk, so your unsaved edits were dropped`);
           setDraft(f.content);
           setEditing(false);
         })
@@ -135,6 +152,11 @@ export function FilesTab({ agent }: { agent: Agent }) {
   }, [selectedLine, doc, editing]);
 
   const dirty = editing && doc !== null && draft !== doc.content;
+  const keep = useRef<() => void>(() => {});
+  keep.current = () => {
+    if (dirty && doc && docPath.current) unsaved.set(unsavedKey(agent.id, docPath.current), { base: doc.content, draft });
+  };
+  useEffect(() => () => keep.current(), []);
 
   const save = useCallback(
     async (force = false) => {

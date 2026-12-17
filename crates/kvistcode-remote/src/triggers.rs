@@ -326,7 +326,9 @@ impl Engine {
             if let Some(task) = &old {
                 task.abort();
             }
-            l.port = None;
+            if let Some(p) = l.port.take() {
+                crate::commands::streaming::preview_proxy::own_port(p, false);
+            }
             l.error = None;
             old
         };
@@ -352,6 +354,8 @@ impl Engine {
                 warn!("trigger webhook listener stopped: {e}");
             }
         });
+        // Kvistcode's own: the Preview never takes it for a dev server.
+        crate::commands::streaming::preview_proxy::own_port(port, true);
         let mut l = self.listener.lock();
         l.task = Some(task);
         l.port = Some(port);

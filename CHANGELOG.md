@@ -8,6 +8,14 @@ docs/RELEASING.md).
 ## Unreleased
 
 - Phone app: the conversation no longer hops up and down while an agent works. New text and steps stay in place under the "Working…" line, and the end of a turn no longer jerks the page.
+- Phone app: the end of the conversation stays in view while you type a long message, when a card docks above the box, and when the keyboard opens. Sending a message brings you to the end, where it lands. Loading earlier messages no longer shows "New activity", and scrolling up while an agent works is no longer pulled back down.
+- Server: an update waiting for agents to finish now says so ("Update waiting") instead of "Updating…", with a Restart now button in the title bar and in Settings. An agent stuck waiting for an approval no longer holds the restart back for more than an hour.
+- Server: running the install command for an older version no longer downgrades a server that has already updated itself, and running it again no longer restarts the server (and its agents) when nothing changed.
+- Security: a sandboxed agent can no longer get code run outside its sandbox by pointing its git folder at hooks it wrote; Kvistcode refuses to run git in such a folder. On Windows, a page open in the Preview can no longer embed Kvistcode itself.
+- The webhook and local MCP ports can't be set to the remote control port any more (the phone would lose its connection), and the Preview never offers them as dev servers.
+- Unsaved edits in the Files tab survive switching tabs, hiding the panel or opening another agent.
+- Settings: the clean-up days and the helper model are saved when you leave Settings by keyboard too.
+- No "done" or "needs you" pop-up for an agent you can already see beside the open one.
 
 ## v1.1.4 — 2026-12-15
 

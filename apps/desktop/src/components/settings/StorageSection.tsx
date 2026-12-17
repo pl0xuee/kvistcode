@@ -17,6 +17,7 @@ import { ProviderGlyph } from "@/components/ProviderGlyph";
 import { useApp } from "@/store/app";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
+import { useCommitOnUnmount } from "./useCommitOnUnmount";
 
 function save(storage: StorageSettings) {
   return saveSettingsPatch({ storage }, (message) => toast.error("Couldn't save settings", { description: message }));
@@ -297,6 +298,7 @@ function AutoClean({ settings }: { settings: StorageSettings }) {
     }
     if (parsed !== settings.cleanAfterDays) void save({ ...settings, cleanAfterDays: parsed });
   };
+  useCommitOnUnmount(commitDays);
 
   return (
     <SettingGroup title="Automatic clean-up">

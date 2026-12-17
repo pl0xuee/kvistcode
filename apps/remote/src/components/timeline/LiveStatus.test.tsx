@@ -54,7 +54,7 @@ const render = (p: Partial<Parameters<typeof LiveStatus>[0]> = {}) =>
 describe("LiveStatus", () => {
   it("is one fixed-height status line with dots and the current step", () => {
     const out = render({ items: [cmd("npm test")] });
-    expect(out).toContain("<div role=\"status\">");
+    expect(out).toContain("<div role=\"status\" data-live-status>");
     expect(out).toContain("h-9");
     expect(out).toContain("data-dots");
     expect(out).toContain("Running");

@@ -86,7 +86,7 @@ export const LiveStatus = memo(function LiveStatus({
   );
 
   return (
-    <div role="status">
+    <div role="status" data-live-status>
       {expandable ? (
         <button
           type="button"

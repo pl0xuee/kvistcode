@@ -214,6 +214,7 @@ impl LocalMcpServer {
         if let Some(task) = running.task.take() {
             let _ = tokio::time::timeout(Duration::from_secs(3), task).await;
         }
+        crate::commands::streaming::preview_proxy::own_port(running.addr.port(), false);
         info!(addr = %running.addr, "local MCP server stopped");
         true
     }
@@ -256,6 +257,8 @@ impl LocalMcpServer {
             .local_addr()
             .map_err(|e| format!("Couldn't read bound local MCP address: {e}"))?;
         debug_assert!(actual.ip().is_loopback());
+        // Kvistcode's own: the Preview never takes it for a dev server.
+        crate::commands::streaming::preview_proxy::own_port(actual.port(), true);
 
         let (tx, rx) = oneshot::channel();
         let state = RouteState {

@@ -112,8 +112,10 @@ function reportScreen(): () => void {
       if (last === key) last = "";
     });
   };
-  // A drag-select fires many events: send once it settles.
+  // A drag-select fires many events: send once it settles. Nothing to do with no voice session
+  // (going live sends the screen at once, below).
   const soon = () => {
+    if (!isLive(useVa.getState())) return;
     clearTimeout(timer);
     timer = setTimeout(push, 250);
   };

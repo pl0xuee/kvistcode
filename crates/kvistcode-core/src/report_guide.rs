@@ -82,9 +82,8 @@ pub fn ensure(data_dir: &Path) -> Option<PathBuf> {
         .join("SKILL.md");
     let text = text(data_dir);
     if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        let write =
-            std::fs::create_dir_all(path.parent()?).and_then(|()| std::fs::write(&path, &text));
-        if let Err(e) = write {
+        // Into place in one step: an agent reading it while another starts never sees it half-written.
+        if let Err(e) = crate::project_config::write_atomic(&path, &text) {
             tracing::warn!("couldn't write the problem-report guide: {e}");
             return None;
         }

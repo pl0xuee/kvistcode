@@ -1,9 +1,12 @@
 import { useServerUpdate } from "@/lib/server/browser/updates";
+import { Button } from "../ui/button";
 import { SettingRow } from "./SettingRow";
+import { useGuardedInstall } from "./useGuardedInstall";
 
 /** Settings → Updates in the desktop UI served by kvistcode-server: the server's own automatic updates. */
 export function ServerAutoUpdateRow() {
   const u = useServerUpdate();
+  const guarded = useGuardedInstall();
   if (!u) return null;
   let state: string;
   if (u.phase === "waiting") {
@@ -13,6 +16,12 @@ export function ServerAutoUpdateRow() {
   else state = "Automatic updates are off (the server runs with --no-auto-update).";
   return (
     <SettingRow title="Automatic updates" description={u.error && u.phase === "idle" ? u.error : state}>
+      {guarded.dialog}
+      {u.phase === "waiting" && u.waitingOn > 0 && (
+        <Button size="sm" variant="secondary" onClick={guarded.request}>
+          Restart now
+        </Button>
+      )}
       <span className="text-caption text-muted">{u.auto ? "On" : "Off"}</span>
     </SettingRow>
   );

@@ -85,6 +85,17 @@ pub async fn set_trigger_webhook(
     port: Option<u16>,
 ) -> Result<WebhookStatus> {
     let eng = engine(core);
+    // Same loopback address: the listener that starts first would take the other's port.
+    if enabled {
+        let settings = core.settings()?;
+        let p = port.unwrap_or(eng.store.webhook_config().1);
+        if p == settings.remote.port {
+            bail!("Port {p} is the remote control port; choose another for webhooks");
+        }
+        if settings.local_mcp.enabled && p == settings.local_mcp.port {
+            bail!("Port {p} is the local MCP server's port; choose another for webhooks");
+        }
+    }
     eng.store.set_webhook_config(enabled, port)?;
     // A port that is taken shows up in the status, not as a failed save.
     let _ = eng.apply_listener().await;

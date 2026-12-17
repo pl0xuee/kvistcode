@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { api, onKvistcodeEvent } from "@/lib/api";
 import { host } from "@/lib/host";
 import { onServerFirstConnect, onServerResync } from "@/lib/server/transport";
-import { tileNeighbour } from "@/lib/helpers";
+import { shownInAgentsView, tileNeighbour } from "@/lib/helpers";
 import { publishScheduleEvent } from "@/lib/scheduleEvents";
 import { TURN_ONLY_PREFIX } from "@/lib/background";
 import { isResumedBody } from "@/lib/limitResume";
@@ -34,8 +34,14 @@ function handleUiEvent(e: KvistcodeEvent) {
     }
     case "attention": {
       const ui = useUi.getState();
-      // Don't toast about the agent the user is already looking at.
-      if (ui.view === "agents" && ui.selectedAgentId === e.agentId && ui.windowFocused && e.reason !== "error") return;
+      // Don't toast about an agent the user is already looking at (open, or tiled beside it).
+      if (
+        ui.view === "agents" &&
+        ui.windowFocused &&
+        e.reason !== "error" &&
+        shownInAgentsView(useApp.getState().agents, e.agentId ?? undefined, ui)
+      )
+        return;
       const action = e.agentId ? { label: "Open", onClick: () => useUi.getState().openAgent(e.agentId) } : undefined;
       const id = e.requestId ? `perm-${e.requestId}` : `attn-${e.agentId}-${e.reason}`;
       const opts = { description: e.body, action, id };

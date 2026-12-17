@@ -88,7 +88,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
             type="button"
             aria-expanded={full}
             onClick={() => setFull((v) => !v)}
-            className="press inline-flex h-9 items-center gap-1 rounded-xl px-1 text-[13.5px] font-medium text-accent"
+            className="press hit relative inline-flex h-9 items-center gap-1 rounded-xl px-1 text-[13.5px] font-medium text-accent"
           >
             <Icon name={full ? "chevronDown" : "chevronRight"} size={16} />
             {full ? "Show less" : "Show the whole plan"}

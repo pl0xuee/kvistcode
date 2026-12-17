@@ -28,6 +28,9 @@ const REPO: &str = "pl0xuee/kvistcode";
 pub const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJGQzk1MUQ4N0I0RUUyNDQKUldSRTRrNTcyRkhKdjlaM0VPM2NmWDdVQTErdktGOE4rQkx5RE1rNTNQdjRaRWVyNTRQLzdvTW0K";
 const MAX_TARBALL: u64 = 256 * 1024 * 1024;
 const POLL_BUSY: Duration = Duration::from_secs(5);
+/// After this long waiting, an agent that only waits for an approval no longer holds the restart
+/// back (nobody may be there to answer; it resumes after the restart and asks again).
+const APPROVAL_WAIT: Duration = Duration::from_secs(60 * 60);
 /// How long `--update` waits for a check or download already running (the background one).
 const JOIN_WAIT: Duration = Duration::from_secs(2 * 60);
 /// A staged update file this old was left by an install that died halfway (one takes seconds).
@@ -371,6 +374,8 @@ struct State {
     error: Option<String>,
     installed: Option<String>,
     now: bool,
+    /// When the installed update started waiting for the agents.
+    waiting_since: Option<Instant>,
 }
 
 /// How long the status shows the last "can it replace itself?" answer before trying again.
@@ -391,6 +396,16 @@ impl ProblemCache {
         let problem = probe();
         *cached = Some((now, problem.clone()));
         problem
+    }
+}
+
+/// Whether an agent in `status` keeps an installed update from restarting after `waited`: one that
+/// works, and one waiting for an approval until [`APPROVAL_WAIT`] has passed.
+fn holds_restart(status: AgentStatus, waited: Duration) -> bool {
+    match status {
+        AgentStatus::Starting | AgentStatus::Working => true,
+        AgentStatus::NeedsPermission => waited < APPROVAL_WAIT,
+        _ => false,
     }
 }
 
@@ -439,26 +454,22 @@ impl Updater {
                 error: None,
                 installed: None,
                 now: false,
+                waiting_since: None,
             }),
             problem: ProblemCache::default(),
             restart: Arc::new(Notify::new()),
         })
     }
 
-    fn busy_agents(&self) -> usize {
+    /// Agents the restart waits for (see [`holds_restart`]).
+    fn busy_agents(&self, since: Option<Instant>) -> usize {
+        let waited = since.map(|t| t.elapsed()).unwrap_or_default();
         self.core
             .agents()
             .map(|agents| {
                 agents
                     .iter()
-                    .filter(|a| {
-                        matches!(
-                            a.status,
-                            AgentStatus::Starting
-                                | AgentStatus::Working
-                                | AgentStatus::NeedsPermission
-                        )
-                    })
+                    .filter(|a| holds_restart(a.status, waited))
                     .count()
             })
             .unwrap_or(0)
@@ -549,6 +560,7 @@ impl Updater {
                 s.phase = Phase::Waiting;
                 s.installed = Some(version.clone());
                 s.now = now;
+                s.waiting_since = Some(Instant::now());
                 drop(s);
                 let me = self.clone();
                 std::thread::spawn(move || me.wait_then_restart());
@@ -569,8 +581,11 @@ impl Updater {
 
     fn wait_then_restart(&self) {
         loop {
-            let now = self.state.lock().now;
-            if now || self.busy_agents() == 0 {
+            let (now, since) = {
+                let s = self.state.lock();
+                (s.now, s.waiting_since)
+            };
+            if now || self.busy_agents(since) == 0 {
                 break;
             }
             std::thread::sleep(POLL_BUSY);
@@ -623,7 +638,7 @@ impl kvistcode_remote::ServerUpdate for WebHandle {
             "installed": s.installed,
             "checkedAt": s.checked_at,
             "phase": s.phase.word(),
-            "waitingOn": if s.phase == Phase::Waiting { self.0.busy_agents() } else { 0 },
+            "waitingOn": if s.phase == Phase::Waiting { self.0.busy_agents(s.waiting_since) } else { 0 },
             "error": s.error,
             "canInstall": problem.is_none(),
             "reason": problem,
@@ -672,6 +687,19 @@ impl kvistcode_remote::ServerUpdate for WebHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unanswered_approval_holds_the_restart_for_an_hour_at_most() {
+        let minute = Duration::from_secs(60);
+        assert!(holds_restart(AgentStatus::Working, 10 * APPROVAL_WAIT));
+        assert!(holds_restart(AgentStatus::Starting, 10 * APPROVAL_WAIT));
+        assert!(holds_restart(AgentStatus::NeedsPermission, minute));
+        assert!(!holds_restart(
+            AgentStatus::NeedsPermission,
+            APPROVAL_WAIT + minute
+        ));
+        assert!(!holds_restart(AgentStatus::Idle, Duration::ZERO));
+    }
 
     #[test]
     fn compares_versions() {
@@ -891,6 +919,7 @@ mod tests {
             error: None,
             installed: None,
             now: false,
+            waiting_since: None,
         }));
         // The background check finishes a moment after `--update` comes in.
         let started = Instant::now();

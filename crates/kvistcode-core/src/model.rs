@@ -1818,6 +1818,12 @@ impl Settings {
         if let Some(problem) = self.local_mcp.problem() {
             return Err(problem);
         }
+        if self.local_mcp.enabled && self.local_mcp.port == self.remote.port {
+            return Err(format!(
+                "Port {} is the remote control port; choose another for the local MCP server",
+                self.remote.port
+            ));
+        }
         if self.remote.lan && self.remote.tailscale {
             return Err("Choose either Tailscale or your local network for remote access".into());
         }

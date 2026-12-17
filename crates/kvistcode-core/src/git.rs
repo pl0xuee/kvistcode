@@ -255,6 +255,7 @@ async fn raw_git(cwd: &Path, args: &[&str]) -> anyhow::Result<std::process::Outp
 /// Reads the repo's config at `cwd` and plans how to neutralize it. Outside a repo only
 /// the fixed flags are returned.
 pub async fn hardening(cwd: &Path) -> anyhow::Result<Hardening> {
+    check_git_dir(cwd).await?;
     let out = raw_git(cwd, &["config", "--list", "-z", "--show-scope"]).await?;
     if !out.status.success() {
         bail!(
@@ -278,6 +279,52 @@ pub async fn hardening(cwd: &Path) -> anyhow::Result<Hardening> {
         None
     };
     plan_hardening(&raw, default_hooks.as_deref())
+}
+
+/// Refuses a repository whose git folder was pointed somewhere else from inside the work tree:
+/// a sandboxed agent can write its folder, and a `.git` file or `.git/commondir` it rewrote would
+/// make Kvistcode's own git (a commit the user clicks) run hooks the agent wrote, outside the
+/// sandbox. A main checkout's `.git` folder never has a `commondir`; a linked worktree's git
+/// folder never lies inside the worktree. Outside a repository there is nothing to check.
+async fn check_git_dir(cwd: &Path) -> anyhow::Result<()> {
+    let out = raw_git(
+        cwd,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            "--show-toplevel",
+        ],
+    )
+    .await?;
+    if !out.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text
+        .lines()
+        .map(|l| std::fs::canonicalize(l).unwrap_or_else(|_| l.into()));
+    let (Some(git_dir), Some(common), Some(top)) = (lines.next(), lines.next(), lines.next())
+    else {
+        return Ok(());
+    };
+    let dot_git = top.join(".git");
+    let redirected = if dot_git.is_dir() {
+        // A main checkout: its own `.git` folder, sharing nothing.
+        git_dir != dot_git || common != dot_git
+    } else {
+        // A linked worktree: its git folder lives in the main repository's.
+        git_dir.starts_with(&top) || common.starts_with(&top)
+    };
+    if redirected {
+        bail!(
+            "{} points git at another folder ({}); Kvistcode won't run git there. Restore the repository's .git, or remove this folder and start again.",
+            top.join(".git").display(),
+            common.display()
+        );
+    }
+    Ok(())
 }
 
 /// A `git` command for `cwd` with the repo-config hardening applied: no prompts,
@@ -1236,6 +1283,61 @@ mod tests {
             .await
             .unwrap();
         assert!(!managed.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A sandboxed agent can write its folder: a `.git` file or `.git/commondir` it rewrote
+    /// would point Kvistcode's own git (a commit the user clicks) at hooks the agent wrote.
+    #[tokio::test]
+    async fn refuses_a_git_folder_redirected_from_the_work_tree() {
+        let base = crate::testutil::scratch("git");
+        let repo_dir = base.join("repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        sh_git(&repo_dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo_dir.join("a.txt"), "a").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "a"]);
+        let repo = repo_info(&repo_dir).await.unwrap();
+        let wt = create_worktree(
+            &repo_dir,
+            &repo,
+            &base.join("data"),
+            "abcdef0123456789",
+            "redir",
+        )
+        .await
+        .unwrap();
+        // Untouched: a main checkout, a linked worktree and a folder outside any repository.
+        hardening(&repo_dir).await.unwrap();
+        hardening(&wt.cwd).await.unwrap();
+        hardening(&base).await.unwrap();
+
+        // The worktree's `.git` file pointed at a git folder inside the worktree.
+        // (Not bare: git won't commit with a bare one, so no hook would run.)
+        let git_folder = |name: &str| {
+            let dir = base.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            sh_git(&dir, &["init", "-q"]);
+            dir.join(".git")
+        };
+        let fake = wt.cwd.join(".fake");
+        std::fs::rename(git_folder("fake-src"), &fake).unwrap();
+        let real = std::fs::read_to_string(wt.cwd.join(".git")).unwrap();
+        std::fs::write(wt.cwd.join(".git"), format!("gitdir: {}\n", fake.display())).unwrap();
+        let err = hardening(&wt.cwd).await.unwrap_err().to_string();
+        assert!(err.contains("won't run git there"), "{err}");
+        std::fs::write(wt.cwd.join(".git"), real).unwrap();
+        hardening(&wt.cwd).await.unwrap();
+
+        // The main checkout's `.git/commondir` pointed at a folder the agent made.
+        let elsewhere = git_folder("elsewhere");
+        std::fs::write(
+            repo_dir.join(".git/commondir"),
+            format!("{}\n", elsewhere.display()),
+        )
+        .unwrap();
+        let err = hardening(&repo_dir).await.unwrap_err().to_string();
+        assert!(err.contains("won't run git there"), "{err}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

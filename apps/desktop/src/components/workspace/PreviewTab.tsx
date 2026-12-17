@@ -361,7 +361,9 @@ export function PreviewTab({
     // Security: the page is a different origin from the app (the CSP's frame-src only allows
     // loopback hosts), so same-origin policy keeps it away from the app's DOM, and Tauri only
     // injects IPC for the app's own origin: capabilities/default.json has no `remote` entry,
-    // so no localhost page can invoke commands. allow-same-origin here applies to the *page's*
+    // so no localhost page can invoke commands. The page can't frame the app itself either (WebView2
+    // serves the app's own pages to nested frames): the app's CSP has frame-ancestors 'none'.
+    // allow-same-origin here applies to the *page's*
     // origin so dev servers can use storage/cookies; there is no top-navigation permission.
     // Served by kvistcode-server the page comes from the app's own origin (/preview/<secret>/), so
     // the frame never gets allow-same-origin there: everything in it has an opaque origin.

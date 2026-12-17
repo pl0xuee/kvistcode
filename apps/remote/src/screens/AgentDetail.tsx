@@ -301,6 +301,11 @@ function AgentView({
   }, [agent.id]);
   const focusing = useRef(false);
   focusing.current = !!focus;
+  // Whether the reader's finger or wheel is moving the page right now (set by the tracking below).
+  const scrolling = useRef<() => boolean>(() => false);
+  // The oldest loaded message: when it changes, growth was an earlier page coming in, not new activity.
+  const firstSeq = useRef(items?.[0]?.seq);
+  firstSeq.current = items?.[0]?.seq;
 
   // Track whether the reader is following the bottom.
   useEffect(() => {
@@ -310,11 +315,15 @@ function AgentView({
     let lastHeight = document.documentElement.scrollHeight;
     let touching = false;
     let lastInput = -Infinity;
+    let lastScrollInput = -Infinity;
     const input = () => (lastInput = performance.now());
+    const scrollInput = () => (lastInput = lastScrollInput = performance.now());
     // The reader is (or just was) driving the scroll: touching, or within a moment of the last wheel / key / touch.
     const userActive = () => touching || performance.now() - lastInput < USER_SCROLL_MS;
-    const touchStart = () => ((touching = true), input());
-    const touchEnd = () => ((touching = false), input());
+    // Narrower (no keys, so typing a message doesn't count): what the follow below must not fight.
+    scrolling.current = () => touching || performance.now() - lastScrollInput < USER_SCROLL_MS;
+    const touchStart = () => ((touching = true), scrollInput());
+    const touchEnd = () => ((touching = false), scrollInput());
     let snap = 0;
     const onScroll = () => {
       const height = document.documentElement.scrollHeight;
@@ -342,20 +351,20 @@ function AgentView({
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("touchstart", touchStart, { passive: true });
-    window.addEventListener("touchmove", input, { passive: true });
+    window.addEventListener("touchmove", scrollInput, { passive: true });
     window.addEventListener("touchend", touchEnd, { passive: true });
     window.addEventListener("touchcancel", touchEnd, { passive: true });
-    window.addEventListener("wheel", input, { passive: true });
+    window.addEventListener("wheel", scrollInput, { passive: true });
     window.addEventListener("keydown", input);
     window.addEventListener("mousedown", input);
     return () => {
       cancelAnimationFrame(snap);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("touchstart", touchStart);
-      window.removeEventListener("touchmove", input);
+      window.removeEventListener("touchmove", scrollInput);
       window.removeEventListener("touchend", touchEnd);
       window.removeEventListener("touchcancel", touchEnd);
-      window.removeEventListener("wheel", input);
+      window.removeEventListener("wheel", scrollInput);
       window.removeEventListener("keydown", input);
       window.removeEventListener("mousedown", input);
     };
@@ -392,28 +401,45 @@ function AgentView({
     const el = listRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     let lastHeight = el.offsetHeight;
+    let seenFirst = firstSeq.current;
     const check = () => {
       const h = el.offsetHeight;
       const grew = h > lastHeight;
       lastHeight = h;
+      const older = firstSeq.current !== seenFirst;
+      seenFirst = firstSeq.current;
       if (!initialScrollDone.current || isUserLayoutChange() || focusing.current) return;
       // A reader following the bottom stays there, also when the change is a net shrink: the "Working…" line
       // going away as the last message lands lets the browser pull the page up first (it clamps), and that
-      // frame would show the jump.
+      // frame would show the jump. Never while their finger or wheel is moving the page, though.
       if (pinned.current) {
-        if (distanceFromBottom() > 2) scrollToBottom();
-      } else if (grew) setJump("new");
+        if (distanceFromBottom() > 2 && !scrolling.current()) scrollToBottom();
+      } else if (grew && !older) setJump("new");
     };
     const ro = new ResizeObserver(check);
     ro.observe(el);
+    // The box growing as a message is typed, a card docking above it, or the keyboard taking room: the end of
+    // the conversation must stay above them too.
+    const box = document.querySelector("[data-composer]");
+    if (box) ro.observe(box);
+    window.addEventListener("resize", check);
+    window.visualViewport?.addEventListener("resize", check);
     // Also straight from the list when it grows: the observer alone would follow a frame late.
     onTimelineGrew(check);
     return () => {
       ro.disconnect();
+      window.removeEventListener("resize", check);
+      window.visualViewport?.removeEventListener("resize", check);
       onTimelineGrew(null);
     };
   }, []);
 
+  // After sending: show the end, where the message lands (also when the reader had scrolled up).
+  const followEnd = useCallback(() => {
+    pinned.current = true;
+    setJump(null);
+    scrollToBottom();
+  }, []);
   const editPrompt = useCallback((text: string, photos: Attachment[]) => composer.current?.setText(text, photos), []);
   const [optionSheet, setOptionSheet] = useState<string | null>(null);
   const [accountSheet, setAccountSheet] = useState(devParam("sheet") === "account");
@@ -503,7 +529,7 @@ function AgentView({
         </div>
       )}
 
-      {!readOnly && <Composer agent={agent} banner={banner} handle={composer} tools={composerTools} />}
+      {!readOnly && <Composer agent={agent} banner={banner} handle={composer} tools={composerTools} onSend={followEnd} />}
       {readOnly && <div className="h-[var(--safe-bottom)]" />}
 
       <AgentDetailsSheet

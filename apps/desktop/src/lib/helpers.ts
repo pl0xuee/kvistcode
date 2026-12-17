@@ -168,6 +168,17 @@ export function tilePlacement(
  * or put together by hand) if it contains it, else the main agent and its helpers (when tiling them
  * is on), else just the one. Archived and deleted agents drop out (the open one stays).
  */
+/** Whether `agentId` is on screen in the agents view: the open agent, or one tiled beside it. */
+export function shownInAgentsView(
+  agents: Readonly<Record<string, Agent>>,
+  agentId: string | undefined,
+  ui: { selectedAgentId: string | null; tileGroup: readonly string[] | null; tileHelpers: boolean },
+): boolean {
+  if (!agentId || !ui.selectedAgentId) return false;
+  if (ui.selectedAgentId === agentId) return true;
+  return tileIdsFor(agents, ui.selectedAgentId, ui.tileGroup, ui.tileHelpers).includes(agentId);
+}
+
 export function tileIdsFor(
   agents: Readonly<Record<string, Agent>>,
   selectedId: string | null,

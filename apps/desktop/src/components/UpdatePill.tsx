@@ -5,6 +5,7 @@ import { useGuardedInstall } from "./settings/useGuardedInstall";
 import { api } from "@/lib/api";
 import { capability } from "@/lib/capabilities";
 import { isServerHost } from "@/lib/host";
+import { useServerUpdate } from "@/lib/server/browser/updates";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { Button } from "./ui/button";
@@ -22,13 +23,18 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
   const [notesOpen, setNotesOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const guarded = useGuardedInstall();
+  const server = useServerUpdate();
 
   if (!update || (dismissed && !progress) || !capability("updater").available) return null;
 
   const installing = progress !== null;
   const ratio = progress?.total ? Math.min(1, progress.downloaded / progress.total) : null;
+  // The server installed it and restarts once its agents finish: say so, and offer to restart now.
+  const waitingOn = installing && isServerHost() && server?.phase === "waiting" ? server.waitingOn : 0;
 
-  const tip = installing
+  const tip = waitingOn
+    ? "Update waiting"
+    : installing
     ? ratio !== null
       ? `Updating ${Math.round(ratio * 100)}%`
       : "Updating…"
@@ -63,7 +69,11 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
                   <ArrowDownToLine className="relative h-3.5 w-3.5 animate-breathe" />
                   {!compact && (
                     <span className="relative tabular">
-                      {ratio !== null ? `Updating ${Math.round(ratio * 100)}%` : "Updating…"}
+                      {waitingOn
+                        ? "Update waiting"
+                        : ratio !== null
+                          ? `Updating ${Math.round(ratio * 100)}%`
+                          : "Updating…"}
                     </span>
                   )}
                 </>
@@ -115,7 +125,9 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
                 />
               </div>
               <p className="mt-1.5 text-meta text-steel">
-                {isServerHost()
+                {waitingOn
+                  ? `${server?.installed ?? "The update"} is installed. The server restarts when ${waitingOn === 1 ? "1 agent finishes" : `${waitingOn} agents finish`}.`
+                  : isServerHost()
                   ? "The server restarts into the update. This page reloads by itself."
                   : "Kvistcode restarts automatically when the update is installed."}
               </p>
@@ -129,8 +141,8 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
             )}
             <div className="ml-auto" />
             {update.canInstall ? (
-              <Button size="sm" variant="primary" disabled={installing} onClick={guarded.request}>
-                <ArrowDownToLine /> Install & restart
+              <Button size="sm" variant="primary" disabled={installing && !waitingOn} onClick={guarded.request}>
+                <ArrowDownToLine /> {waitingOn ? "Restart now" : "Install & restart"}
               </Button>
             ) : (
               <Button

@@ -115,27 +115,48 @@ if [ "$VERSION" = "@""VERSION@" ]; then
   [ -n "$VERSION" ] || die "couldn't find the latest version on GitHub; try again in a minute."
 fi
 
+# A newer server already installed (it updates itself) stays: re-running an older copy of this
+# script must not downgrade it. KVISTCODE_ALLOW_DOWNGRADE=1 installs $VERSION anyway.
+SKIP_BINARY=0
+if [ -x "$BIN" ] && [ "${KVISTCODE_ALLOW_DOWNGRADE:-}" != 1 ]; then
+  CUR=$("$BIN" --version 2>/dev/null | sed -n 's/^kvistcode-server v\{0,1\}\([0-9][^ ]*\).*/\1/p')
+  if [ -n "$CUR" ] && [ "$(printf '%s\n%s\n' "$CUR" "$VERSION" | sort -V | tail -n1)" = "$CUR" ]; then
+    if [ "$CUR" = "$VERSION" ]; then
+      say "Kvistcode server $CUR is already installed."
+    else
+      say "Kvistcode server $CUR is already installed (newer than $VERSION); keeping it."
+    fi
+    SKIP_BINARY=1
+  fi
+fi
+
 # ---- download -----------------------------------------------------------------------
-NAME="kvistcode-server-$VERSION-linux-$ARCH"
-URL="${KVISTCODE_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download}/v$VERSION/$NAME.tar.gz"
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
-
-step "Downloading Kvistcode server $VERSION ($ARCH)"
-fetch "$URL" "$TMP/$NAME.tar.gz" || die "couldn't download $URL"
-fetch "$URL.sha256" "$TMP/$NAME.tar.gz.sha256" || die "couldn't download the checksum"
-(cd "$TMP" && sha256sum -c --status "$NAME.tar.gz.sha256") || die "the download is damaged (checksum mismatch); run this again."
-tar -xzf "$TMP/$NAME.tar.gz" -C "$TMP"
-
 UPDATING=0
 [ -x "$BIN" ] && UPDATING=1
-mkdir -p "$BIN_DIR"
-# Rename into place, so a running server keeps its old file until it restarts.
-cp "$TMP/$NAME/kvistcode-server" "$BIN_DIR/.kvistcode-server.new"
-chmod 755 "$BIN_DIR/.kvistcode-server.new"
-mv -f "$BIN_DIR/.kvistcode-server.new" "$BIN"
-"$BIN" --version >/dev/null || die "the server doesn't start on this machine (it needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12 or later)."
-say "Installed $BIN"
+if [ "$SKIP_BINARY" = 0 ]; then
+  NAME="kvistcode-server-$VERSION-linux-$ARCH"
+  URL="${KVISTCODE_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download}/v$VERSION/$NAME.tar.gz"
+  TMP=$(mktemp -d)
+  trap 'rm -rf "$TMP"' EXIT
+
+  step "Downloading Kvistcode server $VERSION ($ARCH)"
+  fetch "$URL" "$TMP/$NAME.tar.gz" || die "couldn't download $URL"
+  fetch "$URL.sha256" "$TMP/$NAME.tar.gz.sha256" || die "couldn't download the checksum"
+  (cd "$TMP" && sha256sum -c --status "$NAME.tar.gz.sha256") || die "the download is damaged (checksum mismatch); run this again."
+  tar -xzf "$TMP/$NAME.tar.gz" -C "$TMP"
+
+  mkdir -p "$BIN_DIR"
+  # Rename into place, so a running server keeps its old file until it restarts. Tried first, so a
+  # machine that can't run it keeps the server it has.
+  cp "$TMP/$NAME/kvistcode-server" "$BIN_DIR/.kvistcode-server.new"
+  chmod 755 "$BIN_DIR/.kvistcode-server.new"
+  if ! "$BIN_DIR/.kvistcode-server.new" --version >/dev/null; then
+    rm -f "$BIN_DIR/.kvistcode-server.new"
+    die "the server doesn't start on this machine (it needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12 or later)."
+  fi
+  mv -f "$BIN_DIR/.kvistcode-server.new" "$BIN"
+  say "Installed $BIN"
+fi
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
@@ -174,6 +195,7 @@ STARTED=0
 if [ "$SERVICE" = 1 ] && have_user_systemd; then
   step "Starting it (and on every boot)"
   mkdir -p "$UNIT_DIR"
+  OLD_UNIT=$(cat "$UNIT" 2>/dev/null || true)
   cat >"$UNIT" <<EOF
 [Unit]
 Description=Kvistcode server
@@ -192,7 +214,12 @@ WantedBy=default.target
 EOF
   systemctl --user daemon-reload
   systemctl --user enable kvistcode-server >/dev/null 2>&1
-  systemctl --user restart kvistcode-server
+  # Nothing changed: leave a running server (and its agents) alone.
+  if [ "$SKIP_BINARY" = 1 ] && [ "$OLD_UNIT" = "$(cat "$UNIT")" ]; then
+    systemctl --user start kvistcode-server
+  else
+    systemctl --user restart kvistcode-server
+  fi
   # Keep it running when you log out (some systems ask for your password here).
   if ! loginctl show-user "$(id -un)" -p Linger 2>/dev/null | grep -q yes; then
     loginctl enable-linger "$(id -un)" 2>/dev/null ||
@@ -256,7 +283,7 @@ case "$MODE" in
     ;;
 esac
 say "Sign in to the agent tools you use, once: kvistcode-server --sign-in claude (or codex, gemini); see the guide."
-if [ "$UPDATING" = 1 ]; then
+if [ "$UPDATING" = 1 ] && [ "$SKIP_BINARY" = 0 ]; then
   say "Updated to $VERSION. Your agents and settings are kept."
 fi
 say "Updates install by themselves when no agent is working. Update now: kvistcode-server --update"
