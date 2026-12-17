@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.5 — 2026-12-17
 
 - Phone app: the conversation no longer hops up and down while an agent works. New text and steps stay in place under the "Working…" line, and the end of a turn no longer jerks the page.
 - Phone app: the end of the conversation stays in view while you type a long message, when a card docks above the box, and when the keyboard opens. Sending a message brings you to the end, where it lands. Loading earlier messages no longer shows "New activity", and scrolling up while an agent works is no longer pulled back down.
