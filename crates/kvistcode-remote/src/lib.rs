@@ -481,9 +481,9 @@ impl Running {
         shutdown: oneshot::Sender<()>,
         task: tokio::task::JoinHandle<()>,
     ) -> Self {
-        // On loopback (Tailscale, or LAN access off) the Preview must not take this server for
-        // an agent's dev server.
-        if addr.ip().is_loopback() {
+        // Reachable on loopback (Tailscale, LAN access off, or every address) the Preview must not
+        // take this server for an agent's dev server.
+        if reachable_on_loopback(addr) {
             commands::streaming::preview_proxy::own_port(addr.port(), true);
         }
         Running {
@@ -499,10 +499,16 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if self.addr.ip().is_loopback() {
+        if reachable_on_loopback(self.addr) {
             commands::streaming::preview_proxy::own_port(self.addr.port(), false);
         }
     }
+}
+
+/// Whether a server listening on `addr` answers on loopback too: bound to it, or to every address
+/// (`0.0.0.0`, `::`).
+fn reachable_on_loopback(addr: SocketAddr) -> bool {
+    addr.ip().is_loopback() || addr.ip().is_unspecified()
 }
 
 /// What a running HTTPS server's certificate covers.
@@ -5882,6 +5888,20 @@ mod tests {
         // IPv4-mapped addresses are the same peer.
         let mapped: IpAddr = "::ffff:192.168.1.10".parse().unwrap();
         assert!(limiter.admit(mapped).is_none(), "same peer as {a}");
+    }
+
+    #[test]
+    fn a_server_on_every_address_is_also_on_loopback() {
+        for (addr, want) in [
+            ("127.0.0.1:47821", true),
+            ("[::1]:47821", true),
+            ("0.0.0.0:47821", true),
+            ("[::]:47821", true),
+            ("192.168.1.10:47821", false),
+            ("100.101.1.2:47821", false),
+        ] {
+            assert_eq!(reachable_on_loopback(addr.parse().unwrap()), want, "{addr}");
+        }
     }
 
     #[test]

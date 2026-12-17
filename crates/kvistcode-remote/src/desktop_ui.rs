@@ -14,13 +14,34 @@ mod embedded {
     include!(concat!(env!("OUT_DIR"), "/desktop_ui.rs"));
 }
 
-/// Scripts only from this server (the build emits module files, no inline script). Styles
-/// may be inline: React style props and the libraries' injected `<style>` need it, as in the
-/// desktop app's own CSP. Frames only from this server: the Preview tab's `/preview/<cap>/`.
-const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+/// Scripts only from this server's `/desktop/` (the build emits module files there, no inline
+/// script; see [`csp`]). Styles may be inline: React style props and the libraries' injected
+/// `<style>` need it, as in the desktop app's own CSP. Frames only from this server: the Preview
+/// tab's `/preview/<cap>/`.
+const CSP: &str = "default-src 'self'; script-src __SCRIPTS__; style-src 'self' 'unsafe-inline'; \
      img-src 'self' data: blob: https://cdn.agentclientprotocol.com; font-src 'self' data:; \
      connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; frame-src 'self'; \
      manifest-src 'self'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
+
+/// The page's CSP for a request to `host`. `'self'` would also match `/preview/<cap>/*.js`, a dev
+/// server's files on this origin, so scripts are limited to `<host>/desktop/` (a CSP source needs
+/// a host to carry a path; without a scheme it keeps the page's). The API only answers the hosts
+/// it knows, so a `Host` that isn't a plain name or IPv4 address (CSP has no IPv6 sources) falls
+/// back to `'self'`.
+fn csp(host: Option<&str>) -> String {
+    let plain = |h: &str| {
+        !h.is_empty()
+            && h.len() <= 255
+            && h.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':')
+            && h.split(':').count() <= 2
+    };
+    let scripts = match host.filter(|h| plain(h)) {
+        Some(h) => format!("{}/desktop/", h.to_ascii_lowercase()),
+        None => "'self'".to_string(),
+    };
+    CSP.replace("__SCRIPTS__", &scripts)
+}
 
 /// Runs first in the phone app's page on the headless server: a wide screen goes to the
 /// desktop UI, unless the person picked the phone view (`?ui=phone`, remembered in
@@ -97,10 +118,10 @@ fn serve(c: &Ctx, path: &str, headers: &HeaderMap) -> Response {
             h.insert(header::ETAG, v);
         }
     }
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CSP),
-    );
+    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok());
+    if let Ok(v) = HeaderValue::from_str(&csp(host)) {
+        h.insert(header::CONTENT_SECURITY_POLICY, v);
+    }
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
@@ -200,6 +221,45 @@ mod tests {
             assert!(find("index.html").is_some());
         }
         assert!(find("../Cargo.toml").is_none());
+    }
+
+    #[test]
+    fn scripts_come_only_from_the_desktop_ui_not_from_previews() {
+        let script_src = |host: Option<&str>| {
+            let c = csp(host);
+            let s = c
+                .split("; ")
+                .find(|d| d.starts_with("script-src "))
+                .unwrap();
+            s.to_string()
+        };
+        assert_eq!(
+            script_src(Some("myserver.tail1234.ts.net")),
+            "script-src myserver.tail1234.ts.net/desktop/"
+        );
+        assert_eq!(
+            script_src(Some("127.0.0.1:47821")),
+            "script-src 127.0.0.1:47821/desktop/"
+        );
+        assert_eq!(
+            script_src(Some("LocalHost:47821")),
+            "script-src localhost:47821/desktop/"
+        );
+        // Nothing a CSP could misread: IPv6, wildcards, extra sources, quotes.
+        for odd in [
+            "[::1]:47821",
+            "*",
+            "a b",
+            "a;b",
+            "'self'",
+            "a/b",
+            "",
+            "a:1:2",
+        ] {
+            assert_eq!(script_src(Some(odd)), "script-src 'self'", "{odd}");
+        }
+        assert_eq!(script_src(None), "script-src 'self'");
+        assert!(!csp(Some("h")).contains("__SCRIPTS__"));
     }
 
     #[test]

@@ -470,7 +470,8 @@ async fn previews_are_served_under_their_own_secret_address() {
     let csp = header(&headers, "content-security-policy").join(";");
     assert!(csp.contains("sandbox allow-scripts"), "{csp}");
     assert!(!csp.contains("allow-same-origin"), "{csp}");
-    assert_eq!(header(&headers, "access-control-allow-origin"), ["*"]);
+    // A navigation has no `Origin`: only the page's own requests ("null") may read the preview.
+    assert!(header(&headers, "access-control-allow-origin").is_empty());
     assert!(header(&headers, "access-control-allow-credentials").is_empty());
     assert_eq!(header(&headers, "referrer-policy"), ["no-referrer"]);
 

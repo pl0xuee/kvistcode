@@ -84,6 +84,34 @@ export function parentMessage(s: Session, msg: Record<string, unknown>): Record<
 /** Served by kvistcode-server: the browser's own localhost isn't the server's, so pages always go through the proxy. */
 const MOUNTED = host === "server";
 
+/** How often a pane in view asks the server for its preview again (it forgets one after 30 idle minutes). */
+export const KEEPALIVE_MS = 10 * 60 * 1000;
+
+/**
+ * Calls `refresh` at most every KEEPALIVE_MS, only while the window is shown and focused, and right
+ * away when it comes back after that long. Returns the stop function.
+ */
+export function keepAlive(
+  refresh: () => void,
+  doc: Pick<Document, "hidden" | "hasFocus" | "addEventListener" | "removeEventListener"> = document,
+  win: Pick<Window, "addEventListener" | "removeEventListener"> = window,
+): () => void {
+  let last = Date.now();
+  const tick = () => {
+    if (doc.hidden || !doc.hasFocus() || Date.now() - last < KEEPALIVE_MS) return;
+    last = Date.now();
+    refresh();
+  };
+  const timer = setInterval(tick, KEEPALIVE_MS / 2);
+  win.addEventListener("focus", tick);
+  doc.addEventListener("visibilitychange", tick);
+  return () => {
+    clearInterval(timer);
+    win.removeEventListener("focus", tick);
+    doc.removeEventListener("visibilitychange", tick);
+  };
+}
+
 /**
  * Why the page can't be shown, or null. Only served by kvistcode-server, where a page can only be
  * shown through the server's preview proxy: an address it can't front (https), or a proxy that didn't
@@ -158,6 +186,7 @@ export function usePreviewPage(opts: {
     }
     let cancelled = false;
     let token: string | undefined;
+    let stopKeeping: (() => void) | undefined;
     setStarting(true);
     void enqueue(agentId, () => api.previewProxyStart(agentId, targetKey))
       .then((info) => {
@@ -166,6 +195,19 @@ export function usePreviewPage(opts: {
         setSession(previewSession(info, targetKey, MOUNTED));
         setStartError(null);
         setStarting(false);
+        // The server forgets a preview nobody used for a while: asking again keeps it, or starts
+        // a new one (a new address, so the page reloads) if it already ran out.
+        if (MOUNTED) {
+          stopKeeping = keepAlive(() => {
+            void enqueue(agentId, () => api.previewProxyStart(agentId, targetKey))
+              .then((next) => {
+                if (cancelled || next.token === token) return;
+                token = next.token;
+                setSession(previewSession(next, targetKey, true));
+              })
+              .catch(() => undefined);
+          });
+        }
       })
       .catch((e: unknown) => {
         // No proxy (e.g. the port can't be opened): on the desktop the page still previews, without
@@ -178,6 +220,7 @@ export function usePreviewPage(opts: {
       });
     return () => {
       cancelled = true;
+      stopKeeping?.();
       setSession(null);
       void enqueue(agentId, async () => {
         // `token` is only known once the start finished; stop whatever session this effect created.

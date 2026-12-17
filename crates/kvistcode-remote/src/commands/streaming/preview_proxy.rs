@@ -66,8 +66,11 @@ const MOUNTED_CSP: &str =
 /// Runs first in a page on the server's origin (`__PREFIX__` is the preview's path): sends the
 /// page's own root-relative and same-host addresses to the preview instead of the server's routes.
 const MOUNT_SHIM: &str = r#"(()=>{const P=__PREFIX__,H=location.host,fix=(u)=>{if(typeof u!=="string"&&!(u instanceof URL))return u;try{const x=new URL(String(u),location.href);if(x.host!==H||!/^(https?|wss?):$/.test(x.protocol)||x.pathname===P||x.pathname.startsWith(P+"/"))return u;x.pathname=P+x.pathname;return x.href}catch{return u}};const f=window.fetch;window.fetch=function(i,o){return f.call(this,i instanceof Request?(fix(i.url)===i.url?i:new Request(fix(i.url),i)):fix(i),o)};const xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u,...r){return xo.call(this,m,fix(u),...r)};for(const n of["WebSocket","EventSource"]){const C=window[n];if(C)window[n]=class extends C{constructor(u,...r){super(fix(u),...r)}}}if(navigator.sendBeacon){const b=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=(u,d)=>b(fix(u),d)}for(const[E,a]of[[HTMLScriptElement,"src"],[HTMLImageElement,"src"],[HTMLLinkElement,"href"],[HTMLIFrameElement,"src"],[HTMLSourceElement,"src"],[HTMLMediaElement,"src"],[HTMLAnchorElement,"href"],[HTMLFormElement,"action"]]){const d=Object.getOwnPropertyDescriptor(E.prototype,a);if(d&&d.set)Object.defineProperty(E.prototype,a,{...d,set(v){d.set.call(this,fix(v))}})}const sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){const l=String(n).toLowerCase();return sa.call(this,n,(l==="src"||l==="href"||l==="action")&&typeof v==="string"&&v.startsWith("/")?fix(v):v)}})();"#;
-/// A preview on the server nobody has loaded anything from for this long is forgotten.
-const MOUNT_IDLE: Duration = Duration::from_secs(12 * 60 * 60);
+/// A preview on the server nobody has loaded anything from for this long is forgotten. Its address
+/// is the only key and the page itself can read it (and may report it to analytics), so it should
+/// not outlive the pane by long. An open pane keeps it alive: the page's own requests, and the app
+/// asking for it again while it is in view (`usePreviewPage`), which also brings back one that ran out.
+const MOUNT_IDLE: Duration = Duration::from_secs(30 * 60);
 /// Most previews kept on the server at once (the least recently used one goes first).
 const MAX_MOUNTS: usize = 64;
 /// How much HTML is looked at for an insertion point before giving up on `<head>`.
@@ -469,20 +472,24 @@ impl Mounts {
                 Some((cap, tail)) => (cap, Some(tail)),
                 None => (rest, None),
             };
+            let page = from_page(req.headers());
             let Some(ctx) = self.find(cap) else {
-                return Ok(mounted_headers(text(
-                    StatusCode::NOT_FOUND,
-                    "This preview has ended. Open it again from the Preview tab.",
-                )));
+                return Ok(mounted_headers(
+                    text(
+                        StatusCode::NOT_FOUND,
+                        "This preview has ended. Open it again from the Preview tab.",
+                    ),
+                    page,
+                ));
             };
             let Some(tail) = tail else {
-                return Ok(redirect(&format!("{MOUNT_ROOT}{cap}/{query}")));
+                return Ok(redirect(&format!("{MOUNT_ROOT}{cap}/{query}"), page));
             };
             let Ok(uri) = format!("/{tail}{query}").parse::<hyper::Uri>() else {
-                return Ok(mounted_headers(text(
-                    StatusCode::BAD_REQUEST,
-                    "Invalid address",
-                )));
+                return Ok(mounted_headers(
+                    text(StatusCode::BAD_REQUEST, "Invalid address"),
+                    page,
+                ));
             };
             *req.uri_mut() = uri;
             return Ok(serve_mounted(&ctx, req).await);
@@ -492,7 +499,7 @@ impl Mounts {
 }
 
 /// A redirect that keeps the method and body (307), readable by the page's scripts.
-fn redirect(to: &str) -> Response<Body> {
+fn redirect(to: &str, page: bool) -> Response<Body> {
     let mut r = Response::new(Empty::<Bytes>::new().map_err(|n| match n {}).boxed());
     *r.status_mut() = StatusCode::TEMPORARY_REDIRECT;
     if let Ok(v) = HeaderValue::from_str(to) {
@@ -500,11 +507,12 @@ fn redirect(to: &str) -> Response<Body> {
     }
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    mounted_headers(r)
+    mounted_headers(r, page)
 }
 
 /// One request for a preview on the server's origin (its path relative to the preview).
 async fn serve_mounted(ctx: &Ctx, req: Request<Incoming>) -> Response<Body> {
+    let page = from_page(req.headers());
     // The page's origin is opaque, so its own scripts' requests are cross-origin: answer the
     // preflights here (the dev server would compare them with its own origin).
     if req.method() == Method::OPTIONS
@@ -533,25 +541,44 @@ async fn serve_mounted(ctx: &Ctx, req: Request<Incoming>) -> Response<Body> {
             header::ACCESS_CONTROL_MAX_AGE,
             HeaderValue::from_static("600"),
         );
-        return mounted_headers(r);
+        return mounted_headers(r, page);
     }
     let r = serve_page(ctx, req).await;
-    if r.status() == StatusCode::SWITCHING_PROTOCOLS {
+    // Only a websocket the proxy really tunnels skips the headers (a 101 has no page to protect).
+    if r.extensions().get::<Tunnel>().is_some() {
         return r;
     }
-    mounted_headers(r)
+    mounted_headers(r, page)
 }
 
+/// Whether a request came from a preview's own page: it runs in an opaque origin, whose `Origin`
+/// is "null". Other sites' scripts send their own origin.
+fn from_page(h: &HeaderMap) -> bool {
+    h.get(header::ORIGIN)
+        .is_some_and(|o| o.as_bytes() == b"null")
+}
+
+/// Marks the response to a websocket upgrade the proxy tunnels (see [`forward`]).
+#[derive(Clone, Copy)]
+struct Tunnel;
+
 /// What every response of a preview on the server's origin carries: the sandbox that gives the
-/// page an opaque origin, access for its own scripts (that origin is "null"), and no `Referer`
-/// (its address holds the preview's secret) to other sites.
-fn mounted_headers(mut r: Response<Body>) -> Response<Body> {
+/// page an opaque origin, no `Referer` (its address holds the preview's secret) to other sites,
+/// and read access for the page's own scripts (`page`, see [`from_page`]) but no other site's: the
+/// dev server's own CORS answer (often `*`) is dropped, as it was written for its own origin.
+fn mounted_headers(mut r: Response<Body>, page: bool) -> Response<Body> {
     let h = r.headers_mut();
     h.remove(header::ACCESS_CONTROL_ALLOW_CREDENTIALS);
-    h.insert(
-        header::ACCESS_CONTROL_ALLOW_ORIGIN,
-        HeaderValue::from_static("*"),
-    );
+    if page {
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_ORIGIN,
+            HeaderValue::from_static("*"),
+        );
+    } else {
+        h.remove(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+    }
+    // A cached answer to one kind of request must not be reused for the other.
+    h.append(header::VARY, HeaderValue::from_static("Origin"));
     h.insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -939,6 +966,7 @@ async fn forward(ctx: &Ctx, mut req: Request<Incoming>) -> Result<Response<Body>
         let mut out = Response::new(Empty::<Bytes>::new().map_err(|n| match n {}).boxed());
         *out.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
         *out.headers_mut() = res.headers().clone();
+        out.extensions_mut().insert(Tunnel);
         if let At::Path(prefix) = &ctx.at {
             scope_to_mount(out.headers_mut(), prefix);
         }
@@ -959,6 +987,10 @@ async fn forward(ctx: &Ctx, mut req: Request<Incoming>) -> Result<Response<Body>
             });
         }
         return Ok(out);
+    }
+    // A switch nobody asked for (hyper's client accepts one) has nothing to tunnel.
+    if res.status() == StatusCode::SWITCHING_PROTOCOLS {
+        return Err("The dev server switched protocols without being asked".into());
     }
 
     let (mut rp, rbody) = res.into_parts();
@@ -2028,6 +2060,143 @@ mod tests {
             assert!(got.contains(&want), "{k} must pass on the desktop: {h}");
         }
         proxies.stop("agent-noisy", None);
+        mounts.stop_all();
+    }
+
+    /// A dev server written by hand: tells what `Origin` it saw, allows every origin (as Vite does),
+    /// and answers `/switch` with a 101 nobody asked for.
+    async fn raw_upstream() -> u16 {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    while find(&buf, b"\r\n\r\n").is_none() {
+                        match s.read(&mut chunk).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&buf).to_string();
+                    let origin = head
+                        .lines()
+                        .find_map(|l| {
+                            l.split_once(':')
+                                .filter(|(k, _)| k.eq_ignore_ascii_case("origin"))
+                                .map(|(_, v)| v.trim().to_string())
+                        })
+                        .unwrap_or_else(|| "none".into());
+                    let res = if head.starts_with("GET /switch ") {
+                        "HTTP/1.1 101 Switching Protocols\r\n\r\n<p>raw</p>".to_string()
+                    } else {
+                        let body = format!("origin={origin}");
+                        format!(
+                            "HTTP/1.1 200 OK\r\naccess-control-allow-origin: *\r\naccess-control-allow-credentials: true\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                    };
+                    let _ = s.write_all(res.as_bytes()).await;
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn mounted_previews_let_only_their_own_page_read_them() {
+        let up = raw_upstream().await;
+        let mounts = Arc::new(Mounts::default());
+        let server = mount_server(mounts.clone()).await;
+        let info = mounts
+            .start("agent-cors", &format!("http://localhost:{up}/"), "device")
+            .unwrap();
+        let url = format!("{}data", info.url);
+        let acao = |h: &str| {
+            lines(h)
+                .into_iter()
+                .find(|(k, _)| k == "access-control-allow-origin")
+                .map(|(_, v)| v)
+        };
+
+        // The page itself (an opaque origin): readable, and the dev server sees its own origin.
+        let (st, h, body) = get(server, "127.0.0.1", "GET", &url, "Origin: null\r\n", "").await;
+        assert!(st.contains("200"), "{st}");
+        assert_eq!(acao(&h).as_deref(), Some("*"), "{h}");
+        assert!(!h.contains("access-control-allow-credentials"), "{h}");
+        assert!(lines(&h).contains(&("vary".into(), "origin".into())), "{h}");
+        assert_eq!(body, format!("origin=http://localhost:{up}").as_bytes());
+
+        // Another site that learned the address: no read access, and its origin reaches the dev
+        // server as it is (so the dev server's own checks still see it).
+        let (st, h, body) = get(
+            server,
+            "127.0.0.1",
+            "GET",
+            &url,
+            "Origin: https://evil.example\r\n",
+            "",
+        )
+        .await;
+        assert!(st.contains("200"), "{st}");
+        assert_eq!(acao(&h), None, "{h}");
+        assert_eq!(body, b"origin=https://evil.example");
+        let own = format!("http://127.0.0.1:{server}");
+        let (_, _, body) = get(
+            server,
+            "127.0.0.1",
+            "GET",
+            &url,
+            &format!("Origin: {own}\r\n"),
+            "",
+        )
+        .await;
+        assert_eq!(body, format!("origin={own}").as_bytes());
+
+        // No `Origin` (a navigation): nothing to allow, still sandboxed.
+        let (_, h, _) = get(server, "127.0.0.1", "GET", &url, "", "").await;
+        assert_eq!(acao(&h), None, "{h}");
+        assert!(h.contains(MOUNTED_CSP), "{h}");
+
+        // Preflights: answered for the page only.
+        let ask = "Access-Control-Request-Method: PUT\r\n";
+        let (st, h, _) = get(
+            server,
+            "127.0.0.1",
+            "OPTIONS",
+            &url,
+            &format!("Origin: null\r\n{ask}"),
+            "",
+        )
+        .await;
+        assert!(st.contains("204"), "{st}");
+        assert_eq!(acao(&h).as_deref(), Some("*"), "{h}");
+        let (_, h, _) = get(
+            server,
+            "127.0.0.1",
+            "OPTIONS",
+            &url,
+            &format!("Origin: https://evil.example\r\n{ask}"),
+            "",
+        )
+        .await;
+        assert_eq!(acao(&h), None, "{h}");
+
+        // A 101 to a plain request is no tunnel: it never goes out without the sandbox.
+        let (st, h, body) = get(
+            server,
+            "127.0.0.1",
+            "GET",
+            &format!("{}switch", info.url),
+            "",
+            "",
+        )
+        .await;
+        assert!(st.contains("502"), "{st}");
+        assert!(h.contains(MOUNTED_CSP), "{h}");
+        assert!(!String::from_utf8_lossy(&body).contains("raw"));
         mounts.stop_all();
     }
 
