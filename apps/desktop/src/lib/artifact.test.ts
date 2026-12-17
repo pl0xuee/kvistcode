@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ARTIFACT_CSP,
+  ARTIFACT_SANDBOX,
   ARTIFACT_MAX_BYTES,
   ARTIFACT_MAX_HEIGHT,
   ARTIFACT_MIN_HEIGHT,
@@ -49,6 +50,8 @@ describe("document builder", () => {
   it("denies the network and puts the CSP before agent markup", () => {
     expect(ARTIFACT_CSP).toContain("default-src 'none'");
     expect(ARTIFACT_CSP).not.toMatch(/https?:|connect-src/);
+    // The opaque origin is what makes the backend refuse the frame's IPC calls.
+    expect(ARTIFACT_SANDBOX).not.toContain("allow-same-origin");
     const doc = buildArtifactDoc("<p>hi</p><script>fetch('x')</script>", "id1");
     expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("<p>hi</p>"));
   });

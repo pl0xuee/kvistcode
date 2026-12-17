@@ -56,7 +56,12 @@ export function withinCap(code: string): boolean {
   return byteLength(code) <= ARTIFACT_MAX_BYTES;
 }
 
-/** Runs first in the page: drops any Tauri bridge the webview injected, then reports the height. */
+/**
+ * Runs first in the page and reports the height. The bridge removal is best effort only: Tauri and
+ * wry define their globals non-configurable, so on Windows they survive in the frame. What keeps the
+ * page off the backend is the opaque sandbox origin (IPC refuses `Origin: null`) and ARTIFACT_CSP's
+ * missing connect-src, so never add `allow-same-origin` or a connect-src.
+ */
 function guardScript(id: string): string {
   // `<` is escaped so an id can never close the script tag.
   const safeId = JSON.stringify(id).replace(/</g, "\\u003c");
