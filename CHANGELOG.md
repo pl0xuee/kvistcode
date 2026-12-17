@@ -16,6 +16,13 @@ docs/RELEASING.md).
 - Unsaved edits in the Files tab survive switching tabs, hiding the panel or opening another agent.
 - Settings: the clean-up days and the helper model are saved when you leave Settings by keyboard too.
 - No "done" or "needs you" pop-up for an agent you can already see beside the open one.
+- Phone app: a message that fails to send is no longer lost if the page reloads; it comes back into the message box so you can send it again. Loading the oldest messages no longer makes the conversation jump.
+- Security: with a project's sandbox on, its clean-up command (and a setup you retry after the agent has worked) now runs inside the sandbox, so an agent can't plant something that later runs outside it.
+- Preview on the server: a preview's private address now ends 30 minutes after you stop using it (it was 12 hours), other websites can't read it even if they learn the address, and a previewed site's scripts can never run as the Kvistcode page.
+- Server: other programs on the same computer can no longer pose as a device on your tailnet. After an abrupt stop, Kvistcode removes its old Tailscale sharing entry when it next starts.
+- The Preview no longer offers the desktop app and a headless server on the same computer as each other's dev server, and no longer stays stuck on an old address that pointed at Kvistcode itself.
+- `kvistcode-server --update --now` installs the latest version and restarts at once, without waiting for working agents.
+- A question or approval that couldn't be sent no longer leaves a stuck entry behind, and one that arrives just as a turn ends stays answerable. Grok: a question Grok stops waiting for always closes, and one it asks twice is shown once.
 
 ## v1.1.4 — 2026-12-15
 
