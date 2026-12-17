@@ -455,6 +455,28 @@ pub fn collect_mounts(
     (dedup_paths(writable, cwd), dedup_paths(readonly, cwd))
 }
 
+/// Mounts for a project's worktree setup/teardown command run inside the sandbox: nothing
+/// writable beyond the worktree itself (bound by the wrapper), the user's extra read-only paths,
+/// and the worktree's `.git` file read-only so the command can't repoint git either.
+pub fn hook_mounts(config: &ProjectSandboxConfig, cwd: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut readonly = Vec::new();
+    for raw in &config.extra_read_paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || valid_extra_read_path(trimmed).is_err() {
+            continue;
+        }
+        let expanded = crate::providers::expand_home(trimmed);
+        if expanded.exists() && !is_root_path(&expanded) {
+            readonly.push(expanded);
+        }
+    }
+    let git_file = cwd.join(".git");
+    if git_file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        readonly.push(git_file);
+    }
+    (Vec::new(), dedup_paths(readonly, cwd))
+}
+
 /// How to create a missing command-carrying path before binding it read-only so a
 /// sandboxed agent cannot plant it inside its writable config folder.
 #[derive(Clone, Copy)]

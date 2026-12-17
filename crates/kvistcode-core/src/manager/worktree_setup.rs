@@ -360,6 +360,9 @@ impl Core {
             return;
         }
         let project = PathBuf::from(&agent.project_path);
+        // The agent has worked here, so with the project sandbox on the command (and whatever
+        // worktree files it runs) stays in the sandbox too.
+        let sandbox = self.hook_sandbox(agent);
         let outcome = worktree_hooks::run_hook_command(
             cmd,
             &wt,
@@ -367,6 +370,7 @@ impl Core {
             agent.branch.as_deref(),
             &agent.id,
             TEARDOWN_TIMEOUT,
+            sandbox.as_ref(),
         )
         .await;
         if !outcome.success {
@@ -377,6 +381,22 @@ impl Core {
                 outcome.output.lines().last().unwrap_or("")
             );
         }
+    }
+
+    /// The project's sandbox for a worktree hook command, or None when the project has it off.
+    fn hook_sandbox(&self, agent: &Agent) -> Option<crate::sandbox::LaunchSandbox> {
+        let cfg = {
+            let s = self.inner.settings.lock();
+            crate::sandbox::config_for_project(&s.project_sandboxes, &agent.project_path)
+        }
+        .filter(|cfg| cfg.mode != crate::sandbox::SandboxMode::Off)?;
+        let (writable_dirs, readonly_dirs) =
+            crate::sandbox::hook_mounts(&cfg, std::path::Path::new(&agent.cwd));
+        Some(crate::sandbox::LaunchSandbox {
+            config: cfg,
+            writable_dirs,
+            readonly_dirs,
+        })
     }
 
     fn spawn_worktree_setup(&self, agent_id: String, resolved: ResolvedWorktreeHooks) {
@@ -415,6 +435,10 @@ impl Core {
             if let Some(cmd) = resolved.setup_command.as_deref() {
                 let proj = PathBuf::from(&agent.project_path);
                 let wt = PathBuf::from(&agent.cwd);
+                // A retry after the agent already ran may run files it edited: sandbox it.
+                let sandbox = agent_has_run(&agent)
+                    .then(|| core.hook_sandbox(&agent))
+                    .flatten();
                 let outcome = worktree_hooks::run_hook_command(
                     cmd,
                     &wt,
@@ -422,6 +446,7 @@ impl Core {
                     agent.branch.as_deref(),
                     &agent_id,
                     SETUP_TIMEOUT,
+                    sandbox.as_ref(),
                 )
                 .await;
 
@@ -629,6 +654,11 @@ impl Core {
 
 /// The agent's status while setup (approved or retried) runs: starting when setup starts it
 /// afterwards, otherwise (its first message was held by a stop or a quit) it isn't starting.
+/// Whether the agent may already have changed its worktree (it has started a session or run a turn).
+fn agent_has_run(a: &Agent) -> bool {
+    a.session_id.is_some() || a.turns.is_some_and(|t| t > 0)
+}
+
 fn set_setup_status(a: &mut Agent, will_start: bool) {
     if will_start {
         a.status = AgentStatus::Starting;

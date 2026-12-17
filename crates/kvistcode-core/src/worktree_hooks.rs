@@ -1075,7 +1075,9 @@ fn trim_tail_chars(s: &str, max_chars: usize) -> String {
 }
 
 /// Runs a worktree setup or teardown shell command inside `worktree_path` with a bounded
-/// timeout and redacted output.
+/// timeout and redacted output. With `sandbox`, the command runs inside the project's sandbox
+/// (and doesn't run at all when the sandbox can't start); used once an agent may have edited
+/// the files the command runs.
 pub async fn run_hook_command(
     command: &str,
     worktree_path: &Path,
@@ -1083,15 +1085,56 @@ pub async fn run_hook_command(
     branch: Option<&str>,
     agent_id: &str,
     timeout: Duration,
+    sandbox: Option<&crate::sandbox::LaunchSandbox>,
 ) -> HookRunOutcome {
-    let mut cmd = if cfg!(windows) {
-        let mut c = tokio::process::Command::new("cmd");
-        c.args(["/C", command]);
-        c
-    } else {
-        let mut c = tokio::process::Command::new("sh");
-        c.args(["-c", command]);
-        c
+    let mut env: Vec<(String, String)> = vec![
+        ("KVISTCODE_WORKTREE_PATH".into(), worktree_path.to_string_lossy().into_owned()),
+        ("KVISTCODE_PROJECT_PATH".into(), project_path.to_string_lossy().into_owned()),
+        ("KVISTCODE_AGENT_ID".into(), agent_id.into()),
+        ("ROOT_WORKTREE_PATH".into(), project_path.to_string_lossy().into_owned()),
+        ("CONDUCTOR_ROOT_PATH".into(), project_path.to_string_lossy().into_owned()),
+        ("CONDUCTOR_WORKSPACE_PATH".into(), worktree_path.to_string_lossy().into_owned()),
+        ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ("NO_COLOR".into(), "1".into()),
+    ];
+    if let Some(b) = branch {
+        env.push(("KVISTCODE_BRANCH".into(), b.into()));
+    }
+    let mut cmd = match sandbox.filter(|sb| sb.config.mode != crate::sandbox::SandboxMode::Off) {
+        Some(sb) => {
+            let args = vec!["-c".to_string(), command.to_string()];
+            match crate::sandbox::maybe_wrap_command(
+                Some(sb),
+                Path::new("/bin/sh"),
+                &args,
+                worktree_path,
+                &env,
+                &[],
+            ) {
+                Ok(w) => {
+                    let mut c = tokio::process::Command::new(&w.program);
+                    c.args(&w.args);
+                    c
+                }
+                Err(e) => {
+                    return HookRunOutcome {
+                        success: false,
+                        error: Some(format!("Didn't run it outside the sandbox: {e}")),
+                        output: String::new(),
+                    };
+                }
+            }
+        }
+        None if cfg!(windows) => {
+            let mut c = tokio::process::Command::new("cmd");
+            c.args(["/C", command]);
+            c
+        }
+        None => {
+            let mut c = tokio::process::Command::new("sh");
+            c.args(["-c", command]);
+            c
+        }
     };
     crate::childenv::sanitize_child_env(&mut cmd);
     cmd.current_dir(worktree_path)
@@ -1099,17 +1142,7 @@ pub async fn run_hook_command(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .env("KVISTCODE_WORKTREE_PATH", worktree_path)
-        .env("KVISTCODE_PROJECT_PATH", project_path)
-        .env("KVISTCODE_AGENT_ID", agent_id)
-        .env("ROOT_WORKTREE_PATH", project_path)
-        .env("CONDUCTOR_ROOT_PATH", project_path)
-        .env("CONDUCTOR_WORKSPACE_PATH", worktree_path)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("NO_COLOR", "1");
-    if let Some(b) = branch {
-        cmd.env("KVISTCODE_BRANCH", b);
-    }
+        .envs(env.iter().map(|(k, v)| (k, v)));
     #[cfg(unix)]
     {
         cmd.process_group(0);
@@ -1471,6 +1504,7 @@ mod tests {
             Some("kvistcode/test"),
             "agent-1",
             Duration::from_secs(10),
+            None,
         )
         .await;
         assert!(out.success, "{out:?}");
@@ -1487,11 +1521,55 @@ mod tests {
             None,
             "agent-1",
             Duration::from_millis(150),
+            None,
         )
         .await;
         assert!(!timed.success);
         assert!(timed.error.as_deref().unwrap_or("").contains("Timed out"));
 
+        let _ = std::fs::remove_dir_all(&proj);
+        let _ = std::fs::remove_dir_all(&wt);
+    }
+
+    /// A hook run after a sandboxed agent worked stays in the sandbox: it can't write outside
+    /// the worktree, and it never falls back to running on the host when bwrap is missing.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn sandboxed_hook_command_cannot_write_outside_the_worktree() {
+        use crate::sandbox::{LaunchSandbox, ProjectSandboxConfig, SandboxMode};
+        let proj = scratch("sbx-proj");
+        let wt = scratch("sbx-wt");
+        let marker = proj.join("planted");
+        let sb = LaunchSandbox {
+            config: ProjectSandboxConfig {
+                mode: SandboxMode::Bwrap,
+                ..Default::default()
+            },
+            writable_dirs: Vec::new(),
+            readonly_dirs: Vec::new(),
+        };
+        let out = run_hook_command(
+            &format!(
+                "touch '{}' 2>/dev/null; touch inside; echo \"wt=$KVISTCODE_WORKTREE_PATH\"",
+                marker.display()
+            ),
+            &wt,
+            &proj,
+            None,
+            "agent-1",
+            Duration::from_secs(20),
+            Some(&sb),
+        )
+        .await;
+        assert!(!marker.exists(), "the hook wrote outside the worktree: {out:?}");
+        if crate::sandbox::detect_sandbox_backends().bwrap_available {
+            assert!(out.success, "{out:?}");
+            assert!(wt.join("inside").exists());
+            assert!(out.output.contains(&wt.to_string_lossy().to_string()));
+        } else {
+            assert!(!out.success);
+            assert!(!wt.join("inside").exists());
+        }
         let _ = std::fs::remove_dir_all(&proj);
         let _ = std::fs::remove_dir_all(&wt);
     }
