@@ -248,9 +248,35 @@ fn serve_failed(stderr: &str) -> TailscaleStatus {
     )
 }
 
+/// The file (in the data folder) that remembers which port Serve publishes for us.
+pub(crate) const MARKER: &str = "tailscale-served";
+
+pub(crate) fn read_marker(path: &std::path::Path) -> Option<u16> {
+    std::fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+pub(crate) fn write_marker(path: &std::path::Path, port: Option<u16>) {
+    let result = match port {
+        Some(port) => std::fs::write(path, port.to_string()),
+        None => match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        },
+    };
+    if let Err(e) = result {
+        tracing::warn!("couldn't record the Tailscale Serve port: {e}");
+    }
+}
+
 /// Stops publishing `port` (best effort: Kvistcode is going away or changing modes).
+/// Leaves it alone when Serve no longer points it at Kvistcode (the user changed it).
 pub async fn unserve(port: u16) {
     let Some(cli) = cli() else { return };
+    if let Ok(out) = run(&cli, &["serve", "status", "--json"], Duration::from_secs(5)).await {
+        if serde_json::from_slice::<Value>(&out.stdout).is_ok_and(|j| !serves(&j, port)) {
+            return;
+        }
+    }
     let https = format!("--https={port}");
     if let Err(e) = run(
         &cli,
@@ -319,6 +345,22 @@ mod tests {
             url_for("pc.tail1234.ts.net", 443),
             "https://pc.tail1234.ts.net"
         );
+    }
+
+    #[test]
+    fn marker_round_trip() {
+        let dir = std::env::temp_dir().join(format!("kv-ts-marker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(MARKER);
+        assert_eq!(read_marker(&path), None);
+        write_marker(&path, Some(47900));
+        assert_eq!(read_marker(&path), Some(47900));
+        write_marker(&path, None);
+        assert_eq!(read_marker(&path), None);
+        write_marker(&path, None);
+        std::fs::write(&path, "garbage").unwrap();
+        assert_eq!(read_marker(&path), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

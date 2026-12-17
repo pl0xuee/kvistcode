@@ -455,7 +455,8 @@ fn is_private_address(ip: IpAddr) -> bool {
 struct TailscaleServe {
     /// Last result; `None` while Tailscale isn't wanted.
     status: Option<TailscaleStatus>,
-    /// The port Serve publishes for us (to turn it off again).
+    /// The port Serve publishes for us (to turn it off again). Also kept on disk, so a
+    /// Kvistcode that was killed withdraws it on its next start if it no longer wants it.
     served: Option<u16>,
     checked: Option<Instant>,
 }
@@ -613,6 +614,8 @@ pub struct Remote {
     providers: commands::ProviderCache,
     /// Tailscale Serve for the running server (when the user chose Tailscale).
     tailscale: Mutex<TailscaleServe>,
+    /// Where `TailscaleServe::served` is kept between runs.
+    tailscale_marker: PathBuf,
     /// One `tailscale` CLI conversation at a time.
     tailscale_lock: tokio::sync::Mutex<()>,
     limiter: Arc<ConnLimiter>,
@@ -982,7 +985,11 @@ impl Remote {
             pairing: Mutex::new(None),
             full_pairing: Mutex::new(None),
             providers: commands::ProviderCache::new(data_dir.clone()),
-            tailscale: Mutex::new(TailscaleServe::default()),
+            tailscale: Mutex::new(TailscaleServe {
+                served: tailscale::read_marker(&data_dir.join(tailscale::MARKER)),
+                ..TailscaleServe::default()
+            }),
+            tailscale_marker: data_dir.join(tailscale::MARKER),
             tailscale_lock: tokio::sync::Mutex::new(()),
             limiter: ConnLimiter::standard(),
             streams: Arc::new(Mutex::new(HashMap::new())),
@@ -1699,6 +1706,7 @@ impl Remote {
         if let Some(port) = served.filter(|p| wanted != Some(*p)) {
             tailscale::unserve(port).await;
             self.tailscale.lock().served = None;
+            tailscale::write_marker(&self.tailscale_marker, None);
         }
         let Some(port) = wanted else {
             *self.tailscale.lock() = TailscaleServe::default();
@@ -1719,6 +1727,9 @@ impl Remote {
             );
         }
         let mut ts = self.tailscale.lock();
+        if on && ts.served != Some(port) {
+            tailscale::write_marker(&self.tailscale_marker, Some(port));
+        }
         ts.served = if on { Some(port) } else { ts.served };
         ts.status = Some(status);
         ts.checked = Some(Instant::now());
@@ -2105,8 +2116,23 @@ impl Remote {
 
     /// The device behind a request: Tailscale Serve connects from this computer and
     /// names the tailnet device in `X-Forwarded-For`, which rate limiting should key on.
+    /// Any program on this computer can send that header too, so it only counts on a
+    /// request for the tailnet name and only when it names a tailnet address.
     fn client_ip(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-        if !peer.is_loopback() || self.tailscale_url().is_none() {
+        if !peer.is_loopback() {
+            return peer;
+        }
+        let Some(tailnet) = self.tailscale_url() else {
+            return peer;
+        };
+        let host = headers
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !tailnet
+            .strip_prefix("https://")
+            .is_some_and(|t| t.eq_ignore_ascii_case(host))
+        {
             return peer;
         }
         headers
@@ -2114,6 +2140,7 @@ impl Remote {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(',').next_back())
             .and_then(|v| v.trim().parse().ok())
+            .filter(is_tailnet_ip)
             .unwrap_or(peer)
     }
 
@@ -2471,6 +2498,20 @@ fn body_limit(method: &axum::http::Method, path: &str, scope: &Scope) -> Option<
     } else {
         MAX_REMOTE_BODY
     })
+}
+
+/// Tailscale's address ranges: 100.64.0.0/10 and fd7a:115c:a1e0::/48.
+fn is_tailnet_ip(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            a == 100 && (64..128).contains(&b)
+        }
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
+        }
+    }
 }
 
 /// Enforces the per-client connection cap once the client is known (behind Tailscale
@@ -4965,9 +5006,28 @@ mod tests {
         let mut forwarded = HeaderMap::new();
         forwarded.insert("x-forwarded-for", HeaderValue::from_static("100.101.1.2"));
         let phone: IpAddr = "100.101.1.2".parse().unwrap();
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
         assert_eq!(
-            remote.client_ip("127.0.0.1".parse().unwrap(), &forwarded),
-            phone
+            remote.client_ip(local, &forwarded),
+            local,
+            "a local request for the loopback name isn't from Serve"
+        );
+        forwarded.insert(header::HOST, HeaderValue::from_str(&tailnet).unwrap());
+        assert_eq!(remote.client_ip(local, &forwarded), phone);
+        let mut spoofed = forwarded.clone();
+        spoofed.insert("x-forwarded-for", HeaderValue::from_static("8.8.8.8"));
+        assert_eq!(
+            remote.client_ip(local, &spoofed),
+            local,
+            "only tailnet addresses"
+        );
+        spoofed.insert(
+            "x-forwarded-for",
+            HeaderValue::from_static("fd7a:115c:a1e0::1"),
+        );
+        assert_eq!(
+            remote.client_ip(local, &spoofed),
+            "fd7a:115c:a1e0::1".parse::<IpAddr>().unwrap()
         );
         let lan_peer: IpAddr = "192.168.1.9".parse().unwrap();
         assert_eq!(

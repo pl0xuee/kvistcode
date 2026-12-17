@@ -27,6 +27,18 @@ export function projectUrl(projectPath: string): string | null {
   return read()[projectPath] ?? null;
 }
 
+/** Forgets the project's remembered URL (one that turned out to be Kvistcode's own server). */
+export function forgetProjectUrl(projectPath: string): void {
+  const all = read();
+  if (!(projectPath in all)) return;
+  delete all[projectPath];
+  try {
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 /** Remembers `url` for the project; anything that isn't a loopback URL is ignored. Returns whether it stored. */
 export function rememberProjectUrl(projectPath: string, url: string): boolean {
   const ok = parseLoopbackUrl(url);

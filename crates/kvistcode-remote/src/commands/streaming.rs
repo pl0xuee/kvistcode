@@ -7,6 +7,7 @@
 //! app's window and its phone server share them, as do the headless server's browsers.
 
 pub mod preview_proxy;
+mod sibling_ports;
 pub mod terminal;
 
 use std::collections::HashMap;

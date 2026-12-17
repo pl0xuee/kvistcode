@@ -20,7 +20,7 @@ To install by hand, download `kvistcode-server-<version>-linux-<arch>.tar.gz` an
 
 The server checks GitHub for a new version a minute after it starts and then every 6 hours. When one is out it downloads it, checks its signature (the same key as the desktop app's updater; an unsigned or wrongly signed download is refused), and installs it as soon as no agent is working. Then it stops cleanly and starts the new version in its place, keeping the same address and paired browsers.
 
-- Update now: `kvistcode-server --update`, or **Settings → Update** in a paired browser (owners only). Both wait for working agents to finish; the browser also offers "Restart now".
+- Update now: `kvistcode-server --update`, or **Settings → Update** in a paired browser (owners only). Both wait for working agents to finish; `kvistcode-server --update --now` and the browser's "Restart now" don't.
 - `--no-auto-update` keeps the check and the notice but installs only when you ask.
 - It can only replace a binary your user can write, so keep it in `~/.local/bin`, not `/usr/local/bin`.
 
@@ -57,6 +57,7 @@ It prints the address, a one-time pairing link and a QR code, then keeps running
 | `--unpair-all` | Sign out every paired browser and phone (and share link) of the running server. |
 | `--sign-in <claude\|codex\|gemini>` | Sign in to a tool from this terminal (installs Kvistcode's copy first if needed), then tell the running server to check the account again. |
 | `--update` | Update now: asks the running server to install the latest version, or replaces the binary if none is running. |
+| `--now` | With `--update`: the running server restarts right away instead of waiting for working agents. |
 | `--no-auto-update` | Tell you about new versions but don't install them by itself. |
 | `--no-tool-updates` | Don't install agent tools, don't check sign-ins, don't update itself, don't run a login shell for PATH. For tests and sandboxes. |
 

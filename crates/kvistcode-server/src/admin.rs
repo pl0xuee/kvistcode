@@ -36,6 +36,8 @@ pub enum Command {
     UnpairAll,
     /// Install the latest version and restart once idle.
     Update,
+    /// The same, restarting right away (`--update --now`).
+    UpdateNow,
     /// Check every account's sign-in again (after `--sign-in`).
     CheckAccounts,
 }
@@ -48,6 +50,7 @@ impl Command {
             Command::PairFull => "pair-full",
             Command::UnpairAll => "unpair-all",
             Command::Update => "update",
+            Command::UpdateNow => "update-now",
             Command::CheckAccounts => "check-accounts",
         }
     }
@@ -151,13 +154,13 @@ pub fn serve(
                         tracing::info!("every paired device was signed out (--unpair-all)");
                         serde_json::json!({ "ok": true })
                     }
-                    "update" => match updater {
+                    word @ ("update" | "update-now") => match updater {
                         None => serde_json::json!({
                             "error": "This server was started with --no-tool-updates, which turns updates off."
                         }),
                         Some(u) => {
-                            match tokio::task::spawn_blocking(move || u.install_blocking(false))
-                                .await
+                            let now = word == "update-now";
+                            match tokio::task::spawn_blocking(move || u.install_blocking(now)).await
                             {
                                 Ok(Ok(installed)) => serde_json::json!({ "installed": installed }),
                                 Ok(Err(e)) => serde_json::json!({ "error": e }),
@@ -232,7 +235,7 @@ fn ask(data_dir: &Path, command: Command) -> Result<serde_json::Value, String> {
     })?;
     // An update downloads first; account checks run the tools.
     let wait = match command {
-        Command::Update => 15 * 60,
+        Command::Update | Command::UpdateNow => 15 * 60,
         Command::CheckAccounts => crate::CHECK_WAIT.as_secs() + 15,
         Command::Pair | Command::PairFull | Command::UnpairAll => 5,
     };
@@ -287,11 +290,16 @@ pub fn unpair_all(data_dir: &Path) -> Result<(), String> {
 
 /// Asks the server running on `data_dir` to update. `Err(None)`: no server is running there.
 #[cfg(unix)]
-pub fn update(data_dir: &Path) -> Result<Option<String>, Option<String>> {
+pub fn update(data_dir: &Path, now: bool) -> Result<Option<String>, Option<String>> {
     if std::os::unix::net::UnixStream::connect(socket_path(data_dir)).is_err() {
         return Err(None);
     }
-    let v = ask(data_dir, Command::Update).map_err(Some)?;
+    let command = if now {
+        Command::UpdateNow
+    } else {
+        Command::Update
+    };
+    let v = ask(data_dir, command).map_err(Some)?;
     Ok(v["installed"].as_str().map(str::to_string))
 }
 

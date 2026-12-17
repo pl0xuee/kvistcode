@@ -55,3 +55,15 @@ describe("previewMemory", () => {
     expect(projectUrl(`/p/${MAX_PROJECTS + 4}`)).not.toBeNull();
   });
 });
+
+describe("forgetProjectUrl", () => {
+  it("drops only that project's address", async () => {
+    const { forgetProjectUrl } = await import("./previewMemory");
+    rememberProjectUrl("/p/a", "http://localhost:47821/");
+    rememberProjectUrl("/p/b", "http://localhost:5173/");
+    forgetProjectUrl("/p/a");
+    forgetProjectUrl("/p/none");
+    expect(projectUrl("/p/a")).toBeNull();
+    expect(projectUrl("/p/b")).toBe("http://localhost:5173/");
+  });
+});

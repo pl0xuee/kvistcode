@@ -89,7 +89,7 @@ fn main() {
         return;
     }
     if args.update {
-        run_update(&data_dir);
+        run_update(&data_dir, args.now);
         return;
     }
     if args.unpair_all {
@@ -166,11 +166,12 @@ fn main() {
 
 /// `--update`: through the running server if there is one, else by replacing the file.
 #[cfg(unix)]
-fn run_update(data_dir: &Path) {
+fn run_update(data_dir: &Path, now: bool) {
     println!("Looking for a newer version...");
-    match admin::update(data_dir) {
+    match admin::update(data_dir, now) {
+        Ok(Some(v)) if now => println!("Kvistcode {v} is installed. The server is restarting into it now."),
         Ok(Some(v)) => println!(
-            "Kvistcode {v} is installed. The server restarts into it by itself once no agent is working."
+            "Kvistcode {v} is installed. The server restarts into it by itself once no agent is working (or now, with --update --now)."
         ),
         Ok(None) => println!("Kvistcode {VERSION} is the latest version."),
         Err(Some(e)) => fail(&e),
@@ -190,7 +191,7 @@ fn run_update(data_dir: &Path) {
 }
 
 #[cfg(not(unix))]
-fn run_update(_: &Path) {
+fn run_update(_: &Path, _: bool) {
     fail("--update isn't supported on this system; download the new version by hand");
 }
 

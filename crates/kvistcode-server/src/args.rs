@@ -42,6 +42,8 @@ OPTIONS
     --update            Update to the latest version now. A running server installs it
                         and restarts once no agent is working; otherwise the file is
                         replaced and you start it again.
+    --now               With --update: restart the running server right away, even
+                        while agents work (their turns are stopped).
     --no-auto-update    Don't install updates by themselves (the web app still says
                         when one is out). By default the server installs updates
                         when no agent is working.
@@ -62,6 +64,8 @@ pub struct Args {
     pub full: bool,
     pub unpair_all: bool,
     pub update: bool,
+    /// `--update --now`: don't wait for the agents.
+    pub now: bool,
     pub sign_in: Option<Provider>,
     pub no_auto_update: bool,
     pub no_tool_updates: bool,
@@ -78,6 +82,7 @@ const SWITCHES: &[&str] = &[
     "--full",
     "--unpair-all",
     "--update",
+    "--now",
     "--no-auto-update",
     "--no-tool-updates",
     "--help",
@@ -139,6 +144,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--full" => out.full = true,
             "--unpair-all" => out.unpair_all = true,
             "--update" => out.update = true,
+            "--now" => out.now = true,
             "--sign-in" => {
                 let v = value("--sign-in")?;
                 out.sign_in = Some(match v.to_ascii_lowercase().as_str() {
@@ -171,6 +177,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
         return Err(
             "--pair, --unpair-all, --update and --sign-in can't be combined; pick one".into(),
         );
+    }
+    if out.now && !out.update {
+        return Err("--now only goes with --update".into());
     }
     if out.full && !out.pair {
         return Err("--full only goes with --pair".into());
@@ -218,6 +227,11 @@ mod tests {
         assert!(p(&["--nope"]).is_err());
         assert!(p(&["--pair", "--unpair-all"]).is_err());
         assert!(p(&["--update", "--pair"]).is_err());
+        let now = p(&["--update", "--now"]).unwrap();
+        assert!(now.update && now.now);
+        assert!(!p(&["--update"]).unwrap().now);
+        assert!(p(&["--now"]).is_err());
+        assert!(p(&["--now=yes", "--update"]).is_err());
         assert!(p(&["--full"]).is_err(), "--full needs --pair");
     }
 

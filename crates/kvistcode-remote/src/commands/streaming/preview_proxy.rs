@@ -108,17 +108,22 @@ pub fn own_port(port: u16, listening: bool) {
     let n = ports.entry(port).or_default();
     if listening {
         *n += 1;
+        if *n == 1 {
+            super::sibling_ports::announce(port, true);
+        }
     } else {
         *n = n.saturating_sub(1);
         if *n == 0 {
             ports.remove(&port);
+            super::sibling_ports::announce(port, false);
         }
     }
 }
 
-/// Whether `port` is one Kvistcode's own server listens on.
+/// Whether `port` is one Kvistcode's own server listens on, or another Kvistcode of this
+/// user on this computer does (the desktop app next to a headless server).
 pub fn is_own_port(port: u16) -> bool {
-    OWN_PORTS.lock().contains_key(&port)
+    OWN_PORTS.lock().contains_key(&port) || super::sibling_ports::taken_by_sibling(port)
 }
 
 /// Accepts only `http://localhost|127.0.0.1|[::1][:port][/path]`. Anything else (other hosts, https,

@@ -40,14 +40,15 @@ import { Spinner } from "@/components/ui/misc";
 import { Tooltip } from "@/components/ui/tooltip";
 import { setVisibleInterval } from "@/hooks/useVisibleInterval";
 import { api } from "@/lib/api";
-import { host } from "@/lib/host";
+import { host, isServerHost } from "@/lib/host";
 import { openExternal } from "@/lib/external";
 import { effectiveLoopbackUrl, parseLoopbackUrl, urlPort } from "@/lib/ports";
 import { formatErrorsSummary, formatPicked, shotToAttachment, type ShotResult } from "@/lib/previewBridge";
-import { projectUrl, rememberProjectUrl } from "@/lib/previewMemory";
+import { forgetProjectUrl, projectUrl, rememberProjectUrl } from "@/lib/previewMemory";
 import { FullAccessNotice, needsFullAccess } from "@/lib/server/NeedsFullAccess";
 import type { Agent } from "@/lib/types";
 import { modKey } from "@/lib/utils";
+import { useApp } from "@/store/app";
 import { closePreview, markPreviewSeen, patchPreview, previewOf, usePreview } from "@/store/preview";
 import { setPreviewToolPref, usePreviewTools } from "@/store/previewTools";
 import { useUi } from "@/store/ui";
@@ -93,6 +94,15 @@ function useElementSize<T extends HTMLElement>(): [React.RefObject<T | null>, { 
 
 type Probe = "probing" | "up" | "down";
 
+/** The ports Kvistcode's own server answers on, as far as this window knows (never a dev server). */
+function ownPorts(): number[] {
+  const out: number[] = [];
+  const remote = useApp.getState().settings?.remote;
+  if (remote?.enabled) out.push(remote.port);
+  if (isServerHost() && location.port) out.push(Number(location.port));
+  return out;
+}
+
 /**
  * The Preview pane: URL bar and controls on top, the page below. `full` means it covers the whole
  * agent view (maximized, or the window is too narrow for chat and preview side by side); `forced` is
@@ -119,11 +129,23 @@ export function PreviewTab({
 
   // Showing the pane acknowledges any detected server (clears the header's "new" dot), and picks the
   // most recently mentioned live one (else the project's last address) when nothing is selected yet.
+  // An address on Kvistcode's own port (older versions could pick it) is dropped, not kept on screen.
   useEffect(() => {
     markPreviewSeen(agent.id);
-    if (previewOf(usePreview.getState(), agent.id).url) return;
-    const first = newest ?? projectUrl(agent.projectPath);
-    if (first) patchPreview(agent.id, { url: first, auto: true });
+    const own = ownPorts();
+    const isOwn = (u: string | null) => {
+      const ok = u ? parseLoopbackUrl(u) : null;
+      return ok !== null && own.includes(urlPort(ok));
+    };
+    const current = previewOf(usePreview.getState(), agent.id).url;
+    if (current && !isOwn(current)) return;
+    let remembered = projectUrl(agent.projectPath);
+    if (isOwn(remembered)) {
+      forgetProjectUrl(agent.projectPath);
+      remembered = null;
+    }
+    const first = [newest, remembered].find((u) => u && !isOwn(u)) ?? "";
+    if (first || current) patchPreview(agent.id, { url: first, auto: true });
   }, [agent.id, agent.projectPath, newest]);
 
   // The field follows the store (links, detection, the servers menu, and the page's own navigation),
