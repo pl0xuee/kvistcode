@@ -104,9 +104,9 @@ mod tests {
         announce_in(&dir, 47901, false);
         assert!(!dir.join("47901").exists());
 
-        // A live process: on unix, pid 1 always exists.
+        // A live process: on unix, pid 1 always exists; elsewhere every recorded owner counts as live.
         std::fs::write(dir.join("47902"), "1").unwrap();
-        assert_eq!(taken_in(&dir, 47902), cfg!(unix));
+        assert!(taken_in(&dir, 47902));
         // Withdrawing a port another process owns leaves its file alone.
         announce_in(&dir, 47902, false);
         assert!(dir.join("47902").exists());
