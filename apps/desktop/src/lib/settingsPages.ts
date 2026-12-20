@@ -80,6 +80,9 @@ export const ANCHOR_OF: Partial<Record<SettingsSection, string>> = {
   assistant: "assistant",
 };
 
+/** Where "Pair a phone…" lands on Phone & remote: the pairing code, or the note saying why there is none yet. */
+export const PAIRING_ANCHOR = "pairing";
+
 /** Plain words people (and the voice assistant) may use instead of an id. */
 const WORDS: Record<string, SettingsSection> = {
   general: "appearance",
