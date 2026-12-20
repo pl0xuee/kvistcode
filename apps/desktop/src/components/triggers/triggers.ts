@@ -40,7 +40,7 @@ export function parseEventFilter(text: string): string[] {
 export const EVENT_FILTER_HELP: Record<EventFilterMode, string> = {
   defaults: `Linear: new issues (${DEFAULT_EVENT_FILTER.linear.join(", ")}). Sentry: new issues and alerts (${DEFAULT_EVENT_FILTER.sentry.join(", ")}). Anything else: every event.`,
   all: "Every request starts an agent, up to the daily limit.",
-  custom: "An event type (Issue) or a type and action (Issue.create), in any case. Other events are ignored.",
+  custom: "Event types (Issue) or types with an action (Issue.create), separated by commas. Capitals don't matter. Other events are ignored.",
 };
 
 export function defaultAccount(accounts: Account[], provider: Provider): Account | undefined {
