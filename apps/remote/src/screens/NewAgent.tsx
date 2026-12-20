@@ -3,6 +3,7 @@ import { AttachButton, AttachmentTray, usePhotoPicker } from "@/components/Attac
 import { FolderPicker } from "@/components/FolderPicker";
 import { AccountDot, ProviderBadge } from "@/components/Identity";
 import { Icon } from "@/components/Icon";
+import { Sheet } from "@/components/Sheet";
 import { TopBar } from "@/components/TopBar";
 import { Button, IconButton } from "@/components/ui";
 import { errorMessage, newIdempotencyKey } from "@/lib/api";
@@ -12,7 +13,7 @@ import { basename } from "@/lib/format";
 import { safeColor } from "@/lib/meta";
 import { mergeAttachments } from "@/lib/attachments";
 import { KEEP, saveWorkChoice, WORK_TYPES } from "@/lib/modelGuide";
-import { accountProblem, agentChoices, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
+import { accountProblem, agentChoices, choiceCaption, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
 import { draftKey } from "@/lib/drafts";
 import { createFolder, listFolder, recentFolders } from "@/lib/folders";
 import { storage } from "@/lib/storage";
@@ -48,6 +49,8 @@ export function NewAgent() {
   const [allProjects, setAllProjects] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [sheet, setSheet] = useState<null | "agent" | "account" | "folder" | "work" | "permissions">(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const recent = useMemo(() => recentFolders(Object.values(agents)), [agents]);
 
   // Initialise once the state (accounts, projects) is available.
@@ -56,6 +59,8 @@ export function NewAgent() {
     const f = initialForm(choices, projects, defaultWorktree, undefined, defaultPermissionMode, claudeChoicesRemembered);
     setForm({ ...f, prompt: f.prompt || (storage.get(NEW_DRAFT) ?? "") });
     setCustomPath(!projects.length);
+    // Straight into the task, once the screen has settled (so iOS raises the keyboard).
+    setTimeout(() => promptRef.current?.focus({ preventScroll: true }), 150);
   }, [choices, claudeChoicesRemembered, defaultPermissionMode, defaultWorktree, form, projects, stateStatus]);
 
   // One Idempotency-Key per distinct request: pressing Start again after a
@@ -129,26 +134,176 @@ export function NewAgent() {
     );
   } else {
     const choice = choices.find((c) => c.key === form.choiceKey) ?? null;
-    const problem = accountProblem(choice?.accounts.find((a) => a.id === form.accountId));
+    const account = choice?.accounts.find((a) => a.id === form.accountId);
+    const problem = accountProblem(account);
     const visibleProjects = allProjects ? projects : projects.slice(0, PROJECTS_SHOWN);
+    const work = WORK_TYPES.find((w) => w.id === form.workType);
+    const folderLabel = form.projectPath.trim() ? basename(form.projectPath.trim()) : "Choose a folder";
+    const pickProject = (p: string) => {
+      setCustomPath(false);
+      update({ projectPath: p });
+      setSheet(null);
+    };
     body = (
-      <div className="space-y-6">
-        <Section title="Agent">
+      <div className="space-y-5">
+        <section>
+          <h2 className="mb-2 px-1 text-[15px] leading-5 font-semibold text-fg">
+            <label htmlFor="new-agent-prompt">What should it do?</label>
+          </h2>
+          <div className="rounded-2xl border border-line-strong bg-card focus-within:border-accent/60 edge">
+            <textarea
+              id="new-agent-prompt"
+              ref={promptRef}
+              value={form.prompt}
+              onChange={(e) => update({ prompt: e.target.value })}
+              rows={4}
+              placeholder="Describe the task"
+              aria-describedby="new-agent-prompt-hint"
+              className="block w-full resize-y rounded-2xl bg-transparent px-4 py-3 text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel"
+            />
+            <div className="flex items-center gap-1 border-t border-line/70 px-1.5 py-0.5">
+              {picker.element}
+              <AttachButton picker={picker} />
+              <button
+                type="button"
+                onClick={picker.openCamera}
+                disabled={picker.busy || picker.full}
+                className="press inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-[13px] font-medium text-muted disabled:opacity-40"
+              >
+                <Icon name="camera" size={18} />
+                Take photo
+              </button>
+              <span className="ml-auto pr-2 text-[12.5px] text-steel">{form.attachments.length ? `${form.attachments.length} of 4` : ""}</span>
+            </div>
+          </div>
+          <p id="new-agent-prompt-hint" className="mt-1.5 px-1 text-[12.5px] leading-[18px] text-steel">
+            Optional. Leave it empty and the agent waits for you.
+          </p>
+          <AttachmentTray
+            attachments={form.attachments}
+            onRemove={(i) => update({ attachments: form.attachments.filter((_, j) => j !== i) })}
+            className="pt-3 pr-3"
+          />
+          {templates.length > 0 && (
+            <div className="scroll-x -mx-1 mt-2 flex gap-1.5 px-1 pb-0.5" role="group" aria-label="Templates">
+              {templates.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => update({ prompt: form.prompt.trim() ? `${form.prompt.trimEnd()}\n\n${t.text}` : t.text })}
+                  className="press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 text-[13px] text-fg"
+                >
+                  <Icon name="plus" size={14} className="text-steel" />
+                  {t.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <h2 className="mb-2 px-1 text-[13px] leading-[18px] font-medium text-muted">Runs with</h2>
+          <div role="group" aria-label="Setup" className="flex flex-wrap gap-2">
+            <SetupChip label="Agent" invalid={error?.field === "agent"} onClick={() => setSheet("agent")}>
+              {choice && <ProviderBadge agent={{ provider: choice.provider, customAgentId: choice.customAgentId }} size={22} />}
+              {choice?.name ?? "Choose"}
+            </SetupChip>
+            {choice && choice.accounts.length > 1 && (
+              <SetupChip label="Account" invalid={error?.field === "account"} warn={!!problem} onClick={() => setSheet("account")}>
+                {account && <AccountDot color={safeColor(account.color)} size={8} />}
+                {account?.name ?? "Choose"}
+              </SetupChip>
+            )}
+            <SetupChip label="Folder" invalid={error?.field === "folder"} onClick={() => setSheet("folder")}>
+              <Icon name="folder" size={16} className="shrink-0 text-steel" />
+              {folderLabel}
+              {form.worktree && <span className="text-steel">· worktree</span>}
+            </SetupChip>
+            {choice?.provider === "claude" && (
+              <SetupChip label="Kind of work" onClick={() => setSheet("work")}>
+                <Icon name="sparkle" size={16} className="shrink-0 text-steel" />
+                {work ? work.label : "My usual model"}
+              </SetupChip>
+            )}
+            {form.permissionMode && (
+              <SetupChip label="Permissions" danger={form.permissionMode === "full"} onClick={() => setSheet("permissions")}>
+                <Icon name="shield" size={16} className="shrink-0 text-steel" />
+                {PERMISSION_LABEL[form.permissionMode]}
+              </SetupChip>
+            )}
+          </div>
+          {error?.field && <FieldError>{error.message}</FieldError>}
+          {problem && <AccountWarning>{problem}</AccountWarning>}
+        </section>
+
+        <section>
+          <button
+            type="button"
+            onClick={() => setAdvanced((v) => !v)}
+            aria-expanded={advanced}
+            className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-[13px] font-medium text-muted"
+          >
+            More options
+            <Icon name="chevronDown" size={15} className={cn("transition-transform duration-150", !advanced && "-rotate-90")} />
+          </button>
+          {advanced && (
+            <div className="animate-fade space-y-4">
+              <div>
+                <label htmlFor="new-agent-title" className="mb-1.5 block text-[13px] font-medium text-muted">
+                  Name <span className="font-normal text-steel">(optional)</span>
+                </label>
+                <input
+                  id="new-agent-title"
+                  value={form.title}
+                  onChange={(e) => update({ title: e.target.value })}
+                  placeholder="Named from the first message if empty"
+                  maxLength={120}
+                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-agent-model" className="mb-1.5 block text-[13px] font-medium text-muted">
+                  Model <span className="font-normal text-steel">(optional)</span>
+                </label>
+                <input
+                  id="new-agent-model"
+                  value={form.model}
+                  onChange={(e) => update({ model: e.target.value })}
+                  placeholder="The agent's default"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={200}
+                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:font-sans placeholder:text-steel focus:border-accent/60"
+                />
+                <p className="mt-1.5 px-1 text-[12.5px] leading-[18px] text-steel">
+                  {choice?.provider === "local"
+                    ? "The name of a model your local server has loaded."
+                    : "A model id this agent understands (they differ per provider). You can also change the model after it starts."}
+                </p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <Sheet open={sheet === "agent"} onClose={() => setSheet(null)} title="Agent">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Agent">
             {choices.map((c) => {
               const selected = c.key === form.choiceKey;
+              const caption = choiceCaption(c);
               return (
                 <button
                   key={c.key}
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  onClick={() =>
+                  onClick={() => {
                     update({
                       choiceKey: c.key,
                       accountId: c.accounts.some((a) => a.id === form.accountId) ? form.accountId : (c.accounts[0]?.id ?? null),
-                    })
-                  }
+                    });
+                    setSheet(null);
+                  }}
                   className={cn(
                     "press flex min-h-[60px] items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left",
                     selected ? "border-accent/60 bg-accent/[0.06]" : "border-line bg-card",
@@ -156,27 +311,26 @@ export function NewAgent() {
                 >
                   <ProviderBadge agent={{ provider: c.provider, customAgentId: c.customAgentId }} size={34} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] font-semibold text-fg">{c.name}</span>
-                    <span className="block truncate text-[12px] text-steel">
-                      {c.accounts.length === 1 ? c.accounts[0].name : `${c.accounts.length} accounts`}
-                    </span>
+                    <span className="block truncate text-[14.5px] leading-5 font-semibold text-fg">{c.name}</span>
+                    <span className={cn("block truncate text-[12px] leading-4", caption.warn ? "text-warn" : "text-steel")}>{caption.text}</span>
                   </span>
                 </button>
               );
             })}
           </div>
-          {error?.field === "agent" && <FieldError>{error.message}</FieldError>}
-          {choice && choice.accounts.length === 1 && problem && <AccountWarning>{problem}</AccountWarning>}
-        </Section>
+        </Sheet>
 
         {choice && choice.accounts.length > 1 && (
-          <Section title="Account">
+          <Sheet open={sheet === "account"} onClose={() => setSheet(null)} title="Account" description={`Which ${choice.name} account runs it`}>
             <RadioList
               label="Account"
               items={choice.accounts.map((a) => ({
                 key: a.id,
                 selected: a.id === form.accountId,
-                onSelect: () => update({ accountId: a.id }),
+                onSelect: () => {
+                  update({ accountId: a.id });
+                  setSheet(null);
+                },
                 content: (
                   <>
                     <AccountDot color={safeColor(a.color)} size={9} />
@@ -192,12 +346,10 @@ export function NewAgent() {
                 ),
               }))}
             />
-            {error?.field === "account" && <FieldError>{error.message}</FieldError>}
-            {problem && <AccountWarning>{problem}</AccountWarning>}
-          </Section>
+          </Sheet>
         )}
 
-        <Section title="Folder">
+        <Sheet open={sheet === "folder"} onClose={() => setSheet(null)} title="Folder" description="Where the agent works">
           {projects.length > 0 && (
             <RadioList
               label="Folder"
@@ -205,10 +357,7 @@ export function NewAgent() {
                 ...visibleProjects.map((p) => ({
                   key: p,
                   selected: !customPath && p === form.projectPath,
-                  onSelect: () => {
-                    setCustomPath(false);
-                    update({ projectPath: p });
-                  },
+                  onSelect: () => pickProject(p),
                   content: (
                     <>
                       <Icon name="folder" size={18} className="shrink-0 text-steel" />
@@ -247,7 +396,10 @@ export function NewAgent() {
             <PathInput
               value={form.projectPath}
               onChange={(projectPath) => update({ projectPath })}
-              onBrowse={() => setBrowsing(true)}
+              onBrowse={() => {
+                setSheet(null);
+                setBrowsing(true);
+              }}
               invalid={error?.field === "folder"}
               autoFocus={projects.length > 0}
             />
@@ -281,15 +433,6 @@ export function NewAgent() {
             </div>
           )}
           {error?.field === "folder" && <FieldError>{error.message}</FieldError>}
-          <FolderPicker
-            open={browsing}
-            start={form.projectPath}
-            onClose={() => setBrowsing(false)}
-            onPick={(projectPath) => {
-              setCustomPath(true);
-              update({ projectPath });
-            }}
-          />
           <Toggle
             className="mt-3"
             checked={form.worktree}
@@ -297,151 +440,64 @@ export function NewAgent() {
             label="Isolated worktree"
             description="Works on its own git branch so your checkout stays untouched."
           />
-        </Section>
+          <Button variant="primary" size="lg" className="mt-3 w-full" onClick={() => setSheet(null)}>
+            Done
+          </Button>
+        </Sheet>
 
         {choice?.provider === "claude" && (
-          <Section title="What is this agent for?" hint="Picks the model and how hard it thinks. You can change both after it starts.">
+          <Sheet open={sheet === "work"} onClose={() => setSheet(null)} title="What is this agent for?" description="Picks the model and how hard it thinks. You can change both after it starts.">
             <RadioList
               label="Kind of work"
-              items={[
-                ...WORK_TYPES.map((w) => ({
-                  key: w.id,
-                  selected: form.workType === w.id,
-                  onSelect: () => update({ workType: w.id }),
-                  content: (
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] text-fg">{w.label}</span>
-                      <span className="block text-[12.5px] leading-snug text-muted">{w.blurb}</span>
-                    </span>
-                  ),
-                })),
-                {
-                  key: KEEP,
-                  selected: form.workType === KEEP,
-                  onSelect: () => update({ workType: KEEP }),
-                  content: (
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] text-fg">My usual model</span>
-                      <span className="block text-[12.5px] leading-snug text-muted">The model and effort you used last</span>
-                    </span>
-                  ),
+              items={[...WORK_TYPES.map((w) => ({ id: w.id, label: w.label, blurb: w.blurb })), { id: KEEP, label: "My usual model", blurb: "The model and effort you used last" }].map((w) => ({
+                key: w.id,
+                selected: form.workType === w.id,
+                onSelect: () => {
+                  update({ workType: w.id });
+                  setSheet(null);
                 },
-              ]}
+                content: (
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] text-fg">{w.label}</span>
+                    <span className="block text-[12.5px] leading-snug text-muted">{w.blurb}</span>
+                  </span>
+                ),
+              }))}
             />
-          </Section>
+          </Sheet>
         )}
 
         {form.permissionMode && (
-          <Section title="Permissions">
-            <Segmented
+          <Sheet open={sheet === "permissions"} onClose={() => setSheet(null)} title="Permissions" description="What it may do without asking you">
+            <RadioList
               label="Permissions"
-              value={form.permissionMode}
-              onChange={(permissionMode) => update({ permissionMode })}
-              options={(["ask", "auto", "full"] as const).map((m) => ({
-                value: m,
-                label: PERMISSION_LABEL[m],
-                hint: PERMISSION_DESCRIPTION[m],
-                danger: m === "full",
+              items={(["ask", "auto", "full"] as const).map((m) => ({
+                key: m,
+                selected: form.permissionMode === m,
+                onSelect: () => {
+                  update({ permissionMode: m });
+                  setSheet(null);
+                },
+                content: (
+                  <span className="min-w-0 flex-1">
+                    <span className={cn("block truncate text-[15px]", m === "full" ? "text-err" : "text-fg")}>{PERMISSION_LABEL[m]}</span>
+                    <span className="block text-[12.5px] leading-snug text-muted">{PERMISSION_DESCRIPTION[m]}</span>
+                  </span>
+                ),
               }))}
             />
-          </Section>
+          </Sheet>
         )}
 
-        <Section title="First message" hint="Optional: the agent starts and waits if you leave it empty.">
-          {templates.length > 0 && (
-            <div className="scroll-x -mx-1 mb-2 flex gap-1.5 px-1 pb-0.5" role="group" aria-label="Templates">
-              {templates.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => update({ prompt: form.prompt.trim() ? `${form.prompt.trimEnd()}\n\n${t.text}` : t.text })}
-                  className="press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 text-[13px] text-fg"
-                >
-                  <Icon name="plus" size={14} className="text-steel" />
-                  {t.name}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="rounded-2xl border border-line-strong bg-card focus-within:border-accent/60 edge">
-            <label htmlFor="new-agent-prompt" className="sr-only">
-              First message
-            </label>
-            <textarea
-              id="new-agent-prompt"
-              value={form.prompt}
-              onChange={(e) => update({ prompt: e.target.value })}
-              rows={4}
-              placeholder="What should it do?"
-              className="block w-full resize-y rounded-2xl bg-transparent px-4 py-3 text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel"
-            />
-            <div className="flex items-center gap-1 border-t border-line/70 px-1.5 py-0.5">
-              {picker.element}
-              <AttachButton picker={picker} />
-              <button
-                type="button"
-                onClick={picker.openCamera}
-                disabled={picker.busy || picker.full}
-                className="press inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-[13px] font-medium text-muted disabled:opacity-40"
-              >
-                <Icon name="camera" size={18} />
-                Take photo
-              </button>
-              <span className="ml-auto pr-2 text-[12.5px] text-steel">{form.attachments.length ? `${form.attachments.length} of 4` : ""}</span>
-            </div>
-          </div>
-          <AttachmentTray
-            attachments={form.attachments}
-            onRemove={(i) => update({ attachments: form.attachments.filter((_, j) => j !== i) })}
-            className="pt-3 pr-3"
-          />
-          <label htmlFor="new-agent-title" className="mt-4 mb-1.5 block text-[13px] font-medium text-muted">
-            Name <span className="font-normal text-steel">(optional)</span>
-          </label>
-          <input
-            id="new-agent-title"
-            value={form.title}
-            onChange={(e) => update({ title: e.target.value })}
-            placeholder="Named from the first message if empty"
-            maxLength={120}
-            className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
-          />
-        </Section>
-
-        <section>
-          <button
-            type="button"
-            onClick={() => setAdvanced((v) => !v)}
-            aria-expanded={advanced}
-            className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase"
-          >
-            Advanced
-            <Icon name="chevronDown" size={15} className={cn("transition-transform duration-150", !advanced && "-rotate-90")} />
-          </button>
-          {advanced && (
-            <div className="animate-fade">
-              <label htmlFor="new-agent-model" className="mb-1.5 block text-[13px] font-medium text-muted">
-                Model <span className="font-normal text-steel">(optional)</span>
-              </label>
-              <input
-                id="new-agent-model"
-                value={form.model}
-                onChange={(e) => update({ model: e.target.value })}
-                placeholder="The agent's default"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={200}
-                className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:font-sans placeholder:text-steel focus:border-accent/60"
-              />
-              <p className="mt-1.5 px-1 text-[12.5px] leading-snug text-steel">
-                {choices.find((c) => c.key === form.choiceKey)?.provider === "local"
-                  ? "The name of a model your local server has loaded."
-                  : "A model id this agent understands (they differ per provider). You can also change the model after it starts."}
-              </p>
-            </div>
-          )}
-        </section>
+        <FolderPicker
+          open={browsing}
+          start={form.projectPath}
+          onClose={() => setBrowsing(false)}
+          onPick={(projectPath) => {
+            setCustomPath(true);
+            update({ projectPath });
+          }}
+        />
       </div>
     );
   }
@@ -498,13 +554,37 @@ export function NewAgent() {
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** One choice in the "Runs with" row: what is picked now; tapping it opens the full list. */
+function SetupChip({
+  label,
+  invalid,
+  warn,
+  danger,
+  onClick,
+  children,
+}: {
+  label: string;
+  invalid?: boolean;
+  warn?: boolean;
+  danger?: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
   return (
-    <section>
-      <h2 className="mb-2 px-1 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">{title}</h2>
-      {hint && <p className="-mt-1 mb-2 px-1 text-[12.5px] text-steel">{hint}</p>}
-      {children}
-    </section>
+    <button
+      type="button"
+      onClick={onClick}
+      aria-haspopup="dialog"
+      className={cn(
+        "press inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-card pr-2.5 pl-3 text-[14px] leading-5",
+        invalid ? "border-err/60" : warn ? "border-warn/50" : "border-line-strong",
+        danger ? "text-err" : "text-fg",
+      )}
+    >
+      <span className="sr-only">{label}: </span>
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate">{children}</span>
+      <Icon name="chevronDown" size={14} className="shrink-0 text-steel" />
+    </button>
   );
 }
 
@@ -604,46 +684,6 @@ function PathInput({
         </Button>
       </div>
       <p className="mt-1.5 px-1 text-[12.5px] text-steel">{hw("Full path of a folder on your computer.")}</p>
-    </div>
-  );
-}
-
-function Segmented<V extends string>({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: V;
-  onChange: (v: V) => void;
-  options: { value: V; label: string; hint: string; danger?: boolean }[];
-}) {
-  const current = options.find((o) => o.value === value);
-  return (
-    <div>
-      <div role="radiogroup" aria-label={label} className="grid grid-flow-col auto-cols-fr gap-1 rounded-2xl border border-line bg-card p-1">
-        {options.map((o) => {
-          const selected = o.value === value;
-          return (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => onChange(o.value)}
-              className={cn(
-                "press h-11 rounded-xl text-[14.5px] font-medium",
-                selected ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
-                selected && o.danger && "bg-err/10 text-err",
-              )}
-            >
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-      {current && <p className={cn("mt-1.5 px-1 text-[12.5px] leading-snug", current.danger ? "text-err" : "text-steel")}>{current.hint}</p>}
     </div>
   );
 }
