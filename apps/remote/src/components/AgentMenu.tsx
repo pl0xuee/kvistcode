@@ -81,29 +81,33 @@ function AgentMenu({ agent, open, onClose }: { agent: Agent; open: boolean; onCl
   );
 }
 
-/** Long-press (touch) and right-click open the menu; the tap that ends a long-press isn't a click. */
-function usePressMenu(onOpen: () => void) {
+/**
+ * Long-press (touch) and right-click open the menu; the tap that ends a long-press isn't a click.
+ * `onOpen` gets the element the press started on.
+ */
+export function usePressMenu(onOpen: (target: Element | null) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; target: Element | null } | null>(null);
   const fired = useRef(false);
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     start.current = null;
   };
-  const fire = () => {
+  const fire = (target: Element | null) => {
     cancel();
     fired.current = true;
-    onOpen();
+    onOpen(target);
   };
   return {
     onPointerDown: (e: PointerEvent) => {
       fired.current = false;
       if (e.pointerType === "mouse" || e.button !== 0) return;
-      start.current = { x: e.clientX, y: e.clientY };
+      const target = e.target instanceof Element ? e.target : null;
+      start.current = { x: e.clientX, y: e.clientY, target };
       timer.current = setTimeout(() => {
         vibrate(10);
-        fire();
+        fire(target);
       }, LONG_PRESS_MS);
     },
     onPointerMove: (e: PointerEvent) => {
@@ -115,7 +119,7 @@ function usePressMenu(onOpen: () => void) {
     // Android's long-press fires this too: one menu either way.
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault();
-      if (!fired.current) fire();
+      if (!fired.current) fire(e.target instanceof Element ? e.target : null);
     },
     onClickCapture: (e: MouseEvent) => {
       if (!fired.current) return;

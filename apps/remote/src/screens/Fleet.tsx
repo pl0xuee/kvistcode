@@ -1,4 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ReviewBadge } from "@/components/AutoReview";
 import { AccountDot, ProviderBadge, StatusText } from "@/components/Identity";
 import { AppMark, Icon } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
@@ -470,6 +471,7 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
           ) : (
             <span className="max-w-[50%] shrink-0 truncate text-muted">{id.short}</span>
           )}
+          <ReviewBadge state={agent.autoReviewState} className="ml-auto" />
         </span>
         {(preview || pending > 0) && (
           <span className="mt-1 flex items-start gap-2">

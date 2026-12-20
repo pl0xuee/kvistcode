@@ -153,3 +153,18 @@ export async function cancelLimitResume(agentId: string): Promise<boolean> {
   ok("It won't resume by itself", "Resume it when you're ready.");
   return true;
 }
+
+/** Drops one of the automatic review's findings. */
+export async function dismissFinding(agentId: string, findingId: string): Promise<boolean> {
+  const r = await runCommand<unknown>("dismiss_auto_review_finding", { agentId, findingId }, { busyKey: `finding:${findingId}`, failTitle: "Couldn't dismiss it" });
+  return !!r;
+}
+
+/** Sends findings (all of them when `findingIds` is empty) to the agent to fix, as its next prompt. */
+export async function sendFindings(agentId: string, findingIds: string[]): Promise<boolean> {
+  const key = findingIds.length === 1 ? `finding:${findingIds[0]}` : `findings:${agentId}`;
+  const r = await runCommand<unknown>("send_auto_review_findings", { agentId, findingIds }, { busyKey: key, failTitle: "Couldn't send it to the agent" });
+  if (!r) return false;
+  ok(findingIds.length === 1 ? "Sent to the agent" : "Findings sent to the agent");
+  return true;
+}

@@ -14,6 +14,7 @@ import { CommitSheet, commitBlocked } from "../CommitSheet";
 import { ImageStrip } from "../Images";
 import { Button } from "../ui";
 import { MenuSheet, type MenuItem } from "../AgentMenu";
+import { ReviewBadge } from "../AutoReview";
 import { openPr, pushAgentBranch, useCan } from "@/lib/commands";
 import { navigate } from "@/lib/router";
 import { accountOf } from "@/lib/selectors";
@@ -212,6 +213,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
     const a = latest ? st.agents[item.agentId] : undefined;
     return !!a && backgroundOf(a, st.background[a.id]).workflows > 0;
   });
+  const autoReview = useStore((st) => (latest ? st.agents[item.agentId]?.autoReviewState : null));
   const equivalent = useStore((st) => {
     const a = st.agents[item.agentId];
     return !!a && costIsEquivalent(a, accountOf(st.accounts, a));
@@ -251,6 +253,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
             Workflow still running
           </span>
         )}
+        <ReviewBadge state={autoReview} className="ml-auto" />
       </div>
       {files.length > 0 && (
         <div className="px-4 pb-2">

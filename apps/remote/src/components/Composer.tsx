@@ -30,7 +30,7 @@ import { confirmAction } from "@/lib/confirm";
 import { cn } from "@/lib/cn";
 import { agentIdentity, isBusy } from "@/lib/meta";
 import { busySendPlan, type BusySend } from "@/lib/sendOptions";
-import { draftGeneration, draftKey, onDraftsPurged, saveDraft, takeUnsent } from "@/lib/drafts";
+import { draftGeneration, draftKey, joinDraft, onDraftAppend, onDraftsPurged, saveDraft, takeUnsent } from "@/lib/drafts";
 import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/lib/background";
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
@@ -195,6 +195,8 @@ export const Composer = memo(function Composer({
     return () => clearTimeout(t);
   }, [agent.id, value]);
   useEffect(() => () => saveDraft(agent.id, latest.current, since.current), [agent.id]);
+  // A line quoted in Review (the wide layout shows both) lands here rather than in the saved draft.
+  useEffect(() => onDraftAppend(agent.id, (text) => onChange((v) => joinDraft(v, text))), [agent.id]);
   useEffect(() => {
     if (attachments.length) draftPhotos.set(agent.id, attachments);
     else draftPhotos.delete(agent.id);

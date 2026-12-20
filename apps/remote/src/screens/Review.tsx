@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FindingsSection } from "@/components/AutoReview";
 import { CommitSheet, commitBlocked } from "@/components/CommitSheet";
 import { Icon } from "@/components/Icon";
 import { FileBlock } from "@/components/timeline/DiffView";
@@ -6,7 +7,8 @@ import { TopBar } from "@/components/TopBar";
 import { Button, IconButton } from "@/components/ui";
 import { errorMessage, type AgentDiffSummary } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { loadDiff, toastError } from "@/lib/controller";
+import { loadDiff, pushToast, toastError } from "@/lib/controller";
+import { appendToDraft } from "@/lib/drafts";
 import { parseUnified } from "@/lib/diff";
 import { plural, shortPath } from "@/lib/format";
 import { findFileIndex, takeReviewFocus } from "@/lib/reviewFocus";
@@ -25,6 +27,7 @@ const STATUS_BADGE: Record<string, { letter: string; color: string }> = {
 /** What the agent changed: file list, the patch (cheap unified renderer), and commit actions. */
 export function Review({ agentId }: { agentId: string }) {
   const agent = useStore((s) => s.agents[agentId]);
+  const owner = useStore((s) => s.session?.scope === "owner");
   const [diff, setDiff] = useState<AgentDiffSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<"commit" | "ship" | null>(null);
@@ -70,6 +73,20 @@ export function Review({ agentId }: { agentId: string }) {
     requestAnimationFrame(() => document.getElementById(`diff-${focusIdx}`)?.scrollIntoView({ block: "start" }));
   }, [focusIdx]);
   const [openSignals, setOpenSignals] = useState<Record<number, number>>({});
+  /** Opens the file's patch and scrolls to it. */
+  const openFile = useCallback((idx: number) => {
+    setOpenSignals((s) => ({ ...s, [idx]: (s[idx] ?? 0) + 1 }));
+    requestAnimationFrame(() => document.getElementById(`diff-${idx}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }, []);
+  // Long-press a line: its place goes into the message box, to ask the agent about it.
+  const quoteLine = useCallback(
+    (path: string, line: number) => {
+      const place = `${path}:${line}`;
+      appendToDraft(agentId, place);
+      pushToast({ tone: "ok", title: "Added to your message", body: place, agentId: null, reason: null, duration: 4_000, action: { label: "Write", run: goBack } });
+    },
+    [agentId],
+  );
   const blocked = agent ? commitBlocked(agent) : null;
   const totals = useMemo(
     () => (diff ? diff.files.reduce((t, f) => ({ add: t.add + (f.additions || 0), del: t.del + (f.deletions || 0) }), { add: 0, del: 0 }) : null),
@@ -99,6 +116,15 @@ export function Review({ agentId }: { agentId: string }) {
               <Icon name="x" size={17} />
             </button>
           </div>
+        )}
+        {agent?.autoReviewState && (
+          <FindingsSection
+            agent={agent}
+            onOpenFile={(path) => {
+              const idx = findFileIndex(files.map((f) => f.path), path);
+              if (idx >= 0) openFile(idx);
+            }}
+          />
         )}
         <section className="rounded-2xl border border-line bg-panel p-4 edge">
           <p className="text-[15px] font-semibold text-fg">
@@ -153,10 +179,7 @@ export function Review({ agentId }: { agentId: string }) {
                       href={`#diff-${idx}`}
                       onClick={(e) => {
                         e.preventDefault();
-                        setOpenSignals((s) => ({ ...s, [idx]: (s[idx] ?? 0) + 1 }));
-                        requestAnimationFrame(() =>
-                          document.getElementById(`diff-${idx}`)?.scrollIntoView({ block: "start", behavior: "smooth" }),
-                        );
+                        openFile(idx);
                       }}
                       className="press-row flex min-h-11 items-center gap-3 px-3.5 py-2"
                     >
@@ -179,6 +202,7 @@ export function Review({ agentId }: { agentId: string }) {
               file={f}
               defaultOpen={files.length <= 4 || i === focusIdx}
               openSignal={openSignals[i] ?? 0}
+              onLinePress={agent && owner ? quoteLine : undefined}
             />
           ))}
           {diff.truncated && (

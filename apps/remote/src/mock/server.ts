@@ -91,7 +91,7 @@ const MOCK_COMMANDS = [
 const VIEWER_FIELDS = new Set([
   "id", "title", "provider", "customAgentId", "status", "running", "worktree", "createdAt", "updatedAt",
   "lastActivityAt", "costUsd", "tokensUsed", "contextUsed", "contextSize", "archived", "lastMessage",
-  "pendingPermissions", "rateLimited",
+  "pendingPermissions", "rateLimited", "limitResetsAt",
 ]);
 
 function trimForViewer(agent: Agent): Agent {
@@ -660,9 +660,11 @@ export class MockBackend implements Backend {
           this.prompt(agent, `Fix these review findings:\n\n${chosen.map((f) => `- ${f.title}`).join("\n")}`);
         }
         const findings = state.findings.filter((f) => !chosen.includes(f));
-        const passed = command === "dismiss_auto_review_finding" && state.status === "findings" && findings.length === 0;
+        // As the core: once none is left the review counts as passed.
+        const passed = state.status === "findings" && findings.length === 0;
+        const summary = command === "dismiss_auto_review_finding" ? "All findings dismissed." : "Findings sent to the agent.";
         this.update(agent.id, {
-          autoReviewState: { ...state, findings, autoFixSent: command === "send_auto_review_findings" || state.autoFixSent, ...(passed ? { status: "passed" as const, summary: "All findings dismissed." } : {}) },
+          autoReviewState: { ...state, findings, autoFixSent: command === "send_auto_review_findings" || state.autoFixSent, ...(passed ? { status: "passed" as const, summary } : {}) },
         });
         return structuredClone(this.agents.get(agent.id));
       }
