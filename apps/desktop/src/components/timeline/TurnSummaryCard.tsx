@@ -271,7 +271,9 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           </span>
         </Tooltip>
       )}
-      {bgFinished && <span className="shrink-0 truncate text-caption font-normal text-steel">· {BACKGROUND_FINISHED}</span>}
+      {bgFinished && (
+        <span className="shrink-0 truncate text-caption font-normal text-steel">· {BACKGROUND_FINISHED}</span>
+      )}
     </>
   );
   const title = (text: string) => (
@@ -633,11 +635,7 @@ function MessagePopover({
         if (o) setMessage(defaultMessage);
       }}
     >
-      {trigger ? (
-        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      ) : (
-        <PopoverAnchor asChild>{children}</PopoverAnchor>
-      )}
+      {trigger ? <PopoverTrigger asChild>{trigger}</PopoverTrigger> : <PopoverAnchor asChild>{children}</PopoverAnchor>}
       <PopoverContent side="top" align="start" className="w-[340px]">
         <form
           className="space-y-3"

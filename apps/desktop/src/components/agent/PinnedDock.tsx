@@ -67,7 +67,7 @@ export const PinnedDock = memo(function PinnedDock({
   agent: Agent;
   focused: boolean;
   compact: boolean;
-  /** Stopped or interrupted: the Resume banner replaces the composer, so nothing waits for an answer. */
+  /** Stopped or interrupted: the Resume banner shows above the composer, so nothing waits for an answer. */
   resumable: boolean;
   onEditQueued: (text: string, attachments: Attachment[]) => void;
 }) {

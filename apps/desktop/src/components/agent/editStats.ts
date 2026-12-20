@@ -1,4 +1,4 @@
-// Lines the agent's edits added and removed, for the Review button and the details card.
+// Lines the agent's edits added and removed, for the header "All changes" button and the details card.
 // Summed over the edits in the conversation (a line edited twice counts twice), so it is a size hint: the
 // review itself shows git's numbers. Cached per diff and per list of touched files (agentDerived keeps that
 // list's reference until a tool call changes), so streamed text never recomputes it.

@@ -255,13 +255,22 @@ function useDismissDetails(floating: boolean) {
     });
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return;
+      if (
+        document.querySelector(
+          '[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return;
       close();
     };
     const onDown = (e: PointerEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       // The card itself, its toggle, and menus or dialogs opened from it.
-      if (!t || t.closest('[aria-label="Details"], [data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"]')) return;
+      if (
+        !t ||
+        t.closest('[aria-label="Details"], [data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"]')
+      )
+        return;
       close();
     };
     window.addEventListener("keydown", onKey);

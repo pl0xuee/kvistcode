@@ -595,15 +595,15 @@ function ReviewButton({ agentId, count, onClick }: { agentId: string; count: num
   );
   const files = `${count} file${count === 1 ? "" : "s"}`;
   return (
-    <Tooltip content={count > 0 ? `Review the ${files} this agent changed` : "Review changes (none yet)"}>
+    <Tooltip content={count > 0 ? `Review the ${files} this agent changed` : "No changes yet"}>
       <button
         type="button"
         onClick={onClick}
-        aria-label={count > 0 ? `Review ${files}` : "Review changes"}
+        aria-label={count > 0 ? `All changes, ${files}` : "All changes"}
         className="m-raised inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-lg px-2.5 text-small font-medium text-fg transition-[transform,filter] duration-150 hover:brightness-110 active:scale-[0.98] [&_svg]:size-3.5 [&_svg]:text-steel"
       >
         <GitCompare />
-        Review
+        All changes
         {(added > 0 || removed > 0) && (
           <span className="flex items-center gap-1.5 font-mono text-meta tabular">
             {added > 0 && <span className="text-ok">+{added}</span>}

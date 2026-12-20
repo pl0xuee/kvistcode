@@ -1189,7 +1189,12 @@ export const NoticeBanner = memo(function NoticeBanner({
             </Button>
           )}
           {section && (
-            <Button size="xs" variant="ghost" className="text-fg" onClick={() => useUi.getState().openSettings(section)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-fg"
+              onClick={() => useUi.getState().openSettings(section)}
+            >
               <Settings2 className="!h-3 !w-3" />
               Open settings
             </Button>

@@ -45,8 +45,8 @@ export function QueueStack({
 
   const busy = agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission";
   const canSendNow = agent.running && agent.status !== "interrupted" && agent.status !== "stopped";
-  // Shut down / interrupted: the composer is replaced by the Resume banner, so "sending
-  // resumes it" would be misleading; the queue runs once the agent is resumed.
+  // Shut down / interrupted: the queue runs once the agent is resumed (the Resume banner, or
+  // sending a message, does that).
   const needsResume = agent.status === "interrupted" || agent.status === "stopped" || !agent.running;
   const paused = agent.queuePaused || needsResume;
 
