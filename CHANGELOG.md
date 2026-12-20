@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.6 — 2026-12-20
 
 A big polish release: every screen of the desktop and phone apps was reviewed, cleaned up and made consistent.
 
