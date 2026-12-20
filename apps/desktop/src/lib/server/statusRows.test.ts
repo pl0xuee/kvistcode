@@ -24,7 +24,7 @@ const value = (s: ServerStatus, label: string) => serverStatusRows(s, NOW).find(
 
 describe("server status rows", () => {
   it("says how it is reached, how long it has run and why it restarted", () => {
-    expect(value(base, "Reached through")).toBe("Tailscale (on) · https://box.tail1234.ts.net");
+    expect(value(base, "Connections")).toBe("Tailscale (on) · https://box.tail1234.ts.net");
     expect(value(base, "Running for")).toBe("2 hours (Update from 1.1.4)");
     expect(value(base, "Paired devices")).toBe("1 with full access, 2 with phone access");
     expect(value(base, "Agents")).toBe("3 working, 1 waiting for you");
@@ -45,7 +45,7 @@ describe("server status rows", () => {
       NOW,
     );
     expect(rows.map((r) => r.label)).not.toContain("Running for");
-    expect(rows.find((r) => r.label === "Reached through")?.value).toBe("Tailscale");
+    expect(rows.find((r) => r.label === "Connections")?.value).toBe("Tailscale");
     expect(rows.find((r) => r.label === "Paired devices")?.value).toBe("None");
   });
 

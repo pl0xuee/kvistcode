@@ -23,7 +23,7 @@ export function uptimeText(secs: number): string {
 export function serverStatusRows(s: ServerStatus, now = Date.now()): StatusRow[] {
   const rows: StatusRow[] = [];
   rows.push({
-    label: "Reached through",
+    label: "Connections",
     value: `${s.mode}${s.tailscale ? ` (${s.tailscale})` : ""}${s.address ? ` · ${s.address}` : ""}`,
   });
   if (s.uptimeSecs != null) {

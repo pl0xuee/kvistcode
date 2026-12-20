@@ -456,11 +456,11 @@ function ReachNote({
         <p className="mt-0.5 text-small leading-relaxed text-muted">
           {local
             ? isServerHost()
-              ? "Right now only the computer running kvistcode-server can connect, so there is no pairing code. To use your phone, start the server with --tailscale (safest) or --lan."
+              ? "Right now only the computer running kvistcode-server can connect, so there is no pairing code. To use your phone, restart the server with one of the commands above."
               : 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
             : "Anyone on the same Wi-Fi could read what your phone sends and receives. Use it only on a network you trust, or switch to Tailscale."}
         </p>
-        <DesktopOnly capability="remoteAccessSettings">
+        {!isServerHost() && (
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" disabled={disabled} onClick={onTailscale}>
               Use Tailscale
@@ -471,7 +471,7 @@ function ReachNote({
               </Button>
             )}
           </div>
-        </DesktopOnly>
+        )}
       </div>
     </div>
   );
