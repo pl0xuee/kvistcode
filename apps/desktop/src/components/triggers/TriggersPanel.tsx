@@ -130,7 +130,6 @@ export function TriggersPanel() {
 
   return (
     <section aria-label="Triggers">
-
       {webhook && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 text-small">
           <NeedsCommand command="set_trigger_webhook">

@@ -622,9 +622,9 @@ function AgentsStep() {
   );
 }
 
-/** The sound set, as the Sounds step names it. */
+/** What the chosen sound set sounds like, in the words of Settings > Alerts & sounds. */
 const SOUND_PACK_NOTE: Record<SoundPack, string> = {
-  soft: "Soft mallet tones",
+  soft: "Warm mallet tones",
   glass: "Bell and crystal tones",
   classic: "Plain tones",
 };
