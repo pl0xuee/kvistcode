@@ -1,4 +1,4 @@
-import { AudioLines } from "lucide-react";
+import { AudioLines, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DesktopOnly } from "@/components/ui/Unavailable";
 import { isLive } from "@/lib/voiceAssistant";
@@ -97,52 +97,71 @@ function VoiceAssistantPill({ compact }: { compact: boolean }) {
   );
 }
 
-/** A big "Talk to Kvistcode" call to action for the home screen. */
-export function TalkHero() {
+/**
+ * A big "Talk to Kvistcode" call to action for the home screen. Before voice is set up it can be
+ * dismissed (`onDismiss`); the title-bar Talk button stays as the way in.
+ */
+export function TalkHero({ onDismiss }: { onDismiss?: () => void }) {
   return (
     <DesktopOnly capability="voice" className="flex min-w-0 flex-1">
-      <TalkHeroButton />
+      <TalkHeroButton onDismiss={onDismiss} />
     </DesktopOnly>
   );
 }
 
-function TalkHeroButton() {
+function TalkHeroButton({ onDismiss }: { onDismiss?: () => void }) {
   const { live, paused, label, status, press, ready } = useTalk();
+  const dismissable = !!onDismiss && !ready && !live;
   return (
-    <button
-      type="button"
-      onClick={press}
-      aria-pressed={live}
-      className={cn(
-        "group flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-        live
-          ? "border-accent/60 bg-accent/10"
-          : "border-line bg-card/70 edge hover:border-accent/50 hover:bg-accent/[0.06]",
-      )}
-    >
-      <span
+    <div className="relative flex min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={press}
+        aria-pressed={live}
         className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
+          "group flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+          dismissable && "pr-11",
           live
-            ? "bg-accent text-accent-fg"
-            : "bg-accent/15 text-accent group-hover:bg-accent group-hover:text-accent-fg",
-          live && !paused && "animate-pulse motion-reduce:animate-none",
+            ? "border-accent/60 bg-accent/10"
+            : "border-line bg-card/70 edge hover:border-accent/50 hover:bg-accent/[0.06]",
         )}
       >
-        <AudioLines className="h-[18px] w-[18px]" aria-hidden />
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-[13.5px] font-semibold">{live ? (status ?? label) : label}</span>
-        <span className="block truncate text-caption text-muted">
-          {live
-            ? paused
-              ? "Press to unmute"
-              : "Press to end"
-            : ready
-              ? "Start agents, check on them and jump around by voice."
-              : "Set up voice with an OpenAI key to talk to your agents."}
+        <span
+          className={cn(
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors",
+            live
+              ? "bg-accent text-accent-fg"
+              : "bg-accent/15 text-accent group-hover:bg-accent group-hover:text-accent-fg",
+            live && !paused && "animate-pulse motion-reduce:animate-none",
+          )}
+        >
+          <AudioLines className="h-[18px] w-[18px]" aria-hidden />
         </span>
-      </span>
-    </button>
+        <span className="min-w-0">
+          <span className="block truncate text-[13.5px] font-semibold">{live ? (status ?? label) : label}</span>
+          <span className="block truncate text-caption text-muted">
+            {live
+              ? paused
+                ? "Press to unmute"
+                : "Press to end"
+              : ready
+                ? "Start agents, check on them and jump around by voice."
+                : "Set up voice with an OpenAI key to talk to your agents."}
+          </span>
+        </span>
+      </button>
+      {dismissable && (
+        <Tooltip content="Hide. Talk stays in the title bar.">
+          <button
+            type="button"
+            onClick={onDismiss}
+            aria-label="Hide the voice card"
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-steel transition-colors hover:bg-raised hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </Tooltip>
+      )}
+    </div>
   );
 }

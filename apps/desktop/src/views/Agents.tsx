@@ -2,7 +2,6 @@ import { useVaReady } from "@/components/voice/ComposerVoiceButtons";
 import { TalkHero } from "@/components/voice/VoiceAssistantButton";
 import {
   Columns3,
-  LayoutGrid,
   PanelLeftOpen,
   Play,
   RotateCcw,
@@ -21,7 +20,6 @@ import { TileRow } from "@/components/agent/TileGroup";
 import { agentDerived } from "@/components/agent/derived";
 import { Inspector } from "@/components/agent/Inspector";
 import { AppMark } from "@/components/AppMark";
-import { AccentText, HeroBackdrop } from "@/components/HeroBackdrop";
 import { HomeComposer } from "@/components/home/HomeComposer";
 import { RelTime } from "@/components/RelTime";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
@@ -35,8 +33,8 @@ import { Kbd } from "@/components/ui/kbd";
 import { Tooltip } from "@/components/ui/tooltip";
 import { resumeAgent } from "@/lib/actions";
 import { triageQueue } from "@/lib/agents";
+import { todaySpend } from "@/lib/budget";
 import { api } from "@/lib/api";
-import { formatCost } from "@/lib/format";
 import { tileIdsFor } from "@/lib/helpers";
 import { selectFromAgents } from "@/lib/memoSelector";
 import type { Agent } from "@/lib/types";
@@ -436,9 +434,20 @@ function Welcome() {
   const fleetCost = useMemo(() => list.reduce((sum, a) => sum + a.costUsd, 0), [list]);
   const budget = useBudgetStatus(fleetCost);
   const [confirmResume, setConfirmResume] = useState(false);
-  // Before the first agent, voice set-up shouldn't be the loudest thing on the page (the title bar still offers it).
+  // Voice set-up shouldn't be the loudest thing on the page: before the first agent, or once hidden,
+  // only the title bar's Talk offers it.
   const vaReady = useVaReady();
-  const showTalk = vaReady || list.length > 0;
+  const [talkHidden, setTalkHidden] = useState(readTalkHidden);
+  const showTalk = vaReady || (list.length > 0 && !talkHidden);
+  const hideTalk = () => {
+    setTalkHidden(true);
+    try {
+      localStorage.setItem(TALK_HIDDEN_KEY, "1");
+    } catch {
+      // Not remembered; it shows again next time.
+    }
+  };
+  const spend = budget && budget.todayUsd > 0 ? todaySpend(budget) : null;
 
   const shortcuts: [string, string[]][] = [
     ["Start from the palette", [modKey, "K"]],
@@ -459,7 +468,6 @@ function Welcome() {
           </Tooltip>
         </div>
       )}
-      <HeroBackdrop top="-4%" />
       {/* Anchored near the top, not centred: content that loads later (voice card, resume list) must not move the composer. */}
       <div className="relative mx-auto w-full max-w-[720px] px-5 pb-10 pt-[clamp(24px,12vh,120px)] @2xl:px-8">
         <div className="mb-6 flex flex-col items-center text-center">
@@ -468,14 +476,13 @@ function Welcome() {
               <AppMark size={26} />
             </div>
           </div>
-          <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em]">
-            Every coding agent, <AccentText>one calm place</AccentText>
-          </h1>
-          <div className="mt-2.5 flex min-h-[24px] flex-wrap items-center justify-center gap-1.5">
+          {/* The heading is the fleet's state right now: what's working, what needs you, today's spend. */}
+          <h1 className="sr-only">Home</h1>
+          <div className="flex min-h-7 flex-wrap items-center justify-center gap-1.5">
             {live === 0 && needs === 0 && (
-              <span className="text-small text-muted">{list.length === 0 ? "No agents yet" : "All quiet"}</span>
+              <span className="text-body text-muted">{list.length === 0 ? "No agents yet" : "All quiet"}</span>
             )}
-            {live > 0 && <PulseChip tone="accent" label={`${live} working`} onClick={() => openMission("all")} />}
+            {live > 0 && <PulseChip tone="live" label={`${live} working`} onClick={() => openMission("all")} />}
             {needs > 0 && (
               <PulseChip
                 tone="warn"
@@ -483,8 +490,12 @@ function Welcome() {
                 onClick={() => openMission("needs")}
               />
             )}
-            {budget && budget.todayUsd > 0 && (
-              <PulseChip label={`${formatCost(budget.todayUsd)} today`} onClick={() => setView("usage")} />
+            {spend && (
+              <PulseChip
+                tone={spend.level === "hit" ? "err" : spend.level === "warn" ? "warn" : undefined}
+                label={spend.label}
+                onClick={() => setView("usage")}
+              />
             )}
           </div>
         </div>
@@ -493,14 +504,13 @@ function Welcome() {
 
         {showTalk && (
           <div className="mt-3 flex">
-            <TalkHero />
+            <TalkHero onDismiss={hideTalk} />
           </div>
         )}
 
-        <div className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-2">
           <QuickAction icon={<SlidersHorizontal />} label="All options" onClick={() => openNewAgent()} />
           <QuickAction icon={<Columns3 />} label="Compare providers" onClick={() => openNewAgent({ compare: true })} />
-          <QuickAction icon={<LayoutGrid />} label="Mission Control" onClick={() => setView("mission")} />
         </div>
 
         {interrupted.length > 0 && (
@@ -574,18 +584,43 @@ function Welcome() {
   );
 }
 
+/** "Hide" on the home voice card, remembered (the title bar's Talk stays). */
+const TALK_HIDDEN_KEY = "kvistcode.talkHeroHidden";
+
+function readTalkHidden(): boolean {
+  try {
+    return localStorage.getItem(TALK_HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** One number of the fleet's pulse; a link to where you act on it. */
-function PulseChip({ label, tone, onClick }: { label: string; tone?: "accent" | "warn"; onClick: () => void }) {
+function PulseChip({
+  label,
+  tone,
+  onClick,
+}: {
+  label: string;
+  tone?: "live" | "warn" | "err";
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-card/60 px-2.5 text-caption tabular text-muted transition-colors hover:border-line-strong hover:bg-raised hover:text-fg"
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-full border bg-card/60 px-3 text-small tabular transition-colors hover:border-line-strong hover:bg-raised hover:text-fg",
+        tone === "err" ? "border-err/40 text-err" : "border-line text-muted",
+      )}
     >
       {tone && (
         <span
           aria-hidden
-          className={cn("h-1.5 w-1.5 rounded-full", tone === "warn" ? "bg-warn" : "bg-accent animate-breathe")}
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            tone === "err" ? "bg-err" : tone === "warn" ? "bg-warn" : "bg-live animate-breathe",
+          )}
         />
       )}
       {label}
