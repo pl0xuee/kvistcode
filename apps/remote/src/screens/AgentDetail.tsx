@@ -3,6 +3,8 @@ import { AccountDot, ProviderBadge, StatusDot } from "@/components/Identity";
 import { useDesk } from "@/lib/wide";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { AddAgentsSheet } from "@/components/AddAgents";
+import { RenameSheet, ShareSheet } from "@/components/AgentSheets";
+import { useCan } from "@/lib/commands";
 import { Dock } from "@/components/dock/Dock";
 import { PrChip, usePrChipShown } from "@/components/PrChip";
 import { SiblingStrip, useSiblings } from "@/components/SiblingStrip";
@@ -443,6 +445,9 @@ function AgentView({
   const editPrompt = useCallback((text: string, photos: Attachment[]) => composer.current?.setText(text, photos), []);
   const [optionSheet, setOptionSheet] = useState<string | null>(null);
   const [accountSheet, setAccountSheet] = useState(devParam("sheet") === "account");
+  const [sideSheet, setSideSheet] = useState<"rename" | "share" | null>(null);
+  const canRename = useCan("rename_agent");
+  const canShare = useCan("create_share_link");
 
   // Opening an agent (or new activity while it's open) marks it read; if the
   // app was in the background then, retry when it comes back.
@@ -554,7 +559,25 @@ function AgentView({
               }
             : undefined
         }
+        onRename={
+          canRename
+            ? () => {
+                setDetails(false);
+                setSideSheet("rename");
+              }
+            : undefined
+        }
+        onShare={
+          canShare
+            ? () => {
+                setDetails(false);
+                setSideSheet("share");
+              }
+            : undefined
+        }
       />
+      {!readOnly && canRename && <RenameSheet agent={agent} open={sideSheet === "rename"} onClose={() => setSideSheet(null)} />}
+      {!readOnly && canShare && <ShareSheet agent={agent} open={sideSheet === "share"} onClose={() => setSideSheet(null)} />}
       {canAdd && <AddAgentsSheet agent={agent} together={siblings.length || 1} open={addOpen} onClose={() => setAddOpen(false)} />}
       {!readOnly && <OptionSheet agent={agent} optionId={optionSheet} onClose={() => setOptionSheet(null)} />}
       {!readOnly && <AccountSheet agent={agent} open={accountSheet} onClose={() => setAccountSheet(false)} />}
@@ -741,6 +764,8 @@ function AgentDetailsSheet({
   onPickOption,
   onSwitchAccount,
   onAddAgents,
+  onRename,
+  onShare,
 }: {
   agent: Agent;
   open: boolean;
@@ -749,6 +774,8 @@ function AgentDetailsSheet({
   onPickOption: (optionId: string) => void;
   onSwitchAccount: () => void;
   onAddAgents?: () => void;
+  onRename?: () => void;
+  onShare?: () => void;
 }) {
   const accounts = useStore((s) => s.accounts);
   const customAgents = useStore((s) => s.customAgents);
@@ -764,7 +791,7 @@ function AgentDetailsSheet({
 
   return (
     <Sheet open={open} onClose={onClose} title={agent.title} description={`${id.name}${model ? ` · ${model}` : ""}`}>
-      {!readOnly && <AgentActions agent={agent} onClose={onClose} onPickOption={onPickOption} onSwitchAccount={onSwitchAccount} onAddAgents={onAddAgents} />}
+      {!readOnly && <AgentActions agent={agent} onClose={onClose} onPickOption={onPickOption} onSwitchAccount={onSwitchAccount} onAddAgents={onAddAgents} onRename={onRename} onShare={onShare} />}
       {!readOnly && <h3 className="mt-5 mb-1 px-0.5 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">Details</h3>}
       <dl className="divide-y divide-line/70">
         <DetailRow label="Status">

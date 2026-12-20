@@ -168,3 +168,38 @@ export async function sendFindings(agentId: string, findingIds: string[]): Promi
   ok(findingIds.length === 1 ? "Sent to the agent" : "Findings sent to the agent");
   return true;
 }
+
+/** Renames the agent; the new title arrives with the agent's next update. */
+export async function renameAgent(agentId: string, title: string): Promise<boolean> {
+  const r = await runCommand<null>("rename_agent", { agentId, title }, { busyKey: `rename:${agentId}`, failTitle: "Couldn't rename it" });
+  return !!r;
+}
+
+/** How long a share link works: the hours the server accepts. */
+export const SHARE_HOURS: { hours: number; label: string }[] = [
+  { hours: 1, label: "1 hour" },
+  { hours: 24, label: "1 day" },
+  { hours: 24 * 7, label: "7 days" },
+];
+
+export interface ShareLink {
+  id: string;
+  agentId: string;
+  /** Only present right after it is created (the server keeps just a hash). */
+  url: string | null;
+  createdAt: number;
+  expiresAt: number;
+}
+
+/** A read-only link to watch this agent live. */
+export async function createShareLink(agentId: string, hours: number): Promise<ShareLink | null> {
+  const r = await runCommand<ShareLink>("create_share_link", { agentId, hours }, { busyKey: `share:${agentId}`, failTitle: "Couldn't create a link" });
+  return r?.value?.url ? r.value : null;
+}
+
+export async function revokeShareLink(id: string): Promise<boolean> {
+  const r = await runCommand<null>("revoke_share_link", { id }, { busyKey: `share-revoke:${id}`, failTitle: "Couldn't stop sharing" });
+  if (!r) return false;
+  ok("Link turned off", "Anyone who has it can't watch any more.");
+  return true;
+}

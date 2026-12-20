@@ -1,16 +1,18 @@
 /**
- * Archive / Delete without opening the agent: a menu for agent rows (a ⋯ button on hover or focus,
+ * Rename, share, archive or delete without opening the agent: a menu for agent rows (a ⋯ button on hover or focus,
  * long-press on a phone, right-click on a computer) and for project headings ("Archive all agents",
  * "Delete all agents"). Owner only: share links never see any of it.
  */
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { useCan } from "@/lib/commands";
 import { setArchived, vibrate } from "@/lib/controller";
 import { plural } from "@/lib/format";
 import { planProjectAction } from "@/lib/projectActions";
 import { confirmDeleteAgent, runProjectAction } from "@/lib/removeAgents";
 import { useStore } from "@/lib/store";
 import type { Agent } from "@/lib/types";
+import { RenameSheet, ShareSheet } from "./AgentSheets";
 import { Icon, type IconName } from "./Icon";
 import { Sheet } from "./Sheet";
 
@@ -68,16 +70,25 @@ export function MenuSheet({
 }
 
 function AgentMenu({ agent, open, onClose }: { agent: Agent; open: boolean; onClose: () => void }) {
+  const canRename = useCan("rename_agent");
+  const canShare = useCan("create_share_link");
+  const [sheet, setSheet] = useState<"rename" | "share" | null>(null);
   return (
-    <MenuSheet
-      open={open}
-      onClose={onClose}
-      title={agent.title}
-      items={[
-        { label: agent.archived ? "Unarchive" : "Archive", icon: "archive", run: () => setArchived(agent.id, !agent.archived) },
-        { label: "Delete…", icon: "trash", danger: true, run: () => confirmDeleteAgent(agent) },
-      ]}
-    />
+    <>
+      <MenuSheet
+        open={open}
+        onClose={onClose}
+        title={agent.title}
+        items={[
+          ...(canRename ? [{ label: "Rename…", icon: "pencil" as const, run: () => setSheet("rename") }] : []),
+          ...(canShare ? [{ label: "Share live view…", icon: "link" as const, run: () => setSheet("share") }] : []),
+          { label: agent.archived ? "Unarchive" : "Archive", icon: "archive", run: () => setArchived(agent.id, !agent.archived) },
+          { label: "Delete…", icon: "trash", danger: true, run: () => confirmDeleteAgent(agent) },
+        ]}
+      />
+      {canRename && <RenameSheet agent={agent} open={sheet === "rename"} onClose={() => setSheet(null)} />}
+      {canShare && <ShareSheet agent={agent} open={sheet === "share"} onClose={() => setSheet(null)} />}
+    </>
   );
 }
 

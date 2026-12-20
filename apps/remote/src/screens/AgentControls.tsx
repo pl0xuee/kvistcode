@@ -284,12 +284,17 @@ export function AgentActions({
   onPickOption,
   onSwitchAccount,
   onAddAgents,
+  onRename,
+  onShare,
 }: {
   agent: Agent;
   onClose: () => void;
   onPickOption: (optionId: string) => void;
   onSwitchAccount: () => void;
   onAddAgents?: () => void;
+  /** Present when this device may rename the agent / create share links. */
+  onRename?: () => void;
+  onShare?: () => void;
 }) {
   const accounts = useStore((s) => s.accounts);
   const busy = useStore((s) => s.busy);
@@ -347,6 +352,20 @@ export function AgentActions({
         <Button variant="secondary" icon="plus" className="w-full" onClick={onAddAgents}>
           Add agents
         </Button>
+      )}
+      {(onRename || onShare) && (
+        <div className={cn("grid gap-2", onRename && onShare && "grid-cols-2")}>
+          {onRename && (
+            <Button variant="secondary" icon="pencil" onClick={onRename}>
+              Rename
+            </Button>
+          )}
+          {onShare && (
+            <Button variant="secondary" icon="link" onClick={onShare}>
+              Share live view
+            </Button>
+          )}
+        </div>
       )}
       <div className="grid grid-cols-2 gap-2">
         {resumable && (

@@ -82,6 +82,7 @@ const MOCK_COMMANDS = [
   "push_base_branch",
   "rename_agent",
   "create_share_link",
+  "revoke_share_link",
   "cancel_limit_resume",
   "dismiss_auto_review_finding",
   "send_auto_review_findings",
@@ -602,6 +603,7 @@ export class MockBackend implements Backend {
 
   /** `POST /api/invoke/{command}` for the commands the phone uses (see MOCK_COMMANDS). */
   private async invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
+    if (command === "revoke_share_link") return null;
     const agent = this.agents.get(String(args.agentId ?? ""));
     if (!agent) throw new ApiError(404, "Agent not found");
     const slow = () => delay(500 + Math.random() * 400);
