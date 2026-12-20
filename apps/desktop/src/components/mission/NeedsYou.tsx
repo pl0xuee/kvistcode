@@ -45,6 +45,11 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
   const found = queue.findIndex((e) => e.agent.id === selectedId);
   const index = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, queue.length - 1));
   const current: TriageEntry | undefined = queue[index];
+  // A plan is answered with its own buttons; the A / D keys don't apply to it.
+  const currentId = current?.reason === "permission" ? current.agent.id : null;
+  const planning = useApp(
+    (s) => currentId !== null && collectPending(s).some((p) => p.agent.id === currentId && isPlanApproval(p.item)),
+  );
   useEffect(() => {
     lastIndex.current = index;
     if (current && current.agent.id !== selectedId) select(current.agent.id);
@@ -75,6 +80,10 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
         if (questionAgents.has(e.agent.id)) {
           toast("Answer the question first", {
             description: "Answer or skip it here, or open the agent to do it there.",
+          });
+        } else if (planning && e.agent.id === currentId) {
+          toast("Answer the plan first", {
+            description: "Approve it or keep planning, here or in the agent.",
           });
         } else {
           toast("Answer the request first", {
@@ -258,7 +267,7 @@ export function NeedsYouPane({ hasAgents }: { hasAgents: boolean }) {
           </section>
         </div>
       )}
-      {current && <KeyHints reason={current.reason} asking={questionAgents.has(current.agent.id)} />}
+      {current && <KeyHints reason={current.reason} asking={questionAgents.has(current.agent.id)} plan={planning} />}
     </div>
   );
 }
@@ -383,8 +392,8 @@ function AllClear({ hasAgents }: { hasAgents: boolean }) {
   );
 }
 
-/** The keys that do something for the selected agent: Allow / Deny only exist for an approval. */
-function KeyHints({ reason, asking }: { reason: NeedsReason; asking: boolean }) {
+/** The keys that do something for the selected agent: Allow / Deny only exist for an approval (not a plan). */
+function KeyHints({ reason, asking, plan }: { reason: NeedsReason; asking: boolean; plan: boolean }) {
   // With one-letter shortcuts off only Enter still works, so there is nothing else to hint.
   const letterKeys = useSingleKeys();
   if (!letterKeys) return null;
@@ -394,7 +403,7 @@ function KeyHints({ reason, asking }: { reason: NeedsReason; asking: boolean }) 
       {!doneBlocked(reason) && <Hint keys={["E"]} label="Done" />}
       {asking ? (
         <Hint keys={["↵"]} label="Open to answer" />
-      ) : reason !== "permission" ? (
+      ) : reason !== "permission" || plan ? (
         <Hint keys={["↵"]} label="Open agent" />
       ) : (
         <>

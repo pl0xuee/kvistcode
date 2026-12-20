@@ -64,13 +64,18 @@ export function dockChoices(item: PermissionItem, compact = false): DockChoice[]
       label,
       tooltip: optionTooltip(o, item.options),
       tone: o.kind === "reject_once" || o.kind === "reject_always" ? "danger" : i === 0 ? "warn" : "secondary",
-      // "Always allow `pnpm prisma`" can't fit a narrow tile; its scope stays in the tooltip.
+      // "Always allow `pnpm prisma`" can't fit a narrow tile; its scope stays in the tooltip. Beside it,
+      // "Allow" can only mean once.
       short:
-        o.kind === "allow_always" && always === 1
-          ? /\bsession\b/i.test(label)
-            ? "This session"
-            : "Always"
-          : undefined,
+        always !== 1
+          ? undefined
+          : o.kind === "allow_once"
+            ? "Allow"
+            : o.kind === "allow_always"
+              ? /\bsession\b/i.test(label)
+                ? "This session"
+                : "Always"
+              : undefined,
     };
   });
 }
