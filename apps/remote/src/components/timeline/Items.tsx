@@ -29,7 +29,7 @@ export const TOOL_ICON: Record<ToolKind, IconName> = {
   move: "move",
   search: "search",
   execute: "terminal",
-  think: "sparkle",
+  think: "dot",
   fetch: "globe",
   other: "wrench",
 };
@@ -75,7 +75,7 @@ export const UserBubble = memo(function UserBubble({
       {text.trim() !== "" && (
       <div
         className={cn(
-          "relative max-w-[86%] rounded-[16px] rounded-br-[6px] border px-3.5 py-2.5 text-page leading-[22px] break-words whitespace-pre-wrap",
+          "relative max-w-[86%] rounded-[16px] rounded-br-md border px-3.5 py-2.5 text-page leading-[22px] break-words whitespace-pre-wrap",
           state === "failed" ? "border-err/40 bg-err/8" : "user-bubble",
           state === "sending" && "opacity-70",
         )}
@@ -186,7 +186,7 @@ export const ThoughtRow = memo(function ThoughtRow({ item, streaming, reply = fa
         aria-expanded={open}
         className="press-row flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left text-body text-steel"
       >
-        <Icon name="sparkle" size={16} className={cn("shrink-0", streaming && "text-accent")} />
+        <Icon name="dot" size={16} className={cn("shrink-0", streaming && "text-accent")} />
         <span className="font-medium">Thought</span>
         {!streaming && <span className="text-steel">· {words} {words === 1 ? "word" : "words"}</span>}
         <Icon name="chevronDown" size={16} className={cn("ml-auto shrink-0 transition-transform duration-150", !open && "-rotate-90")} />
@@ -359,7 +359,7 @@ export const ToolRow = memo(function ToolRow({ item, agentLive = true }: { item:
         }}
         aria-expanded={hasDetails ? expanded : undefined}
         disabled={!hasDetails}
-        className={cn("flex min-h-11 w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left", hasDetails && "press-row")}
+        className={cn("flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left", hasDetails && "press-row")}
       >
         {/* A step is a quiet line: a bare glyph in its state's colour, no box. */}
         <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" style={{ color }}>
@@ -427,7 +427,7 @@ export const ToolGroup = memo(function ToolGroup({ items, agentLive = true }: { 
 function PlanGlyph({ status }: { status: PlanEntry["status"] }) {
   if (status === "completed")
     return (
-      <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-ok/90 text-base">
+      <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-ok/90 text-(--bg-0)">
         <Icon name="check" size={12} strokeWidth={3} />
       </span>
     );

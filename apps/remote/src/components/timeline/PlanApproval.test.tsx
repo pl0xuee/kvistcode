@@ -72,3 +72,14 @@ describe("PlanApprovalCard", () => {
     expect(out).toContain("Kept planning");
   });
 });
+
+describe("PlanApprovalCard's first choice", () => {
+  it("leads with the desktop's primary choice: approve and review each edit", () => {
+    sending = undefined;
+    const out = renderToString(<PlanApprovalCard item={plan()} readOnly={false} />);
+    const review = out.indexOf("Approve · review each edit");
+    const auto = out.indexOf("Approve · auto-accept edits");
+    expect(review).toBeGreaterThan(-1);
+    expect(review).toBeLessThan(auto);
+  });
+});

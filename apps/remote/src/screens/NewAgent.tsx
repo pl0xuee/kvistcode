@@ -221,7 +221,7 @@ export function NewAgent() {
             </SetupChip>
             {choice?.provider === "claude" && (
               <SetupChip label="Kind of work" onClick={() => setSheet("work")}>
-                <Icon name="sparkle" size={16} className="shrink-0 text-steel" />
+                <Icon name="gauge" size={16} className="shrink-0 text-steel" />
                 {work ? work.label : "My usual model"}
               </SetupChip>
             )}

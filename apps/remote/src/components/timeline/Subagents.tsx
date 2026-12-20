@@ -118,7 +118,7 @@ export const SubagentCard = memo(function SubagentCard({
         className="press-row flex w-full items-start gap-3 px-3 py-3 text-left"
       >
         <span
-          className="relative mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"
+          className="relative mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
           style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
         >
           <Icon name="bot" size={18} />
@@ -244,7 +244,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
   return (
     <section aria-label="Turn summary" className="overflow-hidden rounded-2xl border border-ok/25 bg-panel edge">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-4 pt-3 pb-2">
-        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok/90 text-base">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok/90 text-(--bg-0)">
           <Icon name="check" size={14} strokeWidth={3} />
         </span>
         <span className="text-copy leading-6 font-semibold text-fg">Done</span>

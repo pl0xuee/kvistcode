@@ -82,7 +82,7 @@ export function Usage() {
         {rows.length > 0 && (
           <section aria-labelledby="usage-today">
             <SectionTitle id="usage-today">Today</SectionTitle>
-            <div className="lifted rounded-[14px] border border-line px-4 py-3">
+            <div className="lifted rounded-2xl border border-line px-4 py-3">
               <ul className="space-y-3">
                 {rows.map((r) => (
                   <BudgetLine key={r.key} row={r} />
@@ -92,7 +92,7 @@ export function Usage() {
               {isHeadless() ? (
                 <DailyLimit cap={budget?.dailyBudgetUsd ?? null} anyLimit={hasDailyBudget(budget)} />
               ) : (
-                !hasDailyBudget(budget) && <p className="mt-3 text-[12.5px] leading-[18px] text-steel">{hw("No daily limit is set. Set one in Kvistcode on your computer.")}</p>
+                !hasDailyBudget(budget) && <p className="mt-3 text-caption text-steel">{hw("No daily limit is set. Set one in Kvistcode on your computer.")}</p>
               )}
             </div>
           </section>
@@ -108,7 +108,7 @@ export function Usage() {
             ))}
           </ul>
         </section>
-        <p className="px-1 text-[12.5px] leading-[18px] text-steel">
+        <p className="px-1 text-caption text-steel">
           Limits are what each provider last reported while an agent ran. A sign-in plan's cost is what the same use would cost through the API, not a bill.
         </p>
       </div>
@@ -119,8 +119,8 @@ export function Usage() {
     <div className="flex min-h-dvh flex-col">
       <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill quiet className="mr-2" />}>
         <div className="min-w-0">
-          <h1 className="text-[17px] leading-[22px] font-semibold text-fg">Usage</h1>
-          <p className="truncate text-[12px] leading-tight text-muted">
+          <h1 className="text-title font-semibold text-fg">Usage</h1>
+          <p className="truncate text-caption text-muted">
             {usageAt ? `Updated ${relativeTimeLong(usageAt, now)}` : list.length ? plural(list.length, "account") : "Accounts and limits"}
           </p>
         </div>
@@ -144,7 +144,7 @@ function DailyLimit({ cap, anyLimit }: { cap: number | null; anyLimit: boolean }
   if (!editing) {
     return (
       <div className="mt-3 flex items-center justify-between gap-3 border-t border-line/60 pt-3">
-        <p className="min-w-0 text-[12.5px] leading-[18px] text-steel">
+        <p className="min-w-0 text-caption text-steel">
           {cap !== null ? `Daily spending limit: ${formatCost(cap)}` : anyLimit ? "No daily spending limit." : "No daily limit is set."}
         </p>
         <Button
@@ -168,12 +168,12 @@ function DailyLimit({ cap, anyLimit }: { cap: number | null; anyLimit: boolean }
         if (valid) void save(Math.round(amount * 100) / 100);
       }}
     >
-      <label htmlFor="daily-limit" className="block text-[12.5px] leading-[18px] text-steel">
+      <label htmlFor="daily-limit" className="block text-caption text-steel">
         Daily spending limit, in dollars
       </label>
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[8rem] flex-1">
-          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[15px] text-steel">$</span>
+          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-page text-steel">$</span>
           <input
             id="daily-limit"
             value={value}
@@ -186,7 +186,7 @@ function DailyLimit({ cap, anyLimit }: { cap: number | null; anyLimit: boolean }
             autoFocus
             placeholder="20"
             aria-invalid={value.trim() !== "" && !valid}
-            className="block h-10 w-full rounded-[10px] border border-line-strong bg-card pr-3 pl-7 text-[16px] text-fg tabular outline-none placeholder:text-steel focus:border-accent/60"
+            className="block h-10 w-full rounded-xl border border-line-strong bg-card pr-3 pl-7 text-title text-fg tabular outline-none placeholder:text-steel focus:border-accent/60"
           />
         </div>
         <Button type="submit" size="sm" variant="primary" disabled={!valid} loading={busy}>
@@ -201,7 +201,7 @@ function DailyLimit({ cap, anyLimit }: { cap: number | null; anyLimit: boolean }
           Cancel
         </Button>
       </div>
-      {value.trim() !== "" && !valid && <p className="mt-1.5 text-[12.5px] text-err">Enter an amount above $0.</p>}
+      {value.trim() !== "" && !valid && <p className="mt-1.5 text-caption text-err">Enter an amount above $0.</p>}
     </form>
   );
 }
@@ -256,7 +256,7 @@ function SpendSection() {
               setUsageDays(p.days);
             }}
             className={cn(
-              "press h-10 min-w-0 truncate rounded-lg px-2 text-[13.5px] font-medium",
+              "press h-10 min-w-0 truncate rounded-lg px-2 text-body font-medium",
               p.days === days ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
             )}
           >
@@ -264,7 +264,7 @@ function SpendSection() {
           </button>
         ))}
       </div>
-      <div className="lifted rounded-[14px] border border-line px-4 py-3">
+      <div className="lifted rounded-2xl border border-line px-4 py-3">
         {rows === null ? (
           <div className="flex h-[88px] items-center justify-center">
             <Spinner />
@@ -272,14 +272,14 @@ function SpendSection() {
         ) : (
           <>
             <div className="flex items-baseline justify-between gap-3">
-              <span className="text-[22px] leading-[28px] font-semibold text-fg tabular">{formatCost(total.usd)}</span>
-              <span className="truncate text-[12.5px] leading-[18px] text-steel tabular">
+              <span className="text-heading font-semibold text-fg tabular">{formatCost(total.usd)}</span>
+              <span className="truncate text-caption text-steel tabular">
                 {formatTokens(total.tokens)} tokens · {plural(total.turns, "turn")}
               </span>
             </div>
             {daily && max > 0 && <DayBars days={daily} max={max} picked={picked} onPick={setPicked} />}
             {daily && max > 0 && (
-              <p className="mt-1 h-[18px] truncate text-[12.5px] leading-[18px] text-muted tabular" aria-live="polite">
+              <p className="mt-1 h-[18px] truncate text-caption text-muted tabular" aria-live="polite">
                 {shown ? `${dayName.format(dateOf(shown.day))}: ${formatCost(shown.usd)} · ${formatTokens(shown.tokens)} tokens` : "Tap a day for its spend."}
               </p>
             )}
@@ -287,18 +287,23 @@ function SpendSection() {
               <ul className="mt-3 space-y-2.5 border-t border-line/60 pt-3" aria-label="By model">
                 {models.slice(0, 6).map((m) => (
                   <li key={m.key || "unknown"}>
-                    <div className="flex items-baseline justify-between gap-3 text-[14px] leading-[20px]">
+                    <div className="flex items-baseline justify-between gap-3 text-copy">
                       <span className="min-w-0 truncate text-fg">{m.key || "Unknown model"}</span>
                       <span className="shrink-0 font-medium text-fg tabular">{formatCost(m.cost)}</span>
                     </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-[4px] bg-fg/10">
-                      <div className="h-full rounded-[4px] bg-accent" style={{ width: `${topModel > 0 ? Math.max(1.5, (m.cost / topModel) * 100) : 0}%` }} />
+                    <div className="mt-1">
+                      <Bar
+                        percent={topModel > 0 ? Math.max(1.5, (m.cost / topModel) * 100) : 0}
+                        color="var(--accent-solid)"
+                        label={`${m.key || "Unknown model"}: ${formatCost(m.cost)}`}
+                        valueText={formatCost(m.cost)}
+                      />
                     </div>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-2 text-[12.5px] leading-[18px] text-steel">Nothing used in this period.</p>
+              <p className="mt-2 text-caption text-steel">Nothing used in this period.</p>
             )}
           </>
         )}
@@ -322,13 +327,13 @@ function DayBars({ days, max, picked, onPick }: { days: DayTotal[]; max: number;
             className="flex min-w-0 flex-1 items-end"
           >
             <span
-              className={cn("block w-full rounded-t-[4px]", picked === d.day ? "bg-accent" : "bg-accent/70")}
+              className={cn("block w-full rounded-t-sm", picked === d.day ? "bg-accent-solid" : "bg-accent-solid/70")}
               style={{ height: d.usd > 0 ? `max(2px, ${(d.usd / max) * 100}%)` : 0 }}
             />
           </button>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] leading-[14px] text-steel tabular" aria-hidden>
+      <div className="mt-1 flex justify-between text-micro text-steel tabular" aria-hidden>
         <span>{shortDay.format(dateOf(days[0].day))}</span>
         <span>Today</span>
       </div>
@@ -338,27 +343,35 @@ function DayBars({ days, max, picked, onPick }: { days: DayTotal[]; max: number;
 
 function SectionTitle({ id, children }: { id: string; children: string }) {
   return (
-    <h2 id={id} className="mb-2 px-1 text-[12px] leading-[16px] font-semibold tracking-[0.08em] text-steel uppercase">
+    <h2 id={id} className="mb-2 px-1 text-copy font-semibold text-muted">
       {children}
     </h2>
   );
 }
 
 function Notice({ children }: { children: string }) {
-  return <p className="lifted rounded-[14px] border border-line px-4 py-4 text-[14px] leading-[20px] text-muted">{children}</p>;
+  return <p className="lifted rounded-2xl border border-line px-4 py-4 text-copy text-muted">{children}</p>;
 }
 
-const TONE: Record<string, string> = { ok: "var(--accent)", warn: "var(--warn)", err: "var(--err)", under: "var(--accent)", hit: "var(--err)" };
+/** Meter fills: the filled (solid) state colours, which stay amber and red in the light theme too. */
+const TONE: Record<string, string> = {
+  ok: "var(--accent-solid)",
+  warn: "var(--warn-solid)",
+  err: "var(--err-solid)",
+  under: "var(--accent-solid)",
+  hit: "var(--err-solid)",
+};
 
-function Bar({ percent, color, label }: { percent: number; color: string; label: string }) {
+function Bar({ percent, color, label, valueText }: { percent: number; color: string; label: string; valueText?: string }) {
   return (
     <span
       role="meter"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={Math.min(100, percent)}
-      className="meter-track block h-[6px] w-full overflow-hidden rounded-full"
+      aria-valuenow={Math.round(Math.min(100, percent))}
+      aria-valuetext={valueText}
+      className="meter-track block h-1.5 w-full overflow-hidden rounded-full"
     >
       {/* Scaled, not resized: a change only touches the compositor. */}
       <span className="block h-full w-full origin-left rounded-full" style={{ background: color, transform: `scaleX(${Math.min(100, Math.max(0, percent)) / 100})` }} />
@@ -370,7 +383,7 @@ function BudgetLine({ row }: { row: BudgetRow }) {
   const show = (n: number) => (row.key === "cost" ? formatCost(n) : row.key === "tokens" ? formatTokens(n) : String(Math.round(n)));
   return (
     <li>
-      <div className="flex items-baseline justify-between gap-3 text-[14px] leading-[20px]">
+      <div className="flex items-baseline justify-between gap-3 text-copy">
         <span className="text-muted">{row.label}</span>
         <span className="tabular text-fg">
           {show(row.spent)}
@@ -391,14 +404,14 @@ function MeterLine({ meter, now }: { meter: Meter; now: number }) {
   const reset = resetsIn(meter.resetsAt, now);
   return (
     <li>
-      <div className="flex items-baseline justify-between gap-3 text-[13.5px] leading-[18px]">
+      <div className="flex items-baseline justify-between gap-3 text-body">
         <span className="text-fg/95">{meter.name}</span>
         <span className={cn("font-semibold tabular", meter.tone === "err" ? "text-err" : meter.tone === "warn" ? "text-warn" : "text-fg")}>{meter.usedPercent}%</span>
       </div>
       <div className="mt-1.5">
         <Bar percent={meter.usedPercent} color={TONE[meter.tone]} label={`${meter.name}: ${meter.usedPercent}% used`} />
       </div>
-      {reset && <p className="mt-1 text-[12.5px] leading-[16px] text-steel">{reset}</p>}
+      {reset && <p className="mt-1 text-caption text-steel">{reset}</p>}
     </li>
   );
 }
@@ -414,19 +427,19 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
   const hint = serverSignInHint(account, isHeadless());
   const checking = useStore((s) => !!s.busy[`check:${account.id}`]);
   return (
-    <article className={cn("rounded-[14px] border border-line px-4 pt-3.5 pb-3.5", state === "signed_out" ? "bg-panel" : "lifted")}>
+    <article className={cn("rounded-2xl border border-line px-4 pt-3.5 pb-3.5", state === "signed_out" ? "bg-panel" : "lifted")}>
       <header className="flex items-center gap-3">
         <ProviderBadge agent={{ provider: account.provider, customAgentId: null }} size={36} />
         <div className="min-w-0 flex-1">
-          <h3 className="flex min-w-0 items-center gap-1.5 text-[15.5px] leading-[20px] font-semibold text-fg">
+          <h3 className="flex min-w-0 items-center gap-1.5 text-page font-semibold text-fg">
             <AccountDot color={safeColor(account.color)} size={7} />
             <span className="truncate">{account.name}</span>
             <span className="shrink-0 font-normal text-steel">{providerName(account)}</span>
           </h3>
-          <p className="truncate text-[12.5px] leading-[16px] text-steel">{[plan, updated ? `updated ${relativeTimeLong(updated, now)}` : null].filter(Boolean).join(" · ") || " "}</p>
+          <p className="truncate text-caption text-steel">{[plan, updated ? `updated ${relativeTimeLong(updated, now)}` : null].filter(Boolean).join(" · ") || " "}</p>
         </div>
         {badge ? (
-          <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-warn/14 px-2.5 text-[12px] font-semibold text-warn">
+          <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-warn/14 px-2.5 text-caption font-semibold text-warn">
             <Icon name="alert" size={12} strokeWidth={2.2} />
             {badge}
           </span>
@@ -451,14 +464,14 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
           ))}
         </ul>
       )}
-      {state === "none" && <p className="mt-3 text-[13.5px] leading-[18px] text-muted">No usage reported yet. It shows after an agent runs on this account.</p>}
+      {state === "none" && <p className="mt-3 text-body text-muted">No usage reported yet. It shows after an agent runs on this account.</p>}
       {state === "unmetered" && (
-        <p className="mt-3 text-[13.5px] leading-[18px] text-muted">{billing === "api" ? "Billed per token: no usage limits." : "No usage limits."}</p>
+        <p className="mt-3 text-body text-muted">{billing === "api" ? "Billed per token: no usage limits." : "No usage limits."}</p>
       )}
       {reason && (
         <div className="mt-3">
-          <p className="text-[13.5px] leading-[18px] text-muted">{reason}</p>
-          {hint && <p className="mt-1 text-[12.5px] leading-[18px] text-steel">{hint}</p>}
+          <p className="text-body text-muted">{reason}</p>
+          {hint && <p className="mt-1 text-caption text-steel">{hint}</p>}
           <Button size="sm" variant="outline" icon="refresh" className="mt-2.5" loading={checking} onClick={() => void checkAccount(account.id)}>
             Check again
           </Button>
@@ -466,7 +479,7 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
       )}
 
       {spend && spend.agents > 0 && (
-        <p className="mt-3 border-t border-line/70 pt-2.5 text-[13px] leading-[18px] text-muted tabular">
+        <p className="mt-3 border-t border-line/70 pt-2.5 text-body text-muted tabular">
           {plural(spend.agents, "agent")} · {formatTokens(spend.tokens)} tokens
           {billing !== "local" && (
             <>

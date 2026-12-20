@@ -114,7 +114,7 @@ const DetailHeader = memo(function DetailHeader({
     // The desktop app's agent header: one line with folder / title, status and PR, actions on the right.
     const folder = (agent?.projectPath ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
     return (
-      <header className="chrome sticky top-0 z-30 rounded-t-[14px] border-b border-line/70">
+      <header className="chrome sticky top-0 z-30 rounded-t-2xl border-b border-line/70">
         <div className="flex h-[52px] items-center gap-2.5 px-5">
           {agent && meta ? (
             <>
@@ -228,7 +228,7 @@ function ViewerBar() {
 function TimelineSkeleton() {
   return (
     <div className="space-y-5" aria-busy="true" aria-label="Loading conversation">
-      <div className="ml-auto h-16 w-[70%] skeleton rounded-[14px]" />
+      <div className="ml-auto h-16 w-[70%] skeleton rounded-2xl" />
       <div className="space-y-2">
         <div className="skeleton h-3.5 w-[92%]" />
         <div className="skeleton h-3.5 w-[84%]" />
@@ -500,7 +500,7 @@ function AgentView({
             <ErrorState title="Couldn't load this conversation" body={timeline.error} onRetry={() => void loadTimeline(agent.id)} />
           ) : items && items.length === 0 && pending.length === 0 ? (
             <EmptyState
-              icon="sparkle"
+              icon="bot"
               title="No messages yet"
               body={readOnly ? "Messages will appear here as the agent works." : "Send a prompt to get this agent started."}
             />

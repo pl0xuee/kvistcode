@@ -68,7 +68,7 @@ function Indicator({ multi, on }: { multi: boolean; on: boolean }) {
     <span
       aria-hidden
       className={cn(
-        "mt-0.5 inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center border-[1.5px] transition-colors",
+        "mt-0.5 inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center border-[1.5px]",
         multi ? "rounded-md" : "rounded-full",
         on ? "border-accent bg-accent text-accent-fg" : "border-line-strong text-transparent",
       )}
@@ -126,7 +126,7 @@ function BooleanInput({ value, onChange, disabled }: { value: boolean | undefine
           disabled={disabled}
           onClick={() => onChange(v)}
           className={cn(
-            "press h-11 rounded-[9px] text-page font-medium disabled:opacity-60",
+            "press h-11 rounded-lg text-page font-medium disabled:opacity-60",
             value === v ? "bg-accent text-accent-fg" : "text-muted",
           )}
         >
@@ -299,7 +299,7 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
   if (item.resolution !== null) return <ResolvedQuestion item={item} resolution={item.resolution} pending={false} />;
   if (sending) return <ResolvedQuestion item={item} resolution={sending} pending />;
   // The dock above the message box answers it (or opens this form in a sheet): the timeline keeps one line.
-  if (docked) return <DockedNote icon="sparkle" label="Question" text={questionHeadline(item)} />;
+  if (docked) return <DockedNote icon="circleHelp" label="Question" text={questionHeadline(item)} />;
 
   const fields = primaryFields(item.fields);
   const single = fields.length === 1;
@@ -336,7 +336,7 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
     >
       {!inSheet && (
         <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
-          <Icon name="sparkle" size={16} className="text-warn" />
+          <Icon name="circleHelp" size={16} className="text-warn" />
           <span className="text-body leading-5 font-semibold text-warn">
             {fields.length > 1 ? "Questions" : "Question"}
             {item.source ? <span className="font-medium"> · {item.source}</span> : null}

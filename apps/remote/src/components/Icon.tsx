@@ -137,12 +137,15 @@ const PATHS = {
       <path d="M12.5 15H17" />
     </>
   ),
-  sparkle: (
+  circleHelp: (
     <>
-      <path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7z" />
-      <path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.6 9.3a2.5 2.5 0 0 1 4.85.8c0 1.7-2.45 2.3-2.45 3.6" />
+      <circle cx="12" cy="16.9" r=".6" fill="currentColor" />
     </>
   ),
+  /** Thinking: a plain dot. */
+  dot: <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />,
   globe: (
     <>
       <circle cx="12" cy="12" r="9" />
