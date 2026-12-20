@@ -207,7 +207,7 @@ pub fn tool_schemas() -> Value {
         {
             "type": "function",
             "name": "open",
-            "description": "Navigate the Kvistcode window.",
+            "description": "Navigate the Kvistcode window. The schedules view is called Automations on screen.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -423,7 +423,7 @@ pub fn parse_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
                 "inbox" => OpenView::Inbox,
                 "review" | "diff" => OpenView::Review,
                 "usage" => OpenView::Usage,
-                "schedules" | "schedule" => OpenView::Schedules,
+                "schedules" | "schedule" | "automations" | "automation" => OpenView::Schedules,
                 "accounts" | "account" => OpenView::Accounts,
                 "settings" => OpenView::Settings,
                 "compare" => OpenView::Compare,
@@ -1046,6 +1046,7 @@ mod tests {
         for (word, view) in [
             ("usage", OpenView::Usage),
             ("Schedules", OpenView::Schedules),
+            ("Automations", OpenView::Schedules),
             ("accounts", OpenView::Accounts),
             ("settings", OpenView::Settings),
             ("compare", OpenView::Compare),

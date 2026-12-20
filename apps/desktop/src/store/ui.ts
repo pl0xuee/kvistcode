@@ -13,6 +13,8 @@ import { createCoalescedWriter } from "@/lib/throttle";
 import type { Agent, Provider, Schedule } from "@/lib/types";
 
 export type View = "agents" | "mission" | "compare" | "schedules" | "usage" | "accounts" | "settings";
+/** The tabs of the Automations view (its view id stays "schedules"). */
+export type AutomationsTab = "schedules" | "triggers";
 
 /** Mission Control's two lenses on the fleet: the agents that need you, and every agent. */
 export type MissionTab = "needs" | "all" | "board";
@@ -98,6 +100,11 @@ interface UiStore {
   reviewIntent: "pr" | null;
   /** Prefill for the schedule editor ("Schedule this" from an agent); consumed by the Schedules view. */
   schedulePrefill: Partial<Schedule> | null;
+  automationsTab: AutomationsTab;
+  /** A new trigger was asked for (the palette); consumed by the Triggers tab. */
+  triggerDraft: boolean;
+  /** A new template was asked for (the palette); consumed by Settings > Templates. */
+  templateDraft: boolean;
   paletteOpen: boolean;
   /** Text the palette starts with the next time it opens (e.g. "? " for conversation search). */
   paletteSeed: string | null;
@@ -158,6 +165,11 @@ interface UiStore {
   setReviewAgent: (id: string | null, file?: string | null, intent?: "pr" | null) => void;
   openScheduleFor: (prefill: Partial<Schedule>) => void;
   clearSchedulePrefill: () => void;
+  openAutomations: (tab: AutomationsTab) => void;
+  openNewTrigger: () => void;
+  clearTriggerDraft: () => void;
+  openNewTemplate: () => void;
+  clearTemplateDraft: () => void;
   setPaletteOpen: (open: boolean) => void;
   /** Open the palette in "Search conversations" mode. */
   openSearch: () => void;
@@ -372,6 +384,9 @@ export const useUi = create<UiStore>((set) => ({
   reviewFile: null,
   reviewIntent: null,
   schedulePrefill: null,
+  automationsTab: "schedules",
+  triggerDraft: false,
+  templateDraft: false,
   paletteOpen: false,
   paletteSeed: null,
   newAgent: { open: false, preset: null },
@@ -455,8 +470,13 @@ export const useUi = create<UiStore>((set) => ({
     }),
   setReviewAgent: (reviewAgentId, file = null, intent = null) =>
     set({ reviewAgentId, reviewFile: reviewAgentId ? file : null, reviewIntent: reviewAgentId ? intent : null }),
-  openScheduleFor: (schedulePrefill) => set({ schedulePrefill, view: "schedules" }),
+  openScheduleFor: (schedulePrefill) => set({ schedulePrefill, view: "schedules", automationsTab: "schedules" }),
   clearSchedulePrefill: () => set({ schedulePrefill: null }),
+  openAutomations: (automationsTab) => set({ view: "schedules", automationsTab }),
+  openNewTrigger: () => set({ view: "schedules", automationsTab: "triggers", triggerDraft: true }),
+  clearTriggerDraft: () => set({ triggerDraft: false }),
+  openNewTemplate: () => set({ view: "settings", settingsSection: "templates", templateDraft: true }),
+  clearTemplateDraft: () => set({ templateDraft: false }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen, paletteSeed: null }),
   openSearch: () => set({ paletteOpen: true, paletteSeed: "? " }),
   openNewAgent: (preset) => set({ newAgent: { open: true, preset: preset ?? null } }),

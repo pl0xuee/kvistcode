@@ -8,10 +8,9 @@ import { HeaderAction, PageHeader } from "@/components/PageHeader";
 import { useTriageCount } from "@/components/triage/useTriage";
 import { Segmented } from "@/components/ui/segmented";
 import { Tooltip } from "@/components/ui/tooltip";
-import { splitCost } from "@/lib/costSplit";
-import { formatCost } from "@/lib/format";
-import { isMac, modKey } from "@/lib/utils";
-import { useApp } from "@/store/app";
+import { useBudgetStatus } from "@/hooks/useBudgetStatus";
+import { todaySpend } from "@/lib/budget";
+import { cn, isMac, modKey } from "@/lib/utils";
 import { useUi, type MissionTab } from "@/store/ui";
 
 const DENSITY_KEY = "armada.missionDensity";
@@ -46,7 +45,6 @@ function chip(label: string, n: number, tone?: string) {
 export function MissionControlView() {
   const needs = useTriageCount();
   const { agents, live, idle } = useFleet();
-  const accounts = useApp((s) => s.accounts);
   const openMission = useUi((s) => s.openMission);
   const openNewAgent = useUi((s) => s.openNewAgent);
   // Chosen once when the view opens (Needs you if anything waits), so the tab doesn't jump under you
@@ -70,7 +68,9 @@ export function MissionControlView() {
     }
   };
 
-  const cost = splitCost(agents, accounts);
+  // Today's spend, the same figure as Home; all-time totals live in Usage.
+  const budget = useBudgetStatus(agents.reduce((sum, a) => sum + a.costUsd, 0));
+  const spend = budget ? todaySpend(budget) : null;
 
   return (
     <div className="@container flex h-full flex-col">
@@ -80,19 +80,17 @@ export function MissionControlView() {
         subtitle={
           <>
             <span className="tabular">{needs}</span> need{needs === 1 ? "s" : ""} you ·{" "}
-            <span className="tabular">{live}</span> live ·{" "}
-            {cost.billed > 0 && (
+            <span className="tabular">{live}</span> live
+            {spend && (
               <>
-                <span className="tabular">{formatCost(cost.billed)}</span> billed
-                {cost.equivalent > 0 && " · "}
+                {" · "}
+                <span
+                  className={cn("tabular", spend.level === "hit" ? "text-err" : spend.level === "warn" && "text-warn")}
+                >
+                  {spend.label}
+                </span>
               </>
             )}
-            {cost.equivalent > 0 && (
-              <>
-                <span className="tabular">{formatCost(cost.equivalent)}</span> API-equivalent on subscriptions
-              </>
-            )}
-            {cost.billed === 0 && cost.equivalent === 0 && "no usage yet"}
           </>
         }
         right={

@@ -1,5 +1,5 @@
 import { BookText, ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/EmptyState";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
@@ -12,6 +12,7 @@ import { placeholderLabel, templatePlaceholders } from "@/lib/templates";
 import type { PromptTemplate } from "@/lib/types";
 import { cn, errorMessage, uuid } from "@/lib/utils";
 import { useApp } from "@/store/app";
+import { useUi } from "@/store/ui";
 import { SectionHeader } from "./SettingRow";
 
 /** Persist a new template list. Returns false (after toasting) when the backend rejects it. */
@@ -32,6 +33,13 @@ export function TemplatesSection({ templates }: { templates: PromptTemplate[] })
   const [editing, setEditing] = useState<PromptTemplate | "new" | null>(null);
   const [deleting, setDeleting] = useState<PromptTemplate | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  // "New template…" from the palette: open the editor once.
+  const draft = useUi((s) => s.templateDraft);
+  useEffect(() => {
+    if (!draft) return;
+    setEditing("new");
+    useUi.getState().clearTemplateDraft();
+  }, [draft]);
 
   const move = async (index: number, dir: -1 | 1) => {
     const target = index + dir;

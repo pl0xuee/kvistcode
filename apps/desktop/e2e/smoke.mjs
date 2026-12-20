@@ -146,7 +146,7 @@ try {
   const views = [
     ["Mission Control", "Mission Control"],
     ["Compare", "Compare"],
-    ["Schedules", "Schedules"],
+    ["Automations", "Automations"],
     ["Usage", "Usage"],
     ["Accounts", "Accounts"],
     ["Projects", null], // the agent list's rail label (it was "Agents" before 0.2)

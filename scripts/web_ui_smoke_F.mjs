@@ -1,5 +1,5 @@
 // Automation in the desktop web UI served by kvistcode-server, through a real browser over the
-// Chrome DevTools Protocol (no dependencies: Node 22+'s WebSocket): Schedules, event triggers
+// Chrome DevTools Protocol (no dependencies: Node 22+'s WebSocket): Automations (schedules and triggers)
 // (webhook listener and address), the Mission Control board, terminal-session import, diagnostics
 // and the Usage page, then what a phone-level browser is refused. Helpers copied from
 // web_ui_smoke.mjs. Starts its own scratch server (temp data dir and HOME, the ACP mock as Claude
@@ -180,9 +180,9 @@ check(imported.status === 200 && imported.body.title === "Tidy the README", `imp
 await waitFor("the imported agent in the sidebar", "document.body.innerText.includes('Tidy the README')");
 step("imported agent shows in the sidebar");
 
-// ---- Schedules ----
+// ---- Automations: Schedules ----
 step("Schedules: new schedule");
-await openView("Schedules", "document.body.innerText.includes('Event triggers') && !document.querySelector('[aria-label=\"Loading schedules\"]')");
+await openView("Automations", "document.body.innerText.includes('Automations') && !document.querySelector('[aria-label=\"Loading schedules\"]')");
 await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 await typeInto("#sch-name", "Nightly dependency audit");
@@ -198,11 +198,13 @@ const schedules = (await call(token, "list_schedules")).body;
 check(schedules.length === 1 && schedules[0].projectPath === project, `list_schedules has it (${schedules.length})`);
 
 // ---- Triggers: the listener, a webhook trigger and its address ----
-step("Triggers: webhook listener on port " + hookPort);
-await typeInto("[aria-label='Webhook listener port']", hookPort);
-await mouseAt("document.querySelector('[aria-label=\"Webhook listener\"]')");
+step("Triggers: incoming webhooks on port " + hookPort);
+await clickLabel("Triggers");
+await waitFor("the Triggers tab", "!!document.querySelector('[aria-label=\"Incoming webhooks port\"]')");
+await typeInto("[aria-label='Incoming webhooks port']", hookPort);
+await mouseAt("document.querySelector('[aria-label=\"Incoming webhooks\"]')");
 await waitFor("the listener to run", "document.body.innerText.includes('Taking webhooks at') || document.body.innerText.includes('Listening on the server only')");
-step(`listener: ${await js("[...document.querySelectorAll('section[aria-label=\"Event triggers\"] span')].map(s => s.innerText).find(t => t.startsWith('Taking webhooks') || t.startsWith('Listening on'))")}`);
+step(`listener: ${await js("[...document.querySelectorAll('section[aria-label=\"Triggers\"] span')].map(s => s.innerText).find(t => t.startsWith('Taking webhooks') || t.startsWith('Listening on'))")}`);
 await clickLabel("New trigger");
 await waitFor("the trigger dialog", dialogOpen);
 await typeInto("#trg-name", "Deploy hook");
@@ -287,10 +289,13 @@ await js(`localStorage.clear(); localStorage.setItem('kvistcode.tour.v1', '1');
 await send("Page.navigate", { url: `${origin}/desktop/` });
 await waitFor("the desktop UI (phone level)", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await bodyHas("Quick tour")) await clickLabel("Skip tour");
-await openView("Schedules", "document.body.innerText.includes('Event triggers') && document.body.innerText.includes('Nightly dependency audit')");
-const listenerGreyed = await js("!!document.querySelector('[aria-label=\"Webhook listener\"]')?.closest('[aria-disabled=true]')");
-check(listenerGreyed, "phone: the webhook listener switch is greyed out");
-step(`its reason: ${await js("document.querySelector('[aria-label=\"Webhook listener\"]')?.closest('[aria-disabled=true]')?.getAttribute('aria-label')")}`);
+await openView("Automations", "document.body.innerText.includes('Nightly dependency audit')");
+await clickLabel("Triggers");
+await waitFor("the Triggers tab", "!!document.querySelector('[aria-label=\"Incoming webhooks\"]')");
+const listenerGreyed = await js("!!document.querySelector('[aria-label=\"Incoming webhooks\"]')?.closest('[aria-disabled=true]')");
+check(listenerGreyed, "phone: the incoming webhooks switch is greyed out");
+step(`its reason: ${await js("document.querySelector('[aria-label=\"Incoming webhooks\"]')?.closest('[aria-disabled=true]')?.getAttribute('aria-label')")}`);
+await clickLabel("Schedules");
 await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 const phoneAuto = await js(skipAskingDisabled);

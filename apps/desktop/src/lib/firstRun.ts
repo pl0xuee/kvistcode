@@ -29,10 +29,21 @@ export function rowState(info: ProviderInfo, run: AgentRun | undefined): RowStat
   return toolReady(info) ? "ready" : "idle";
 }
 
-/** Tools that will be installed by the main button: missing, not started, and not unticked. */
-export function selectedTools(providers: ProviderInfo[], runs: Runs, unticked: Provider[]): Provider[] {
+/** The boxes the person ticked or unticked themselves; the rest show their default. */
+export type Picks = Partial<Record<Provider, boolean>>;
+
+/**
+ * Whether a missing tool's box is ticked. Unless the person chose, only tools they already have a
+ * sign-in for start ticked: nothing gets installed that they didn't ask for.
+ */
+export function isTicked(provider: Provider, picks: Picks, accounts: Account[]): boolean {
+  return picks[provider] ?? accounts.some((a) => a.provider === provider && a.status?.loggedIn === true);
+}
+
+/** Tools that will be installed by the main button: missing, not started, and ticked. */
+export function selectedTools(providers: ProviderInfo[], runs: Runs, picks: Picks, accounts: Account[]): Provider[] {
   return providers
-    .filter((p) => rowState(p, runs[p.provider]) === "idle" && !unticked.includes(p.provider))
+    .filter((p) => rowState(p, runs[p.provider]) === "idle" && isTicked(p.provider, picks, accounts))
     .map((p) => p.provider);
 }
 

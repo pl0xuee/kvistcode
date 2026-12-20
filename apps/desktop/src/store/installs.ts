@@ -4,7 +4,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 import { api } from "@/lib/api";
-import { applyExit, applyLogLine, stripAnsi, type Runs } from "@/lib/firstRun";
+import { applyExit, applyLogLine, stripAnsi, type Picks, type Runs } from "@/lib/firstRun";
 import { attachTerminal } from "@/lib/terminal-bus";
 import type { Provider } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
@@ -18,24 +18,24 @@ const owners: Partial<Record<Provider, string>> = {};
 
 interface InstallsState {
   runs: Runs;
-  /** Providers the person unticked (the rest of the missing ones are ticked). */
-  unticked: Provider[];
+  /** Boxes the person ticked or unticked (the rest follow isTicked's default). */
+  picks: Picks;
   /** Tools that finished installing in this run of the app, in order: the sign-in step offers them first. */
   installed: Provider[];
   /** Everything the installer printed, plain text. */
   log: string;
-  toggle: (p: Provider) => void;
+  /** Sets one box, which showed `ticked`, to the other state. */
+  toggle: (p: Provider, ticked: boolean) => void;
   start: (providers: Provider[]) => Promise<void>;
 }
 
 export const useInstalls = create<InstallsState>((set, get) => ({
   runs: {},
-  unticked: [],
+  picks: {},
   installed: [],
   log: "",
 
-  toggle: (p) =>
-    set((s) => ({ unticked: s.unticked.includes(p) ? s.unticked.filter((x) => x !== p) : [...s.unticked, p] })),
+  toggle: (p, ticked) => set((s) => ({ picks: { ...s.picks, [p]: !ticked } })),
 
   start: async (providers) => {
     if (providers.length === 0) return;

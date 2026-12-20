@@ -14,6 +14,7 @@ import {
   ZoomOut,
   Bell,
   BellOff,
+  BookText,
   GitCompare,
   GitPullRequest,
   Globe,
@@ -50,8 +51,11 @@ import {
   Sparkles,
   MessageCircleQuestion,
   ShieldX,
+  Smartphone,
+  UserPlus,
   Users,
   Volume2,
+  Zap,
   VolumeX,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -67,13 +71,16 @@ import {
   stopAgent,
 } from "@/lib/actions";
 import { orderedAgents } from "@/lib/agents";
-import { capability } from "@/lib/capabilities";
+import { capability, commandAvailable } from "@/lib/capabilities";
+import { NAV_GROUPS, PAGE_LABEL, searchSettings } from "@/lib/settingsPages";
+import { openSettingsEntry } from "@/lib/settingsJump";
 import { EMPTY_LAYOUT } from "@/lib/projectLayout";
 import { api } from "@/lib/api";
 import { isLightTheme, THEMES } from "@/lib/themes";
 import { openToolkit } from "@/store/toolkit";
 import type { Agent, SearchResults, Settings as SettingsT } from "@/lib/types";
 import { openSearchHit, searchTerm } from "@/lib/search";
+import { AddAccountDialog } from "./accounts/AddAccountDialog";
 import { ConversationHits } from "./search/ConversationHits";
 import { useShortcutMap } from "@/hooks/useShortcutMap";
 import { capsFor, type ShortcutId } from "@/lib/shortcuts";
@@ -86,7 +93,7 @@ import { useGithubRemote } from "@/hooks/useGithubRemote";
 import { usePr } from "@/store/pr";
 import { useDebounced } from "@/hooks/useDebounced";
 import { useApp, usePendingPermissions, usePendingQuestions } from "@/store/app";
-import { useUi, type SettingsSection } from "@/store/ui";
+import { useUi } from "@/store/ui";
 import { showOrHideAgentList } from "@/hooks/useAgentListLayout";
 import { DEFAULT_SCALE, stepInterfaceScale } from "@/lib/zoom";
 import { isServerHost } from "@/lib/host";
@@ -125,6 +132,7 @@ export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen);
   const setOpen = useUi((s) => s.setPaletteOpen);
   const [confirmShutdown, setConfirmShutdown] = useState<Agent | null>(null);
+  const [addingAccount, setAddingAccount] = useState(false);
   const focus = useReturnFocus();
   return (
     <>
@@ -142,7 +150,13 @@ export function CommandPalette() {
             className="anim-pop fixed left-1/2 top-[12vh] z-[70] w-[min(640px,calc(100vw-16px))] max-sm:top-2 -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_32px_100px_-12px_rgba(0,0,0,0.75)] edge-strong focus:outline-none"
           >
             <D.Title className="sr-only">Command palette</D.Title>
-            {open && <Palette onClose={() => setOpen(false)} onConfirmShutdown={setConfirmShutdown} />}
+            {open && (
+              <Palette
+                onClose={() => setOpen(false)}
+                onConfirmShutdown={setConfirmShutdown}
+                onAddAccount={() => setAddingAccount(true)}
+              />
+            )}
           </D.Content>
         </D.Portal>
       </D.Root>
@@ -159,30 +173,15 @@ export function CommandPalette() {
           if (target) await stopAgent(target);
         }}
       />
+      <AddAccountDialog open={addingAccount} onOpenChange={setAddingAccount} />
     </>
   );
 }
 
-const SETTINGS_SECTIONS: { id: SettingsSection; label: string; keywords: string[] }[] = [
-  { id: "appearance", label: "General", keywords: ["theme", "dark", "light", "tray", "updates"] },
-  { id: "keyboard", label: "Keyboard", keywords: ["hotkey", "shortcuts", "keys"] },
-  { id: "notifications", label: "Alerts & sounds", keywords: ["notify", "quiet hours", "dnd", "audio", "volume", "ntfy", "push"] },
-  { id: "behavior", label: "New agents", keywords: ["permission mode", "worktree", "replies", "helpers"] },
-  { id: "models", label: "Models & spending", keywords: ["opus", "sonnet", "save tokens", "failover", "budgets"] },
-  { id: "providers", label: "Providers", keywords: ["install", "cli", "claude", "codex", "grok", "gemini", "opencode", "cursor"] },
-  { id: "agents", label: "Custom agents", keywords: ["acp", "gemini", "goose"] },
-  { id: "mcp", label: "Tools & MCP", keywords: ["mcp", "servers", "skills", "connectors"] },
-  {
-    id: "projects",
-    label: "Project rules",
-    keywords: ["claude.md", "agents.md", "instructions", "permissions", "hooks", "sandbox", "worktrees"],
-  },
-  { id: "templates", label: "Templates", keywords: ["prompts", "snippets"] },
-  { id: "remote", label: "Phone & remote", keywords: ["phone", "share", "pairing", "lan"] },
-  { id: "voice", label: "Voice", keywords: ["dictation", "microphone", "assistant"] },
-  { id: "storage", label: "Storage", keywords: ["disk", "space", "clean", "build files", "worktrees", "node_modules"] },
-  { id: "about", label: "About", keywords: ["version", "diagnostics", "tour"] },
-];
+/** Every Settings page, in sidebar order ("Settings: Keyboard"). */
+const SETTINGS_PAGES = NAV_GROUPS.flatMap((g) => g.pages);
+/** Settings search results the palette already offers as actions or pages of their own. */
+const SETTINGS_ALREADY_ACTIONS = new Set(["Copy diagnostics", "Show the tour again", ...Object.values(PAGE_LABEL)]);
 
 /** Escape a string for use inside a RegExp. */
 function escapeRe(t: string) {
@@ -207,9 +206,11 @@ function paletteFilter(value: string, search: string, keywords?: string[]): numb
 function Palette({
   onClose,
   onConfirmShutdown,
+  onAddAccount,
 }: {
   onClose: () => void;
   onConfirmShutdown: (agent: Agent) => void;
+  onAddAccount: () => void;
 }) {
   // The keys on the right of each action are the user's own bindings.
   const shortcutMap = useShortcutMap();
@@ -295,6 +296,12 @@ function Palette({
   }, [debounced, debouncedTerm, renaming]);
   // What is typed isn't what was searched yet: don't show the older answer as if it were.
   const settled = debouncedTerm === term ? results : null;
+  // Every setting by name, the same index as the Settings search ("settings quiet hours" works too).
+  const settingHits = useMemo(
+    () =>
+      searchSettings(query.replace(/^\s*settings?\b:?/i, "")).filter((e) => !SETTINGS_ALREADY_ACTIONS.has(e.label)),
+    [query],
+  );
   const hasHits = (settled?.groups.length ?? 0) > 0;
 
   const run = (fn: () => void) => {
@@ -721,6 +728,38 @@ function Palette({
                 onSelect={() => run(() => ui.openNewAgent({ compare: true }))}
               />
               <PaletteAction
+                icon={<CalendarClock />}
+                label="New schedule…"
+                keywords={["create", "add", "automation", "cron", "recurring", "timer"]}
+                onSelect={() => run(() => ui.openScheduleFor({}))}
+              />
+              <PaletteAction
+                icon={<Zap />}
+                label="New trigger…"
+                keywords={["create", "add", "automation", "event", "webhook", "ci", "github"]}
+                onSelect={() => run(() => ui.openNewTrigger())}
+              />
+              <PaletteAction
+                icon={<BookText />}
+                label="New template…"
+                keywords={["create", "add", "prompt", "snippet", "templates"]}
+                onSelect={() => run(() => ui.openNewTemplate())}
+              />
+              {commandAvailable("create_account") && (
+                <PaletteAction
+                  icon={<UserPlus />}
+                  label="Add account…"
+                  keywords={["create", "new account", "login", "sign in", "api key", "subscription"]}
+                  onSelect={() => run(() => onAddAccount())}
+                />
+              )}
+              <PaletteAction
+                icon={<Smartphone />}
+                label="Pair a phone…"
+                keywords={["phone", "mobile", "pairing", "qr", "remote", "device"]}
+                onSelect={() => run(() => ui.openSettings("remote"))}
+              />
+              <PaletteAction
                 icon={<MessagesSquare />}
                 label="Go to Projects"
                 keywords={["agents", "home", "list"]}
@@ -759,9 +798,15 @@ function Palette({
               />
               <PaletteAction
                 icon={<CalendarClock />}
-                label="Go to Schedules"
-                keywords={["cron", "recurring", "timer"]}
-                onSelect={() => run(() => ui.setView("schedules"))}
+                label="Go to Automations: Schedules"
+                keywords={["schedules", "cron", "recurring", "timer"]}
+                onSelect={() => run(() => ui.openAutomations("schedules"))}
+              />
+              <PaletteAction
+                icon={<Zap />}
+                label="Go to Automations: Triggers"
+                keywords={["triggers", "events", "webhooks", "ci", "github"]}
+                onSelect={() => run(() => ui.openAutomations("triggers"))}
               />
               <PaletteAction
                 icon={<Settings />}
@@ -851,13 +896,22 @@ function Palette({
                 keywords={["skills", "tools", "skill.md"]}
                 onSelect={() => run(() => openToolkit("skills"))}
               />
-              {SETTINGS_SECTIONS.map((sec) => (
+              {SETTINGS_PAGES.map((page) => (
                 <PaletteAction
-                  key={sec.id}
+                  key={page}
                   icon={<Settings />}
-                  label={`Settings: ${sec.label}`}
-                  keywords={["settings", "preferences", ...sec.keywords]}
-                  onSelect={() => run(() => ui.openSettings(sec.id))}
+                  label={`Settings: ${PAGE_LABEL[page]}`}
+                  keywords={["settings", "preferences"]}
+                  onSelect={() => run(() => ui.openSettings(page))}
+                />
+              ))}
+              {settingHits.map((e) => (
+                <PaletteAction
+                  key={`${e.page}:${e.label}`}
+                  icon={<Settings />}
+                  label={`Settings: ${e.label}`}
+                  keywords={["settings", "preferences", PAGE_LABEL[e.page], ...(e.keywords ?? [])]}
+                  onSelect={() => run(() => openSettingsEntry(e))}
                 />
               ))}
             </Command.Group>

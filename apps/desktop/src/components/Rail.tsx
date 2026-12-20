@@ -22,7 +22,7 @@ export const RAIL_TOP: RailItem[] = [
   { view: "agents", label: "Projects", icon: MessagesSquare },
   { view: "mission", label: "Mission Control", short: "Mission", icon: LayoutGrid, shortcut: [modKey, "⇧", "M"] },
   { view: "compare", label: "Compare", icon: Columns3 },
-  { view: "schedules", label: "Schedules", icon: CalendarClock },
+  { view: "schedules", label: "Automations", short: "Automate", icon: CalendarClock },
   { view: "usage", label: "Usage", icon: ChartColumn },
   { view: "accounts", label: "Accounts", icon: Users },
 ];

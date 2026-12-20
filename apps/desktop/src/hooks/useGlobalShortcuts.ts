@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import "./useShortcutMap";
 import { GO_TO, shortcutFor, type ShortcutId } from "@/lib/shortcuts";
-import { numberedAgents, shownTiles } from "@/store/shortcutOrder";
+import { numberedAgents, shortcutOrder, shownTiles } from "@/store/shortcutOrder";
 import { api, onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
 import { selectNextTriage, triageQueueNow } from "@/components/triage/useTriage";
 import { showOrHideAgentList } from "./useAgentListLayout";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { budgetFill, budgetLevel, budgetPercent, capText, parseCap } from "./budget";
+import { budgetFill, budgetLevel, budgetPercent, capText, parseCap, todaySpend } from "./budget";
+import type { BudgetStatus } from "./types";
 
 describe("budgetLevel", () => {
   it("warns at 80% and hits at 100%", () => {
@@ -56,5 +57,28 @@ describe("capText", () => {
   it("shows empty for no cap", () => {
     expect(capText(null)).toBe("");
     expect(capText(12.5)).toBe("12.5");
+  });
+});
+
+describe("todaySpend", () => {
+  const status = (todayUsd: number, dailyBudgetUsd: number | null): BudgetStatus => ({
+    day: "2026-12-19",
+    todayUsd,
+    dailyBudgetUsd,
+    todayTokens: 0,
+    dailyBudgetTokens: null,
+    todayTurns: 0,
+    dailyBudgetTurns: null,
+    level: "under",
+  });
+  it("says the scope and the cap", () => {
+    expect(todaySpend(status(15.87, 15))).toEqual({ label: "today: $15.87 of $15", level: "hit" });
+    expect(todaySpend(status(4, 12.5))).toEqual({ label: "today: $4.00 of $12.50", level: "under" });
+  });
+  it("warns at 80% of the cost cap", () => {
+    expect(todaySpend(status(8, 10)).level).toBe("warn");
+  });
+  it("shows the spend alone without a cap", () => {
+    expect(todaySpend(status(3.2, null))).toEqual({ label: "today: $3.20", level: "under" });
   });
 });

@@ -1,4 +1,5 @@
-import type { BudgetLevel } from "./types";
+import { formatCost } from "./format";
+import type { BudgetLevel, BudgetStatus } from "./types";
 
 /** Share of a cap at which the warning starts (matches the backend). */
 export const WARN_AT = 0.8;
@@ -42,3 +43,21 @@ export const BUDGET_LEVEL_LABEL: Record<Exclude<BudgetLevel, "under">, string> =
   warn: "Over 80% of budget",
   hit: "Budget reached",
 };
+
+/** A cap as people set it: "$15" for whole dollars, cents only when they're there. */
+function capCost(cap: number): string {
+  return Number.isInteger(cap) ? `$${cap.toLocaleString()}` : formatCost(cap);
+}
+
+/**
+ * Today's spend, the one figure the glanceable places (Home, Mission Control) show, with its scope
+ * and cap: "today: $15.87 of $15", or "today: $15.87" without a daily cost cap.
+ */
+export function todaySpend(s: BudgetStatus): { label: string; level: BudgetLevel } {
+  const cap = s.dailyBudgetUsd;
+  const usable = cap != null && Number.isFinite(cap) && cap > 0;
+  return {
+    label: `today: ${formatCost(s.todayUsd)}${usable ? ` of ${capCost(cap)}` : ""}`,
+    level: budgetLevel(s.todayUsd, cap),
+  };
+}

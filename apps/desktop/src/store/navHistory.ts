@@ -144,7 +144,7 @@ export function placeLabel(p: Place): string {
     case "compare":
       return "Compare";
     case "schedules":
-      return "Schedules";
+      return "Automations";
     case "usage":
       return "Usage";
     case "accounts":

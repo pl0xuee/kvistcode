@@ -21,7 +21,7 @@ const SCREEN_NAME: Record<string, string> = {
   agents: "Agents",
   mission: "Mission Control",
   compare: "Compare",
-  schedules: "Schedules",
+  schedules: "Automations",
   usage: "Usage",
   accounts: "Accounts",
   settings: "Settings",

@@ -54,9 +54,8 @@ function PanelBody() {
   const logRef = useRef<HTMLDivElement>(null);
   const { wrapRef, moved, reset, dragArea, gripKeys } = usePanelDrag();
   const confirming = live && confirms.length > 0;
-  // The glow is a static shadow in the phase colour (never animated: it would repaint every frame).
+  // The top edge takes the phase colour (a static fill: never animated).
   const tone = confirming ? TONE.listening : TONE[phase];
-  const ring = confirming ? 55 : 22;
 
   const voiceShortcut = useShortcutCaps("voice")?.join("+");
   const firstConfirm = confirms[0]?.id ?? null;
@@ -117,18 +116,14 @@ function PanelBody() {
         role="region"
         aria-label="Voice assistant"
         className={cn(
-          "view-enter texture relative flex flex-col overflow-hidden rounded-2xl border bg-panel",
+          "view-enter relative flex flex-col overflow-hidden rounded-2xl border bg-panel shadow-xl edge-strong",
           confirming ? "border-accent/60" : "border-line-strong",
         )}
-        style={{
-          backgroundImage: `radial-gradient(130% 90px at 24px 0, color-mix(in srgb, ${tone} 13%, transparent), transparent), linear-gradient(180deg, color-mix(in srgb, var(--bg-2) 70%, var(--bg-1)), var(--bg-1) 60%)`,
-          boxShadow: `inset 0 1px 0 0 var(--edge-strong), 0 0 0 1px color-mix(in srgb, ${tone} ${ring}%, transparent), 0 18px 50px -12px rgba(0,0,0,0.6), 0 0 36px -8px color-mix(in srgb, ${tone} 28%, transparent)`,
-        }}
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-6 top-0 h-px opacity-60"
-          style={{ background: `linear-gradient(90deg, transparent, ${tone}, transparent)` }}
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] transition-colors duration-150"
+          style={{ background: tone }}
         />
         <div
           {...dragArea}

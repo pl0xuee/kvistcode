@@ -12,9 +12,9 @@ export const TONE: Record<VaPhase, string> = {
 };
 
 /**
- * The assistant's orb. Its size follows the live level (your voice while listening, the
- * assistant's while speaking). With reduced motion the size is fixed and the ring
- * opacity carries the level instead.
+ * The assistant's orb: a flat disc in the phase colour inside a 2px ring that grows with the live
+ * level (your voice while listening, the assistant's while speaking). The ring moves by transform
+ * only; with reduced motion it keeps its size and its opacity carries the level.
  */
 export function VoiceOrb({
   phase,
@@ -37,37 +37,13 @@ export function VoiceOrb({
       aria-hidden="true"
       data-phase={phase}
     >
-      {/* soft glow */}
       <span
-        className="absolute -inset-3 rounded-full opacity-40 blur-xl transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none"
-        style={{
-          background: tone,
-          transform: `scale(${0.85 + lvl * 0.5})`,
-          opacity: 0.25 + lvl * 0.4,
-        }}
+        className="absolute inset-0 rounded-full border-2 transition-[transform,opacity] duration-100 ease-out motion-reduce:transition-none motion-reduce:[transform:none]!"
+        style={{ borderColor: tone, opacity: 0.35 + lvl * 0.65, transform: `scale(${0.78 + lvl * 0.22})` }}
       />
-      {/* ripples while the assistant talks */}
-      {phase === "speaking" && (
-        <span
-          className="absolute inset-0 animate-ping rounded-full border opacity-40 motion-reduce:hidden"
-          style={{ borderColor: tone, animationDuration: "1.6s" }}
-        />
-      )}
-      {/* level ring (static fallback for reduced motion) */}
       <span
-        className="absolute inset-0 hidden rounded-full border-2 motion-reduce:block"
-        style={{ borderColor: tone, opacity: 0.3 + lvl * 0.7 }}
-      />
-      {/* the orb */}
-      <span
-        className={cn(
-          "absolute inset-[6%] rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-8px_16px_rgba(0,0,0,0.25)] transition-transform duration-100 ease-out motion-reduce:transition-none",
-          busy && "animate-pulse motion-reduce:animate-none",
-        )}
-        style={{
-          transform: `scale(${1 + lvl * 0.22})`,
-          background: `radial-gradient(circle at 32% 28%, color-mix(in srgb, ${tone} 35%, white), ${tone} 55%, color-mix(in srgb, ${tone} 55%, black))`,
-        }}
+        className={cn("absolute inset-[22%] rounded-full", busy && "animate-pulse motion-reduce:animate-none")}
+        style={{ background: tone }}
       />
     </div>
   );

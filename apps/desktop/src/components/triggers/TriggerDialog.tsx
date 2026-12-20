@@ -405,8 +405,8 @@ function WebhookDetails({ trigger, listenerOn }: { trigger: Trigger; listenerOn:
     <div className="space-y-2 rounded-xl border border-line bg-base/40 px-3 py-2.5">
       {!listenerOn && (
         <p role="note" className="flex items-center gap-1.5 text-meta text-warn">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" /> The webhook listener is off, so nothing arrives yet. Turn it
-          on in Event triggers.
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" /> Incoming webhooks are off, so nothing arrives yet. Turn them
+          on at the top of the Triggers tab.
         </p>
       )}
       {info ? (
