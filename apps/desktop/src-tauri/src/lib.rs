@@ -194,6 +194,7 @@ macro_rules! handler {
             commands::terminal_resize,
             commands::terminal_kill,
             workspace::workspace_terminal_open,
+            workspace::agent_resume_terminal,
             workspace::workspace_scripts,
             workspace::probe_ports,
             workspace::probe_loopback,

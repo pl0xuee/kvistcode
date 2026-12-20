@@ -493,6 +493,8 @@ const tauriApi = {
   workspaceTerminalOpen: (agentId: string, scriptId?: string) =>
     invoke<string>("workspace_terminal_open", { agentId, scriptId: scriptId ?? null }),
   workspaceScripts: (agentId: string) => invoke<ProjectScript[]>("workspace_scripts", { agentId }),
+  /** "Open in terminal": the agent's session in its provider's CLI, as the agent's account. Returns the terminal id. */
+  agentResumeTerminal: (agentId: string) => invoke<string>("agent_resume_terminal", { agentId }),
   /** Claude Code / Codex sessions started in a terminal in this project (read from ~/.claude, ~/.codex). */
   listExternalSessions: (provider: Provider, projectPath: string) =>
     invoke<ExternalSession[]>("list_external_sessions", { provider, projectPath }),

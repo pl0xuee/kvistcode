@@ -106,7 +106,7 @@ const opening = new Set<string>();
 /** Starts a shell (or a detected script) in the agent's folder and shows it. */
 export async function openTerminal(
   agentId: string,
-  opts: { scriptId?: string; title?: string } = {},
+  opts: { scriptId?: string; title?: string; resume?: boolean } = {},
 ): Promise<string | undefined> {
   const cur = useWorkspace.getState().byAgent[agentId] ?? EMPTY;
   if (cur.terms.length >= MAX_TERMINALS_PER_AGENT) {
@@ -116,7 +116,9 @@ export async function openTerminal(
   opening.add(agentId);
   try {
     patchAgent(agentId, { autoStarted: true });
-    const id = await api.workspaceTerminalOpen(agentId, opts.scriptId);
+    const id = opts.resume
+      ? await api.agentResumeTerminal(agentId)
+      : await api.workspaceTerminalOpen(agentId, opts.scriptId);
     // The agent may have been deleted while the shell started.
     if (!useApp.getState().agents[agentId]) {
       void api.terminalKill(id).catch(() => {});
@@ -209,6 +211,19 @@ export async function runInNewTerminal(agentId: string, title: string, payload: 
   for (let i = 0; i < 40 && !(runtime.get(id)?.data.length ?? 0); i++) await new Promise((r) => setTimeout(r, 50));
   await new Promise((r) => setTimeout(r, 150));
   await api.terminalWrite(id, payload);
+}
+
+/**
+ * "Open in terminal": reopens the agent's session in its provider's CLI in a new terminal, signed in
+ * as the agent's account (the backend builds the command and its environment).
+ */
+export async function resumeInTerminal(agentId: string): Promise<void> {
+  const id = await openTerminal(agentId, { title: "Resume in CLI", resume: true });
+  if (!id) throw new Error("A terminal is already starting. Try again in a moment.");
+  useUi.getState().setWorkspaceOpen(true);
+  if (useUi.getState().workspaceRoom === 0) {
+    toast.info("Opened in a terminal", { description: "The window is too small to show it. Enlarge the window." });
+  }
 }
 
 /** Opens a shell, reporting failures as a message (for UI handlers). */

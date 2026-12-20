@@ -33,9 +33,8 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { archiveAgent, attempt, exportConversation, renameAgent, resumeAgent, stopAgent } from "@/lib/actions";
 import { liveTail } from "@/lib/agents";
-import { terminalResumeCommand } from "@/lib/externalSessions";
-import { ptyPayload } from "@/lib/shellRun";
-import { runInNewTerminal } from "@/store/workspace";
+import { canOpenInTerminal } from "@/lib/externalSessions";
+import { resumeInTerminal } from "@/store/workspace";
 import { resumesShort } from "@/lib/limitResume";
 import { agentDerived } from "./derived";
 import { editStats } from "./editStats";
@@ -160,8 +159,8 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   );
   const inspectorOpen = useUi((s) => s.inspectorOverlay);
   const workspaceOpen = useUi((s) => s.workspaceOpen);
-  // Only when Kvistcode knows the provider's own session id.
-  const resumeCommand = terminalResumeCommand(agent);
+  // Only when Kvistcode knows the provider's own session id, and not while a turn runs.
+  const openInTerminal = canOpenInTerminal(agent);
   const workspaceRoom = useUi((s) => s.workspaceRoom);
   // Details: a card over the conversation.
   const toggleInspector = () => useUi.getState().setInspectorOverlay(!inspectorOpen);
@@ -458,13 +457,9 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               >
                 <Pencil /> Rename
               </DropdownMenuItem>
-              {resumeCommand && (
+              {openInTerminal && (
                 <DropdownMenuItem
-                  onSelect={() =>
-                    void attempt("Couldn't open a terminal", () =>
-                      runInNewTerminal(agent.id, "Resume in CLI", ptyPayload(resumeCommand, true)),
-                    )
-                  }
+                  onSelect={() => void attempt("Couldn't open a terminal", () => resumeInTerminal(agent.id))}
                 >
                   <SquareTerminal /> Open in terminal
                 </DropdownMenuItem>

@@ -21,7 +21,10 @@ use anyhow::{anyhow, Result};
 use kvistcode_core::files::WorkspaceFileSave;
 use kvistcode_core::scripts::{self, ProjectScript};
 use kvistcode_core::worktree_hooks::ResolvedWorktreeHooks;
-use kvistcode_core::{local, Agent, Core, CustomAgent, KvistcodeEvent, McpServer, PullProgress};
+use kvistcode_core::{
+    accounts, external_sessions, local, Account, Agent, Core, CustomAgent, KvistcodeEvent,
+    McpServer, PullProgress,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -125,6 +128,21 @@ fn shell_invocation(command: Option<&str>) -> (OsString, Vec<OsString>) {
     }
 }
 
+/// The variables a terminal's shell drops and sets: the same hygiene as the agents, so no
+/// AppImage runtime leaks into it.
+fn shell_env() -> (Vec<String>, Vec<(String, String)>) {
+    let mut env_remove = Vec::new();
+    let mut env = Vec::new();
+    for (name, value) in kvistcode_core::childenv::appimage_env_changes(std::env::vars_os()) {
+        let name = name.to_string_lossy().into_owned();
+        match value {
+            Some(v) => env.push((name, v.to_string_lossy().into_owned())),
+            None => env_remove.push(name),
+        }
+    }
+    (env_remove, env)
+}
+
 /// Opens a terminal in the agent's folder: an interactive login shell, or, with
 /// `script_id`, one of the project's detected scripts. Returns the terminal id.
 pub fn workspace_terminal_open(
@@ -143,16 +161,7 @@ pub fn workspace_terminal_open(
         None => None,
     };
     let (program, args) = shell_invocation(command.as_deref());
-    // Same environment hygiene as the agents: no AppImage runtime leaking into the shell.
-    let mut env_remove = Vec::new();
-    let mut env = Vec::new();
-    for (name, value) in kvistcode_core::childenv::appimage_env_changes(std::env::vars_os()) {
-        let name = name.to_string_lossy().into_owned();
-        match value {
-            Some(v) => env.push((name, v.to_string_lossy().into_owned())),
-            None => env_remove.push(name),
-        }
-    }
+    let (env_remove, env) = shell_env();
     // The folder's build output stays while a script runs (a dev server, a build), and while
     // a shell runs a command; a shell waiting at its prompt uses nothing.
     let id_slot = Arc::new(std::sync::OnceLock::<String>::new());
@@ -174,6 +183,45 @@ pub fn workspace_terminal_open(
     let id = terminals.spawn(core.clone(), spec, move |_| drop(hold))?;
     let _ = id_slot.set(id.clone());
     Ok(id)
+}
+
+/// What "Open in terminal" runs: the agent's own session reopened in its provider's CLI,
+/// signed in as the agent's account (its profile folder; for a dedicated account, none of the
+/// provider keys the user exported). Refused while a turn runs, which the CLI would fork.
+fn resume_spec(agent: &Agent, account: &Account, dir: PathBuf) -> Result<SpawnSpec> {
+    if agent.status.is_busy() {
+        return Err(anyhow!(
+            "The agent is working. Open it in a terminal once it has finished."
+        ));
+    }
+    let command = agent
+        .session_id
+        .as_deref()
+        .and_then(|id| external_sessions::terminal_command(agent.provider, id))
+        .ok_or_else(|| anyhow!("This agent's session can't be opened in a terminal"))?;
+    let (program, args) = shell_invocation(Some(&command));
+    let (mut env_remove, mut env) = shell_env();
+    env_remove.extend(accounts::env_to_remove(account));
+    env.extend(accounts::account_env(account));
+    Ok(SpawnSpec {
+        program,
+        args,
+        env_remove,
+        env,
+        cwd: Some(dir),
+    })
+}
+
+/// Reopens the agent's session in its provider's CLI in a new terminal in the agent's folder
+/// (see [`resume_spec`]). Returns the terminal id.
+pub fn agent_resume_terminal(core: &Core, terminals: &Terminals, agent_id: &str) -> Result<String> {
+    let agent = core.agent(agent_id)?;
+    let account = core.account(&agent.account_id)?;
+    let dir = agent_dir(core, agent_id)?;
+    let spec = resume_spec(&agent, &account, dir.clone())?;
+    // The folder's build output stays while the CLI runs.
+    let hold = core.hold_folder(&dir);
+    terminals.spawn(core.clone(), spec, move |_| drop(hold))
 }
 
 /// Runnable commands detected in the agent's folder.
@@ -361,6 +409,7 @@ pub async fn test_mcp_server(core: &Core, server: McpServer) -> Result<String> {
 /// The commands this area serves to the desktop web app, and the device level each needs.
 pub(crate) const SERVED: Served = &[
     ("workspace_terminal_open", Full),
+    ("agent_resume_terminal", Full),
     ("terminal_write", Full),
     ("terminal_resize", Full),
     ("terminal_kill", Full),
@@ -525,6 +574,12 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let a: TerminalOpenArgs = args(a)?;
             let id =
                 workspace_terminal_open(&core, terminals(), &a.agent_id, a.script_id.as_deref())?;
+            opened_by(&id, crate::hash_token(call.token));
+            to_json(id)
+        }
+        "agent_resume_terminal" => {
+            let a: AgentArg = args(a)?;
+            let id = agent_resume_terminal(&core, terminals(), &a.agent_id)?;
             opened_by(&id, crate::hash_token(call.token));
             to_json(id)
         }

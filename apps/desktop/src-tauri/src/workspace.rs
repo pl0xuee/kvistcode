@@ -25,6 +25,17 @@ pub async fn workspace_terminal_open(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Reopens the agent's session in its provider's CLI ("Open in terminal"), as the agent's
+/// account, in a new terminal in its folder. Returns the terminal id.
+#[tauri::command]
+pub async fn agent_resume_terminal(
+    core: State<'_, Core>,
+    terminals: State<'_, Terminals>,
+    agent_id: String,
+) -> CmdResult<String> {
+    shared::agent_resume_terminal(&core, &terminals, &agent_id).map_err(|e| format!("{e:#}"))
+}
+
 /// Runnable commands detected in the agent's folder.
 #[tauri::command]
 pub async fn workspace_scripts(

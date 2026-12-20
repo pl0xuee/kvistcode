@@ -3169,6 +3169,19 @@ export const mockApi: KvistcodeApi = {
     return delay(t.id, 60);
   },
 
+  async agentResumeTerminal(agentId) {
+    const agent = getAgent(agentId);
+    if (agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission")
+      throw new Error("The agent is working. Open it in a terminal once it has finished.");
+    if (!agent.sessionId || (agent.provider !== "claude" && agent.provider !== "codex"))
+      throw new Error("This agent's session can't be opened in a terminal");
+    const t: MockTerminal = { id: newId("term"), kind: "install", buffer: "", stage: 0, done: false, shell: true };
+    terminals.set(t.id, t);
+    const command = agent.provider === "claude" ? `claude --resume ${agent.sessionId}` : `codex resume ${agent.sessionId}`;
+    setTimeout(() => termOut(t.id, `${C.dim}Mock terminal (browser preview)${C.reset}\r\n$ ${command}\r\n`), 200);
+    return delay(t.id, 60);
+  },
+
   async previewProxyStart(_agentId, target) {
     // Refuses what the Rust proxy refuses (it only fronts loopback http), so the pane's
     // "no page tools" path shows up in the browser too.
