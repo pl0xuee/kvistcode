@@ -2419,8 +2419,8 @@ pub struct BaseDrift {
     pub conflicts: Option<Vec<String>>,
 }
 
-/// The last dry-run merge per agent checkout: (base commit, branch commit, conflicts). A
-/// refresh with the same two commits reuses it instead of merging again.
+/// The last dry-run merge per agent checkout: (base commit, tree of the agent's files,
+/// conflicts). A refresh with the same two reuses it instead of merging again.
 type DriftCache = HashMap<String, (String, String, Option<Vec<String>>)>;
 static DRIFT: OnceLock<tokio::sync::Mutex<DriftCache>> = OnceLock::new();
 /// Most checkouts remembered (the cache starts over past this).
@@ -2455,14 +2455,15 @@ fn git_version_at_least(text: &str, want: (u32, u32)) -> bool {
 }
 
 /// How stale the agent's base is: a commit count, then (only when the base has moved) a
-/// dry-run merge that writes no branch, index or file. Meant for when the diff or the pull
-/// request status is refreshed, never on a timer: one check runs at a time, and the same
-/// pair of commits is never merged twice. None for agents without a base branch.
+/// dry-run merge of the agent's files as they are now, committed or not, that writes no
+/// branch, index or file. Meant for when the diff or the pull request status is refreshed,
+/// never on a timer: one check runs at a time, and the same base and files are never
+/// merged twice. None for agents without a base branch.
 pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
     if !agent.worktree || agent.base_branch.is_none() {
         return Ok(None);
     }
-    let (base, project) = base_of(agent)?;
+    let (base, _) = base_of(agent)?;
     let cwd = agent_cwd(agent)?;
     let base_ref = format!("refs/heads/{base}");
     let rev = |spec: String| async move {
@@ -2504,7 +2505,8 @@ pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
     };
     if behind == 0
         || !git_merges_in_memory(cwd).await
-        || kvistcode_core::hardening(project)
+        // The same check `output` makes before the merge runs, there an error.
+        || kvistcode_core::hardening(cwd)
             .await?
             .merge_blocker
             .is_some()
@@ -2515,9 +2517,22 @@ pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
         .get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
         .lock()
         .await;
+    // Agents mostly leave their work uncommitted until "Commit and merge": the merge is
+    // tried with a snapshot of the files (a commit on top of HEAD that no ref points at,
+    // like a checkpoint's). Without one, the last commit is all there is to go on.
+    let tip = match kvistcode_core::checkpoints::snapshot_current_commit(agent).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::debug!("stale-base check without uncommitted work: {e:#}");
+            head_commit
+        }
+    };
+    let Some(tree) = rev(format!("{tip}^{{tree}}")).await? else {
+        return Ok(Some(drift));
+    };
     let key = agent.cwd.clone();
-    if let Some((b, h, conflicts)) = cache.get(&key) {
-        if *b == base_commit && *h == head_commit {
+    if let Some((b, t, conflicts)) = cache.get(&key) {
+        if *b == base_commit && *t == tree {
             drift.conflicts = conflicts.clone();
             return Ok(Some(drift));
         }
@@ -2532,7 +2547,7 @@ pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
             "--no-messages",
             "-z",
             &base_commit,
-            &head_commit,
+            &tip,
         ],
         Opts {
             timeout: Some(READ_TIMEOUT),
@@ -2558,7 +2573,7 @@ pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
     if cache.len() >= DRIFT_CACHE_CAP {
         cache.clear();
     }
-    cache.insert(key, (base_commit, head_commit, drift.conflicts.clone()));
+    cache.insert(key, (base_commit, tree, drift.conflicts.clone()));
     Ok(Some(drift))
 }
 
@@ -4509,6 +4524,33 @@ mod tests {
             repo.lines(&["rev-list", "--count", "agent-x"]),
             vec!["2"],
             "the agent's branch is untouched"
+        );
+
+        // Work not committed yet counts too, and stays as it was: the agent has a c.txt of
+        // its own on disk, which the base added in the meantime.
+        std::fs::write(wt.join("c.txt"), "agent c\n").unwrap();
+        let status = |dir: &Path| {
+            let out = std::process::Command::new("git")
+                .args(["status", "--porcelain"])
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let before = status(&wt);
+        let d = drift(agent.clone()).await;
+        assert_eq!(
+            d.conflicts,
+            Some(vec!["a.txt".to_string(), "c.txt".to_string()])
+        );
+        assert_eq!(
+            status(&wt),
+            before,
+            "the worktree's index and files are untouched"
+        );
+        assert_eq!(
+            std::fs::read_to_string(wt.join("c.txt")).unwrap(),
+            "agent c\n"
         );
 
         // An agent in the project folder itself has no base to drift from.

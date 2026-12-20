@@ -322,13 +322,13 @@ impl Core {
         state.move_project(old, new, &self.inner.data_dir);
     }
 
-    /// Spend per day for the Usage view, from `days` ago (1: today only; None: everything
-    /// in the ledger). Agents' totals from before the ledger existed are not in it.
+    /// Spend per day for the Usage view, from `days` ago (1: today only; None or 0:
+    /// everything in the ledger). Agents' totals from before the ledger existed are not in it.
     pub fn usage_history(&self, days: Option<u32>) -> Result<Vec<UsageRow>> {
         self.ledger_flush(true);
-        let since = days.map(|d| {
-            (Local::now().date_naive() - chrono::Days::new(u64::from(d.max(1) - 1))).to_string()
-        });
+        let since = days
+            .filter(|d| *d > 0)
+            .map(|d| (Local::now().date_naive() - chrono::Days::new(u64::from(d - 1))).to_string());
         self.inner.db.usage_rows(since.as_deref())
     }
 

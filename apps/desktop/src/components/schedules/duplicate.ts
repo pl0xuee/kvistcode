@@ -14,6 +14,7 @@ export function duplicateSchedule(s: Schedule, now = Date.now()): Schedule {
     lastRunAt: null,
     lastAgentId: null,
     lastError: null,
+    lastSkippedAt: null,
     updatedAt: now,
   };
 }

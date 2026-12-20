@@ -179,10 +179,7 @@ pub(super) async fn usage(
     owner(&c.auth(&peer, &headers)?)?;
     let core = c.remote.core();
     let accounts: Vec<Value> = core.accounts()?.iter().map(account_view).collect();
-    let days = match q.days.unwrap_or(USAGE_DAYS) {
-        0 => None,
-        d => Some(d),
-    };
+    let days = Some(q.days.unwrap_or(USAGE_DAYS));
     let history = {
         let core = core.clone();
         tokio::task::spawn_blocking(move || core.usage_history(days))

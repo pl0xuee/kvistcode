@@ -282,7 +282,7 @@ pub fn budget_status(core: &Core) -> BudgetStatus {
     core.budget_status()
 }
 
-/// Spend per day from the usage ledger, for the last `days` days (None: all of it).
+/// Spend per day from the usage ledger, for the last `days` days (None or 0: all of it).
 pub async fn usage_history(core: &Core, days: Option<u32>) -> Result<Vec<UsageRow>> {
     let core = core.clone();
     blocking(move || core.usage_history(days)).await

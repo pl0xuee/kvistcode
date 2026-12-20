@@ -12,7 +12,7 @@ pub fn budget_status(core: State<'_, Core>) -> BudgetStatus {
     kvistcode_remote::commands::agents::budget_status(&core)
 }
 
-/// Spend per day from the usage ledger, for the last `days` days (None: all of it).
+/// Spend per day from the usage ledger, for the last `days` days (None or 0: all of it).
 #[tauri::command]
 pub async fn usage_history(
     core: State<'_, Core>,

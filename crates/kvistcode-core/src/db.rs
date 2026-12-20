@@ -881,6 +881,7 @@ impl Db {
         if let Some(prev) = stored.and_then(|d| serde_json::from_str::<Schedule>(&d).ok()) {
             schedule.last_run_at = prev.last_run_at;
             schedule.last_agent_id = prev.last_agent_id;
+            schedule.last_skipped_at = prev.last_skipped_at;
         }
         conn.execute(
             "INSERT INTO schedules (id, data) VALUES (?1, ?2)

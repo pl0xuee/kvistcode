@@ -626,6 +626,9 @@ pub async fn resolve_base(repo: &RepoInfo, base_ref: Option<&str>) -> anyhow::Re
     let base_ref = base_ref
         .map(str::trim)
         .filter(|r| !r.is_empty() && *r != "HEAD");
+    // The branch the folder has checked out can't be checked out a second time: starting
+    // "from" it is the default, a new branch from its tip.
+    let base_ref = base_ref.filter(|r| repo.branch.as_deref() != Some(*r));
     let Some(base_ref) = base_ref else {
         return Ok(ResolvedBase {
             commit: repo.head_commit.clone(),
@@ -825,12 +828,12 @@ async fn worktree_top(cwd: &Path) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Whether `branch` exists in the repo at `repo`.
 /// A branch Kvistcode made for an agent (`create_worktree`; `armada/` from before the rename).
 pub fn is_agent_branch(branch: &str) -> bool {
     branch.starts_with("kvistcode/") || branch.starts_with("armada/")
 }
 
+/// Whether `branch` exists in the repo at `repo`.
 async fn branch_exists(repo: &Path, branch: &str) -> bool {
     git(
         repo,
@@ -1619,8 +1622,8 @@ mod tests {
         sh_git(&up, &["branch", "remote-only"]);
         let repo = repo_info(&repo_dir).await.unwrap();
 
-        // No start point: what the folder has checked out.
-        for none in [None, Some(""), Some("HEAD")] {
+        // No start point, or the branch the folder is on: a new branch from what it has.
+        for none in [None, Some(""), Some("HEAD"), Some("side")] {
             let b = resolve_base(&repo, none).await.unwrap();
             assert_eq!(b.commit, repo.head_commit);
             assert_eq!(b.base_branch.as_deref(), Some("side"));

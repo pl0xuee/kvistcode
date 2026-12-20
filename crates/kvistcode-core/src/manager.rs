@@ -2577,6 +2577,8 @@ impl Core {
                         // Where it starts: an explicit start point that can't be found is an
                         // error, never a quiet start from somewhere else.
                         let base = git::resolve_base(&repo, req.base_ref.as_deref()).await?;
+                        // Somewhere other than what the folder has: no folder fallback below.
+                        let elsewhere = base.checkout.is_some() || base.commit != repo.head_commit;
                         let start = git::RepoInfo {
                             head_commit: base.commit.clone(),
                             ..repo
@@ -2603,8 +2605,9 @@ impl Core {
                                 base.base_branch,
                                 Some(base.commit),
                             ),
-                            // A branch that couldn't be checked out is the request failing.
-                            Err(e) if base.checkout.is_some() => return Err(e),
+                            // The project folder has something else checked out: running
+                            // there instead would quietly start from the wrong place.
+                            Err(e) if elsewhere => return Err(e),
                             Err(e) => {
                                 worktree_error = Some(format!("{e:#}"));
                                 (
