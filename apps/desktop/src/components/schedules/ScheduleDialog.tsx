@@ -182,7 +182,8 @@ function ScheduleForm({
         prompt: draft.prompt.trim(),
         projectPath: draft.projectPath.trim(),
         days: normalizeDays(draft.days),
-        model: draft.model?.trim() || null,
+        // A custom agent picks its own model.
+        model: draft.provider === "custom" ? null : draft.model?.trim() || null,
         baseRef: draft.worktree ? (draft.baseRef ?? null) : null,
       });
       onSaved(saved);
@@ -337,7 +338,7 @@ function ScheduleForm({
               <Label htmlFor="sch-model">Model (optional)</Label>
               <Input
                 id="sch-model"
-                value={draft.model ?? ""}
+                value={draft.provider === "custom" ? "" : (draft.model ?? "")}
                 onChange={(e) => set("model", e.target.value)}
                 disabled={draft.provider === "custom"}
                 placeholder={draft.provider === "custom" ? "Agent default" : "Provider default"}
