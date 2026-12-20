@@ -21,18 +21,6 @@ export function turnPromptByItemId(items: readonly TimelineItem[]): Map<string, 
 }
 
 /**
- * The id of the last user message that started a turn (used by `TurnEndLine`
- * to offer a Turn diff trigger on the latest finished turn).
- */
-export function latestTurnPromptId(items: readonly TimelineItem[]): string | null {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const it = items[i];
-    if (it.kind === "user_message" && startsTurn(it)) return it.id;
-  }
-  return null;
-}
-
-/**
  * Finds the checkpoint representing the state *after* the turn started by
  * `promptItemId`: the next turn checkpoint (`seq > ck.seq`), or `null` when
  * this is the latest turn (meaning "fork from current files").

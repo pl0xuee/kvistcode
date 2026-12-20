@@ -156,6 +156,9 @@ export function backgroundChip(b: BackgroundWork): string {
   return "Background agents may still run";
 }
 
+/** Said after a finished turn once the work that outlived it has ended too: "Done in 48s · background work finished". */
+export const BACKGROUND_FINISHED = "background work finished";
+
 /** The message box's note under a finished turn: "A workflow is still running", "1 command is still running". */
 export function backgroundNote(b: BackgroundWork): string | null {
   if (!backgroundActive(b)) return null;

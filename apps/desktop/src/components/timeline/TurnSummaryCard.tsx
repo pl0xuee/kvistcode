@@ -1,11 +1,16 @@
 import {
   Check,
   CircleCheckBig,
+  Ellipsis,
+  GitCommitHorizontal,
   GitCompare,
   GitFork,
+  GitMerge,
+  GitPullRequest,
+  History,
   Undo2,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { attempt } from "@/lib/actions";
@@ -16,7 +21,7 @@ import type { Agent, BaseBranchStatus, TimelineItem } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useBackground } from "@/store/background";
-import { backgroundActive, backgroundChip, backgroundDetail } from "@/lib/background";
+import { BACKGROUND_FINISHED, backgroundActive, backgroundChip, backgroundDetail } from "@/lib/background";
 import { ensureCheckpoints, useCheckpoints } from "@/store/checkpoints";
 import { useUi } from "@/store/ui";
 import { PushBaseNotice } from "../git/PushBaseNotice";
@@ -24,7 +29,8 @@ import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Input, Label } from "../ui/input";
 import { Spinner } from "../ui/misc";
-import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/menu";
+import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip } from "../ui/tooltip";
 import { formatElapsed } from "./thinking";
 import { afterTurnCheckpointId } from "./turnCheckpoint";
@@ -133,10 +139,13 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
   item,
   agent,
   turnPromptId,
+  background = null,
 }: {
   item: Summary;
   agent: Agent;
   turnPromptId?: string | null;
+  /** "live": the live row below already shows the background work; "finished": it has ended since. */
+  background?: "live" | "finished" | null;
 }) {
   useEffect(() => {
     ensureCheckpoints(agent.id);
@@ -149,7 +158,6 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
     [ckEntry?.byItem, turnPromptId],
   );
   const setReviewAgent = useUi((s) => s.setReviewAgent);
-  const focusComposer = useUi((s) => s.focusComposer);
   const [busy, setBusy] = useState<null | "commit" | "ship">(null);
   const [shipState, setShipState] = useState<ShipState | null>(() => shipStates.get(item.id) ?? null);
   const shipped = shipState?.kind === "shipped";
@@ -184,9 +192,11 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
     }
     return false;
   });
-  // Still true after the turn ended: say so next to "Done", which is only about the turn itself.
+  // Still true after the turn ended: say so next to "Done", which is only about the turn itself,
+  // unless the live row under the card already does.
   const bg = useBackground(agent.id);
-  const bgRunning = backgroundActive(bg) && !stale && agent.status === "idle";
+  const bgRunning = backgroundActive(bg) && !stale && agent.status === "idle" && background !== "live";
+  const bgFinished = background === "finished" && !stale && !bgRunning;
   const gitDisabled = busy !== null || agentBusy || stale || shipped;
   const gitReason = shipped
     ? "Already shipped"
@@ -261,6 +271,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           </span>
         </Tooltip>
       )}
+      {bgFinished && <span className="shrink-0 truncate text-caption font-normal text-steel">· {BACKGROUND_FINISHED}</span>}
     </>
   );
   const title = (text: string) => (
@@ -275,6 +286,32 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
     </Tooltip>
   );
   const quiet = "text-steel hover:text-fg text-caption";
+  // The likely next step gets the button: merge a worktree back, or open a PR for a branch.
+  const next: "ship" | "pr" | "commit" = agent.worktree ? "ship" : agent.branch ? "pr" : "commit";
+  const canFork = ckAvailable;
+  const openPr = () => setReviewAgent(agent.id, null, "pr");
+  const fork = () =>
+    useUi.getState().setForkTarget({
+      agent,
+      checkpointId: forkCheckpointId,
+      label: turnCheckpoint && forkCheckpointId ? `after turn #${turnCheckpoint.seq}` : "current state",
+    });
+  const commitForm = {
+    title: "Commit changes",
+    hint: agent.branch ? `On ${agent.branch}` : "In the agent's working tree",
+    confirm: "Commit",
+    defaultMessage: agent.title,
+    onConfirm: (m: string) => run("commit", m),
+  };
+  const shipForm = {
+    title: "Commit & merge",
+    hint: `Commits anything uncommitted, then merges ${agent.branch ?? "this branch"} into ${agent.baseBranch ?? "main"}.`,
+    confirm: `Merge into ${agent.baseBranch ?? "main"}`,
+    defaultMessage: agent.title,
+    onConfirm: (m: string) => run("ship", m),
+  };
+  const [menuCommit, setMenuCommit] = useState(false);
+  const commitAfterMenu = useRef(false);
   const footMetrics = `${formatElapsed(item.durationMs)} · ${pluralize(item.toolCalls, "call")} · ${formatCost(item.costUsd)}`;
   return (
     <section aria-label="Turn finished">
@@ -289,29 +326,33 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
             )}
             {chips}
             {ckAvailable && turnCheckpoint && (
+              <Tooltip content="What this turn changed">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className={cn("ml-auto shrink-0", quiet)}
+                  onClick={() =>
+                    useUi.getState().setTurnDiff({
+                      agentId: agent.id,
+                      checkpointId: turnCheckpoint.id,
+                      label: `checkpoint #${turnCheckpoint.seq}`,
+                    })
+                  }
+                >
+                  <History /> This turn
+                </Button>
+              </Tooltip>
+            )}
+            <Tooltip content="Review every change this agent has made">
               <Button
                 size="xs"
-                variant="ghost"
-                className={cn("ml-auto", quiet)}
-                onClick={() =>
-                  useUi.getState().setTurnDiff({
-                    agentId: agent.id,
-                    checkpointId: turnCheckpoint.id,
-                    label: `checkpoint #${turnCheckpoint.seq}`,
-                  })
-                }
+                variant="secondary"
+                className={cn("shrink-0", !(ckAvailable && turnCheckpoint) && "ml-auto")}
+                onClick={() => setReviewAgent(agent.id)}
               >
-                <GitCompare /> Turn diff
+                <GitCompare /> All changes
               </Button>
-            )}
-            <Button
-              size="xs"
-              variant="secondary"
-              className={ckAvailable && turnCheckpoint ? undefined : "ml-auto"}
-              onClick={() => setReviewAgent(agent.id)}
-            >
-              <GitCompare /> Open diff
-            </Button>
+            </Tooltip>
           </header>
           <ul aria-label="Files changed">
             {files.map((f) => {
@@ -374,9 +415,6 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           <Check className="h-3.5 w-3.5 shrink-0 text-ok/70" aria-hidden />
           {title(state ?? `Done in ${formatElapsed(item.durationMs)}`)}
           {chips}
-          <Button size="xs" variant="ghost" className={cn("-mr-2 ml-auto", quiet)} onClick={focusComposer}>
-            Continue
-          </Button>
         </div>
       )}
 
@@ -408,61 +446,76 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
       )}
       {outsideNote}
       {hasFiles && (
-        <footer className="mt-2 flex flex-wrap items-center gap-0.5 text-caption">
-          {/* One quiet line: what the turn cost, then everything you can do with it. */}
-          <span className="mr-auto pr-3 tabular text-steel">{footMetrics}</span>
-          <MessagePopover
-            trigger={
-              <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : null}
-                Commit
-              </Button>
-            }
-            title="Commit changes"
-            hint={agent.branch ? `On ${agent.branch}` : "In the agent's working tree"}
-            confirm="Commit"
-            defaultMessage={agent.title}
-            onConfirm={(m) => run("commit", m)}
-          />
-          {agent.worktree ? (
+        <footer className="mt-2 flex items-center gap-1 text-caption">
+          {/* One quiet line: what the turn cost, the likely next step, and the rest behind "…". */}
+          <span className="mr-auto min-w-0 truncate pr-3 tabular text-steel">{footMetrics}</span>
+          {next === "ship" ? (
             <MessagePopover
               trigger={
-                <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                  {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : null}
+                <Button size="xs" variant="secondary" className="shrink-0" disabled={gitDisabled} title={gitReason}>
+                  {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : <GitMerge />}
                   Commit & merge
                 </Button>
               }
-              title="Commit & merge"
-              hint={`Commits anything uncommitted, then merges ${agent.branch ?? "this branch"} into ${agent.baseBranch ?? "main"}.`}
-              confirm={`Merge into ${agent.baseBranch ?? "main"}`}
-              defaultMessage={agent.title}
-              onConfirm={(m) => run("ship", m)}
+              {...shipForm}
             />
-          ) : null}
-          {agent.branch && (
-            <Button size="xs" variant="ghost" className={quiet} onClick={() => setReviewAgent(agent.id, null, "pr")}>
-              Open PR
+          ) : next === "pr" ? (
+            <Button size="xs" variant="secondary" className="shrink-0" onClick={openPr}>
+              <GitPullRequest /> Open PR
             </Button>
-          )}
-          {ckAvailable && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className={quiet}
-              onClick={() =>
-                useUi.getState().setForkTarget({
-                  agent,
-                  checkpointId: forkCheckpointId,
-                  label: turnCheckpoint && forkCheckpointId ? `after turn #${turnCheckpoint.seq}` : "current state",
-                })
+          ) : (
+            <MessagePopover
+              trigger={
+                <Button size="xs" variant="secondary" className="shrink-0" disabled={gitDisabled} title={gitReason}>
+                  {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : null}
+                  Commit
+                </Button>
               }
-            >
-              Fork
-            </Button>
+              {...commitForm}
+            />
           )}
-          <Button size="xs" variant="ghost" className={cn("-mr-2", quiet)} onClick={focusComposer}>
-            Continue
-          </Button>
+          {(next !== "commit" || canFork) && (
+            // A commit chosen from the menu opens its form here, once the menu has closed.
+            <MessagePopover open={menuCommit} onOpenChange={setMenuCommit} {...commitForm}>
+              <span className="inline-flex shrink-0">
+                <DropdownMenu>
+                  <Tooltip content="More actions">
+                    <DropdownMenuTrigger asChild>
+                      <Button size="icon-xs" variant="ghost" className={quiet} aria-label="More actions">
+                        {busy === "commit" && next !== "commit" ? <Spinner className="h-3.5 w-3.5" /> : <Ellipsis />}
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </Tooltip>
+                  <DropdownMenuContent
+                    align="end"
+                    side="top"
+                    onCloseAutoFocus={(e) => {
+                      if (!commitAfterMenu.current) return;
+                      commitAfterMenu.current = false;
+                      e.preventDefault();
+                      setMenuCommit(true);
+                    }}
+                  >
+                    {next !== "commit" && (
+                      <DropdownMenuItem disabled={gitDisabled} onSelect={() => (commitAfterMenu.current = true)}>
+                        <GitCommitHorizontal /> Commit…
+                      </DropdownMenuItem>
+                    )}
+                    {next === "ship" && agent.branch && (
+                      <DropdownMenuItem onSelect={openPr}>
+                        <GitPullRequest /> Open PR…
+                      </DropdownMenuItem>
+                    )}
+                    {canFork && (
+                      <DropdownMenuItem onSelect={fork}>
+                        <GitFork /> Fork from here…
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </span>
+            </MessagePopover>
+          )}
         </footer>
       )}
       <RevertFileDialog agent={agent} path={revertFile} onClose={() => setRevertFile(null)} />
@@ -541,22 +594,36 @@ function RevertFileDialog({ agent, path, onClose }: { agent: Agent; path: string
 
 function MessagePopover({
   trigger,
+  children,
+  open: shown,
+  onOpenChange,
   title,
   hint,
   confirm,
   defaultMessage,
   onConfirm,
 }: {
-  trigger: ReactNode;
+  /** The button that opens it; or `children` to anchor to, with `open` set from outside. */
+  trigger?: ReactNode;
+  children?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   hint: string;
   confirm: string;
   defaultMessage: string;
   onConfirm: (message: string) => Promise<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = shown ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
   const [message, setMessage] = useState(defaultMessage);
   const [busy, setBusy] = useState(false);
+  // Opened from outside: start from the default message, as a click on the trigger does.
+  useEffect(() => {
+    if (shown) setMessage(defaultMessage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it opens
+  }, [shown]);
   return (
     <Popover
       open={open}
@@ -566,7 +633,11 @@ function MessagePopover({
         if (o) setMessage(defaultMessage);
       }}
     >
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      {trigger ? (
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      ) : (
+        <PopoverAnchor asChild>{children}</PopoverAnchor>
+      )}
       <PopoverContent side="top" align="start" className="w-[340px]">
         <form
           className="space-y-3"

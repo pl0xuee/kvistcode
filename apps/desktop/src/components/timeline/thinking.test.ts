@@ -12,6 +12,7 @@ import {
   turnEndOf,
   turnStart,
   waitingStatus,
+  withBackground,
 } from "./thinking";
 
 const b = { id: "x", agentId: "a", seq: 0, ts: 100 };
@@ -240,5 +241,25 @@ describe("helper effort chips", () => {
   it("adds nothing without the setting", () => {
     expect(helperInfo("claude", "sonnet", null)).toEqual({ helper: "Sonnet" });
     expect(helperInfo("codex", "sonnet", "low")).toBeUndefined();
+  });
+});
+
+describe("withBackground", () => {
+  const done = { tone: "done" as const, label: "Done", elapsedMs: 48_000 };
+  it("says the turn finished while work it started still runs", () => {
+    expect(withBackground(done, "Workflow running", false)).toEqual({
+      ...done,
+      label: "Turn finished",
+      note: "Workflow running",
+    });
+  });
+  it("updates the same line once that work has ended", () => {
+    expect(withBackground(done, null, true)).toEqual({ ...done, after: "background work finished" });
+    expect(withBackground(done, null, false)).toBe(done);
+  });
+  it("leaves errors and stops alone", () => {
+    const stopped = { tone: "stopped" as const, label: "Stopped", elapsedMs: null };
+    expect(withBackground(stopped, "Workflow running", true)).toBe(stopped);
+    expect(withBackground(null, null, true)).toBeNull();
   });
 });

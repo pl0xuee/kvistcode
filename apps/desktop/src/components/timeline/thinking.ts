@@ -1,6 +1,7 @@
 import type { AgentStatus, ConfigOption, TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { startsTurn } from "@/lib/agents";
+import { BACKGROUND_FINISHED } from "@/lib/background";
 
 /** With no new event for this long, the line says it is waiting for the agent instead of "Thinking…". */
 export const QUIET_AFTER_MS = 20_000;
@@ -145,6 +146,18 @@ export interface TurnEnd {
   elapsedMs: number | null;
   /** What is still going after the turn ("Workflow still running"), when anything is. */
   note?: string | null;
+  /** What has quietly ended since ("background work finished"). */
+  after?: string | null;
+}
+
+/**
+ * The end line once background work is counted: "Turn finished · Workflow running" while it runs
+ * ("Done" would overstate it), then "Done · 48s · background work finished" once it has ended too.
+ */
+export function withBackground(end: TurnEnd | null, running: string | null, finished: boolean): TurnEnd | null {
+  if (end?.tone !== "done") return end;
+  if (running) return { ...end, label: "Turn finished", note: running };
+  return finished ? { ...end, after: BACKGROUND_FINISHED } : end;
 }
 
 /** How the latest turn (after the last prompt) ended: a user cancel leaves a "Turn cancelled" notice. */

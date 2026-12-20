@@ -5,7 +5,7 @@ import { replyThoughts } from "./activityGroups";
 
 /**
  * A finished turn folds its steps (tool calls, thoughts, answered approvals, plan updates)
- * into "Worked for 4m 02s" lines, which open to show them as they are. What you asked, what the agent told
+ * into "Worked · 6 steps" lines, which open to show them as they are. What you asked, what the agent told
  * you along the way and answered (a thought that answers you too, see `replyThoughts`), questions and notices
  * always stay in view: nothing you may be reading folds away when the turn ends.
  */
@@ -16,8 +16,6 @@ export interface TurnFold {
   rows: number[];
   /** In the latest turn, which folds only once the agent is done with it. */
   latest: boolean;
-  /** How long the turn took, when its summary says so: on the turn's first fold only. */
-  durationMs: number | null;
 }
 
 /** A row that is part of the work, not of the conversation. */
@@ -51,21 +49,17 @@ export function turnFolds(
   const replies = replyThoughts(items, rows);
   const folds: TurnFold[] = [];
   let turn: TurnFold[] = [];
-  let turnMs: number | null = null;
   let run: number[] = [];
   let answered = false;
   const endRun = () => {
-    if (run.length) turn.push({ first: run[0], rows: run, latest: false, durationMs: null });
+    if (run.length) turn.push({ first: run[0], rows: run, latest: false });
     run = [];
   };
   const endTurn = (latest: boolean) => {
     endRun();
-    // One duration for the whole turn: its first line says it, later folds count their steps.
-    if (turn.length) turn[0].durationMs = turnMs;
     for (const f of turn) f.latest = latest;
     folds.push(...turn);
     turn = [];
-    turnMs = null;
   };
   for (const i of rows) {
     const it = items[i];
@@ -77,7 +71,6 @@ export function turnFolds(
       answered = false;
       continue;
     }
-    if (it.kind === "turn_summary") turnMs = it.durationMs;
     if (finals.has(i)) {
       endRun();
       answered = true;

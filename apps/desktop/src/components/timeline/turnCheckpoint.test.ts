@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Checkpoint, TimelineItem } from "@/lib/types";
-import { afterTurnCheckpointId, latestTurnPromptId, parseBtwCommand, turnPromptByItemId } from "./turnCheckpoint";
+import { afterTurnCheckpointId, parseBtwCommand, turnPromptByItemId } from "./turnCheckpoint";
 
 function user(id: string, seq: number, midTurn = false): TimelineItem {
   return {
@@ -42,7 +42,6 @@ describe("turnCheckpoint helpers", () => {
     const map = turnPromptByItemId(items);
     expect(map.get("s1")).toBe("u1");
     expect(map.get("s2")).toBe("u2");
-    expect(latestTurnPromptId(items)).toBe("u2");
   });
 
   it("finds the next turn checkpoint for forking after an earlier turn and null for the latest", () => {

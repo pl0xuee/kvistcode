@@ -5,17 +5,16 @@ import type { TimelineItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ensureCheckpoints, useCheckpoints } from "@/store/checkpoints";
 import { useUi } from "@/store/ui";
-import { formatElapsed } from "./thinking";
 import { summarizeFold } from "./turnFold";
 
 /**
- * The one line a finished turn's steps fold into ("Worked for 4m 02s"), with what they
- * were on the right. Opens to show the steps as they are (the timeline renders them as the next rows).
+ * The one line a finished turn's steps fold into ("Worked · 6 steps"), with what they
+ * were on the right. The turn's time is said once, on its summary footer. Opens to show the steps
+ * as they are (the timeline renders them as the next rows).
  */
 export const WorkedLine = memo(function WorkedLine({
   foldId,
   items,
-  durationMs,
   open,
   onToggle,
   agentId,
@@ -24,8 +23,6 @@ export const WorkedLine = memo(function WorkedLine({
   foldId: string;
   /** The fold's steps. */
   items: readonly TimelineItem[];
-  /** The turn's duration when it is known; otherwise the line counts the steps. */
-  durationMs: number | null;
   open: boolean;
   onToggle: (foldId: string) => void;
   agentId?: string;
@@ -40,7 +37,6 @@ export const WorkedLine = memo(function WorkedLine({
   );
   const available = useCheckpoints((s) => (agentId ? (s.byAgent[agentId]?.available ?? false) : false));
   const { text, steps, failed } = useMemo(() => summarizeFold(items), [items]);
-  const timed = durationMs !== null && durationMs >= 1000;
   return (
     <div className="tl-worked group/worked flex h-[34px] w-full items-center gap-1.5 text-[13.5px] leading-5 text-steel">
       <button
@@ -49,13 +45,7 @@ export const WorkedLine = memo(function WorkedLine({
         aria-expanded={open}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left transition-colors hover:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
       >
-        <span className="shrink-0 tabular">
-          {timed
-            ? `Worked for ${formatElapsed(durationMs)}`
-            : steps > 0
-              ? `Worked · ${pluralize(steps, "step")}`
-              : "Worked"}
-        </span>
+        <span className="shrink-0 tabular">{steps > 0 ? `Worked · ${pluralize(steps, "step")}` : "Worked"}</span>
         <ChevronRight
           aria-hidden
           className={cn("h-3 w-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
