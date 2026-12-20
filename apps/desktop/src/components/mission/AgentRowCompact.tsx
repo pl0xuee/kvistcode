@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useIdentity } from "@/hooks/useIdentity";
 import { findOption, respondPermission } from "@/lib/actions";
-import { isPlanApproval } from "@/lib/planApproval";
+import { optionLabel } from "@/lib/approvalWords";
+import { isPlanApproval, planTitle } from "@/lib/planApproval";
 import { BudgetChip } from "@/components/agent/BudgetChip";
 import { agentCostText } from "@/lib/format";
 import type { QuestionItem } from "@/lib/question";
@@ -50,7 +51,9 @@ export const AgentRowCompact = memo(function AgentRowCompact({
 
   const asking = !pending && question !== null;
   const line = pending
-    ? pending.title
+    ? plan
+      ? planTitle(pending.plan ?? "")
+      : pending.title
     : question
       ? question.message
       : view.background
@@ -174,7 +177,7 @@ export const AgentRowCompact = memo(function AgentRowCompact({
               <Button
                 size="xs"
                 variant="warn"
-                aria-label={`Review plan: ${pending.title}`}
+                aria-label={`Review plan: ${line}`}
                 onClick={() => onOpen(agent.id)}
               >
                 Review plan
@@ -186,11 +189,11 @@ export const AgentRowCompact = memo(function AgentRowCompact({
                 variant="warn"
                 disabled={busy}
                 title={allowOpt.name}
-                aria-label={`${allowOpt.name}: ${pending.title}`}
+                aria-label={`${optionLabel(allowOpt, pending.options)}: ${pending.title}`}
                 onClick={() => void respond(allowOpt)}
               >
                 <Check className="!h-3.5 !w-3.5" />
-                <span className="hidden @xl:inline">{allowOpt.kind === "allow_once" ? "Allow" : allowOpt.name}</span>
+                <span className="hidden @xl:inline">{optionLabel(allowOpt, pending.options)}</span>
               </Button>
             )}
             {denyOpt && (
@@ -199,11 +202,11 @@ export const AgentRowCompact = memo(function AgentRowCompact({
                 variant="danger"
                 disabled={busy}
                 title={denyOpt.name}
-                aria-label={`${denyOpt.name}: ${pending.title}`}
+                aria-label={`${optionLabel(denyOpt, pending.options)}: ${pending.title}`}
                 onClick={() => void respond(denyOpt)}
               >
                 <X className="!h-3.5 !w-3.5" />
-                <span className="hidden @xl:inline">{denyOpt.kind === "reject_once" ? "Deny" : denyOpt.name}</span>
+                <span className="hidden @xl:inline">{optionLabel(denyOpt, pending.options)}</span>
               </Button>
             )}
           </div>

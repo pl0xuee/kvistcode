@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, ChevronsDownUp, MessageCircleQuestion, Plug } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, MessageCircleQuestion, Plug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
@@ -198,7 +198,7 @@ export function QuestionSection({
           aria-label="Show the full question in the conversation"
           title="Show in conversation"
         >
-          <ChevronsDownUp />
+          <ArrowUpRight />
         </Button>
       </div>
 
@@ -314,6 +314,8 @@ export function QuestionSection({
             onSkip={() => void send(null, "skip")}
             onClose={() => setFormOpen(false)}
             update={update}
+            keys={focused}
+            hint={hint}
           />
         ) : (
           <div className="flex flex-wrap items-center gap-2 px-3.5 pb-3">
@@ -330,7 +332,7 @@ export function QuestionSection({
             </Button>
             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void send(null, "skip")}>
               {busy === "skip" ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-              Skip
+              {groups.length > 1 ? "Skip all" : "Skip"}
             </Button>
           </div>
         ))}
@@ -470,6 +472,8 @@ function Stepper({
   onSkip,
   onClose,
   update,
+  keys,
+  hint,
 }: {
   groups: QuestionGroup[];
   item: QuestionItem;
@@ -482,10 +486,52 @@ function Stepper({
   onSkip: () => void;
   onClose: () => void;
   update: (fn: (d: QuestionDraft) => QuestionDraft) => void;
+  /** Number keys pick in this question and Enter goes on (this pane has the keyboard). */
+  keys: boolean;
+  /** Show those keys. */
+  hint: boolean;
 }) {
   const g = groups[step];
   const last = step >= groups.length - 1;
   const many = groups.length > 1;
+  const pick = (i: number) => {
+    if (!g) return;
+    const options = g.field.options ?? [];
+    if (i < options.length) update((d) => togglePick(d, g, options[i].value));
+    else if (g.other) update((d) => (d.otherOn[g.field.id] && g.field.kind === "single" ? d : toggleOther(d, g)));
+  };
+  const next = () => (last ? ready && onSend() : onStep(step + 1));
+
+  // The same guard as the approval keys: never while typing, from a button, or with a dialog open.
+  const live = useRef({ g, busy, pick, next, update });
+  live.current = { g, busy, pick, next, update };
+  useEffect(() => {
+    if (!keys) return;
+    const onKey = (e: KeyboardEvent) => {
+      const s = live.current;
+      if (!s.g || s.busy !== null || shouldIgnoreApprovalKey(e)) return;
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        s.next();
+        return;
+      }
+      const field = s.g.field;
+      if (field.kind === "boolean") {
+        const i = quickKeyIndex(e, 2);
+        if (i === null) return;
+        e.preventDefault();
+        s.update((d) => setBool(d, field.id, i === 0));
+      } else if (field.kind === "single" || field.kind === "multi") {
+        const i = quickKeyIndex(e, (field.options?.length ?? 0) + (s.g.other ? 1 : 0));
+        if (i === null) return;
+        e.preventDefault();
+        s.pick(i);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [keys]);
+
   return (
     <div className="border-t border-warn/15 bg-base/30 px-3.5 pt-2.5">
       {many && (
@@ -510,18 +556,13 @@ function Stepper({
           draft={draft}
           hideDescription={!many && g.field.description === item.message}
           multi={many}
-          keys={false}
+          keys={hint}
           dim={false}
           dense
           cursor={undefined}
           disabled={busy !== null}
           onFocus={() => {}}
-          onPick={(i) => {
-            const options = g.field.options ?? [];
-            if (i < options.length) update((d) => togglePick(d, g, options[i].value));
-            else if (g.other)
-              update((d) => (d.otherOn[g.field.id] && g.field.kind === "single" ? d : toggleOther(d, g)));
-          }}
+          onPick={pick}
           onText={(id, text) => update((d) => setText(d, id, text))}
           onBool={(id, v) => update((d) => setBool(d, id, v))}
           onEnter={(force) => (force || last ? onSend() : onStep(step + 1))}
@@ -538,16 +579,17 @@ function Stepper({
           <Button size="sm" variant="warn" disabled={busy !== null || !ready} onClick={onSend}>
             {busy === "send" ? <Spinner className="h-3.5 w-3.5 text-current" /> : <Check />}
             {many ? "Send answers" : "Send answer"}
+            {hint && <Kbd className="border-current/50 bg-transparent text-current">↵</Kbd>}
           </Button>
         ) : (
           <Button size="sm" variant="warn" disabled={busy !== null} onClick={() => onStep(step + 1)}>
             Next
-            <ArrowRight />
+            {hint ? <Kbd className="border-current/50 bg-transparent text-current">↵</Kbd> : <ArrowRight />}
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={busy !== null} onClick={onSkip}>
           {busy === "skip" ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-          Skip
+          {many ? "Skip all" : "Skip"}
         </Button>
         <Button size="sm" variant="ghost" className="ml-auto" disabled={busy !== null} onClick={onClose}>
           Collapse

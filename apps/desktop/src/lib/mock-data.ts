@@ -1634,6 +1634,7 @@ export function seedItems(): Record<string, TimelineItem[]> {
       options: [
         { id: "exit-plan-accept-edits", name: "Yes, auto-accept edits", kind: "allow_always" },
         { id: "exit-plan-default", name: "Yes, manually approve edits", kind: "allow_once" },
+        { id: "exit-plan-clear-accept-edits", name: "Yes, clear context and auto-accept edits", kind: "allow_always" },
         { id: "reject", name: "No, keep planning", kind: "reject_once" },
       ],
       resolution: null,

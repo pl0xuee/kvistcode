@@ -4,7 +4,7 @@ import { onAgentRemoved, useApp } from "./app";
 /**
  * Per-request UI state for approval cards that must survive the row being virtualized away:
  * whether the card is on screen (keyboard approvals only act on visible cards), whether
- * "always allow" is armed (Shift+A twice), and the "deny with reason" draft.
+ * "always allow" is armed (Shift+A twice), and the "deny with a note" draft.
  */
 interface PermissionUiStore {
   visible: Record<string, boolean>;

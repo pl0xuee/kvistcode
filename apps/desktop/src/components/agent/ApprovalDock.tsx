@@ -1,22 +1,73 @@
-import { ChevronsDownUp, MessageSquareX, ShieldAlert, Square } from "lucide-react";
+import { ArrowUpRight, ChevronDown, MessageSquareX, ShieldAlert, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
 import { cancelTurn, respondPermission } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { planChoices, planTitle } from "@/lib/planApproval";
+import { optionLabel, optionTooltip, sameAsCommand } from "@/lib/approvalWords";
+import { planChoices, planTitle, primaryFirst } from "@/lib/planApproval";
 import type { Agent, PermissionOption } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { usePermissionUi } from "@/store/permissionUi";
 import { useUi } from "@/store/ui";
 import { Button } from "../ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/input";
 import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/misc";
 import { Tooltip } from "../ui/tooltip";
 import { permissionKeyOptions, type PermissionItem } from "../timeline/usePermissionKeys";
 import { insertIntoDraft } from "./drafts";
+
+export interface DockChoice {
+  option: PermissionOption;
+  label: string;
+  /** The provider's own wording, when the label says it differently. */
+  tooltip: string | undefined;
+  tone: "warn" | "secondary" | "danger";
+}
+
+/** How many ways to approve a plan get their own button: the primary one and the adapter's next preference. */
+const PLAN_BUTTONS = 2;
+
+/**
+ * The dock's answer buttons. For a plan: the primary way to approve first (the one the A key picks), the next
+ * one as a secondary button (in a tile only the primary one), then "Keep planning", which isn't destructive;
+ * the other ways to approve are in a menu (dockMore). For anything else: the agent's options in its order, in
+ * the same words everywhere (lib/approvalWords).
+ */
+export function dockChoices(item: PermissionItem, compact = false): DockChoice[] {
+  if (typeof item.plan === "string" && item.plan.length > 0) {
+    const choices = planChoices(item);
+    const approve = primaryFirst(choices).slice(0, compact ? 1 : PLAN_BUTTONS);
+    return [
+      ...approve.map((c, i): DockChoice => ({
+        option: c.option,
+        label: c.label,
+        tooltip: c.hint,
+        tone: i === 0 ? "warn" : "secondary",
+      })),
+      ...(choices.keepPlanning
+        ? [{ option: choices.keepPlanning, label: "Keep planning", tooltip: undefined, tone: "secondary" as const }]
+        : []),
+    ];
+  }
+  return item.options.map((o, i) => ({
+    option: o,
+    label: optionLabel(o, item.options),
+    tooltip: optionTooltip(o, item.options),
+    tone: o.kind === "reject_once" || o.kind === "reject_always" ? "danger" : i === 0 ? "warn" : "secondary",
+  }));
+}
+
+/** The ways to approve a plan that have no button of their own (dockChoices), for the dock's "More" menu. */
+export function dockMore(item: PermissionItem, compact = false): DockChoice[] {
+  if (typeof item.plan !== "string" || item.plan.length === 0) return [];
+  return primaryFirst(planChoices(item))
+    .slice(compact ? 1 : PLAN_BUTTONS)
+    .map((c) => ({ option: c.option, label: c.label, tooltip: c.hint, tone: "secondary" }));
+}
 
 /**
  * The approval the agent is waiting on, as the "needs you" row of the pinned dock above the composer, so
@@ -56,7 +107,7 @@ export function ApprovalSection({
 
   const plan = typeof item.plan === "string" && item.plan.length > 0;
   const keyed = permissionKeyOptions(item);
-  const { approve, keepPlanning } = planChoices(item);
+  const { keepPlanning } = planChoices(item);
   const answer = async (o: PermissionOption) => {
     if (busy) return;
     setBusy(o.id);
@@ -89,18 +140,35 @@ export function ApprovalSection({
     }
   };
 
-  // For a plan: the preferred way to approve, "keep planning", and the card for every other way.
-  const options: PermissionOption[] = plan
-    ? [...approve.slice(0, 1).map((c) => c.option), ...(keepPlanning ? [keepPlanning] : [])]
-    : item.options;
-  const labelOf = (o: PermissionOption) =>
-    plan
-      ? o.id === keepPlanning?.id
-        ? "Keep planning"
-        : (approve.find((c) => c.option.id === o.id)?.label ?? o.name)
-      : o.name;
+  const choices = dockChoices(item, compact);
+  const more = dockMore(item, compact);
+  // The other ways to approve a plan go in a menu right after its approve buttons.
+  const lastApprove = choices.filter((c) => c.option !== keepPlanning).length - 1;
+  const moreMenu = more.length > 0 && (
+    <DropdownMenu key="more">
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon-sm"
+          variant="secondary"
+          disabled={busy !== null}
+          aria-label="More ways to approve"
+          title="More ways to approve"
+          className="shrink-0"
+        >
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {more.map((c) => (
+          <DropdownMenuItem key={c.option.id} onSelect={() => void answer(c.option)}>
+            {c.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const hint = (o: PermissionOption): string | null => {
-    if (!focused || plan || !singleKeys) return null;
+    if (!focused || !singleKeys) return null;
     if (keyed.allow?.id === o.id) return "A";
     if (keyed.always?.id === o.id) return "⇧A";
     if (keyed.deny?.id === o.id) return "D";
@@ -127,7 +195,7 @@ export function ApprovalSection({
           >
             {plan ? planTitle(item.plan ?? "") : item.title}
           </div>
-          {!plan && !compact && item.command && item.command !== item.title && (
+          {!plan && !compact && item.command && !sameAsCommand(item.title, item.command) && (
             <div className="mt-0.5 truncate font-mono text-meta text-steel" title={item.command}>
               ❯ {item.command}
             </div>
@@ -140,7 +208,7 @@ export function ApprovalSection({
           aria-label={plan ? "Show the full plan in the conversation" : "Show the full request in the conversation"}
           title={compact ? (plan ? "Review plan" : "Details") : undefined}
         >
-          <ChevronsDownUp />
+          <ArrowUpRight />
           {!compact && (plan ? "Review plan" : "Details")}
         </Button>
       </div>
@@ -150,24 +218,25 @@ export function ApprovalSection({
           compact ? "gap-1.5 px-2.5 py-2" : "flex-wrap gap-2 px-3.5 py-2.5",
         )}
       >
-        {options.map((o, i) => {
-          const allow = !(o.kind === "reject_once" || o.kind === "reject_always");
+        {choices.map(({ option: o, label, tooltip, tone }, i) => {
+          const allow = tone !== "danger";
           const k = compact ? null : hint(o);
-          return (
+          return [
             <Button
               key={o.id}
               size="sm"
               disabled={busy !== null}
-              variant={allow ? (i === 0 ? "warn" : "secondary") : "danger"}
+              variant={tone}
               onClick={() => void answer(o)}
-              title={compact ? labelOf(o) : undefined}
-              className={cn(!allow && !plan && !compact && "sm:ml-auto", compact && (i === 0 ? "min-w-0 max-w-[60%] shrink-0" : allow ? "min-w-0 shrink-[4]" : "min-w-0 max-w-[40%] shrink-0"))}
+              title={compact ? [label, tooltip].filter(Boolean).join(": ") : tooltip}
+              className={cn(!allow && !compact && "sm:ml-auto", compact && (i === 0 ? "min-w-0 max-w-[60%] shrink-0" : allow ? "min-w-0 shrink-[4]" : "min-w-0 max-w-[40%] shrink-0"))}
             >
               {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-              <span className={cn(compact && "truncate")}>{labelOf(o)}</span>
+              <span className={cn(compact && "truncate")}>{label}</span>
               {k && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">{k}</Kbd>}
-            </Button>
-          );
+            </Button>,
+            i === lastApprove && moreMenu,
+          ];
         })}
         {denyOption && !reasonOpen && (
           <Button
@@ -175,12 +244,12 @@ export function ApprovalSection({
             variant="ghost"
             disabled={busy !== null}
             onClick={() => setReasonOpen(true)}
-            aria-label={compact ? (plan ? "Give feedback" : "Deny with reason") : undefined}
-            title={compact ? (plan ? "Give feedback…" : "Deny with reason…") : undefined}
+            aria-label={compact ? (plan ? "Give feedback" : "Deny with a note") : undefined}
+            title={compact ? (plan ? "Give feedback…" : "Deny with a note…") : undefined}
             className={cn(compact && "ml-auto shrink-0")}
           >
             <MessageSquareX />
-            {!compact && (plan ? "Give feedback…" : "Deny with reason…")}
+            {!compact && (plan ? "Give feedback…" : "Deny with a note…")}
           </Button>
         )}
         <Tooltip content="Stop the whole turn instead of answering" shortcut={["Esc ×2"]}>
@@ -202,7 +271,7 @@ export function ApprovalSection({
           role="status"
           className="border-t border-warn/25 bg-warn/[0.12] px-3.5 py-2 text-caption font-medium text-warn"
         >
-          Press <Kbd className="mx-0.5 border-warn/40 text-warn">⇧A</Kbd> again to always allow “{keyed.always.name}”.
+          Press <Kbd className="mx-0.5 border-warn/40 text-warn">⇧A</Kbd> again to confirm “{optionLabel(keyed.always, item.options)}”.
         </div>
       )}
       {reasonOpen && denyOption && (
@@ -240,7 +309,7 @@ export function ApprovalSection({
             <Button type="button" size="sm" variant="ghost" onClick={() => setReasonOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" variant="danger" disabled={!reason.trim() || busy !== null}>
+            <Button type="submit" size="sm" variant={plan ? "warn" : "danger"} disabled={!reason.trim() || busy !== null}>
               {busy ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
               {plan ? "Keep planning" : "Deny and send"}
             </Button>

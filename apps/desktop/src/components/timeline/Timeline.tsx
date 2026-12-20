@@ -804,7 +804,7 @@ export function Timeline({
     [list, agent.running, agent.status],
   );
 
-  // "Deny with reason" editor for a request (opened by the card button or Shift+N).
+  // "Deny with a note" editor for a request (opened by the card button or Shift+N).
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   useEffect(() => setReasonFor(null), [agent.id]);
   usePermissionKeys(agent, items, setReasonFor, focused);
@@ -1204,6 +1204,8 @@ interface TimelineView {
   lastSummaryId: string | null;
   lastErrorId: string | null;
   lastPromptIdx: number | null;
+  /** The item of the conversation's last row. */
+  lastRowId: string | null;
   /** Runs of steps a finished turn folds (see turnFold.ts). */
   folds: TurnFold[];
   /** Each fold's steps (group members included): indices keyed by the first item's id. */
@@ -1346,6 +1348,7 @@ function buildView(items: TimelineItem[], hold: ReadonlySet<string> = new Set())
     lastSummaryId,
     lastErrorId,
     lastPromptIdx,
+    lastRowId: stitched.rows.length > 0 ? items[stitched.rows[stitched.rows.length - 1]].id : null,
     folds,
     foldMembers,
   };
@@ -1495,6 +1498,7 @@ function renderItem(
             item={it}
             agent={agent}
             keyboard={it.requestId === ctx.pendingId}
+            latest={it.id === view.lastRowId}
             reasonOpen={ctx.reasonFor === it.requestId}
             onReasonOpenChange={ctx.reasonHandler(it.requestId)}
           />

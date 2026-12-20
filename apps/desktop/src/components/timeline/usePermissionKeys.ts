@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { findOption, respondPermission } from "@/lib/actions";
 import { approvalActionFor, createArm, shouldIgnoreApprovalKey } from "@/lib/approvalKeys";
+import { planChoices } from "@/lib/planApproval";
 import type { Agent, PermissionOption, TimelineItem } from "@/lib/types";
 import { usePermissionUi } from "@/store/permissionUi";
 
@@ -12,8 +13,10 @@ export function permissionKeyOptions(item: PermissionItem): {
   always: PermissionOption | undefined;
   deny: PermissionOption | undefined;
 } {
+  // A plan's A key approves the choice shown first (see planChoices), and only when it is an allow once.
+  const primary = item.plan ? planChoices(item).primary?.option : undefined;
   return {
-    allow: findOption(item, ["allow_once"]),
+    allow: item.plan ? (primary?.kind === "allow_once" ? primary : undefined) : findOption(item, ["allow_once"]),
     // A plan's "always" options switch the session's mode: only ever chosen by name.
     always: item.plan ? undefined : findOption(item, ["allow_always"]),
     deny: findOption(item, ["reject_once", "reject_always"]),
@@ -35,7 +38,7 @@ export const cardSelector = (requestId: string) => `[data-permission-request="${
 
 /**
  * Keyboard approvals for the visible agent's latest pending request (lib/approvalKeys.ts):
- * A/Y allow once · Shift+A twice always allow · D/N deny · Shift+D/Shift+N deny with a reason ·
+ * A/Y allow once · Shift+A twice always allow · D/N deny · Shift+D/Shift+N deny with a note ·
  * Enter allows once only while focus is on the card itself. Keys act only while the card (or the
  * ApprovalDock) is on screen, and never from inputs, buttons, menus or open dialogs.
  */

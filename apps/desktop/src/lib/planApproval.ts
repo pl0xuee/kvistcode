@@ -29,17 +29,29 @@ const LABELS: Record<string, { label: string; hint: string }> = {
 const isReject = (o: PermissionOption) => o.kind === "reject_once" || o.kind === "reject_always";
 
 /**
- * The choices of a plan approval: the ways to approve, in the order the adapter offers them
- * (the first is its preferred one), and the one that sends the agent back to planning.
+ * The choices of a plan approval: the ways to approve, in the order the adapter offers them (the first is its
+ * preferred one), and the one that sends the agent back to planning. `primary` is the choice the desktop shows
+ * first and the one the A key picks: approve and review each edit (allow once), since no key may switch the
+ * session's mode for you. Without such an option the first one leads, and no key picks it.
  */
-export function planChoices(item: { options: PermissionOption[] }): { approve: PlanChoice[]; keepPlanning: PermissionOption | undefined } {
+export function planChoices(item: { options: PermissionOption[] }): {
+  approve: PlanChoice[];
+  primary: PlanChoice | undefined;
+  keepPlanning: PermissionOption | undefined;
+} {
   const approve = item.options
     .filter((o) => !isReject(o))
     .map((option) => {
       const known = LABELS[option.id];
       return { option, label: known?.label ?? option.name, hint: known?.hint ?? option.name };
     });
-  return { approve, keepPlanning: item.options.find(isReject) };
+  const primary = approve.find((c) => c.option.kind === "allow_once") ?? approve[0];
+  return { approve, primary, keepPlanning: item.options.find(isReject) };
+}
+
+/** The ways to approve with the primary one first (see planChoices). */
+export function primaryFirst({ approve, primary }: { approve: PlanChoice[]; primary: PlanChoice | undefined }): PlanChoice[] {
+  return primary ? [primary, ...approve.filter((c) => c !== primary)] : approve;
 }
 
 /** What a resolved plan approval says: which way it went, e.g. "Approved · auto-accept edits". */
@@ -66,4 +78,16 @@ export function planTitle(plan: string): string {
     if (line) return line.length > 90 ? `${line.slice(0, 89)}…` : line;
   }
   return "Plan";
+}
+
+/** The plan without its opening heading, for a card whose heading is already that title (planTitle). */
+export function planBody(plan: string): string {
+  const lines = plan.split("\n");
+  const first = lines.findIndex((l) => l.trim() !== "");
+  // A heading the title had to cut short stays in the body.
+  if (first < 0 || !/^#+\s/.test(lines[first].trim()) || planTitle(plan).endsWith("…")) return plan;
+  return lines
+    .slice(first + 1)
+    .join("\n")
+    .replace(/^\s*\n/, "");
 }

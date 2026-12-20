@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Plus, Radar } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { NeedsYouDetail } from "@/components/mission/NeedsYouDetail";
+import { NeedsYouDetail, doneBlocked } from "@/components/mission/NeedsYouDetail";
 import { AutoReviewBadge } from "@/components/review/AutoReviewPanel";
 import { ResumesAt } from "@/components/agent/ResumesAt";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
@@ -391,16 +391,16 @@ function KeyHints({ reason, asking }: { reason: NeedsReason; asking: boolean }) 
   return (
     <div className="texture flex h-10 shrink-0 items-center justify-center gap-4 border-t border-line bg-panel px-3 text-meta text-steel @3xl:gap-5">
       <Hint keys={["J", "K"]} label="Move" />
-      <Hint keys={["E"]} label="Done" />
+      {!doneBlocked(reason) && <Hint keys={["E"]} label="Done" />}
       {asking ? (
         <Hint keys={["↵"]} label="Open to answer" />
       ) : reason !== "permission" ? (
         <Hint keys={["↵"]} label="Open agent" />
       ) : (
         <>
-          <Hint keys={["A"]} label="Allow" />
+          <Hint keys={["A"]} label="Allow once" />
           <span className="hidden @3xl:contents">
-            <Hint keys={["⇧", "A"]} label="Always (twice)" />
+            <Hint keys={["⇧", "A"]} label="Always allow (twice)" />
           </span>
           <Hint keys={["D"]} label="Deny" />
           <span className="hidden @3xl:contents">
@@ -415,12 +415,12 @@ function KeyHints({ reason, asking }: { reason: NeedsReason; asking: boolean }) 
         content={
           <span className="flex flex-col gap-1 py-0.5">
             <Hint keys={["J", "K"]} label="Move between agents" />
-            <Hint keys={["E"]} label="Done (mark handled)" />
+            {!doneBlocked(reason) && <Hint keys={["E"]} label="Done (mark handled)" />}
             <Hint keys={["⇧", "E"]} label="Archive" />
             <Hint keys={["A"]} label="Allow once" />
             <Hint keys={["⇧", "A"]} label="Always allow (press twice)" />
             <Hint keys={["D"]} label="Deny" />
-            <Hint keys={["⇧", "D"]} label="Deny with a reason (opens the agent)" />
+            <Hint keys={["⇧", "D"]} label="Deny with a note (opens the agent)" />
             <Hint keys={["↵"]} label="Open the agent" />
           </span>
         }
