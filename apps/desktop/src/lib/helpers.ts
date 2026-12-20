@@ -128,13 +128,31 @@ export function idealTileColumns(n: number): number {
   return n <= 3 ? Math.max(1, n) : n === 4 ? 2 : n <= 6 ? 3 : 4;
 }
 
+/** Shortest a row of the grid gets; the rows share the area's height down to this, then it scrolls. */
+export const TILE_ROW_FLOOR = 240;
+/** Narrowest a grid tile gets when one more column keeps the rows from going below TILE_ROW_FLOOR. */
+export const TILE_TIGHT_WIDTH = 300;
+
 /**
- * The grid for `n` agents in `width` px: as many columns as look right, but never narrower than
- * `min` px each. One column (`cols` 1) means the agents don't fit side by side and go behind tabs.
+ * The grid for `n` agents in `width` × `height` px: as many columns as look right, but never narrower
+ * than `min` px each. When the rows would then be too short for the height (8 agents on a laptop),
+ * it takes one more column, down to TILE_TIGHT_WIDTH, so every tile's message box stays on screen.
+ * One column (`cols` 1) means the agents don't fit side by side and go behind tabs.
  */
-export function tileGrid(n: number, width: number, min = TILE_MIN_WIDTH): { cols: number; rows: number } {
+export function tileGrid(
+  n: number,
+  width: number,
+  height = 0,
+  min = TILE_MIN_WIDTH,
+): { cols: number; rows: number } {
   if (n <= 1) return { cols: 1, rows: 1 };
-  const cols = Math.max(1, Math.min(tileCapacity(width, min), idealTileColumns(n)));
+  const ideal = idealTileColumns(n);
+  let cols = Math.max(1, Math.min(tileCapacity(width, min), ideal));
+  const tooTall = (c: number) => {
+    const rows = Math.ceil(n / c);
+    return rows * TILE_ROW_FLOOR + rows - 1 > height;
+  };
+  while (height > 0 && cols >= 2 && cols < ideal && tooTall(cols) && width / (cols + 1) >= TILE_TIGHT_WIDTH) cols++;
   return { cols, rows: Math.ceil(n / cols) };
 }
 

@@ -547,8 +547,8 @@ function ComposerImpl({
   /** What the main button does (and says) while busy. */
   const primary = decideBusySend(busySend, "queueButton", helperAllowed, canDeliver);
   // The toolbar measures itself: session options that don't fit move into the ⚙ menu, then Stop / Send lose their
-  // labels, then the working dot goes, so the row never spills out of the box (what it needs depends on the agent's
-  // options and its state).
+  // labels, then the working dot goes, then the voice buttons, so the row never spills out of the box (what it needs
+  // depends on the agent's options and its state).
   const toolbarRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const fold = useToolbarFit(
@@ -992,7 +992,7 @@ function ComposerImpl({
                   {helpersInline && <HelperSelect agent={agent} compact={!roomy} />}
                 </div>
               )}
-              <ComposerVoiceButtons onText={insertDictation} />
+              <ComposerVoiceButtons onText={insertDictation} className={cn(fold.noVoice && "hidden")} />
               {busy && !docked && (
                 <Tooltip content="Stop this turn" shortcut={["Esc ×2"]}>
                   <Button

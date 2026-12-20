@@ -84,3 +84,21 @@ describe("the approval dock", () => {
     ]);
   });
 });
+
+describe("the approval dock in a narrow tile", () => {
+  it("has short labels for the long buttons, and only where they can't be mistaken", () => {
+    const plan = permission({ options: PLAN_OPTIONS, plan: "# Cache search" });
+    expect(dockChoices(plan, true).map((c) => c.short)).toEqual(["Approve", undefined]);
+    expect(dockChoices(permission()).map((c) => c.short)).toEqual([undefined, "This session", undefined]);
+    const always: PermissionOption = { id: "a", name: "Always allow `pnpm prisma`", kind: "allow_always" };
+    expect(dockChoices(permission({ options: [always] }))[0].short).toBe("Always");
+    // Codex's two ways to always allow keep their full names.
+    const codex = permission({
+      options: [
+        { id: "acceptForSession", name: "Allow for this session", kind: "allow_always" },
+        { id: "acceptAlways", name: "Always allow", kind: "allow_always" },
+      ],
+    });
+    expect(dockChoices(codex).map((c) => c.short)).toEqual([undefined, undefined]);
+  });
+});

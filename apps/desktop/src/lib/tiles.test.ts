@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { idealTileColumns, MAX_TILES, tileGrid, tileIdsFor, tilePlacement, TILE_MIN_WIDTH } from "./helpers";
+import {
+  idealTileColumns,
+  MAX_TILES,
+  tileGrid,
+  tileIdsFor,
+  tilePlacement,
+  TILE_MIN_WIDTH,
+  TILE_ROW_FLOOR,
+  TILE_TIGHT_WIDTH,
+} from "./helpers";
 import type { Agent } from "./types";
 
 const ag = (id: string, over: Partial<Agent> = {}): Agent =>
@@ -142,5 +151,23 @@ describe("tileIdsFor with one agent picked out", () => {
     const h1 = ag("h1", { parentId: "a", createdAt: 2 });
     expect(tileIdsFor(byId(ag("a"), h1), "a", ["a"], true)).toEqual(["a"]);
     expect(tileIdsFor(byId(ag("a"), h1), "a", null, true)).toEqual(["a", "h1"]);
+  });
+});
+
+describe("tileGrid with a height", () => {
+  it("keeps the columns while the rows still fit", () => {
+    // 8 agents at 1600×1000 with the sidebar: three rows of about 320 px.
+    expect(tileGrid(8, 1290, 960)).toEqual({ cols: 3, rows: 3 });
+    expect(tileGrid(4, 2 * TILE_MIN_WIDTH, 2 * TILE_ROW_FLOOR + 1)).toEqual({ cols: 2, rows: 2 });
+  });
+  it("takes one more, narrower column when the rows would be too short", () => {
+    // 8 agents at 1366×768: four rows wouldn't fit, three do.
+    expect(tileGrid(8, 1056, 728)).toEqual({ cols: 3, rows: 3 });
+    expect(tileGrid(8, 4 * TILE_TIGHT_WIDTH, 2 * TILE_ROW_FLOOR + 1)).toEqual({ cols: 4, rows: 2 });
+  });
+  it("never goes past the ideal columns, below the tight width, or out of tabs", () => {
+    expect(tileGrid(4, 1500, 300)).toEqual({ cols: 2, rows: 2 });
+    expect(tileGrid(8, 3 * TILE_TIGHT_WIDTH - 1, 400)).toEqual({ cols: 2, rows: 4 });
+    expect(tileGrid(4, TILE_MIN_WIDTH + 100, 300).cols).toBe(1);
   });
 });

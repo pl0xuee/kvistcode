@@ -26,6 +26,8 @@ export interface DockChoice {
   /** The provider's own wording, when the label says it differently. */
   tooltip: string | undefined;
   tone: "warn" | "secondary" | "danger";
+  /** A shorter label for a narrow tile ("Approve"); the full one is then in the tooltip. */
+  short?: string;
 }
 
 /** How many ways to approve a plan get their own button: the primary one and the adapter's next preference. */
@@ -47,18 +49,30 @@ export function dockChoices(item: PermissionItem, compact = false): DockChoice[]
         label: c.label,
         tooltip: c.hint,
         tone: i === 0 ? "warn" : "secondary",
+        short: c.label.split(" · ")[0],
       })),
       ...(choices.keepPlanning
         ? [{ option: choices.keepPlanning, label: "Keep planning", tooltip: undefined, tone: "secondary" as const }]
         : []),
     ];
   }
-  return item.options.map((o, i) => ({
-    option: o,
-    label: optionLabel(o, item.options),
-    tooltip: optionTooltip(o, item.options),
-    tone: o.kind === "reject_once" || o.kind === "reject_always" ? "danger" : i === 0 ? "warn" : "secondary",
-  }));
+  const always = item.options.filter((o) => o.kind === "allow_always").length;
+  return item.options.map((o, i) => {
+    const label = optionLabel(o, item.options);
+    return {
+      option: o,
+      label,
+      tooltip: optionTooltip(o, item.options),
+      tone: o.kind === "reject_once" || o.kind === "reject_always" ? "danger" : i === 0 ? "warn" : "secondary",
+      // "Always allow `pnpm prisma`" can't fit a narrow tile; its scope stays in the tooltip.
+      short:
+        o.kind === "allow_always" && always === 1
+          ? /\bsession\b/i.test(label)
+            ? "This session"
+            : "Always"
+          : undefined,
+    };
+  });
 }
 
 /** The ways to approve a plan that have no button of their own (dockChoices), for the dock's "More" menu. */
@@ -215,10 +229,10 @@ export function ApprovalSection({
       <div
         className={cn(
           "flex items-center border-t border-warn/15 bg-base/30",
-          compact ? "gap-1.5 px-2.5 py-2" : "flex-wrap gap-2 px-3.5 py-2.5",
+          compact ? "@container/dock gap-1.5 px-2.5 py-2" : "flex-wrap gap-2 px-3.5 py-2.5",
         )}
       >
-        {choices.map(({ option: o, label, tooltip, tone }, i) => {
+        {choices.map(({ option: o, label, tooltip, tone, short }, i) => {
           const allow = tone !== "danger";
           const k = compact ? null : hint(o);
           return [
@@ -232,7 +246,9 @@ export function ApprovalSection({
               className={cn(!allow && !compact && "sm:ml-auto", compact && (i === 0 ? "min-w-0 max-w-[60%] shrink-0" : allow ? "min-w-0 shrink-[4]" : "min-w-0 max-w-[40%] shrink-0"))}
             >
               {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-              <span className={cn(compact && "truncate")}>{label}</span>
+              {/* A narrow tile says just "Approve", so "Keep planning" beside it still fits. */}
+              <span className={cn(compact && "truncate", compact && short && "@max-[400px]/dock:hidden")}>{label}</span>
+              {compact && short && <span className="hidden truncate @max-[400px]/dock:inline">{short}</span>}
               {k && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">{k}</Kbd>}
             </Button>,
             i === lastApprove && moreMenu,

@@ -2,9 +2,9 @@ import { ChevronDown } from "lucide-react";
 import { m } from "motion/react";
 import { Fragment, startTransition, useEffect, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { planTiles, resizeTiles, TILE_MIN_WIDTH, tileGrid, tilePlacement } from "@/lib/helpers";
+import { planTiles, resizeTiles, TILE_MIN_WIDTH, TILE_ROW_FLOOR, tileGrid, tilePlacement } from "@/lib/helpers";
 import { cn, modKey } from "@/lib/utils";
-import { useElementWidth } from "@/hooks/useElementWidth";
+import { useElementSize } from "@/hooks/useElementWidth";
 import { useApp } from "@/store/app";
 import { readTileWeights, saveTileWeights, useUi } from "@/store/ui";
 import { StatusDot } from "../StatusDot";
@@ -22,8 +22,6 @@ export interface TileContext {
 const KEY_STEP = 24;
 /** Tiles appearing in one render, at or above this many, mount one at a time (a single helper spawning doesn't wait). */
 const BULK_ARRIVAL = 3;
-/** Shortest a row of the grid gets before the area scrolls instead. */
-const MIN_ROW_HEIGHT = 340;
 
 /**
  * Several agents' conversations at once (a main agent and its helpers, or agents started together).
@@ -44,8 +42,8 @@ export function TileRow({
   onVisibleCount?: (n: number) => void;
   renderTile: (id: string, ctx: TileContext) => ReactNode;
 }) {
-  const [ref, width] = useElementWidth<HTMLDivElement>();
-  const { cols, rows } = tileGrid(ids.length, width);
+  const [ref, { width, height }] = useElementSize<HTMLDivElement>();
+  const { cols, rows } = tileGrid(ids.length, width, height);
   const { visible, hidden } = planTiles(ids, focusId, cols >= 2 ? ids.length : 1);
   const mainId = ids[0];
   const idsKey = ids.join("\u0000");
@@ -154,9 +152,9 @@ export function TileRow({
                   // A definite height, so the rows share it equally instead of growing to their content;
                   // it only exceeds the area (which then scrolls) when the rows couldn't keep a readable minimum.
                   height: "100%",
-                  minHeight: rows * MIN_ROW_HEIGHT + (rows - 1),
+                  minHeight: rows * TILE_ROW_FLOOR + (rows - 1),
                   gridTemplateColumns: `repeat(${units}, minmax(0, 1fr))`,
-                  gridTemplateRows: `repeat(${rows}, minmax(${MIN_ROW_HEIGHT}px, 1fr))`,
+                  gridTemplateRows: `repeat(${rows}, minmax(${TILE_ROW_FLOOR}px, 1fr))`,
                 }
               : { height: "100%" }
           }
