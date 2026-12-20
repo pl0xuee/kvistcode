@@ -4,7 +4,7 @@ import type { PermissionOption, TimelineItem } from "@/lib/types";
 
 vi.mock("@/lib/api", () => ({ api: {} }));
 
-const { dockChoices } = await import("./ApprovalDock");
+const { dockChoices, dockMore } = await import("./ApprovalDock");
 const { permissionKeyOptions } = await import("../timeline/usePermissionKeys");
 
 type PermissionItem = Extract<TimelineItem, { kind: "permission" }>;
@@ -43,6 +43,28 @@ describe("the approval dock", () => {
   it("shows only the primary way to approve a plan in a tile", () => {
     const item = permission({ options: PLAN_OPTIONS, plan: "# Cache search" });
     expect(dockChoices(item, true).map((c) => c.label)).toEqual(["Approve · review each edit", "Keep planning"]);
+  });
+
+  it("puts the other ways to approve a plan in the menu, not in a row of buttons", () => {
+    const options: PermissionOption[] = [
+      { id: "exit-plan-auto", name: "Yes, and use auto mode", kind: "allow_always" },
+      ...PLAN_OPTIONS.slice(0, 2),
+      { id: "exit-plan-clear-auto", name: "Yes, clear context and use auto mode", kind: "allow_always" },
+      PLAN_OPTIONS[2],
+    ];
+    const item = permission({ options, plan: "# Cache search" });
+    expect(dockChoices(item).map((c) => c.label)).toEqual([
+      "Approve · review each edit",
+      "Approve · auto mode",
+      "Keep planning",
+    ]);
+    expect(dockMore(item).map((c) => c.label)).toEqual(["Approve · auto-accept edits", "Fresh context · auto mode"]);
+    expect(dockMore(item, true).map((c) => c.label)).toEqual([
+      "Approve · auto mode",
+      "Approve · auto-accept edits",
+      "Fresh context · auto mode",
+    ]);
+    expect(dockMore(permission())).toEqual([]);
   });
 
   it("gives no plan option the A key when none is an allow once", () => {

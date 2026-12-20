@@ -1,4 +1,4 @@
-import { ArrowUpRight, MessageSquareX, ShieldAlert, Square } from "lucide-react";
+import { ArrowUpRight, ChevronDown, MessageSquareX, ShieldAlert, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useIdentity } from "@/hooks/useIdentity";
@@ -12,6 +12,7 @@ import { cn, errorMessage } from "@/lib/utils";
 import { usePermissionUi } from "@/store/permissionUi";
 import { useUi } from "@/store/ui";
 import { Button } from "../ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/input";
 import { Kbd } from "../ui/kbd";
 import { Spinner } from "../ui/misc";
@@ -27,15 +28,19 @@ export interface DockChoice {
   tone: "warn" | "secondary" | "danger";
 }
 
+/** How many ways to approve a plan get their own button: the primary one and the adapter's next preference. */
+const PLAN_BUTTONS = 2;
+
 /**
- * The dock's answer buttons. For a plan: the primary way to approve first (the one the A key picks), the other
- * ways as secondary buttons (in a tile only the primary one), then "Keep planning", which isn't destructive.
- * For anything else: the agent's options in its order, in the same words everywhere (lib/approvalWords).
+ * The dock's answer buttons. For a plan: the primary way to approve first (the one the A key picks), the next
+ * one as a secondary button (in a tile only the primary one), then "Keep planning", which isn't destructive;
+ * the other ways to approve are in a menu (dockMore). For anything else: the agent's options in its order, in
+ * the same words everywhere (lib/approvalWords).
  */
 export function dockChoices(item: PermissionItem, compact = false): DockChoice[] {
   if (typeof item.plan === "string" && item.plan.length > 0) {
     const choices = planChoices(item);
-    const approve = primaryFirst(choices).slice(0, compact ? 1 : undefined);
+    const approve = primaryFirst(choices).slice(0, compact ? 1 : PLAN_BUTTONS);
     return [
       ...approve.map((c, i): DockChoice => ({
         option: c.option,
@@ -54,6 +59,14 @@ export function dockChoices(item: PermissionItem, compact = false): DockChoice[]
     tooltip: optionTooltip(o, item.options),
     tone: o.kind === "reject_once" || o.kind === "reject_always" ? "danger" : i === 0 ? "warn" : "secondary",
   }));
+}
+
+/** The ways to approve a plan that have no button of their own (dockChoices), for the dock's "More" menu. */
+export function dockMore(item: PermissionItem, compact = false): DockChoice[] {
+  if (typeof item.plan !== "string" || item.plan.length === 0) return [];
+  return primaryFirst(planChoices(item))
+    .slice(compact ? 1 : PLAN_BUTTONS)
+    .map((c) => ({ option: c.option, label: c.label, tooltip: c.hint, tone: "secondary" }));
 }
 
 /**
@@ -128,6 +141,32 @@ export function ApprovalSection({
   };
 
   const choices = dockChoices(item, compact);
+  const more = dockMore(item, compact);
+  // The other ways to approve a plan go in a menu right after its approve buttons.
+  const lastApprove = choices.filter((c) => c.option !== keepPlanning).length - 1;
+  const moreMenu = more.length > 0 && (
+    <DropdownMenu key="more">
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon-sm"
+          variant="secondary"
+          disabled={busy !== null}
+          aria-label="More ways to approve"
+          title="More ways to approve"
+          className="shrink-0"
+        >
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {more.map((c) => (
+          <DropdownMenuItem key={c.option.id} onSelect={() => void answer(c.option)}>
+            {c.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const hint = (o: PermissionOption): string | null => {
     if (!focused || !singleKeys) return null;
     if (keyed.allow?.id === o.id) return "A";
@@ -182,7 +221,7 @@ export function ApprovalSection({
         {choices.map(({ option: o, label, tooltip, tone }, i) => {
           const allow = tone !== "danger";
           const k = compact ? null : hint(o);
-          return (
+          return [
             <Button
               key={o.id}
               size="sm"
@@ -195,8 +234,9 @@ export function ApprovalSection({
               {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
               <span className={cn(compact && "truncate")}>{label}</span>
               {k && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">{k}</Kbd>}
-            </Button>
-          );
+            </Button>,
+            i === lastApprove && moreMenu,
+          ];
         })}
         {denyOption && !reasonOpen && (
           <Button
