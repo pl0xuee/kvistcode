@@ -42,13 +42,11 @@ import { selectFromAgents } from "@/lib/memoSelector";
 import type { Agent } from "@/lib/types";
 import { basename, modKey } from "@/lib/utils";
 import { useAgentListLayout } from "@/hooks/useAgentListLayout";
-import { useInspectorDocked } from "@/hooks/useInspectorDocked";
-import { useMinimal } from "@/hooks/useLook";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useBudgetStatus } from "@/hooks/useBudgetStatus";
 import {
+  CHAT_MIN_WIDTH,
   clampPreviewWidth,
-  INSPECTOR_WIDTH,
   PREVIEW_DEFAULT_WIDTH,
   PREVIEW_MIN_WIDTH,
   previewLayout,
@@ -65,8 +63,7 @@ const TimelinePane = lazy(() => import("@/components/agent/TimelinePane").then((
 export function AgentsView() {
   const selectedId = useUi((s) => s.selectedAgentId);
   const agent = useApp((s) => (selectedId ? s.agents[selectedId] : undefined));
-  // Minimal: the list is the app's sidebar (shell/Sidebar.tsx), not part of this view.
-  const minimal = useMinimal();
+  // The list is the app's sidebar (shell/Sidebar.tsx), not part of this view.
   const list = useAgentListLayout();
   // "a,b,c" while several agents are shown together: started together, or a main agent and its helpers (when tiling is on).
   const tileOn = useUi((s) => s.tileHelpers);
@@ -98,7 +95,6 @@ export function AgentsView() {
 
   return (
     <div className="relative flex h-full">
-      {list.docked && list.open && !minimal && <AgentList variant="docked" />}
       {agent ? (
         // Tiled: one pane for the whole group, so focusing another tile never remounts the others.
         <ErrorBoundary resetKey={agent.id} fallback={(error, reset) => <PaneFailed error={error} onRetry={reset} />}>
@@ -247,11 +243,8 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
   const [shown, setShown] = useState(tileIds?.length ?? 1);
   const tiled = shown > 1;
   const agent = useApp((s) => s.agents[agentId]);
-  const inspectorPref = useUi((s) => s.inspectorOpen);
-  const overlay = useUi((s) => s.inspectorOverlay);
-  // Minimal never docks it: there it is a card over the conversation, opened from the header.
-  const minimal = useMinimal();
-  const wide = useInspectorDocked();
+  // The details card sits over the conversation, opened from the header.
+  const inspectorOpen = useUi((s) => s.inspectorOverlay);
   const workspaceOpen = useUi((s) => s.workspaceOpen);
   // Preview pane: right of the conversation. Detection runs whenever this agent is on screen so the
   // header can offer the pane as soon as a server is up; it polls faster while the pane is open.
@@ -260,15 +253,12 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
   const [rootRef, rootW] = useElementWidth<HTMLDivElement>();
   const wantWidth = useUi((s) => s.previewWidth);
   const setPreviewWidth = useUi((s) => s.setPreviewWidth);
-  const lay = pv.open ? previewLayout(rootW, wide && inspectorPref, wantWidth) : null;
-  // The inspector steps aside when the pane needs its room (its saved preference is untouched).
-  const inspectorOpen = wide ? inspectorPref && (lay ? lay.inspector : true) : overlay;
+  const lay = pv.open ? previewLayout(rootW, wantWidth) : null;
   const full = lay !== null && (pv.maximized || lay.mode === "full");
   const forced = lay !== null && lay.mode === "full" && !pv.maximized;
-  const room = rootW - (lay?.inspector ? INSPECTOR_WIDTH : 0);
   const [drag, setDrag] = useState<number | null>(null);
   const dragStart = useRef({ x: 0, w: 0 });
-  const clampW = useCallback((w: number) => clampPreviewWidth(w, room), [room]);
+  const clampW = useCallback((w: number) => clampPreviewWidth(w, rootW), [rootW]);
   const shownW = drag ?? lay?.width ?? PREVIEW_DEFAULT_WIDTH;
   // The panel only takes what the conversation and composer can spare (tiling WMs go down to 600px tall).
   // Measures the header and composer (incl. queue) so the conversation always keeps its minimum.
@@ -380,7 +370,7 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
               aria-orientation="vertical"
               aria-label="Resize preview"
               aria-valuemin={PREVIEW_MIN_WIDTH}
-              aria-valuemax={Math.max(PREVIEW_MIN_WIDTH, room - 360)}
+              aria-valuemax={Math.max(PREVIEW_MIN_WIDTH, rootW - CHAT_MIN_WIDTH)}
               aria-valuenow={shownW}
               tabIndex={0}
               className={cn(
@@ -423,13 +413,7 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
           <InspectorPane
             key="inspector"
             agent={agent}
-            className={
-              wide
-                ? undefined
-                : minimal
-                  ? "absolute right-3 top-[52px] z-20 max-h-[calc(100%-64px)] m-float"
-                  : "absolute inset-y-0 right-0 z-20 shadow-[-24px_0_60px_-20px_rgba(0,0,0,0.6)] bg-card"
-            }
+            className="absolute right-3 top-[52px] z-20 max-h-[calc(100%-64px)] m-float"
           />
         )}
       </AnimatePresence>

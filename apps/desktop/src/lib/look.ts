@@ -2,15 +2,15 @@
 // raised sheet, details on request):
 //   clean:    the conversation reads like a chat app: your messages in bubbles, replies as plain text.
 //   terminal: the conversation reads like Claude Code in a terminal: monospace, ● and ⎿ markers.
-// "classic" (the icon rail, project tree and side inspector) is the old layout. It is no longer offered;
-// a saved Classic or Minimal opens as Clean. Only a dev link (?look=classic) still shows it.
+// The old Classic layout (and the Minimal name from before these two) is gone: a saved "classic" or
+// "minimal" opens as Clean, and the key stays the same so nothing saved is lost.
 // The choice lives in localStorage (it is a view preference of this window, like the open panels) and is
-// mirrored on <html>: data-look is the layout ("minimal" for both looks, which the `minimal:` Tailwind
-// variant in globals.css reads) and data-chat is how the conversation is drawn ("clean" | "terminal").
+// mirrored on <html>: data-look is always "minimal" (the one layout, which the `minimal:` Tailwind variant
+// in globals.css reads) and data-chat is how the conversation is drawn ("clean" | "terminal").
 // Keep LOOK_KEY in step with public/theme-init.js, which paints both before the app loads.
-// Components read it with useLook / useMinimal / useTerminal (hooks/useLook.ts).
+// Components read it with useLook / useTerminal (hooks/useLook.ts).
 
-export type Look = "clean" | "terminal" | "classic";
+export type Look = "clean" | "terminal";
 
 export const LOOK_KEY = "kvistcode.look";
 export const DEFAULT_LOOK: Look = "clean";
@@ -26,7 +26,7 @@ export const LOOKS: { id: Look; name: string; description: string }[] = [
 ];
 
 export function isLook(v: unknown): v is Look {
-  return v === "clean" || v === "terminal" || v === "classic";
+  return v === "clean" || v === "terminal";
 }
 
 /** The saved look: Terminal, else Clean (a saved Classic or Minimal, from before there were these two, too). */
@@ -54,11 +54,11 @@ export function saveLook(look: Look) {
 export function applyLook(look: Look) {
   if (typeof document === "undefined") return;
   const html = document.documentElement;
-  html.dataset.look = look === "classic" ? "classic" : "minimal";
+  html.dataset.look = "minimal";
   html.dataset.chat = look === "terminal" ? "terminal" : "clean";
 }
 
-/** How the sidebar lists agents: by what is happening, or under their projects (as Classic does). */
+/** How the sidebar lists agents: by what is happening, or under their projects. */
 export type SidebarGroup = "activity" | "project";
 const SIDEBAR_GROUP_KEY = "kvistcode.sidebarGroup";
 

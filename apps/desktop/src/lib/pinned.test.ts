@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DOCK_ORDER,
-  PLAN_COLLAPSE_AT,
   blockers,
   dockSections,
   latestNeedsYou,
@@ -10,7 +9,6 @@ import {
   planIsLive,
   planPhase,
   planProgress,
-  planStartsOpen,
   quickKeyIndex,
   resetClause,
   withoutReset,
@@ -77,17 +75,6 @@ describe("planPhase and the finish linger", () => {
     expect(lingerStarts(true, null, running)).toBe(false);
     // Still active.
     expect(lingerStarts(true, "active", running)).toBe(false);
-  });
-});
-
-describe("planStartsOpen", () => {
-  it("collapses a long plan by default and opens a short one", () => {
-    expect(planStartsOpen(PLAN_COLLAPSE_AT - 1, undefined)).toBe(true);
-    expect(planStartsOpen(PLAN_COLLAPSE_AT, undefined)).toBe(false);
-  });
-  it("remembers what the user chose", () => {
-    expect(planStartsOpen(8, true)).toBe(true);
-    expect(planStartsOpen(2, false)).toBe(false);
   });
 });
 

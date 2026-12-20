@@ -79,15 +79,13 @@ interface UiStore {
   tileGroup: string[] | null;
   compareGroupId: string | null;
   settingsSection: SettingsSection;
-  /** Which layout is showing (see lib/look.ts); remembered across restarts. */
+  /** How the conversation is drawn (see lib/look.ts); remembered across restarts. */
   look: Look;
   setLook: (look: Look) => void;
-  /** Minimal sidebar: agents by activity, or under their projects. */
-  /** The Minimal sidebar's saved grouping; null: not chosen (sidebarGroupOf picks). */
+  /** The sidebar's saved grouping (agents by activity, or under their projects); null: not chosen (sidebarGroupOf picks). */
   sidebarGroup: SidebarGroup | null;
   setSidebarGroup: (group: SidebarGroup) => void;
-  inspectorOpen: boolean;
-  /** Inspector shown as an overlay on narrow windows. */
+  /** Whether the agent's details card is open over the conversation. */
   inspectorOverlay: boolean;
   /** Agent list visibility, remembered separately for wide (docked) and narrow (drawer) layouts. */
   agentList: { wide: boolean; narrow: boolean };
@@ -153,7 +151,6 @@ interface UiStore {
   clearRevealTarget: () => void;
   openCompare: (groupId: string | null) => void;
   openSettings: (section?: SettingsSection) => void;
-  setInspectorOpen: (open: boolean) => void;
   setInspectorOverlay: (open: boolean) => void;
   setAgentList: (layout: "wide" | "narrow", open: boolean) => void;
   setReviewAgent: (id: string | null, file?: string | null, intent?: "pr" | null) => void;
@@ -305,7 +302,6 @@ export function pruneTileWeights(keep: (agentId: string) => boolean) {
   }
 }
 
-const INSPECTOR_KEY = "armada.inspectorOpen";
 const LIST_KEY = "armada.agentList";
 
 function readAgentList(): { wide: boolean; narrow: boolean } {
@@ -319,14 +315,6 @@ function readAgentList(): { wide: boolean; narrow: boolean } {
     /* ignore */
   }
   return { wide: true, narrow: false };
-}
-
-function readInspector(): boolean {
-  try {
-    return localStorage.getItem(INSPECTOR_KEY) !== "0";
-  } catch {
-    return true;
-  }
 }
 
 const VIEWS: View[] = ["agents", "mission", "compare", "schedules", "usage", "accounts", "settings"];
@@ -376,7 +364,6 @@ export const useUi = create<UiStore>((set) => ({
     saveSidebarGroup(sidebarGroup);
     set({ sidebarGroup });
   },
-  inspectorOpen: readInspector(),
   inspectorOverlay: false,
   agentList: readAgentList(),
   reviewAgentId: null,
@@ -453,14 +440,6 @@ export const useUi = create<UiStore>((set) => ({
   clearRevealTarget: () => set({ revealTarget: null }),
   openCompare: (compareGroupId) => set({ view: "compare", compareGroupId }),
   openSettings: (section) => set((s) => ({ view: "settings", settingsSection: section ?? s.settingsSection })),
-  setInspectorOpen: (inspectorOpen) => {
-    try {
-      localStorage.setItem(INSPECTOR_KEY, inspectorOpen ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-    set({ inspectorOpen });
-  },
   setInspectorOverlay: (inspectorOverlay) => set({ inspectorOverlay }),
   setAgentList: (layout, open) =>
     set((s) => {

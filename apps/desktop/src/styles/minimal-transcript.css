@@ -1,5 +1,5 @@
 /* Minimal look: the conversation (components/timeline).
- * Every rule here must be scoped to [data-look="minimal"], so the Classic look is untouched. */
+ * Every rule here is scoped to [data-look="minimal"], the one layout (see lib/look.ts). */
 
 /* ---- Surfaces ---- */
 /* A well set into the sheet: the changed-files card, an opened step, a quiet notice. */

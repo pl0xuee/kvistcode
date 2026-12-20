@@ -8,8 +8,6 @@ import type { Agent, PlanEntry, TimelineItem } from "./types";
 
 /** How long a finished plan stays pinned, with a check, before it folds away. */
 export const PLAN_LINGER_MS = 4000;
-/** From this many steps a running plan starts collapsed to its current step. */
-export const PLAN_COLLAPSE_AT = 4;
 
 export interface PlanProgress {
   total: number;
@@ -60,11 +58,6 @@ export function planPhase(
 /** The linger starts when a pinned plan stops being active because every step is done. */
 export function lingerStarts(wasActive: boolean, phase: PlanPhase | null, progress: PlanProgress | null): boolean {
   return wasActive && phase !== "active" && Boolean(progress?.complete);
-}
-
-/** Collapsed by default for a long plan that is still being worked on; the user's choice wins. */
-export function planStartsOpen(total: number, saved: boolean | undefined): boolean {
-  return saved ?? total < PLAN_COLLAPSE_AT;
 }
 
 /**

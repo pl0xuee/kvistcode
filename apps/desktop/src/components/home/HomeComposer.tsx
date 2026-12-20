@@ -2,7 +2,6 @@ import { ArrowUp, Check, ChevronDown, FolderOpen, FolderPlus, GitBranch } from "
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { clearLaunched } from "@/lib/draftRestore";
 import { launchAgents, needsWorktree, resolveLaunch, type ResolvedLaunch } from "@/lib/launchDefaults";
 import { choicesFor } from "@/lib/modelGuide";
@@ -55,7 +54,6 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
   const setPrompt = useUi((s) => s.setHomePrompt);
   // The agents already started for this prompt when some failed, so a retry joins them (kept like the prompt).
   const batch = useUi((s) => s.homeBatch);
-  const minimal = useMinimal();
   const [count, setCount] = useState(() => useUi.getState().homeBatch?.count ?? 1);
   const [busy, setBusy] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -170,19 +168,12 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
     }
   };
 
-  // Minimal: the round accent button; it keeps its label when it starts several agents.
-  const round = minimal && count === 1;
+  // The round accent button; it keeps its label when it starts several agents.
+  const round = count === 1;
   return (
     <div
       data-dictation-scope=""
-      className={
-        minimal
-          ? "m-composer"
-          : cn(
-              "rounded-2xl border border-line-strong bg-card shadow-[0_18px_60px_-24px_rgba(0,0,0,0.75)] transition-[border-color,box-shadow] duration-150 edge-strong",
-              "focus-within:border-accent/50",
-            )
-      }
+      className="m-composer"
     >
       <label htmlFor={compact ? "home-prompt-compact" : "home-prompt"} className="sr-only">
         What should an agent do?

@@ -146,6 +146,11 @@ export function worstMeter(meters: readonly BudgetMeter[]): BudgetMeter | null {
   return best;
 }
 
+/** Whether an agent's header shows its meter: near or at a limit (`worst` from worstMeter), or while it waits at one. */
+export function nearLimit(worst: BudgetMeter | null, held: boolean): boolean {
+  return held || (worst !== null && worst.level !== "under");
+}
+
 /** What the tooltip says about one meter. */
 export function meterLine(m: BudgetMeter, equivalent: boolean): string {
   const name = SCOPE_NAME[m.scope];

@@ -91,7 +91,7 @@ export function groupByProject(
 }
 
 /**
- * The Minimal sidebar's order: one flat list by what is happening. `active` holds agents that need you (most
+ * The sidebar's order by activity: one flat list by what is happening. `active` holds agents that need you (most
  * urgent first) and then those working; `settled` the rest, latest first. Pass main agents with `children`
  * (their helpers) so a main agent whose helper needs you or works is listed as such. `query` and `background`
  * as in groupByProject.
@@ -131,7 +131,7 @@ export function orderedAgents(agents: Agent[], layout?: ProjectLayout): Agent[] 
 }
 
 /**
- * The same flat order for the Minimal sidebar shown "By activity" (`byActivity`): its rows top to bottom,
+ * The same flat order for the sidebar shown "By activity" (`byActivity`): its rows top to bottom,
  * each main agent followed by its helpers. Otherwise `orderedAgents`.
  */
 export function sidebarOrder(

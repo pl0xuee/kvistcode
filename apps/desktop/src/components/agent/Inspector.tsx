@@ -22,12 +22,12 @@ import {
 import { m } from "motion/react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { AccountSwitcher } from "./AccountSwitcher";
+import { ForkedFromLink } from "./HelperBits";
 import { BudgetChip } from "./BudgetChip";
 import type { AgentDerived } from "./derived";
 import { editStats } from "./editStats";
 import { useRunningSubagentCount } from "./useSubagents";
 import { canCompact, COMPACT_SUGGEST_RATIO, compactContext, contextRatio } from "./compact";
-import { useMinimal } from "@/hooks/useLook";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
@@ -71,37 +71,24 @@ function Section({
   icon: ReactNode;
   children: ReactNode;
   right?: ReactNode;
-  /** Minimal: whether the section starts open (there each one is a row of the card that opens). */
+  /** Whether the section starts open (each one is a row of the card that opens). */
   startOpen?: boolean;
 }) {
-  const minimal = useMinimal();
   const [open, setOpen] = useState(startOpen);
-  if (minimal) {
-    return (
-      <section>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cardRow}>
-          {icon}
-          <span className="shrink-0">{title}</span>
-          <span className="ml-auto flex min-w-0 items-center gap-2 text-caption text-steel">
-            {right}
-            <ChevronDown
-              className={cn("h-3 w-3 shrink-0 transition-transform duration-150", open && "rotate-180")}
-              aria-hidden
-            />
-          </span>
-        </button>
-        {open && <div className="px-2 pb-2.5 pt-1.5">{children}</div>}
-      </section>
-    );
-  }
   return (
-    <section className="border-b border-line px-4 py-3.5 last:border-b-0">
-      <div className="mb-2.5 flex items-center gap-1.5 eyebrow text-steel [&_svg]:h-3.5 [&_svg]:w-3.5">
+    <section>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cardRow}>
         {icon}
-        {title}
-        {right && <span className="ml-auto normal-case tracking-normal">{right}</span>}
-      </div>
-      {children}
+        <span className="shrink-0">{title}</span>
+        <span className="ml-auto flex min-w-0 items-center gap-2 text-caption text-steel">
+          {right}
+          <ChevronDown
+            className={cn("h-3 w-3 shrink-0 transition-transform duration-150", open && "rotate-180")}
+            aria-hidden
+          />
+        </span>
+      </button>
+      {open && <div className="px-2 pb-2.5 pt-1.5">{children}</div>}
     </section>
   );
 }
@@ -123,11 +110,9 @@ export const Inspector = memo(function Inspector({
   const subagents = useRunningSubagentCount(agent.id);
   const account = useApp((s) => s.accounts.find((a) => a.id === agent.accountId));
   const hasPr = usePr((s) => agentHasBranch(agent) && s.byAgent[agent.id]?.state === "ok" && !!s.byAgent[agent.id].pr);
-  // Minimal: a card over the conversation (its surface and place come in `className`); the sections scroll inside it.
-  const minimal = useMinimal();
-  const scrollRef = useRef<HTMLElement>(null);
+  // A card over the conversation (its surface and place come in `className`); the sections scroll inside it.
   const cardRef = useRef<HTMLDivElement>(null);
-  useScrollFade(minimal ? cardRef : scrollRef);
+  useScrollFade(cardRef);
   const done = plan?.entries.filter((e) => e.status === "completed").length ?? 0;
 
   const sections = (
@@ -136,12 +121,10 @@ export const Inspector = memo(function Inspector({
         title="Usage"
         icon={<Cpu />}
         right={
-          minimal ? (
-            <span className="tabular">
-              {agent.contextSize ? `${Math.round(contextRatio(agent) * 100)}% · ` : ""}
-              {agentCostText(agent)}
-            </span>
-          ) : undefined
+          <span className="tabular">
+            {agent.contextSize ? `${Math.round(contextRatio(agent) * 100)}% · ` : ""}
+            {agentCostText(agent)}
+          </span>
         }
       >
         <div className="flex items-center gap-4">
@@ -164,12 +147,10 @@ export const Inspector = memo(function Inspector({
           </dl>
         </div>
         {canCompact(agent) && agent.running && agent.contextSize ? <CompactRow agent={agent} /> : null}
-        {/* Minimal: the budget meter left the header for here. */}
-        {minimal && (
-          <div className="mt-2.5 empty:hidden">
-            <BudgetChip agent={agent} always />
-          </div>
-        )}
+        {/* The full budget meter (the header only shows it near or at a limit). */}
+        <div className="mt-2.5 empty:hidden">
+          <BudgetChip agent={agent} always />
+        </div>
       </Section>
 
       {account && agent.provider !== "custom" && <AccountSection account={account} agent={agent} />}
@@ -179,13 +160,11 @@ export const Inspector = memo(function Inspector({
           title="Activity"
           icon={<Workflow />}
           right={
-            minimal ? (
-              <span className="truncate tabular">
-                {[subagents > 0 && `${subagents} running`, agent.queue.length > 0 && `${agent.queue.length} queued`]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            ) : undefined
+            <span className="truncate tabular">
+              {[subagents > 0 && `${subagents} running`, agent.queue.length > 0 && `${agent.queue.length} queued`]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
           }
         >
           <dl className="space-y-2 text-caption">
@@ -268,6 +247,11 @@ export const Inspector = memo(function Inspector({
               </span>
             </Row>
           )}
+          {agent.forkedFrom && (
+            <Row label="Forked from">
+              <ForkedFromLink agent={agent} />
+            </Row>
+          )}
           <Row label="Started">
             <RelTime ts={agent.createdAt} long side="left" className="text-muted" />
           </Row>
@@ -309,46 +293,34 @@ export const Inspector = memo(function Inspector({
 
   return (
     <m.aside
-      ref={minimal ? undefined : scrollRef}
       initial={{ opacity: 0, x: 12 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 12 }}
       transition={{ duration: 0.16 }}
-      aria-label={minimal ? "Details" : "Inspector"}
-      className={cn(
-        minimal
-          ? "m-details flex w-80 max-w-[calc(100%-24px)] flex-col overflow-hidden"
-          : "scroll-fade flex h-full w-[272px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel/70",
-        className,
-      )}
+      aria-label="Details"
+      className={cn("m-details flex w-80 max-w-[calc(100%-24px)] flex-col overflow-hidden", className)}
     >
-      {minimal ? (
-        <>
-          <div className="flex h-9 shrink-0 items-center pl-3.5 pr-1.5">
-            <h2 className="text-small font-semibold text-fg">Details</h2>
-            <Tooltip content="Close">
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label="Close details"
-                className="ml-auto"
-                onClick={() => useUi.getState().setInspectorOverlay(false)}
-              >
-                <X />
-              </Button>
-            </Tooltip>
-          </div>
-          <div ref={cardRef} className="scroll-fade min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-            <WorkRows agent={agent} files={files} />
-            <CardRule />
-            {sections}
-            <CardRule />
-            <PanelRows agent={agent} />
-          </div>
-        </>
-      ) : (
-        sections
-      )}
+      <div className="flex h-9 shrink-0 items-center pl-3.5 pr-1.5">
+        <h2 className="text-small font-semibold text-fg">Details</h2>
+        <Tooltip content="Close">
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="Close details"
+            className="ml-auto"
+            onClick={() => useUi.getState().setInspectorOverlay(false)}
+          >
+            <X />
+          </Button>
+        </Tooltip>
+      </div>
+      <div ref={cardRef} className="scroll-fade min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+        <WorkRows agent={agent} files={files} />
+        <CardRule />
+        {sections}
+        <CardRule />
+        <PanelRows agent={agent} />
+      </div>
     </m.aside>
   );
 });
@@ -487,7 +459,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
   );
 }
 
-/** Minimal: the top of the details card. What you do with the agent's work: review it, see its branch, open a pull request. */
+/** The top of the details card. What you do with the agent's work: review it, see its branch, open a pull request. */
 function WorkRows({ agent, files }: { agent: Agent; files: AgentDerived["files"] }) {
   const { additions: added, deletions: removed } = useApp((s) =>
     editStats(files, s.items[agent.id], s.hasOlder[agent.id]),
@@ -525,7 +497,7 @@ function WorkRows({ agent, files }: { agent: Agent; files: AgentDerived["files"]
   );
 }
 
-/** Minimal: the foot of the details card. The terminal panel and the agent's folder. */
+/** The foot of the details card. The terminal panel and the agent's folder. */
 function PanelRows({ agent }: { agent: Agent }) {
   const workspaceOpen = useUi((s) => s.workspaceOpen);
   return (
@@ -614,19 +586,13 @@ const FileRow = memo(function FileRow({ file: f, cwd }: { file: AgentDerived["fi
 function AccountSection({ account, agent }: { account: Account; agent: Agent }) {
   const usage = account.usage;
   const plan = account.status?.label ?? (usage?.plan ? usage.plan.charAt(0).toUpperCase() + usage.plan.slice(1) : null);
-  const minimal = useMinimal();
   return (
-    <Section
-      title="Account"
-      icon={<UserRound />}
-      right={minimal ? <span className="truncate">{account.name}</span> : undefined}
-    >
+    <Section title="Account" icon={<UserRound />} right={<span className="truncate">{account.name}</span>}>
       <div className="flex items-center gap-2 text-caption">
         <AccountAvatar account={account} size={18} showProvider={false} />
         <span className="min-w-0 truncate text-fg">{account.name}</span>
         {plan && <span className="ml-auto shrink-0 text-steel">{plan}</span>}
-        {/* Minimal: the account chip left the header for here. */}
-        {minimal && <AccountSwitcher agent={agent} showName={false} />}
+        <AccountSwitcher agent={agent} showName={false} />
       </div>
       <BillingSummary account={account} provider={agent.provider} signal={agent.costUsd} className="mt-2.5" />
     </Section>

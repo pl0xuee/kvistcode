@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   CHAT_MIN_WIDTH,
   clampPreviewWidth,
-  INSPECTOR_WIDTH,
   PREVIEW_MIN_WIDTH,
   previewLayout,
 } from "./layout";
@@ -19,25 +18,19 @@ describe("clampPreviewWidth", () => {
 });
 
 describe("previewLayout", () => {
-  it("splits with the inspector when everything fits", () => {
-    const l = previewLayout(1400, true, 560);
-    expect(l).toEqual({ mode: "split", inspector: true, width: 560 });
-  });
-  it("drops the inspector first for room", () => {
-    const w = CHAT_MIN_WIDTH + PREVIEW_MIN_WIDTH + INSPECTOR_WIDTH - 1;
-    expect(previewLayout(w, true, 560)).toMatchObject({ mode: "split", inspector: false });
-  });
-  it("drops the inspector when it would squeeze the conversation", () => {
-    expect(previewLayout(1100, true, 560)).toMatchObject({ mode: "split", inspector: false, width: 560 });
-    expect(previewLayout(1100, true, 320)).toMatchObject({ inspector: true, width: 320 });
+  it("splits at the wanted width when everything fits", () => {
+    expect(previewLayout(1400, 560)).toEqual({ mode: "split", width: 560 });
   });
   it("clamps the width to what the chat can spare", () => {
-    expect(previewLayout(900, false, 800).width).toBe(900 - CHAT_MIN_WIDTH);
+    expect(previewLayout(900, 800).width).toBe(900 - CHAT_MIN_WIDTH);
   });
-  it("takes the whole view when chat and preview can't sit side by side", () => {
-    expect(previewLayout(600, false, 560)).toMatchObject({ mode: "full", inspector: false });
+  it("splits while chat and preview just fit, else takes the whole view", () => {
+    const need = CHAT_MIN_WIDTH + PREVIEW_MIN_WIDTH;
+    expect(previewLayout(need, 560)).toEqual({ mode: "split", width: PREVIEW_MIN_WIDTH });
+    expect(previewLayout(need - 1, 560)).toEqual({ mode: "full", width: need - 1 });
+    expect(previewLayout(600, 560)).toMatchObject({ mode: "full" });
   });
   it("does not go full before the first measurement", () => {
-    expect(previewLayout(0, true, 560).mode).toBe("split");
+    expect(previewLayout(0, 560).mode).toBe("split");
   });
 });

@@ -1,5 +1,5 @@
 /* Minimal look: the agent header, details card, message box and docks.
- * Every rule here must be scoped to [data-look="minimal"], so the Classic look is untouched. */
+ * Every rule here is scoped to [data-look="minimal"], the one layout (see lib/look.ts). */
 
 /* ---- Message box ---- */
 /* Typing in it: a calm accent edge (no glow), so the focused box shows even among eight tiles. Static, nothing animates. */

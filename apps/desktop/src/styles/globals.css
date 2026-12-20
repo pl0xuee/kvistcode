@@ -8,7 +8,7 @@
 /* Terminal look's conversation (all rules are scoped to [data-chat="terminal"]). */
 @import "./terminal-transcript.css";
 
-/* The Minimal layout (see lib/look.ts). `minimal:` styles apply only in it, so Classic renders as before. */
+/* The app's one layout (see lib/look.ts): <html data-look="minimal"> is always set, so `minimal:` styles always apply. */
 @custom-variant minimal (&:where([data-look="minimal"], [data-look="minimal"] *));
 /* The Terminal look (the conversation drawn like a terminal): `terminal:` styles apply only in it. */
 @custom-variant terminal (&:where([data-chat="terminal"], [data-chat="terminal"] *));
@@ -522,10 +522,8 @@
 
   --animate-pulse-ring: pulse-ring 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   --animate-shimmer: shimmer 1.8s linear infinite;
-  --animate-spin-slow: spin 1.4s linear infinite;
   --animate-breathe: breathe 2.4s ease-in-out infinite;
   --animate-think-in: think-in 0.35s ease-out;
-  --animate-done-pop: done-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25);
   --animate-done-draw: done-draw 0.45s 0.12s ease-out both;
 }
 
@@ -570,17 +568,6 @@
   from {
     opacity: 0;
     transform: translateY(3px);
-  }
-}
-
-@keyframes done-pop {
-  0% {
-    transform: scale(0.6);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
   }
 }
 
@@ -1191,8 +1178,7 @@
     transition-duration: 0.001ms !important;
   }
   /* A busy spinner stays a (slow) spinner: a frozen one reads as a hang. */
-  .animate-spin,
-  .animate-spin-slow {
+  .animate-spin {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
@@ -1363,8 +1349,7 @@ html[data-window="blurred"] ::after {
  * Minimal look surfaces. Theme-agnostic: built from the theme's own tokens.
  * Shadows are static (never animated), so they cost nothing while agents stream.
  * ---------------------------------------------------------------------- */
-/* The one sheet the main area sits on: the theme's page colour (as Classic's main area), framed by the
- * panel colour around it (as Classic's sidebar and title bar), so both looks use the same colours. */
+/* The one sheet the main area sits on: the theme's page colour, framed by the panel colour around it. */
 @utility m-sheet {
   /* What sits on the sheet and must match it (a table's pinned first column) reads this. */
   --sheet-bg: var(--bg-0);
@@ -1403,7 +1388,7 @@ html[data-window="blurred"] ::after {
   box-shadow: none;
 }
 
-/* Bars that are flat in Minimal (title bar, rail, sidebar): the page shows through. No effect in Classic. */
+/* Flat bars (title bar, rail, sidebar): the page shows through. */
 [data-look="minimal"] .m-flat {
   background: transparent;
   background-image: none;

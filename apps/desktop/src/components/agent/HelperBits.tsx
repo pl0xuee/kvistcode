@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, Clock, GitFork, Columns2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, Clock, GitFork, RefreshCw } from "lucide-react";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { relativeTimeLong } from "@/lib/format";
@@ -11,7 +11,6 @@ import { useUi } from "@/store/ui";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { Tooltip } from "../ui/tooltip";
 
 const TONE: Record<SyncTone, string> = {
   ok: "border-ok/30 bg-ok/10 text-ok",
@@ -53,27 +52,18 @@ export function HelperOfLine({ agent }: { agent: Agent }) {
   );
 }
 
-/** "Forked from <source>" line under a forked agent's title; opens the source agent when still present. */
-export function ForkedFromLine({ agent }: { agent: Agent }) {
+/** The agent a forked agent came from (the details card's "Forked from" row); opens it while it is still there. */
+export function ForkedFromLink({ agent }: { agent: Agent }) {
   const src = useApp((s) => (agent.forkedFrom ? s.agents[agent.forkedFrom] : undefined));
   if (!agent.forkedFrom) return null;
-  if (!src) {
-    return (
-      <span className="flex min-w-0 shrink items-center gap-1.5 text-meta leading-none text-steel">
-        <GitFork className="h-3 w-3 shrink-0 text-accent" />
-        <span className="truncate">Forked session</span>
-      </span>
-    );
-  }
+  if (!src) return <span className="text-steel">A deleted agent</span>;
   return (
     <button
       type="button"
       onClick={() => useUi.getState().openAgent(src.id)}
-      className="flex min-w-0 shrink items-center gap-1.5 text-left text-meta leading-none text-steel transition-colors hover:text-fg"
+      className="min-w-0 truncate text-left text-muted transition-colors hover:text-fg"
     >
-      <GitFork className="h-3 w-3 shrink-0 text-accent" />
-      <span className="shrink-0">Forked from</span>
-      <span className="min-w-0 truncate text-muted">{src.title}</span>
+      {src.title}
     </button>
   );
 }
@@ -161,47 +151,5 @@ export function ConflictBanner({ agent, embedded = false }: { agent: Agent; embe
         Ask {ctx.name} to merge
       </Button>
     </div>
-  );
-}
-
-/** "N helpers" on a main agent's header; clicking toggles the tiled view. */
-export function HelpersChip({ count, label }: { count: number; label?: boolean }) {
-  const tile = useUi((s) => s.tileHelpers);
-  return (
-    <Tooltip
-      content={tile ? "Showing helpers beside this agent. Click for a single pane" : "Tile helpers beside this agent"}
-    >
-      <button
-        type="button"
-        aria-pressed={tile}
-        aria-label={`${count} helper${count === 1 ? "" : "s"}`}
-        onClick={() => useUi.getState().setTileHelpers(!tile)}
-        className={cn(
-          "inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-meta font-medium transition-colors",
-          tile ? "border-accent/30 bg-accent/10 text-accent" : "border-line bg-card/60 text-muted hover:text-fg",
-        )}
-      >
-        <GitFork className="h-3 w-3" />
-        {label === false ? count : `${count} helper${count === 1 ? "" : "s"}`}
-      </button>
-    </Tooltip>
-  );
-}
-
-/** Header toggle: tile the main agent with its helpers, or show one pane. */
-export function TileToggle() {
-  const tile = useUi((s) => s.tileHelpers);
-  return (
-    <Tooltip content={tile ? "Show one pane" : "Tile helpers"}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label="Tile helpers"
-        aria-pressed={tile}
-        onClick={() => useUi.getState().setTileHelpers(!tile)}
-      >
-        <Columns2 />
-      </Button>
-    </Tooltip>
   );
 }

@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/misc";
 import { BUDGET_LEVEL_LABEL } from "@/lib/budget";
-import { budgetMeters, costIsEquivalent, meterLine, meterShort, worstMeter } from "@/lib/budgetMeters";
+import { budgetMeters, costIsEquivalent, meterLine, meterShort, nearLimit, worstMeter } from "@/lib/budgetMeters";
 import { useBudgetStatus } from "@/hooks/useBudgetStatus";
 import type { Agent, BudgetStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -33,11 +33,25 @@ const BAR = { under: "bg-accent", warn: "bg-warn", hit: "bg-err" } as const;
 
 /**
  * Where an agent stands against the spending limits that apply to it. In lists it only appears
- * from 80% on; in an agent's header (`always`) it is there whenever any limit is set, and says
- * nothing otherwise.
+ * from 80% on; as a meter (`always`, the details card) it is there whenever any limit is set, and
+ * says nothing otherwise. `nearOnly` (an agent's header) shows the meter only near or at a limit.
  */
-export function BudgetChip({ agent, compact, always }: { agent: Agent; compact?: boolean; always?: boolean }) {
-  return always ? <HeaderMeter agent={agent} compact={compact} /> : <ListChip agent={agent} compact={compact} />;
+export function BudgetChip({
+  agent,
+  compact,
+  always,
+  nearOnly,
+}: {
+  agent: Agent;
+  compact?: boolean;
+  always?: boolean;
+  nearOnly?: boolean;
+}) {
+  return always ? (
+    <HeaderMeter agent={agent} compact={compact} nearOnly={nearOnly} />
+  ) : (
+    <ListChip agent={agent} compact={compact} />
+  );
 }
 
 function useMeters(agent: Agent, daily: BudgetStatus | null) {
@@ -69,7 +83,7 @@ function ListChip({ agent, compact }: { agent: Agent; compact?: boolean }) {
   );
 }
 
-function HeaderMeter({ agent, compact }: { agent: Agent; compact?: boolean }) {
+function HeaderMeter({ agent, compact, nearOnly }: { agent: Agent; compact?: boolean; nearOnly?: boolean }) {
   // Today's spend is read from the backend again as the fleet's cost moves.
   const fleetCost = useApp((s) => {
     let sum = 0;
@@ -86,6 +100,7 @@ function HeaderMeter({ agent, compact }: { agent: Agent; compact?: boolean }) {
   if (meters.length === 0) return null;
   const worst = worstMeter(meters);
   const held = !!agent.budgetHold;
+  if (nearOnly && !nearLimit(worst, held)) return null;
   const tip = (
     <span className="flex max-w-[280px] flex-col gap-1 py-0.5 text-left">
       {held && <span className="font-medium text-warn">Paused at a limit. Choose how to go on in Needs you.</span>}

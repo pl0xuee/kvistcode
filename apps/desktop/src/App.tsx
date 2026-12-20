@@ -8,7 +8,6 @@ import { ShortcutHelp } from "@/components/shell/ShortcutHelp";
 import { SideNav } from "@/components/shell/Sidebar";
 import { VoiceAssistantPanel } from "@/components/voice/VoiceAssistantPanel";
 import { AppMark } from "@/components/AppMark";
-import { Rail } from "@/components/Rail";
 import { TitleBar } from "@/components/TitleBar";
 import { TourHost } from "@/components/tour/TourHost";
 import { Button } from "@/components/ui/button";
@@ -188,12 +187,12 @@ export function App() {
           <div className="flex h-full flex-col bg-base text-fg minimal:bg-panel">
             {!booted ? (
               <>
-                <TitleBar minimal />
+                <TitleBar bare />
                 <BootScreen error={bootError} />
               </>
             ) : settings && !onboarded ? (
               <>
-                <TitleBar minimal />
+                <TitleBar bare />
                 <Suspense fallback={<div className="flex-1" />}>
                   <Onboarding />
                 </Suspense>
@@ -202,7 +201,7 @@ export function App() {
               <>
                 <TitleBar />
                 <div className="flex min-h-0 flex-1">
-                  {look !== "classic" ? <SideNav /> : <Rail />}
+                  <SideNav />
                   <Main />
                 </div>
                 <WhenOpened open={(s) => s.paletteOpen} warm>
@@ -320,7 +319,7 @@ function Main() {
     </div>
   );
   return (
-    // Minimal: the screen sits on one raised sheet.
+    // The screen sits on one raised sheet.
     <main className="relative min-w-0 flex-1 overflow-hidden minimal:mb-2 minimal:mr-2 minimal:m-sheet">
       {PERF ? (
         <Profiler id="main" onRender={onRender}>
