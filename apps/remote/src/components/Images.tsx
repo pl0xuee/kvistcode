@@ -64,7 +64,7 @@ export function ImageStrip({ images, className, large = false }: { images: Attac
               className={large ? "block max-h-72 w-auto max-w-full object-contain" : "h-full w-full object-cover object-top"}
             />
             {extra > 0 && i === shown.length - 1 && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-[15px] font-semibold text-white">+{extra}</span>
+              <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-page font-semibold text-white">+{extra}</span>
             )}
           </button>
         ))}
@@ -108,7 +108,7 @@ function Lightbox({
       }}
     >
       <div className="flex shrink-0 items-center gap-2 pt-[var(--safe-top)] pr-[max(4px,var(--safe-right))] pl-[max(16px,var(--safe-left))]">
-        <span className="min-w-0 flex-1 truncate text-[13.5px] text-white/80">
+        <span className="min-w-0 flex-1 truncate text-body text-white/80">
           {cur.a.name}
           {count > 1 && <span className="ml-2 text-white/50 tabular">{`${index + 1} / ${count}`}</span>}
         </span>

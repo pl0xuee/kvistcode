@@ -55,13 +55,15 @@ export function forgetHost() {
   }
 }
 
-const SERVER_WORDING: [RegExp, string][] = [
+/** Desktop sentences and what they say on the headless server. Each pattern must still match a sentence
+ * in the source (host.test.ts checks), so a reworded sentence can't slip past it. */
+export const SERVER_WORDING: [RegExp, string][] = [
   [/, or in Kvistcode on your computer\./g, "."],
   [/Your phone is offline/g, "This device is offline"],
   [/Connect to Wi-Fi or mobile data to reach Kvistcode on your computer\./g, "Connect to a network to reach the Kvistcode server."],
   [/Your phone couldn't connect to Kvistcode on your computer\./g, "This browser couldn't connect to the Kvistcode server."],
   [/Kvistcode is open and your computer is awake/g, "The Kvistcode server is running"],
-  [/Remote access is on in Settings → Phone & remote/g, "kvistcode-server started without errors (see its log)"],
+  [/Remote access is on in Settings → Phone & remote/g, "It was started with --tailscale or --lan, so other devices can reach it"],
   [/Your phone is on the same Wi-Fi as your computer, or connected to Tailscale/g, "This device can reach the server's address (same network, or Tailscale)"],
   [/If your computer's network address changed \(new Wi-Fi, router restart\), scan the QR code in Kvistcode again\./g, "If the server's address changed, run kvistcode-server --pair on it and open the new link."],
   [/Turn it on in Settings → Phone & remote; this page reconnects by itself\./g, "Check that kvistcode-server is running; this page reconnects by itself."],
@@ -70,11 +72,10 @@ const SERVER_WORDING: [RegExp, string][] = [
   [/Only pair with a computer you own\./g, "Only pair with a server you own."],
   [/(?:in|from|on) Kvistcode on your computer/g, "on the server"],
   [/Kvistcode on your computer/g, "Kvistcode on the server"],
-  [/revoke access from Settings → Phone & remote on your computer/g, "sign every device out by running kvistcode-server --unpair-all on the server"],
   [/Your agents on your computer/g, "Your agents on the server"],
   [/Open it on your computer/g, "Open it on the server"],
   [/on your computer/g, "on the server"],
-  [/Sign in on the computer first/g, "Sign in on the server first (see docs/HEADLESS.md)"],
+  [/Sign in on the computer first\./g, "Sign it in under Accounts in the desktop view."],
   [/Check that your computer is awake and reachable/g, "Check that the server is running and reachable"],
 ];
 

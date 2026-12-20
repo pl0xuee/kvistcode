@@ -71,10 +71,10 @@ export const ActivityGroup = memo(function ActivityGroup({
             <Icon name="check" size={15} strokeWidth={2.4} className={failed > 0 ? "text-steel" : "text-ok/70"} />
           )}
         </span>
-        <span className="line-clamp-2 min-w-0 flex-1 py-1.5 text-[13.5px] leading-snug text-steel">
+        <span className="line-clamp-2 min-w-0 flex-1 py-1.5 text-body text-steel">
           {summary.text}
-          {!live && failed > 0 && <span className="text-[12px] text-err/90"> · {failed} failed</span>}
-          <span className="text-[12px] tabular"> · {plural(items.length, "step")}</span>
+          {!live && failed > 0 && <span className="text-caption text-err/90"> · {failed} failed</span>}
+          <span className="text-caption tabular"> · {plural(items.length, "step")}</span>
         </span>
         <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel/80 transition-transform duration-150", !open && "-rotate-90")} />
       </button>

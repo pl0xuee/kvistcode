@@ -7,9 +7,9 @@ export function CertificateRow({ fingerprint }: { fingerprint: string | null | u
   if (!fingerprint) return null;
   return (
     <section aria-label="Certificate" className="py-3">
-      <p className="text-[14px] text-muted">Certificate fingerprint (SHA-256)</p>
-      <p className="selectable mt-1 break-all font-mono text-[12.5px] leading-snug text-fg">{fingerprint}</p>
-      <p className="mt-1 text-[12.5px] leading-snug text-muted">
+      <p className="text-copy text-muted">Certificate fingerprint (SHA-256)</p>
+      <p className="selectable mt-1 break-all font-mono text-caption text-fg">{fingerprint}</p>
+      <p className="mt-1 text-caption text-muted">
         The server made this certificate itself. It should match the one your browser shows and the one the server
         printed when it started.
       </p>

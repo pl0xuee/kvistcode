@@ -31,8 +31,8 @@ export function EmptyState({
       >
         <Icon name={icon} size={28} strokeWidth={1.6} />
       </span>
-      <h2 className="text-[17px] font-semibold text-fg">{title}</h2>
-      {body && <p className="mt-1.5 max-w-[320px] text-[14px] leading-relaxed text-muted">{body}</p>}
+      <h2 className="text-title font-semibold text-fg">{title}</h2>
+      {body && <p className="mt-1.5 max-w-[320px] text-copy leading-[22px] text-muted">{body}</p>}
       {action && (
         <Button variant="secondary" className="mt-6" onClick={action.onClick}>
           {action.label}
@@ -48,8 +48,8 @@ export function ErrorState({ title, body, onRetry }: { title: string; body: stri
       <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-err/30 bg-err/10 text-err">
         <Icon name="alertCircle" size={28} strokeWidth={1.6} />
       </span>
-      <h2 className="text-[17px] font-semibold text-fg">{title}</h2>
-      {body && <p className="mt-1.5 max-w-[320px] text-[14px] leading-relaxed text-muted">{body}</p>}
+      <h2 className="text-title font-semibold text-fg">{title}</h2>
+      {body && <p className="mt-1.5 max-w-[320px] text-copy leading-[22px] text-muted">{body}</p>}
       <Button variant="secondary" icon="refresh" className="mt-6" onClick={onRetry}>
         Try again
       </Button>

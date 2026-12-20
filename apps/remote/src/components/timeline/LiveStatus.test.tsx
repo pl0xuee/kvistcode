@@ -58,7 +58,7 @@ describe("LiveStatus", () => {
     expect(out).toContain("h-9");
     expect(out).toContain("data-dots");
     expect(out).toContain("Running");
-    expect(out).toContain('<code class="font-mono text-[12.5px] text-muted">npm test</code>');
+    expect(out).toContain('<code class="font-mono text-caption text-muted">npm test</code>');
     expect(out).toContain("truncate");
     expect(out).not.toContain("<button");
   });

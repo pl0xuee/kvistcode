@@ -119,10 +119,10 @@ const DetailHeader = memo(function DetailHeader({
           {agent && meta ? (
             <>
               <ProviderBadge agent={agent} size={22} />
-              {folder && <span className="shrink-0 text-[14px] text-muted">{folder}</span>}
-              {folder && <span className="shrink-0 text-[14px] text-steel">/</span>}
-              <h1 className="min-w-0 truncate text-[14px] font-semibold text-fg">{agent.title}</h1>
-              <span className="flex shrink-0 items-center gap-1.5 text-[12.5px]">
+              {folder && <span className="shrink-0 text-copy text-muted">{folder}</span>}
+              {folder && <span className="shrink-0 text-copy text-steel">/</span>}
+              <h1 className="min-w-0 truncate text-copy font-semibold text-fg">{agent.title}</h1>
+              <span className="flex shrink-0 items-center gap-1.5 text-caption">
                 <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={6} />
                 {agent.budgetHold ? (
                   <span className="text-warn">{holdLabel(agent.budgetHold)}</span>
@@ -163,8 +163,8 @@ const DetailHeader = memo(function DetailHeader({
         <div className="flex min-w-0 items-center gap-2.5">
           <ProviderBadge agent={agent} size={32} />
           <div className="min-w-0">
-            <h1 className="line-clamp-2 text-[15.5px] leading-5 font-semibold break-words text-fg">{agent.title}</h1>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-4 text-muted">
+            <h1 className="line-clamp-2 text-page leading-5 font-semibold break-words text-fg">{agent.title}</h1>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption leading-4 text-muted">
               <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={7} />
               {agent.budgetHold ? (
                 <span className="shrink-0 text-warn">{holdLabel(agent.budgetHold)}</span>
@@ -202,7 +202,7 @@ function ReviewButton({ agentId, wide = false }: { agentId: string; wide?: boole
       type="button"
       aria-label="Review changes"
       onClick={() => navigate({ name: "review", agentId })}
-      className="press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-medium text-muted active:bg-raised active:text-fg"
+      className="press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-copy font-medium text-muted active:bg-raised active:text-fg"
     >
       <Icon name="file" size={wide ? 18 : 20} />
       <span className={wide ? undefined : "hidden min-[375px]:inline"}>Review</span>
@@ -213,11 +213,11 @@ function ReviewButton({ agentId, wide = false }: { agentId: string; wide?: boole
 function ViewerBar() {
   const shared = useStore((s) => s.sharedView);
   return (
-    <div className="flex min-h-9 items-center justify-center gap-1.5 border-t border-line/60 bg-accent/[0.06] px-safe text-[12.5px] font-medium text-accent">
+    <div className="flex min-h-9 items-center justify-center gap-1.5 border-t border-line/60 bg-accent/[0.06] px-safe text-caption font-medium text-accent">
       <Icon name="eye" size={15} />
       Live view · read-only
       {shared && (
-        <button type="button" onClick={unpair} className="press hit relative ml-2 h-9 rounded-lg px-2 font-semibold text-fg underline-offset-2">
+        <button type="button" onClick={() => void unpair()} className="press hit relative ml-2 h-9 rounded-lg px-2 font-semibold text-fg underline-offset-2">
           Back to my agents
         </button>
       )}
@@ -525,7 +525,7 @@ function AgentView({
               setJump(null);
               scrollToBottom(true);
             }}
-            className={`press hit relative animate-enter pointer-events-auto mb-2 inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-[13px] font-semibold shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)] ${
+            className={`press hit relative animate-enter pointer-events-auto mb-2 inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-body font-semibold shadow-[0_10px_30px_-10px_var(--pop-shadow)] ${
               jump === "new" ? "border-accent/50 bg-accent text-accent-fg" : "border-line-strong bg-raised text-fg"
             }`}
           >
@@ -590,7 +590,7 @@ function StaleNotice({ agentId, stale, error }: { agentId: string; stale: boolea
   const show = useDelayed(stale, 1_500);
   if (!stale || !show) return null;
   return (
-    <div className="animate-fade mb-3 flex min-h-10 items-center gap-2 rounded-xl border border-line bg-panel px-3 text-[12.5px] text-muted" role="status">
+    <div className="animate-fade mb-3 flex min-h-10 items-center gap-2 rounded-xl border border-line bg-panel px-3 text-caption text-muted" role="status">
       {error ? <Icon name="alertCircle" size={15} className="shrink-0 text-warn" /> : <Spinner size={13} className="shrink-0" />}
       <span className="min-w-0 flex-1">{error ? "Couldn't refresh this conversation." : "Updating…"}</span>
       {error && (
@@ -686,7 +686,7 @@ function StatusBanner({
         }}
       >
         <Icon name={tone === "err" ? "alertCircle" : tone === "warn" ? "gauge" : "info"} size={18} className="shrink-0" />
-        <p className="min-w-0 flex-1 py-1 text-[13px] leading-snug text-fg/90">{text}</p>
+        <p className="min-w-0 flex-1 py-1 text-body text-fg/90">{text}</p>
         {agent.rateLimited && canSwitch ? (
           <Button size="sm" variant="primary" icon="user" onClick={onSwitchAccount}>
             Switch
@@ -710,7 +710,7 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
   if (shared) {
     return (
       <div className="mt-4">
-        <p className="mb-3 text-[13px] leading-relaxed text-muted">
+        <p className="mb-3 text-body leading-[22px] text-muted">
           You're viewing a shared link. This device's own pairing is unchanged.
         </p>
         <Button
@@ -720,7 +720,7 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
           className="w-full"
           onClick={() => {
             onDone();
-            unpair();
+            void unpair();
           }}
         >
           Leave shared view
@@ -730,12 +730,12 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
   }
   return confirm ? (
     <div className="mt-4 rounded-2xl border border-err/30 bg-err/[0.06] p-3">
-      <p className="text-[14px] text-fg">Unpair this device? You'll need the link again to watch this agent.</p>
+      <p className="text-copy text-fg">Unpair this device? You'll need the link again to watch this agent.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <Button variant="secondary" onClick={() => setConfirm(false)}>
           Cancel
         </Button>
-        <Button variant="danger" icon="unlink" onClick={unpair}>
+        <Button variant="danger" icon="unlink" onClick={() => void unpair()}>
           Unpair
         </Button>
       </div>
@@ -750,8 +750,8 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
 function DetailRow({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) {
   return (
     <div className="flex min-h-11 items-start gap-4 py-2.5">
-      <dt className="w-[34%] shrink-0 text-[13.5px] text-muted">{label}</dt>
-      <dd className={`min-w-0 flex-1 text-right text-[14px] break-words text-fg ${mono ? "font-mono text-[12.5px] leading-5" : ""}`}>{children}</dd>
+      <dt className="w-[34%] shrink-0 text-body text-muted">{label}</dt>
+      <dd className={`min-w-0 flex-1 text-right text-copy break-words text-fg ${mono ? "font-mono text-caption leading-5" : ""}`}>{children}</dd>
     </div>
   );
 }
@@ -792,7 +792,7 @@ function AgentDetailsSheet({
   return (
     <Sheet open={open} onClose={onClose} title={agent.title} description={`${id.name}${model ? ` · ${model}` : ""}`}>
       {!readOnly && <AgentActions agent={agent} onClose={onClose} onPickOption={onPickOption} onSwitchAccount={onSwitchAccount} onAddAgents={onAddAgents} onRename={onRename} onShare={onShare} />}
-      {!readOnly && <h3 className="mt-5 mb-1 px-0.5 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">Details</h3>}
+      {!readOnly && <h3 className="mt-5 mb-1 px-0.5 text-copy font-medium text-muted">Details</h3>}
       <dl className="divide-y divide-line/70">
         <DetailRow label="Status">
           <span className="inline-flex items-center gap-1.5">
@@ -806,7 +806,7 @@ function AgentDetailsSheet({
               <AccountDot color={safeColor(account.color)} />
               {account.name}
             </span>
-            {accountNote(account) && <span className="block text-[12.5px] leading-[18px] text-muted">{accountNote(account)}</span>}
+            {accountNote(account) && <span className="block text-caption leading-[18px] text-muted">{accountNote(account)}</span>}
           </DetailRow>
         )}
         {agent.projectPath && (
@@ -826,7 +826,7 @@ function AgentDetailsSheet({
         )}
         <DetailRow label="Cost">
           <span className="tabular">{formatCost(agent.costUsd)}</span>
-          {equivalent && agent.costUsd > 0 && <span className="ml-1.5 text-[12.5px] text-steel">{EQUIVALENT_NOTE}</span>}
+          {equivalent && agent.costUsd > 0 && <span className="ml-1.5 text-caption text-steel">{EQUIVALENT_NOTE}</span>}
         </DetailRow>
         <DetailRow label="Tokens">
           <span className="tabular">{formatTokens(agent.tokensUsed)}</span>

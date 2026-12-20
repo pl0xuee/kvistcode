@@ -42,8 +42,8 @@ function Row({ icon, label, hint, busy, onClick, tone }: { icon: IconName; label
     >
       {busy ? <Spinner size={18} className="shrink-0 text-steel" /> : <Icon name={icon} size={18} className={cn("shrink-0", tone === "accent" ? "text-accent" : "text-steel")} />}
       <span className="min-w-0 flex-1">
-        <span className="block text-[14.5px] text-fg">{label}</span>
-        {hint && <span className="block text-[12.5px] text-steel">{hint}</span>}
+        <span className="block text-copy text-fg">{label}</span>
+        {hint && <span className="block text-caption text-steel">{hint}</span>}
       </span>
     </button>
   );
@@ -56,7 +56,7 @@ function Actions({ agent, pr, chip, onClose, onMerge }: { agent: Agent; pr: Phon
   const facts = [chip.checks, chip.review].filter(Boolean).join(" · ");
   return (
     <div className="space-y-3">
-      {facts && <p className="px-1 text-[13.5px] text-muted">{facts}</p>}
+      {facts && <p className="px-1 text-body text-muted">{facts}</p>}
       {actions.length > 0 && (
         <div className="overflow-hidden rounded-2xl border border-line bg-card">
           {actions.includes("fix_ci") && (
@@ -101,7 +101,7 @@ function Actions({ agent, pr, chip, onClose, onMerge }: { agent: Agent; pr: Phon
           href={chip.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong text-[14.5px] font-medium text-fg"
+          className="press flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong text-copy font-medium text-fg"
         >
           Open on GitHub
           <Icon name="arrowUpRight" size={16} className="text-steel" />
@@ -131,6 +131,7 @@ function MergeStep({ agent, pr, onBack, onDone }: { agent: Agent; pr: PhonePr; o
     pr.summary.overall === "failing" && `${pr.summary.failing} ${pr.summary.failing === 1 ? "check is" : "checks are"} failing.`,
     pr.summary.overall === "pending" && "Checks are still running.",
     pr.review === "changes_requested" && "A reviewer asked for changes.",
+    pr.mergeState === "dirty" && `It conflicts with ${base}: GitHub won't merge it until that's fixed.`,
   ].filter((c): c is string => !!c);
   const sha = target !== "loading" && target?.state === "open" ? target.headSha : null;
   return (
@@ -150,29 +151,29 @@ function MergeStep({ agent, pr, onBack, onDone }: { agent: Agent; pr: PhonePr; o
               {method === o.value && <span className="h-2 w-2 rounded-full bg-accent" />}
             </span>
             <span className="min-w-0">
-              <span className="block text-[14.5px] font-medium text-fg">{o.label}</span>
-              <span className="block text-[12.5px] text-steel">{o.hint}</span>
+              <span className="block text-copy font-medium text-fg">{o.label}</span>
+              <span className="block text-caption text-steel">{o.hint}</span>
             </span>
           </button>
         ))}
       </div>
       {target === "loading" ? (
-        <p role="status" className="flex items-center gap-2 px-1 text-[13.5px] text-muted">
+        <p role="status" className="flex items-center gap-2 px-1 text-body text-muted">
           <Spinner size={14} /> Checking GitHub for the latest commit…
         </p>
       ) : !target ? (
-        <p className="px-1 text-[13.5px] text-warn">Couldn't read the pull request just now, so there's no commit to pin the merge to. Try again in a moment.</p>
+        <p className="px-1 text-body text-warn">Couldn't read the pull request just now, so there's no commit to pin the merge to. Try again in a moment.</p>
       ) : target.state !== "open" ? (
-        <p className="px-1 text-[13.5px] text-muted">This pull request isn't open any more, so there's nothing to merge.</p>
+        <p className="px-1 text-body text-muted">This pull request isn't open any more, so there's nothing to merge.</p>
       ) : !target.headSha ? (
-        <p className="px-1 text-[13.5px] text-warn">GitHub didn't say which commit this pull request is on. Merge it on GitHub.</p>
+        <p className="px-1 text-body text-warn">GitHub didn't say which commit this pull request is on. Merge it on GitHub.</p>
       ) : (
-        <p className="px-1 text-[13.5px] text-muted">
+        <p className="px-1 text-body text-muted">
           Merges commit <span className="font-mono text-fg">{target.headSha.slice(0, 7)}</span> into {base}.
         </p>
       )}
       {cautions.length > 0 && (
-        <ul className="space-y-1 rounded-xl border border-warn/30 bg-warn/8 px-3.5 py-2.5 text-[13px] text-warn">
+        <ul className="space-y-1 rounded-xl border border-warn/30 bg-warn/8 px-3.5 py-2.5 text-body text-warn">
           {cautions.map((c) => (
             <li key={c}>{c}</li>
           ))}

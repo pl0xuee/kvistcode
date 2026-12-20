@@ -60,8 +60,8 @@ export function MenuSheet({
             )}
           >
             <Icon name={it.icon} size={18} className="shrink-0" />
-            <span className="flex-1 text-[14.5px]">{it.label}</span>
-            {it.hint && <span className="text-[13px] text-steel tabular">{it.hint}</span>}
+            <span className="flex-1 text-copy">{it.label}</span>
+            {it.hint && <span className="text-body text-steel tabular">{it.hint}</span>}
           </button>
         ))}
       </div>

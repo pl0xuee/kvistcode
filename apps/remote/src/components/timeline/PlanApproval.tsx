@@ -48,8 +48,8 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
             {sending && item.resolution === null ? <Spinner size={14} /> : <Icon name={outcome === "approved" ? "shieldCheck" : "bookText"} size={16} />}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] text-fg/90">{planTitle(plan)}</span>
-            <span className="block text-[12.5px] font-medium" style={{ color }}>
+            <span className="block truncate text-copy text-fg/90">{planTitle(plan)}</span>
+            <span className="block text-caption font-medium" style={{ color }}>
               {sending && item.resolution === null ? `Sending “${text}”…` : text}
             </span>
           </span>
@@ -74,8 +74,8 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
       >
         <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
           <Icon name="bookText" size={16} className="text-warn" />
-          <span className="text-[13px] leading-5 font-semibold text-warn">Plan to approve</span>
-          <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
+          <span className="text-body leading-5 font-semibold text-warn">Plan to approve</span>
+          <span className="ml-auto text-caption text-steel tabular">{relativeTime(item.ts, now)}</span>
         </div>
         <div className="space-y-3 p-4">
           <div className="relative">
@@ -90,13 +90,13 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
             type="button"
             aria-expanded={full}
             onClick={() => setFull((v) => !v)}
-            className="press hit relative inline-flex h-9 items-center gap-1 rounded-xl px-1 text-[13.5px] font-medium text-accent"
+            className="press hit relative inline-flex h-9 items-center gap-1 rounded-xl px-1 text-body font-medium text-accent"
           >
             <Icon name={full ? "chevronDown" : "chevronRight"} size={16} />
             {full ? "Show less" : "Show the whole plan"}
           </button>
           {readOnly ? (
-            <p className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2.5 text-[13px] text-muted">
+            <p className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2.5 text-body text-muted">
               <Icon name="eye" size={16} className="shrink-0 text-steel" />
               Waiting for the owner to respond.
             </p>

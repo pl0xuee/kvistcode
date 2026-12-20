@@ -76,7 +76,7 @@ export function MessageFold({
           onClick={toggle}
           aria-expanded={!collapsed}
           aria-controls={bodyId}
-          className="press hit relative mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-card/70 pr-3 pl-2.5 text-[12.5px] font-medium text-muted active:text-fg"
+          className="press hit relative mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-card/70 pr-3 pl-2.5 text-caption font-medium text-muted active:text-fg"
         >
           <Icon name="chevronDown" size={15} className={cn("transition-transform duration-150", !collapsed && "rotate-180")} />
           {collapsed ? "Show more" : "Show less"}

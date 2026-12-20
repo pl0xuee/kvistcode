@@ -10,7 +10,7 @@ export function SubagentChips({ chips, className }: { chips: readonly SubagentCh
         <span
           key={c.key}
           className={cn(
-            "max-w-full truncate rounded-md border px-1.5 py-px text-[11px] leading-4",
+            "max-w-full truncate rounded-md border px-1.5 py-px text-micro leading-4",
             c.inherited ? "border-line/70 text-steel italic" : "border-line bg-card text-muted",
           )}
         >

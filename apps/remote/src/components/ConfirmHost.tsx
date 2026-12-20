@@ -10,7 +10,7 @@ export function ConfirmHost() {
     <Sheet open={!!req} onClose={() => settleConfirm(false)} title={req?.title ?? ""}>
       {req && (
         <>
-          {req.body && <p className="text-[14.5px] leading-relaxed text-muted">{req.body}</p>}
+          {req.body && <p className="text-copy leading-[22px] text-muted">{req.body}</p>}
           <div className="mt-5 grid grid-cols-2 gap-2">
             <Button variant="secondary" size="lg" onClick={() => settleConfirm(false)}>
               Cancel

@@ -251,12 +251,12 @@ export const Timeline = memo(function Timeline({
   return (
     <div>
       {startRow && (
-        <div className="flex h-10 items-center justify-center text-[12.5px] text-steel" data-timeline-start>
+        <div className="flex h-10 items-center justify-center text-caption text-steel" data-timeline-start>
           Start of the conversation
         </div>
       )}
       {moreRow && (
-        <div className="flex h-10 items-center justify-center gap-2 text-[12.5px] text-steel" role="status">
+        <div className="flex h-10 items-center justify-center gap-2 text-caption text-steel" role="status">
           {loadingOlder ? (
             <>
               <Spinner size={14} /> Loading earlier messages…

@@ -27,8 +27,11 @@ import { AgentRowMenu, ProjectMenu } from "@/components/AgentMenu";
 import { ConversationSearch } from "@/components/ConversationSearch";
 import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
+import { AppearanceRow } from "@/components/AppearanceRow";
 import { ServerUpdateRow } from "@/components/ServerUpdateRow";
 import { CertificateRow } from "@/components/CertificateRow";
+import { DevicesSection } from "@/components/DevicesSection";
+import { useCan } from "@/lib/commands";
 import { EmptyState, ErrorState } from "./States";
 import { hw, isHeadless, WEB_UI_KEY } from "@/lib/host";
 
@@ -146,7 +149,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               placeholder={owner ? "Search agents and conversations" : "Search agents"}
               autoComplete="off"
               enterKeyHint="search"
-              className="block h-11 w-full rounded-xl border border-line bg-panel pr-11 pl-10 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60 [&::-webkit-search-cancel-button]:appearance-none"
+              className="block h-11 w-full rounded-xl border border-line bg-panel pr-11 pl-10 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60 [&::-webkit-search-cancel-button]:appearance-none"
             />
             {query && (
               <button
@@ -163,7 +166,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
             )}
           </div>
         )}
-        {query && !filtered.length && <p className="px-1 text-[14px] text-muted">No agents match "{query}".</p>}
+        {query && !filtered.length && <p className="px-1 text-copy text-muted">No agents match "{query}".</p>}
         {callout && <NeedsYouCallout queue={triage.queue} />}
         {arranged.loose.map(renderProject)}
         {sections.map(({ section, projects: inside }) => (
@@ -184,10 +187,10 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
                 type="button"
                 onClick={() => setShowArchived((v) => !v)}
                 aria-expanded={showArchived}
-                className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase"
+                className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-copy font-semibold text-muted"
               >
                 Archived
-                <span className="tabular">{archived.length}</span>
+                <span className="font-normal text-steel tabular">{archived.length}</span>
                 <Icon name="chevronDown" size={15} className={cn("transition-transform duration-150", !showArchived && "-rotate-90")} />
               </button>
             </h2>
@@ -216,9 +219,9 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
           <div className="flex min-w-0 items-center gap-2.5 pl-2.5">
             <AppMark size={24} />
             <div className="min-w-0">
-              <h1 className="text-[17px] leading-tight font-semibold tracking-[-0.01em] text-fg">Kvistcode</h1>
+              <h1 className="text-title font-semibold tracking-[-0.01em] text-fg">Kvistcode</h1>
               {stateStatus === "ready" && (
-                <p className="truncate text-[12px] leading-tight text-muted">
+                <p className="truncate text-caption text-muted">
                   {plural(active, "agent")}
                   {working > 0 && ` · ${working} working`}
                 </p>
@@ -250,7 +253,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
       {!rail && owner && stateStatus === "ready" && (
         <div className="pointer-events-none fixed right-[max(16px,var(--safe-right))] bottom-[max(18px,calc(var(--safe-bottom)+10px))] z-30 flex flex-col items-end gap-2">
           {offline && (
-            <p role="status" className="animate-fade rounded-full border border-line-strong bg-card px-3 py-1 text-[12.5px] text-muted edge">
+            <p role="status" className="animate-fade rounded-full border border-line-strong bg-card px-3 py-1 text-caption text-muted edge">
               Offline. Reconnect to start an agent.
             </p>
           )}
@@ -259,10 +262,10 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
             disabled={offline}
             onClick={() => navigate({ name: "new" })}
             className={cn(
-              "press pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full pr-5 pl-4 text-[15.5px] font-semibold",
+              "press pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full pr-5 pl-4 text-page font-semibold",
               offline
                 ? "border border-line-strong bg-raised text-steel"
-                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_rgba(0,0,0,0.8)]",
+                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_var(--pop-shadow)]",
             )}
           >
             <Icon name="plus" size={22} strokeWidth={2.4} />
@@ -309,10 +312,10 @@ function NeedsYouCallout({ queue }: { queue: readonly TriageEntry[] }) {
         <Icon name={blocked ? "shield" : "check"} size={20} strokeWidth={2} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] font-semibold text-fg">{needsYouLabel(queue.length)}</span>
-        <span className="block truncate text-[13px] text-muted">{queueSummary(queue)}</span>
+        <span className="block text-page font-semibold text-fg">{needsYouLabel(queue.length)}</span>
+        <span className="block truncate text-body text-muted">{queueSummary(queue)}</span>
       </span>
-      <span className={cn("inline-flex h-11 shrink-0 items-center gap-0.5 pr-1 pl-2 text-[14px] font-semibold", blocked ? "text-warn" : "text-ok")}>
+      <span className={cn("inline-flex h-11 shrink-0 items-center gap-0.5 pr-1 pl-2 text-copy font-semibold", blocked ? "text-warn" : "text-ok")}>
         <span className="max-[359px]:sr-only">Open</span>
         <Icon name="chevronRight" size={18} />
       </span>
@@ -347,11 +350,11 @@ function SectionBlock({
         >
           <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[12.5px] leading-[16px] font-semibold tracking-[0.08em] text-muted uppercase">{section.name}</span>
-            <span className="block truncate text-[12.5px] leading-[16px] text-steel">{sectionSummary(projects)}</span>
+            <span className="block truncate text-caption leading-[16px] font-semibold tracking-eyebrow text-muted uppercase">{section.name}</span>
+            <span className="block truncate text-caption leading-[16px] text-steel">{sectionSummary(projects)}</span>
           </span>
           {!open && needs > 0 && (
-            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 text-[12.5px] font-semibold text-warn tabular">
+            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 text-caption font-semibold text-warn tabular">
               <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
               {needs} {needs === 1 ? "needs" : "need"} you
             </span>
@@ -389,11 +392,11 @@ const ProjectSection = memo(function ProjectSection({
         >
           <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15.5px] leading-tight font-semibold text-fg">{project.name}</span>
-            <span className="block truncate text-[12.5px] leading-tight text-steel">{projectSummary(project)}</span>
+            <span className="block truncate text-page font-semibold text-fg">{project.name}</span>
+            <span className="block truncate text-caption text-steel">{projectSummary(project)}</span>
           </span>
           {!open && project.needs > 0 && (
-            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-warn/14 px-2.5 text-[12px] font-semibold text-warn tabular">
+            <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-warn/14 px-2.5 text-caption font-semibold text-warn tabular">
               <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
               {project.needs} {project.needs === 1 ? "needs" : "need"} you
             </span>
@@ -447,15 +450,15 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
       <ProviderBadge agent={agent} size={42} status={limited ? "needs_permission" : shown.status} className="mt-0.5" />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className={cn("min-w-0 flex-1 truncate text-[15.5px] leading-snug", agent.unread ? "font-semibold text-fg" : "font-medium text-fg/95")}>
+          <span className={cn("min-w-0 flex-1 truncate text-page", agent.unread ? "font-semibold text-fg" : "font-medium text-fg/95")}>
             {agent.title}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-steel tabular" title={relativeTimeLong(agent.lastActivityAt, now)}>
+          <span className="flex shrink-0 items-center gap-1.5 text-caption text-steel tabular" title={relativeTimeLong(agent.lastActivityAt, now)}>
             {agent.unread && <span className="h-2 w-2 rounded-full bg-accent" aria-label="Unread" />}
             {relativeTime(agent.lastActivityAt, now)}
           </span>
         </span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-snug">
+        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-body">
           {limited ? (
             <span className="min-w-0 shrink truncate font-medium text-warn">{resumesLabel(agent, now) ?? USAGE_LIMIT_LABEL}</span>
           ) : agent.budgetHold ? (
@@ -478,11 +481,11 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
         </span>
         {(preview || pending > 0) && (
           <span className="mt-1 flex items-start gap-2">
-            <span className="line-clamp-2 min-w-0 flex-1 text-[13.5px] leading-[1.4] text-muted">
+            <span className="line-clamp-2 min-w-0 flex-1 text-body text-muted">
               {preview ?? (pending > 0 ? "Waiting for you" : "")}
             </span>
             {pending > 0 && (
-              <span className="mt-px inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border border-warn/40 bg-warn/12 px-1.5 text-[12px] font-semibold text-warn tabular">
+              <span className="mt-px inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border border-warn/40 bg-warn/12 px-1.5 text-caption font-semibold text-warn tabular">
                 <Icon name={pendingIcon} size={12} strokeWidth={2.4} />
                 {pending}
                 <span className="sr-only"> waiting for {pendingKind === "question" ? "an answer" : "approval"}</span>
@@ -551,7 +554,10 @@ function StopAll({ onDone }: { onDone: () => void }) {
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useStore((s) => s.session);
+  const unpairing = useStore((s) => !!s.busy.unpair);
+  const canRevoke = useCan("remote_revoke_device");
   const [confirm, setConfirm] = useState(false);
+  const owner = session?.scope === "owner";
   return (
     <Sheet
       open={open}
@@ -560,18 +566,18 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         onClose();
       }}
       title="This device"
-      description="Kvistcode Remote"
+      description={session?.machine ? `Paired with ${session.machine}` : hw("Paired with Kvistcode on your computer")}
     >
       <dl className="divide-y divide-line/70">
         <Row label="Connected to">
-          <span className="font-mono text-[13px]">{location.host}</span>
+          <span className="font-mono text-body">{location.host}</span>
         </Row>
         <Row label="Status">
           <ConnectionPill />
         </Row>
-        <Row label="Access">{session?.scope === "owner" ? "Full control" : "Read-only"}</Row>
-        {session?.version && !(isHeadless() && session.scope === "owner") && <Row label="Kvistcode version">{session.version}</Row>}
-        {isHeadless() && session?.scope === "owner" && (
+        <Row label="Access">{!owner ? "Read-only" : session?.level === "full" ? "Full access" : "Phone access"}</Row>
+        {session?.version && !(isHeadless() && owner) && <Row label="Kvistcode version">{session.version}</Row>}
+        {isHeadless() && owner && (
           <Row label="Layout">
             <Button size="sm" variant="secondary" onClick={openDesktopView}>
               Desktop view
@@ -584,29 +590,32 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           <CertificateRow fingerprint={session.tlsFingerprint} />
         </div>
       )}
-      {isHeadless() && session?.scope === "owner" && (
+      {isHeadless() && owner && (
         <div className="border-t border-line/70">
           <ServerUpdateRow />
         </div>
       )}
-      {session?.scope === "owner" && <ResponseStyleRow />}
+      {owner && <DevicesSection />}
+      {owner && <ResponseStyleRow />}
+      <AppearanceRow />
       {installTipApplies() && (
         <div className="mt-4">
           <InstallTip dismissible={false} />
         </div>
       )}
-      {session?.scope === "owner" && <StopAll onDone={onClose} />}
-      <p className="mt-4 text-[13px] leading-relaxed text-muted">
-        {hw("Anyone with this device can approve requests and send prompts. You can revoke access from Settings → Phone & remote on your computer.")}
+      {owner && <StopAll onDone={onClose} />}
+      <p className="mt-4 text-body text-muted">
+        Anyone with this device can approve requests and send prompts.{" "}
+        {!isHeadless() ? "You can sign devices out in Settings → Phone & remote on your computer." : !canRevoke ? "A browser with full access can sign devices out." : null}
       </p>
       {confirm ? (
         <div className="mt-4 rounded-2xl border border-err/30 bg-err/[0.06] p-3">
-          <p className="text-[14px] text-fg">Unpair this device? You'll need to scan the QR code again to reconnect.</p>
+          <p className="text-copy text-fg">Unpair this device? You'll need to scan the QR code again to reconnect.</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={() => setConfirm(false)}>
               Cancel
             </Button>
-            <Button variant="danger" icon="unlink" onClick={unpair}>
+            <Button variant="danger" icon="unlink" loading={unpairing} onClick={() => void unpair()}>
               Unpair
             </Button>
           </div>
@@ -629,8 +638,8 @@ function openDesktopView() {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-h-12 items-center justify-between gap-4 py-2">
-      <dt className="text-[14px] text-muted">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-[14px] text-fg">{children}</dd>
+      <dt className="text-copy text-muted">{label}</dt>
+      <dd className="min-w-0 truncate text-right text-copy text-fg">{children}</dd>
     </div>
   );
 }

@@ -101,7 +101,9 @@ export function ProviderBadge({
         className="inline-flex h-full w-full items-center justify-center border font-semibold select-none"
         style={{
           borderRadius: radius,
-          color: id.color,
+          // A custom agent's colour is the user's pick, often too light for a light theme: there it leans toward the
+          // text colour (--glyph-ink), like the desktop's mark.
+          color: id.provider === "custom" ? `color-mix(in srgb, ${id.color} var(--glyph-ink, 100%), var(--text-1))` : id.color,
           fontSize: Math.round(size * 0.42),
           letterSpacing: "-0.02em",
           background: `color-mix(in srgb, ${id.color} 12%, var(--bg-2))`,

@@ -42,7 +42,7 @@ export function OptionsSheet({
                 }}
               >
                 <span className="block w-full truncate">{o.name}</span>
-                <span className="block w-full truncate text-[12.5px] font-normal opacity-75">{optionHint(o)}</span>
+                <span className="block w-full truncate text-caption font-normal opacity-75">{optionHint(o)}</span>
               </Button>
             ))}
             {primaryReject(e.item) && (

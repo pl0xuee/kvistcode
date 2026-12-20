@@ -403,9 +403,34 @@ function tokenRejected(ref: TokenRef) {
   navigate({ name: "fleet" }, { replace: true });
 }
 
-/** Forget this device's pairing (the server isn't told; revoke it on the desktop). */
-export function unpair() {
+let unpairing = false;
+
+/**
+ * Forget this device's pairing. The server is told first, so the token stops working there too;
+ * offline, unreachable or an older server, it stays listed there until it is removed on the computer.
+ * Leaving a shared view only drops the share link.
+ */
+export async function unpair() {
+  if (unpairing) return;
+  const b = backend;
+  const signOut = !!b && current?.source !== "shared" && getState().session?.scope === "owner" && navigator.onLine !== false;
   disconnect();
+  if (signOut && b) {
+    unpairing = true;
+    setState((s) => ({ busy: { ...s.busy, unpair: true } }));
+    try {
+      await api.unpairSelf(b);
+    } catch {
+      // Offline, gone or older: this device forgets it all the same.
+    } finally {
+      unpairing = false;
+      setState((s) => {
+        const busy = { ...s.busy };
+        delete busy.unpair;
+        return { busy };
+      });
+    }
+  }
   if (current?.source === "shared") setShared(null);
   else {
     clearPairing();
@@ -438,9 +463,9 @@ function onUnauthorized() {
 }
 
 /**
- * Which desktop commands this device may run (push, PR actions, rename, share links). Only the headless
- * server serves them; the desktop app, an older server or a failed read leave the list empty, so the
- * actions that need them stay hidden.
+ * Which desktop commands this device may run (push, PR actions, rename, share links, paired devices). The
+ * headless server serves them all, the desktop app the phone's few; an older desktop app or a failed read
+ * leave the list empty, so the actions that need them stay hidden.
  */
 async function loadInvokable(b: Backend, gen: number) {
   let names: string[] = [];

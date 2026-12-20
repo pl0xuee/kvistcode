@@ -138,7 +138,7 @@ function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
   return (
     <div className="md-pre group">
       <div className="flex h-8 items-center justify-between border-b border-line/70 bg-panel/50 pr-1 pl-3.5">
-        <span className="font-mono text-[11px] tracking-wide text-steel/90 lowercase">{name || "text"}</span>
+        <span className="font-mono text-micro tracking-wide text-steel/90 lowercase">{name || "text"}</span>
         <span className="flex items-center">
           {wrappable && (
             <button
@@ -150,7 +150,7 @@ function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
                 setWrap((v) => !v);
               }}
               className={cn(
-                "press hit relative -my-1 inline-flex h-10 items-center rounded-lg px-2 text-[11.5px] font-medium",
+                "press hit relative -my-1 inline-flex h-10 items-center rounded-lg px-2 text-micro font-medium",
                 wrap ? "text-accent" : "text-steel active:text-fg",
               )}
             >
@@ -162,7 +162,7 @@ function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
       </div>
       <pre
         className={cn(
-          "overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-[1.65] text-fg",
+          "overflow-x-auto px-3.5 py-3 font-mono text-caption text-fg",
           wrap && "whitespace-pre-wrap [overflow-wrap:anywhere]",
           folded && "fold-fade-code",
         )}
@@ -196,7 +196,7 @@ function CodeBlock({ lang, text: raw }: { lang: string; text: string }) {
             noteUserLayoutChange();
             setOpen((v) => !v);
           }}
-          className="press-row flex h-11 w-full items-center justify-center gap-1.5 border-t border-line/70 text-[12.5px] font-medium text-muted"
+          className="press-row flex h-11 w-full items-center justify-center gap-1.5 border-t border-line/70 text-caption font-medium text-muted"
         >
           {open ? "Show less" : `Show all ${lineCount} lines`}
         </button>

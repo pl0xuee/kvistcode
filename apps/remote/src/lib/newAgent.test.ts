@@ -30,7 +30,7 @@ describe("local provider", () => {
   it("is offered with its own name and color, and passes the model through", () => {
     const withLocal = [...accounts, acc("l1", "local")];
     const c = agentChoices(withLocal, customs).find((x) => x.key === "local");
-    expect(c).toMatchObject({ provider: "local", name: "Local", color: "#4FC3F7" });
+    expect(c).toMatchObject({ provider: "local", name: "Local", color: "var(--accent)" });
     const v = validate(
       { choiceKey: "local", accountId: "l1", projectPath: "/home/me/p", worktree: false, title: "", prompt: "", attachments: [], model: " qwen3 ", permissionMode: null, workType: "keep" },
       agentChoices(withLocal, customs),

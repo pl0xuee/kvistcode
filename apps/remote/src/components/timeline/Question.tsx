@@ -28,7 +28,7 @@ const drafts = new Map<string, Draft>();
 onDraftsPurged((agentId) => agentId === null && drafts.clear());
 
 const INPUT =
-  "block h-12 w-full rounded-xl border border-line-strong bg-code px-3.5 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60";
+  "block h-12 w-full rounded-xl border border-line-strong bg-code px-3.5 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60";
 
 /** The compact read-only view of a question that was answered, skipped or cancelled (or is being sent). */
 export function ResolvedQuestion({ item, resolution, pending }: { item: QuestionItem; resolution: string; pending: boolean }) {
@@ -44,14 +44,14 @@ export function ResolvedQuestion({ item, resolution, pending }: { item: Question
         {pending ? <Spinner size={14} /> : <Icon name={resolution === "answered" ? "check" : "x"} size={16} />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] break-words text-fg/90">{item.message || "Question"}</span>
-        <span className="block text-[12.5px] font-medium" style={{ color }}>
+        <span className="block text-copy break-words text-fg/90">{item.message || "Question"}</span>
+        <span className="block text-caption font-medium" style={{ color }}>
           {pending ? (resolution === "skipped" ? "Skipping…" : "Sending your answer…") : label}
         </span>
         {rows.length > 0 && (
           <dl className="mt-1.5 space-y-1">
             {rows.map((r, i) => (
-              <div key={i} className="text-[13px] leading-snug break-words">
+              <div key={i} className="text-body break-words">
                 {r.label && <dt className="inline text-steel">{r.label}: </dt>}
                 <dd className="inline text-fg">{r.value}</dd>
               </div>
@@ -107,8 +107,8 @@ function ChoiceRow({
     >
       <Indicator multi={multi} on={on} />
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] leading-snug font-medium break-words text-fg">{label}</span>
-        {description && <span className="mt-0.5 block text-[13px] leading-snug break-words text-muted">{description}</span>}
+        <span className="block text-page font-medium break-words text-fg">{label}</span>
+        {description && <span className="mt-0.5 block text-body break-words text-muted">{description}</span>}
       </span>
     </button>
   );
@@ -126,7 +126,7 @@ function BooleanInput({ value, onChange, disabled }: { value: boolean | undefine
           disabled={disabled}
           onClick={() => onChange(v)}
           className={cn(
-            "press h-11 rounded-[9px] text-[15px] font-medium disabled:opacity-60",
+            "press h-11 rounded-[9px] text-page font-medium disabled:opacity-60",
             value === v ? "bg-accent text-accent-fg" : "text-muted",
           )}
         >
@@ -232,14 +232,14 @@ function FieldBlock({
       {(title || (desc && !single)) && (
         <div className="space-y-1">
           {title && (
-            <span className="inline-block max-w-full rounded-md bg-raised px-2 py-0.5 text-[12.5px] leading-[18px] font-semibold break-words text-muted">
+            <span className="inline-block max-w-full rounded-md bg-raised px-2 py-0.5 text-caption leading-[18px] font-semibold break-words text-muted">
               {title}
             </span>
           )}
-          {desc && <p className="text-[14.5px] leading-snug break-words text-fg">{desc}</p>}
+          {desc && <p className="text-copy break-words text-fg">{desc}</p>}
         </div>
       )}
-      {single && desc && <p className="text-[13.5px] leading-snug break-words text-muted">{desc}</p>}
+      {single && desc && <p className="text-body break-words text-muted">{desc}</p>}
       {isChoice(field) ? (
         <div className="space-y-2" role={multi ? "group" : "radiogroup"}>
           {(field.options ?? []).map((o) => (
@@ -285,7 +285,7 @@ function FieldBlock({
           label={field.title || field.description || field.id}
         />
       )}
-      {invalid && <p className="text-[12.5px] text-err">{field.kind === "number" && typeof draft[field.id] === "string" && (draft[field.id] as string).trim() ? "Enter a valid number." : "Required."}</p>}
+      {invalid && <p className="text-caption text-err">{field.kind === "number" && typeof draft[field.id] === "string" && (draft[field.id] as string).trim() ? "Enter a valid number." : "Required."}</p>}
     </div>
   );
 }
@@ -337,15 +337,15 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
       {!inSheet && (
         <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
           <Icon name="sparkle" size={16} className="text-warn" />
-          <span className="text-[13px] leading-5 font-semibold text-warn">
+          <span className="text-body leading-5 font-semibold text-warn">
             {fields.length > 1 ? "Questions" : "Question"}
             {item.source ? <span className="font-medium"> · {item.source}</span> : null}
           </span>
-          <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
+          <span className="ml-auto text-caption text-steel tabular">{relativeTime(item.ts, now)}</span>
         </div>
       )}
       <div className={cn("space-y-4", !inSheet && "p-4")}>
-        {item.message && !inSheet && <h3 className="text-[15.5px] leading-snug font-semibold break-words text-fg">{item.message}</h3>}
+        {item.message && !inSheet && <h3 className="text-page font-semibold break-words text-fg">{item.message}</h3>}
         {fields.map((f) => (
           <FieldBlock
             key={f.id}
@@ -359,7 +359,7 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
           />
         ))}
         {readOnly ? (
-          <p className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2.5 text-[13px] text-muted">
+          <p className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2.5 text-body text-muted">
             <Icon name="eye" size={16} className="shrink-0 text-steel" />
             Waiting for the owner to answer.
           </p>

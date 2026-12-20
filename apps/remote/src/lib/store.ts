@@ -118,7 +118,7 @@ export interface State {
   prs: Record<string, PrSnapshot>;
   /**
    * The desktop commands this device may run over `/api/invoke` (push, PR actions, rename, share…).
-   * Only the headless server serves them; empty from the desktop app, null until asked.
+   * The desktop app serves only the phone's few (older ones none, so empty); null until asked.
    */
   invokable: readonly string[] | null;
   /** Workflow runs still going behind an agent's finished turn, by agent id (see lib/backgroundWork). */

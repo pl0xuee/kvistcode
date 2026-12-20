@@ -24,6 +24,8 @@
  *   &stress=1[&items=3000&rate=60]  agent s1 (#/agent/s1): huge timeline + fast text deltas
  *   #/usage                         usage per account (Work reports three windows, ChatGPT is near its limit, Team has not reported, xAI is signed out)
  *   &old=1                          a computer from before sections and usage reached the phone (no sections, no usage)
+ *   &server=1[&full=1]              the headless server (with &full=1: this browser has full access and can sign devices out)
+ *   &fail=unpair                    unpairing can't reach the computer (the device forgets its pairing anyway)
  *   &relayout=<seconds>             the sections are renamed and reordered on the computer after this long
  */
 import type { DevOverrides } from "@/lib/controller";

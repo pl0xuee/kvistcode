@@ -392,12 +392,31 @@ async fn the_desktop_app_serves_only_the_phone_api() {
     let s = Running::start().await;
     s.remote.set_headless(false);
     // Phones paired with the desktop app (and a full device, were there one) keep the phone
-    // app's API; the desktop web app's command API and stream are the headless server's.
+    // app's API and its few commands, at the phone level; the rest of the desktop web app's
+    // command API and its stream are the headless server's.
     for level in [DeviceLevel::Phone, DeviceLevel::Full] {
         let token = s.device(level);
-        assert_eq!(s.get("/api/invoke", &token).await.0, 404);
+        let (code, body) = s.get("/api/invoke", &token).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["level"], "phone");
+        assert_eq!(body["commands"]["rename_agent"], "phone");
+        let (code, session) = s.get("/api/session", &token).await;
+        assert_eq!(code, 200, "{session}");
+        assert_eq!(session["level"], "phone", "{session}");
+        assert!(body["commands"].get("get_state").is_none(), "{body}");
+        assert!(body["commands"].get("remote_revoke_device").is_none());
         assert_eq!(s.post("/api/invoke/get_state", &token, "").await.0, 404);
         assert_eq!(s.invoke("mark_read", &token, json!({})).await.0, 404);
+        assert_eq!(
+            s.invoke("remote_revoke_device", &token, json!({ "id": "x" }))
+                .await
+                .0,
+            404
+        );
+        // A full device gets no pairing link here: it acts as a phone.
+        let (code, body) = s.invoke("remote_status", &token, json!({})).await;
+        assert_eq!(code, 200, "{body}");
+        assert!(body["pairingUrl"].is_null() && body["qrSvg"].is_null());
         assert_eq!(s.get("/api/events?ui=desktop", &token).await.0, 404);
         assert_eq!(s.get("/api/state", &token).await.0, 200);
     }
@@ -406,6 +425,9 @@ async fn the_desktop_app_serves_only_the_phone_api() {
     s.remote.set_headless(true);
     let token = s.device(DeviceLevel::Phone);
     assert_eq!(s.get("/api/invoke", &token).await.0, 200);
+    assert_eq!(s.post("/api/invoke/get_state", &token, "").await.0, 200);
+    let full = s.device(DeviceLevel::Full);
+    assert_eq!(s.get("/api/session", &full).await.1["level"], "full");
     s.stop().await;
 }
 
@@ -418,9 +440,14 @@ async fn the_session_gives_owners_the_servers_home_folder() {
     let (code, body) = s.get("/api/session", &phone).await;
     assert_eq!(code, 200, "{body}");
     assert_eq!(body["home"].as_str(), home.as_deref());
+    assert!(
+        body["machine"].as_str().is_some_and(|m| !m.contains('.')),
+        "{body}"
+    );
     // Read-only share links don't learn it.
     let (code, body) = s.get("/api/session", &s.share()).await;
     assert_eq!(code, 200, "{body}");
     assert!(body["home"].is_null(), "{body}");
+    assert!(body["machine"].is_null(), "{body}");
     s.stop().await;
 }

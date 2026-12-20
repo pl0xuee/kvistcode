@@ -37,6 +37,8 @@ qrcode = "0.15"
 # The server picks the LAN address among the network interfaces (skipping VPNs).
 if-addrs = "0.15"
 base64 = "0.23"
+# The machine's name, shown to paired phones.
+gethostname = "1"
 ureq = "3"
 # Opt-in HTTPS for the headless server's LAN mode (`kvistcode-server --lan --https`); ring, no OpenSSL.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

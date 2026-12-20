@@ -85,7 +85,7 @@ export function Swipeable({
           aria-hidden
         >
           <span
-            className="flex items-center gap-2 text-[15px] font-semibold"
+            className="flex items-center gap-2 text-page font-semibold"
             style={{ transform: `scale(${armed ? 1.06 : 0.92 + progress * 0.08})`, transition: "transform 120ms" }}
           >
             <Icon name={right ? "check" : "x"} size={22} strokeWidth={2.4} />

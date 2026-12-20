@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { cn } from "@/lib/cn";
 import { parseFileDiff, type ParsedDiff } from "@/lib/diff";
 import { shortPath } from "@/lib/format";
@@ -28,12 +28,18 @@ export function FileBlock({
     const n = Number(target?.closest("[data-line]")?.getAttribute("data-line"));
     if (n > 0) onLinePress?.(file.path, n);
   });
-  // A right-click keeps the browser's own menu (copying a line); touch long-presses quote it.
+  // A right-click keeps the browser's own menu (copying a line); touch long-presses quote it. The pointer is the
+  // one last pressed here: Firefox's contextmenu event carries no pointerType.
+  const lastPointer = useRef("");
   const linePress = onLinePress
     ? {
         ...press,
+        onPointerDown: (e: ReactPointerEvent) => {
+          lastPointer.current = e.pointerType;
+          press.onPointerDown(e);
+        },
         onContextMenu: (e: ReactMouseEvent) => {
-          if ((e.nativeEvent as PointerEvent).pointerType !== "mouse") press.onContextMenu(e);
+          if (lastPointer.current === "touch" || lastPointer.current === "pen") press.onContextMenu(e);
         },
       }
     : null;
@@ -53,36 +59,36 @@ export function FileBlock({
         className="press-row flex min-h-11 w-full items-center gap-2 px-3 text-left"
       >
         <Icon name="file" size={15} className="shrink-0 text-steel" />
-        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg" title={file.path}>
+        <span className="min-w-0 flex-1 truncate font-mono text-caption text-fg" title={file.path}>
           {shortPath(file.path, 3)}
         </span>
         {file.status !== "modified" && (
           <span
             className={cn(
-              "rounded-md px-1.5 py-px text-[11px] font-semibold tracking-wide uppercase",
+              "eyebrow rounded-md px-1.5 py-px",
               file.status === "added" ? "bg-ok/12 text-ok" : "bg-err/12 text-err",
             )}
           >
             {file.status === "added" ? "New" : "Deleted"}
           </span>
         )}
-        <span className="shrink-0 font-mono text-[12px] tabular">
+        <span className="shrink-0 font-mono text-caption tabular">
           <span className="text-ok">+{file.additions}</span> <span className="text-err">−{file.deletions}</span>
         </span>
         <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
       </button>
       {open && file.tooLarge && (
-        <p className="border-t border-line/80 px-3 py-3 text-[12.5px] leading-snug text-muted">
+        <p className="border-t border-line/80 px-3 py-3 text-caption text-muted">
           {hw("This change is too large to show on a phone. Review it in Kvistcode on your computer.")}
         </p>
       )}
       {open && !file.tooLarge && (
         <>
           <div className={cn("scroll-x border-t border-line/80 py-1", onLinePress && "[-webkit-touch-callout:none]")} {...linePress}>
-            <div className="min-w-max font-mono text-[12px] leading-[1.6]">
+            <div className="min-w-max font-mono text-caption">
               {lines.map((l, i) =>
                 l.type === "gap" || l.type === "hunk" ? (
-                  <div key={i} className="px-3 py-0.5 text-[11.5px] whitespace-pre text-steel">
+                  <div key={i} className="px-3 py-0.5 text-micro whitespace-pre text-steel">
                     {l.type === "gap" ? `⋯ ${l.text}` : `@@ ${l.text}`}
                   </div>
                 ) : (
@@ -116,13 +122,13 @@ export function FileBlock({
                 <button
                   type="button"
                   onClick={() => setExpanded((e) => !e)}
-                  className="press-row h-11 w-full text-[12.5px] font-medium text-accent"
+                  className="press-row h-11 w-full text-caption font-medium text-accent"
                 >
                   {expanded ? "Show less" : `Show all ${file.lines.length} lines`}
                 </button>
               )}
               {expanded && file.truncated && (
-                <p className="px-3 pb-2 text-[12px] text-steel">{hw("Diff truncated. Open it on your computer to see everything.")}</p>
+                <p className="px-3 pb-2 text-caption text-steel">{hw("Diff truncated. Open it on your computer to see everything.")}</p>
               )}
             </div>
           )}

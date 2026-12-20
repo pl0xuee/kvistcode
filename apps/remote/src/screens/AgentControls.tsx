@@ -82,7 +82,7 @@ export const SettingsChips = memo(function SettingsChips({
         {options.map((o) => {
           const saving = !!busy[`config:${agent.id}:${o.id}`];
           const toggle = onOff(o);
-          const cls = "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted transition-colors hover:bg-raised hover:text-fg";
+          const cls = "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-caption text-muted transition-colors hover:bg-raised hover:text-fg";
           if (toggle) {
             const on = o.currentValue === toggle.on;
             return (
@@ -135,7 +135,7 @@ export const SettingsChips = memo(function SettingsChips({
                 disabled={saving}
                 onClick={() => void setConfigOption(agent.id, o.id, on ? toggle.off : toggle.on)}
                 className={cn(
-                  "press hit relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] disabled:opacity-100",
+                  "press hit relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-caption disabled:opacity-100",
                   on ? "border-accent/50 bg-accent/10 font-medium text-accent" : "border-line-strong bg-card text-steel",
                 )}
               >
@@ -150,7 +150,7 @@ export const SettingsChips = memo(function SettingsChips({
               type="button"
               onClick={() => onPick(o.id)}
               aria-haspopup="dialog"
-              className="press hit relative inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-card pr-2 pl-3 text-[12.5px]"
+              className="press hit relative inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-card pr-2 pl-3 text-caption"
             >
               <span className="text-steel">{o.name}</span>
               <span className="max-w-[9rem] truncate font-medium text-fg">{choiceName(o)}</span>
@@ -201,9 +201,9 @@ export function OptionSheet({ agent, optionId, onClose }: { agent: Agent; option
                   )}
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-medium text-fg">{modelName(c.name, c.value)}</span>
+                    <span className="block text-page font-medium text-fg">{modelName(c.name, c.value)}</span>
                     {(c.description || choiceHint(agent, o, c.value) || unlistedModelHint(c.name, c.value)) && (
-                      <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug text-muted">
+                      <span className="mt-0.5 line-clamp-2 text-body text-muted">
                         {c.description || choiceHint(agent, o, c.value) || unlistedModelHint(c.name, c.value)}
                       </span>
                     )}
@@ -212,7 +212,7 @@ export function OptionSheet({ agent, optionId, onClose }: { agent: Agent; option
                 </button>
             );
           })}
-          {optionNote(agent, o) && <p className="px-1 pt-1 text-[12.5px] leading-snug text-steel">{optionNote(agent, o)}</p>}
+          {optionNote(agent, o) && <p className="px-1 pt-1 text-caption text-steel">{optionNote(agent, o)}</p>}
         </div>
       )}
     </Sheet>
@@ -232,7 +232,7 @@ export function AccountSheet({ agent, open, onClose }: { agent: Agent; open: boo
       description={agent.rateLimited ? "This account hit its rate limit. The session continues on the account you pick." : "The session continues on the account you pick."}
     >
       {list.length <= 1 ? (
-        <p className="py-2 text-[14px] text-muted">{hw("There's no other account for this provider. Add one in Kvistcode on your computer.")}</p>
+        <p className="py-2 text-copy text-muted">{hw("There's no other account for this provider. Add one in Kvistcode on your computer.")}</p>
       ) : (
         <div className="space-y-1.5" role="radiogroup" aria-label="Accounts">
           {list.map((a) => {
@@ -254,15 +254,15 @@ export function AccountSheet({ agent, open, onClose }: { agent: Agent; open: boo
                 >
                   <AccountDot color={safeColor(a.color)} size={10} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] font-medium text-fg">{a.name}</span>
+                    <span className="block truncate text-page font-medium text-fg">{a.name}</span>
                     {accountProblem(a) ? (
-                      <span className="block text-[12.5px] leading-snug text-warn">{accountProblem(a)}</span>
+                      <span className="block text-caption text-warn">{accountProblem(a)}</span>
                     ) : (
-                      accountNote(a) && <span className="block truncate text-[13px] text-muted">{accountNote(a)}</span>
+                      accountNote(a) && <span className="block truncate text-body text-muted">{accountNote(a)}</span>
                     )}
                   </span>
                   {current ? (
-                    <span className="shrink-0 text-[12.5px] font-medium text-accent">Current</span>
+                    <span className="shrink-0 text-caption font-medium text-accent">Current</span>
                   ) : switching ? (
                     <Spinner size={16} className="shrink-0 text-steel" />
                   ) : (
@@ -319,8 +319,8 @@ export function AgentActions({
               onClick={() => onPickOption(o.id)}
               className={cn("press-row flex min-h-12 w-full items-center gap-3 px-4 text-left", i > 0 && "border-t border-line/70")}
             >
-              <span className="flex-1 text-[14.5px] text-fg">{o.name}</span>
-              <span className="max-w-[50%] truncate text-[14px] text-muted">{choiceName(o)}</span>
+              <span className="flex-1 text-copy text-fg">{o.name}</span>
+              <span className="max-w-[50%] truncate text-copy text-muted">{choiceName(o)}</span>
               <Icon name="chevronRight" size={16} className="shrink-0 text-steel" />
             </button>
           ))}
@@ -330,8 +330,8 @@ export function AgentActions({
               onClick={onSwitchAccount}
               className={cn("press-row flex min-h-12 w-full items-center gap-3 px-4 text-left", options.length > 0 && "border-t border-line/70")}
             >
-              <span className="flex-1 text-[14.5px] text-fg">Account</span>
-              <span className="max-w-[50%] truncate text-[14px] text-muted">{accounts[agent.accountId ?? ""]?.name ?? "Switch"}</span>
+              <span className="flex-1 text-copy text-fg">Account</span>
+              <span className="max-w-[50%] truncate text-copy text-muted">{accounts[agent.accountId ?? ""]?.name ?? "Switch"}</span>
               <Icon name="chevronRight" size={16} className="shrink-0 text-steel" />
             </button>
           )}
@@ -404,7 +404,7 @@ export function AgentActions({
         </Button>
       </div>
       {running && (
-        <p className="px-1 text-[12.5px] leading-snug text-steel">
+        <p className="px-1 text-caption text-steel">
           {working ? "Cancel ends this turn. " : ""}Stop ends the agent's process; you can resume the session later.
         </p>
       )}

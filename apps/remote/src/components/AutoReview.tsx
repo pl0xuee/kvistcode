@@ -25,7 +25,7 @@ export function ReviewBadge({ state, className }: { state: AutoReviewState | nul
   if (!badge || !state) return null;
   return (
     <span
-      className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border px-1.5 text-[12px] leading-4 font-medium whitespace-nowrap", TONE[badge.tone], className)}
+      className={cn("inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border px-1.5 text-caption leading-4 font-medium whitespace-nowrap", TONE[badge.tone], className)}
       title={`Reviewed by ${reviewerLabel(state)}`}
     >
       {state.status === "running" ? <Spinner size={11} /> : <Icon name={BADGE_ICON[badge.tone]} size={12} strokeWidth={2.2} />}
@@ -68,12 +68,12 @@ export function FindingsSection({ agent, onOpenFile }: { agent: Agent; onOpenFil
           {state.status === "running" ? <Spinner size={14} /> : <Icon name={BADGE_ICON[tone]} size={16} />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] leading-5 font-semibold text-fg">{headline}</p>
-          <p className="mt-0.5 text-[12.5px] leading-4 text-steel">
+          <p className="text-page leading-5 font-semibold text-fg">{headline}</p>
+          <p className="mt-0.5 text-caption leading-4 text-steel">
             Reviewed by {reviewerLabel(state)}
             {state.status !== "running" && ` · ${relativeTime(state.checkedAt, now)}`}
           </p>
-          {detail && <p className="mt-1.5 text-[13.5px] leading-5 break-words text-muted">{detail}</p>}
+          {detail && <p className="mt-1.5 text-body leading-5 break-words text-muted">{detail}</p>}
         </div>
       </div>
       {findings.length > 0 && (
@@ -124,22 +124,22 @@ function Finding({
   return (
     <li className={cn("px-4 py-3", !first && "border-t border-line/60")}>
       <div className="flex items-center gap-2">
-        <span className={cn("inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-[11.5px] leading-4 font-semibold", TONE[sev.tone])}>{sev.label}</span>
+        <span className={cn("inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-micro leading-4 font-semibold", TONE[sev.tone])}>{sev.label}</span>
         <button
           type="button"
           onClick={() => onOpenFile(finding.path)}
-          className="press hit relative min-w-0 truncate font-mono text-[12px] leading-4 text-accent"
+          className="press hit relative min-w-0 truncate font-mono text-caption leading-4 text-accent"
           title={findingPlace(finding)}
         >
           {findingPlace(finding)}
         </button>
       </div>
-      <p className="mt-1.5 text-[14.5px] leading-5 font-medium break-words text-fg">{finding.title}</p>
+      <p className="mt-1.5 text-copy leading-5 font-medium break-words text-fg">{finding.title}</p>
       {finding.body && (
-        <p className={cn("mt-1 text-[13.5px] leading-5 break-words text-muted", long && !full && "line-clamp-3")}>{finding.body}</p>
+        <p className={cn("mt-1 text-body leading-5 break-words text-muted", long && !full && "line-clamp-3")}>{finding.body}</p>
       )}
       {long && (
-        <button type="button" aria-expanded={full} onClick={() => setFull((v) => !v)} className="press hit relative mt-0.5 h-8 text-[13px] font-medium text-accent">
+        <button type="button" aria-expanded={full} onClick={() => setFull((v) => !v)} className="press hit relative mt-0.5 h-8 text-body font-medium text-accent">
           {full ? "Show less" : "Show more"}
         </button>
       )}

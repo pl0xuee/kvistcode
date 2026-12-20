@@ -38,6 +38,8 @@ export interface Scenario {
   server: boolean;
   /** `&update=1` (with `&server=1`): a newer server version is out. */
   update?: boolean;
+  /** `&full=1` (with `&server=1`): this browser was paired with full access (it can sign other devices out). */
+  full?: boolean;
   /** `&live=1`: agent a5 works through an endless turn shaped like a real one (runs of commands, thoughts, short messages). */
   live?: boolean;
 }
@@ -62,6 +64,7 @@ export function scenarioFromParams(p: URLSearchParams): Scenario {
     relayoutSecs: Math.max(0, Number(p.get("relayout") ?? 0) || 0),
     server: p.get("server") === "1",
     update: p.get("update") === "1",
+    full: p.get("full") === "1",
     live: p.get("live") === "1",
   };
 }
@@ -70,7 +73,7 @@ type Listener = (e: RemoteEvent) => void;
 
 const VIEWER_AGENT = "a3";
 
-/** The desktop commands the mock serves over `/api/invoke` (with `&server=1`), all at the phone level. */
+/** The desktop commands the mock serves over `/api/invoke`, all at the phone level (the desktop app serves only these). */
 const MOCK_COMMANDS = [
   "pr_status",
   "pr_fix_ci_prompt",
@@ -86,7 +89,29 @@ const MOCK_COMMANDS = [
   "cancel_limit_resume",
   "dismiss_auto_review_finding",
   "send_auto_review_findings",
+  "remote_status",
 ];
+
+/** The headless server's full-access commands the phone uses (`&server=1`). */
+const MOCK_FULL_COMMANDS = ["remote_revoke_device"];
+
+const MOCK_QR = mockQr();
+
+/** A QR-looking picture for the mock's pairing link (not a real code). */
+function mockQr(): string {
+  const n = 25;
+  const cells: string[] = [];
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      // The three corner squares, then a fixed scatter.
+      const fx = x < 7 ? x : x - (n - 7);
+      const fy = y < 7 ? y : y - (n - 7);
+      const corner = (x < 7 || x >= n - 7) && (y < 7 || y >= n - 7) && !(x >= n - 7 && y >= n - 7);
+      const dark = corner ? fx === 0 || fy === 0 || fx === 6 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4) : (x * 7 + y * 13 + x * y) % 3 === 0;
+      if (dark) cells.push(`M${x + 2} ${y + 2}h1v1h-1z`);
+    }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 4} ${n + 4}"><rect width="100%" height="100%" fill="#fff"/><path fill="#0B0D10" d="${cells.join("")}"/></svg>`;
+}
 
 /** Exactly the agent fields the real server keeps behind a share link (remote.rs VIEWER_FIELDS). */
 const VIEWER_FIELDS = new Set([
@@ -138,6 +163,12 @@ export class MockBackend implements Backend {
   /** The headless server's updater (`&server=1`; `&update=1` has one waiting). */
   private upd = { current: "0.9.0", latest: null as string | null, checkedAt: null as number | null, since: 0, phase: "idle" as "idle" | "checking" | "installing" };
   private layout = projectLayout;
+  /** Paired devices (`remote_status`); `me` is this browser. */
+  private devices = [
+    { id: "me", name: "iPhone", createdAt: Date.now() - 40 * 86_400_000, lastSeen: Date.now(), level: "phone" as "phone" | "full" },
+    { id: "d2", name: "Work laptop · Firefox", createdAt: Date.now() - 12 * 86_400_000, lastSeen: Date.now() - 3 * 3_600_000, level: "full" as "phone" | "full" },
+    { id: "d3", name: "iPad", createdAt: Date.now() - 90 * 86_400_000, lastSeen: Date.now() - 9 * 86_400_000, level: "phone" as "phone" | "full" },
+  ];
 
   constructor(scenario: Scenario) {
     this.s = scenario;
@@ -296,6 +327,11 @@ export class MockBackend implements Backend {
   // -- routes ---------------------------------------------------------------
 
   private async route(method: string, path: string, body: unknown): Promise<unknown> {
+    if (path === "/api/session/unpair" && method === "POST") {
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      if (this.s.fail.has("unpair")) throw new ApiError(0, null);
+      return { ok: true };
+    }
     if (path === "/api/session") {
       if (this.s.fail.has("session-401")) throw new ApiError(401, "invalid token");
       if (this.s.fail.has("session-429")) throw new ApiError(429, "too many attempts");
@@ -307,6 +343,7 @@ export class MockBackend implements Backend {
         agentId: this.s.scope === "viewer" ? VIEWER_AGENT : null,
         version: "0.1.0-dev",
         ...(this.s.server ? { headless: true } : {}),
+        ...(this.s.old ? {} : { level: this.s.scope === "owner" ? this.level() : null, machine: this.s.scope === "owner" ? "studio" : null }),
       };
       return session;
     }
@@ -369,12 +406,15 @@ export class MockBackend implements Backend {
       return this.serverUpdate();
     }
     if (path === "/api/invoke" || path.startsWith("/api/invoke/")) {
-      // Like the server: only the headless one serves the desktop's commands.
-      if (!this.s.server || this.s.old) throw new ApiError(404, "Not found");
+      // Like the server: the desktop app serves only the phone app's commands, at the phone level.
+      if (this.s.old) throw new ApiError(404, "Not found");
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
-      if (method === "GET") return { level: "phone", commands: Object.fromEntries(MOCK_COMMANDS.map((c) => [c, "phone"])) };
+      const full = this.s.server ? MOCK_FULL_COMMANDS : [];
+      if (method === "GET")
+        return { level: this.level(), commands: Object.fromEntries([...MOCK_COMMANDS.map((c) => [c, "phone"]), ...full.map((c) => [c, "full"])]) };
       const command = decodeURIComponent(path.slice("/api/invoke/".length));
-      if (!MOCK_COMMANDS.includes(command)) throw new ApiError(404, "Not found");
+      if (!MOCK_COMMANDS.includes(command) && !full.includes(command)) throw new ApiError(404, "Not found");
+      if (full.includes(command) && this.level() !== "full") throw new ApiError(403, "This needs a browser paired with full access.");
       if (this.s.fail.has(command)) throw new ApiError(500, `${command} failed (simulated)`);
       return this.invoke(command, (body ?? {}) as Record<string, unknown>);
     }
@@ -604,9 +644,34 @@ export class MockBackend implements Backend {
     return { ...snap, pr: { ...snap.pr, state } };
   }
 
+  /** This browser's access, as the server reports it. */
+  private level(): "phone" | "full" {
+    return this.s.server && this.s.full ? "full" : "phone";
+  }
+
+  /** `remote_status` as a browser of this level gets it: the pairing link only with full access. */
+  private deviceStatus() {
+    const full = this.level() === "full";
+    const me = this.devices.find((d) => d.id === "me");
+    if (me) me.level = this.level();
+    return {
+      devices: structuredClone(this.devices),
+      currentDeviceId: "me",
+      pairingUrl: full ? `${location.origin}/#pair=mock-pairing-code` : null,
+      qrSvg: full ? MOCK_QR : null,
+      pairingExpiresAt: full ? Date.now() + 5 * 60_000 : null,
+    };
+  }
+
   /** `POST /api/invoke/{command}` for the commands the phone uses (see MOCK_COMMANDS). */
   private async invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
     if (command === "revoke_share_link") return null;
+    if (command === "remote_status") return this.deviceStatus();
+    if (command === "remote_revoke_device") {
+      await delay(300);
+      this.devices = this.devices.filter((d) => d.id !== String(args.id));
+      return this.deviceStatus();
+    }
     const agent = this.agents.get(String(args.agentId ?? ""));
     if (!agent) throw new ApiError(404, "Agent not found");
     const slow = () => delay(500 + Math.random() * 400);

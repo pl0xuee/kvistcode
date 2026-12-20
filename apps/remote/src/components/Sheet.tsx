@@ -55,7 +55,7 @@ export function Sheet({
   return createPortal(
     <div className="fixed inset-0 z-50" role="presentation">
       <div
-        className={cn("absolute inset-0 bg-black/60 transition-opacity duration-150", closing ? "opacity-0" : "animate-fade")}
+        className={cn("absolute inset-0 bg-[var(--scrim)] transition-opacity duration-150", closing ? "opacity-0" : "animate-fade")}
         onClick={onClose}
         aria-hidden
       />
@@ -103,10 +103,10 @@ export function Sheet({
           <span className="h-[5px] w-10 rounded-full bg-line-strong" aria-hidden />
           <div className="mt-3 flex w-full items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-[17px] leading-snug font-semibold text-fg">
+              <h2 id={titleId} className="text-title font-semibold text-fg">
                 {title}
               </h2>
-              {description && <div className="mt-0.5 text-[13.5px] text-muted">{description}</div>}
+              {description && <div className="mt-0.5 text-body text-muted">{description}</div>}
             </div>
             <button
               type="button"

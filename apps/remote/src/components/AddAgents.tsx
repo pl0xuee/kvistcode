@@ -86,13 +86,13 @@ export function AddAgentsSheet({
     <Sheet open={open} onClose={onClose} title="Add agents" description={project ? `to ${project}` : undefined}>
       <div className="space-y-4">
         {room === 0 ? (
-          <p className="rounded-xl bg-raised px-3 py-3 text-[14px] text-muted">
+          <p className="rounded-xl bg-raised px-3 py-3 text-copy text-muted">
             {MAX_TOGETHER} is the most agents together. Archive one to add another.
           </p>
         ) : (
           <>
             <div>
-              <label htmlFor="add-agents-prompt" className="mb-1.5 block text-[13px] font-medium text-muted">
+              <label htmlFor="add-agents-prompt" className="mb-1.5 block text-body font-medium text-muted">
                 What should they do? <span className="text-steel">(optional: without it they start idle)</span>
               </label>
               <textarea
@@ -102,15 +102,15 @@ export function AddAgentsSheet({
                 onChange={(e) => setPrompt(e.target.value)}
                 disabled={busy}
                 placeholder="e.g. Also write tests for the new endpoint"
-                className="block w-full resize-none rounded-xl border border-line-strong bg-code px-3.5 py-3 text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
+                className="block w-full resize-none rounded-xl border border-line-strong bg-code px-3.5 py-3 text-title leading-[22px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
               />
             </div>
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-medium text-fg" id="add-agents-count">
+                <p className="text-copy font-medium text-fg" id="add-agents-count">
                   How many
                 </p>
-                <p className="text-[12.5px] text-steel">Up to {room} more</p>
+                <p className="text-caption text-steel">Up to {room} more</p>
               </div>
               <div
                 className="flex items-center gap-1 rounded-2xl border border-line-strong bg-raised p-1"
@@ -124,11 +124,11 @@ export function AddAgentsSheet({
                   onClick={() => setWanted(count - 1)}
                   className="press inline-flex h-11 w-11 items-center justify-center rounded-xl text-fg disabled:opacity-35"
                 >
-                  <span className="text-[22px] leading-none" aria-hidden>
+                  <span className="text-heading leading-none" aria-hidden>
                     −
                   </span>
                 </button>
-                <span className="w-8 text-center text-[17px] font-semibold tabular text-fg" aria-live="polite">
+                <span className="w-8 text-center text-title font-semibold tabular text-fg" aria-live="polite">
                   {count}
                 </span>
                 <button
@@ -142,13 +142,13 @@ export function AddAgentsSheet({
                 </button>
               </div>
             </div>
-            <p className="text-[12.5px] leading-snug text-steel">
+            <p className="text-caption text-steel">
               Same agent as this one ({via}). Each starts in {project || "this project"} in its own worktree.
             </p>
             {failures.length > 0 && (
               <ul
                 role="alert"
-                className="space-y-1 rounded-xl border border-err/30 bg-err/[0.06] px-3 py-2.5 text-[13px] leading-snug text-err"
+                className="space-y-1 rounded-xl border border-err/30 bg-err/[0.06] px-3 py-2.5 text-body text-err"
               >
                 {failures.map((f) => (
                   <li key={f} className="break-words">

@@ -10,14 +10,15 @@ export interface ProviderMeta {
 
 export const CUSTOM_AGENT_COLOR = "#B39DDB";
 
+// Built-in providers use the theme's colour tokens (styles/tokens.css), like the desktop, so they keep their contrast in light mode.
 export const PROVIDERS: Record<Provider, ProviderMeta> = {
-  claude: { name: "Claude", short: "Claude", color: "#D97757" },
-  codex: { name: "ChatGPT (Codex)", short: "Codex", color: "#10A37F" },
-  grok: { name: "Grok", short: "Grok", color: "#E5E7EB" },
-  gemini: { name: "Gemini", short: "Gemini", color: "#4285F4" },
-  opencode: { name: "OpenCode", short: "OpenCode", color: "#3DDC97" },
-  cursor: { name: "Cursor", short: "Cursor", color: "#9AA4B2" },
-  local: { name: "Local model", short: "Local", color: "#4FC3F7" },
+  claude: { name: "Claude", short: "Claude", color: "var(--claude)" },
+  codex: { name: "ChatGPT (Codex)", short: "Codex", color: "var(--openai)" },
+  grok: { name: "Grok", short: "Grok", color: "var(--grok)" },
+  gemini: { name: "Gemini", short: "Gemini", color: "var(--gemini)" },
+  opencode: { name: "OpenCode", short: "OpenCode", color: "var(--ok)" },
+  cursor: { name: "Cursor", short: "Cursor", color: "var(--steel)" },
+  local: { name: "Local model", short: "Local", color: "var(--accent)" },
   custom: { name: "Custom agent", short: "Agent", color: CUSTOM_AGENT_COLOR },
 };
 

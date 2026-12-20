@@ -147,7 +147,7 @@ export function NewAgent() {
     body = (
       <div className="space-y-5">
         <section>
-          <h2 className="mb-2 px-1 text-[15px] leading-5 font-semibold text-fg">
+          <h2 className="mb-2 px-1 text-page leading-5 font-semibold text-fg">
             <label htmlFor="new-agent-prompt">What should it do?</label>
           </h2>
           <div className="rounded-2xl border border-line-strong bg-card focus-within:border-accent/60 edge">
@@ -159,7 +159,7 @@ export function NewAgent() {
               rows={4}
               placeholder="Describe the task"
               aria-describedby="new-agent-prompt-hint"
-              className="block w-full resize-y rounded-2xl bg-transparent px-4 py-3 text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel"
+              className="block w-full resize-y rounded-2xl bg-transparent px-4 py-3 text-title leading-[22px] text-fg outline-none placeholder:text-steel"
             />
             <div className="flex items-center gap-1 border-t border-line/70 px-1.5 py-0.5">
               {picker.element}
@@ -168,15 +168,15 @@ export function NewAgent() {
                 type="button"
                 onClick={picker.openCamera}
                 disabled={picker.busy || picker.full}
-                className="press inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-[13px] font-medium text-muted disabled:opacity-40"
+                className="press inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-body font-medium text-muted disabled:opacity-40"
               >
                 <Icon name="camera" size={18} />
                 Take photo
               </button>
-              <span className="ml-auto pr-2 text-[12.5px] text-steel">{form.attachments.length ? `${form.attachments.length} of 4` : ""}</span>
+              <span className="ml-auto pr-2 text-caption text-steel">{form.attachments.length ? `${form.attachments.length} of 4` : ""}</span>
             </div>
           </div>
-          <p id="new-agent-prompt-hint" className="mt-1.5 px-1 text-[12.5px] leading-[18px] text-steel">
+          <p id="new-agent-prompt-hint" className="mt-1.5 px-1 text-caption leading-[18px] text-steel">
             Optional. Leave it empty and the agent waits for you.
           </p>
           <AttachmentTray
@@ -191,7 +191,7 @@ export function NewAgent() {
                   key={t.id}
                   type="button"
                   onClick={() => update({ prompt: form.prompt.trim() ? `${form.prompt.trimEnd()}\n\n${t.text}` : t.text })}
-                  className="press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 text-[13px] text-fg"
+                  className="press inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-card px-3 text-body text-fg"
                 >
                   <Icon name="plus" size={14} className="text-steel" />
                   {t.name}
@@ -202,7 +202,7 @@ export function NewAgent() {
         </section>
 
         <section>
-          <h2 className="mb-2 px-1 text-[13px] leading-[18px] font-medium text-muted">Runs with</h2>
+          <h2 className="mb-2 px-1 text-body leading-[18px] font-medium text-muted">Runs with</h2>
           <div role="group" aria-label="Setup" className="flex flex-wrap gap-2">
             <SetupChip label="Agent" invalid={error?.field === "agent"} onClick={() => setSheet("agent")}>
               {choice && <ProviderBadge agent={{ provider: choice.provider, customAgentId: choice.customAgentId }} size={22} />}
@@ -241,7 +241,7 @@ export function NewAgent() {
             type="button"
             onClick={() => setAdvanced((v) => !v)}
             aria-expanded={advanced}
-            className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-[13px] font-medium text-muted"
+            className="press -mx-1 flex h-11 items-center gap-1.5 rounded-lg px-1 text-body font-medium text-muted"
           >
             More options
             <Icon name="chevronDown" size={15} className={cn("transition-transform duration-150", !advanced && "-rotate-90")} />
@@ -249,7 +249,7 @@ export function NewAgent() {
           {advanced && (
             <div className="animate-fade space-y-4">
               <div>
-                <label htmlFor="new-agent-title" className="mb-1.5 block text-[13px] font-medium text-muted">
+                <label htmlFor="new-agent-title" className="mb-1.5 block text-body font-medium text-muted">
                   Name <span className="font-normal text-steel">(optional)</span>
                 </label>
                 <input
@@ -258,11 +258,11 @@ export function NewAgent() {
                   onChange={(e) => update({ title: e.target.value })}
                   placeholder="Named from the first message if empty"
                   maxLength={120}
-                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
+                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60"
                 />
               </div>
               <div>
-                <label htmlFor="new-agent-model" className="mb-1.5 block text-[13px] font-medium text-muted">
+                <label htmlFor="new-agent-model" className="mb-1.5 block text-body font-medium text-muted">
                   Model <span className="font-normal text-steel">(optional)</span>
                 </label>
                 <input
@@ -274,9 +274,9 @@ export function NewAgent() {
                   autoCorrect="off"
                   spellCheck={false}
                   maxLength={200}
-                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:font-sans placeholder:text-steel focus:border-accent/60"
+                  className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 font-mono text-title text-fg outline-none placeholder:font-sans placeholder:text-steel focus:border-accent/60"
                 />
-                <p className="mt-1.5 px-1 text-[12.5px] leading-[18px] text-steel">
+                <p className="mt-1.5 px-1 text-caption leading-[18px] text-steel">
                   {choice?.provider === "local"
                     ? "The name of a model your local server has loaded."
                     : "A model id this agent understands (they differ per provider). You can also change the model after it starts."}
@@ -311,8 +311,8 @@ export function NewAgent() {
                 >
                   <ProviderBadge agent={{ provider: c.provider, customAgentId: c.customAgentId }} size={34} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14.5px] leading-5 font-semibold text-fg">{c.name}</span>
-                    <span className={cn("block truncate text-[12px] leading-4", caption.warn ? "text-warn" : "text-steel")}>{caption.text}</span>
+                    <span className="block truncate text-copy leading-5 font-semibold text-fg">{c.name}</span>
+                    <span className={cn("block truncate text-caption leading-4", caption.warn ? "text-warn" : "text-steel")}>{caption.text}</span>
                   </span>
                 </button>
               );
@@ -335,11 +335,11 @@ export function NewAgent() {
                   <>
                     <AccountDot color={safeColor(a.color)} size={9} />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] text-fg">{a.name}</span>
+                      <span className="block truncate text-page text-fg">{a.name}</span>
                       {accountProblem(a) ? (
-                        <span className="block truncate text-[12.5px] text-warn">{signInLabel(a) ?? "Needs attention"}</span>
+                        <span className="block truncate text-caption text-warn">{signInLabel(a) ?? "Needs attention"}</span>
                       ) : (
-                        accountNote(a) && <span className="block truncate text-[12.5px] text-muted">{accountNote(a)}</span>
+                        accountNote(a) && <span className="block truncate text-caption text-muted">{accountNote(a)}</span>
                       )}
                     </span>
                   </>
@@ -362,8 +362,8 @@ export function NewAgent() {
                     <>
                       <Icon name="folder" size={18} className="shrink-0 text-steel" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] text-fg">{basename(p)}</span>
-                        <span className="block truncate font-mono text-[11.5px] text-steel" title={p}>
+                        <span className="block truncate text-page text-fg">{basename(p)}</span>
+                        <span className="block truncate font-mono text-micro text-steel" title={p}>
                           {p}
                         </span>
                       </span>
@@ -380,7 +380,7 @@ export function NewAgent() {
                   content: (
                     <>
                       <Icon name="pencil" size={17} className="shrink-0 text-steel" />
-                      <span className="flex-1 text-[15px] text-fg">Another folder…</span>
+                      <span className="flex-1 text-page text-fg">Another folder…</span>
                     </>
                   ),
                 },
@@ -388,7 +388,7 @@ export function NewAgent() {
             />
           )}
           {projects.length > PROJECTS_SHOWN && !allProjects && (
-            <button type="button" onClick={() => setAllProjects(true)} className="press mt-1 h-11 px-1 text-[13px] font-medium text-accent">
+            <button type="button" onClick={() => setAllProjects(true)} className="press mt-1 h-11 px-1 text-body font-medium text-accent">
               Show all {projects.length} folders
             </button>
           )}
@@ -406,7 +406,7 @@ export function NewAgent() {
           )}
           {customPath && missing !== null && missing === form.projectPath.trim() && (
             <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-line bg-card px-3 py-2">
-              <span className="min-w-0 flex-1 text-[13px] leading-snug text-fg/90">This folder doesn't exist yet. Create it?</span>
+              <span className="min-w-0 flex-1 text-body text-fg/90">This folder doesn't exist yet. Create it?</span>
               <Button size="sm" variant="secondary" icon="plus" loading={creating} onClick={() => void create()}>
                 Create
               </Button>
@@ -422,7 +422,7 @@ export function NewAgent() {
                   aria-pressed={p === form.projectPath.trim()}
                   onClick={() => update({ projectPath: p })}
                   className={cn(
-                    "press inline-flex h-11 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] text-fg",
+                    "press inline-flex h-11 max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border px-3 text-body text-fg",
                     p === form.projectPath.trim() ? "border-accent/60 bg-accent/[0.06]" : "border-line-strong bg-card",
                   )}
                 >
@@ -458,8 +458,8 @@ export function NewAgent() {
                 },
                 content: (
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15px] text-fg">{w.label}</span>
-                    <span className="block text-[12.5px] leading-snug text-muted">{w.blurb}</span>
+                    <span className="block truncate text-page text-fg">{w.label}</span>
+                    <span className="block text-caption text-muted">{w.blurb}</span>
                   </span>
                 ),
               }))}
@@ -480,8 +480,8 @@ export function NewAgent() {
                 },
                 content: (
                   <span className="min-w-0 flex-1">
-                    <span className={cn("block truncate text-[15px]", m === "full" ? "text-err" : "text-fg")}>{PERMISSION_LABEL[m]}</span>
-                    <span className="block text-[12.5px] leading-snug text-muted">{PERMISSION_DESCRIPTION[m]}</span>
+                    <span className={cn("block truncate text-page", m === "full" ? "text-err" : "text-fg")}>{PERMISSION_LABEL[m]}</span>
+                    <span className="block text-caption text-muted">{PERMISSION_DESCRIPTION[m]}</span>
                   </span>
                 ),
               }))}
@@ -532,14 +532,14 @@ export function NewAgent() {
   return (
     <div className="flex min-h-dvh flex-col">
       <TopBar left={<IconButton icon="chevronLeft" label="Back" onClick={goBack} />}>
-        <h1 className="text-[17px] leading-tight font-semibold text-fg">New agent</h1>
+        <h1 className="text-title font-semibold text-fg">New agent</h1>
       </TopBar>
       <main className="mx-auto w-full max-w-[720px] flex-1 px-safe pt-5 pb-8">{body}</main>
       {form && choices.length > 0 && (
         <div className="chrome sticky bottom-0 z-20 border-t border-line/70 pb-[max(12px,var(--safe-bottom))]">
           <div className="mx-auto w-full max-w-[720px] px-safe pt-3">
             {error && !error.field && (
-              <p role="alert" className="mb-2 flex items-start gap-2 text-[13.5px] leading-snug text-err">
+              <p role="alert" className="mb-2 flex items-start gap-2 text-body text-err">
                 <Icon name="alertCircle" size={16} className="mt-0.5 shrink-0" />
                 {error.message}
               </p>
@@ -576,7 +576,7 @@ function SetupChip({
       onClick={onClick}
       aria-haspopup="dialog"
       className={cn(
-        "press inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-card pr-2.5 pl-3 text-[14px] leading-5",
+        "press inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-card pr-2.5 pl-3 text-copy leading-5",
         invalid ? "border-err/60" : warn ? "border-warn/50" : "border-line-strong",
         danger ? "text-err" : "text-fg",
       )}
@@ -590,7 +590,7 @@ function SetupChip({
 
 function AccountWarning({ children }: { children: ReactNode }) {
   return (
-    <p role="status" className="mt-2 flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/[0.07] px-3 py-2.5 text-[13px] leading-snug text-fg/90">
+    <p role="status" className="mt-2 flex items-start gap-2 rounded-xl border border-warn/30 bg-warn/[0.07] px-3 py-2.5 text-body text-fg/90">
       <Icon name="alert" size={16} className="mt-px shrink-0 text-warn" />
       {children}
     </p>
@@ -599,7 +599,7 @@ function AccountWarning({ children }: { children: ReactNode }) {
 
 function FieldError({ children }: { children: ReactNode }) {
   return (
-    <p role="alert" className="mt-2 flex items-center gap-1.5 px-1 text-[13px] text-err">
+    <p role="alert" className="mt-2 flex items-center gap-1.5 px-1 text-body text-err">
       <Icon name="alertCircle" size={15} className="shrink-0" />
       {children}
     </p>
@@ -675,7 +675,7 @@ function PathInput({
           inputMode="url"
           aria-invalid={invalid}
           className={cn(
-            "block h-12 w-full min-w-0 flex-1 rounded-xl border bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60",
+            "block h-12 w-full min-w-0 flex-1 rounded-xl border bg-card px-3.5 font-mono text-title text-fg outline-none placeholder:text-steel focus:border-accent/60",
             invalid ? "border-err/60" : "border-line-strong",
           )}
         />
@@ -683,7 +683,7 @@ function PathInput({
           Browse
         </Button>
       </div>
-      <p className="mt-1.5 px-1 text-[12.5px] text-steel">{hw("Full path of a folder on your computer.")}</p>
+      <p className="mt-1.5 px-1 text-caption text-steel">{hw("Full path of a folder on your computer.")}</p>
     </div>
   );
 }
@@ -710,8 +710,8 @@ function Toggle({
       className={cn("press-row flex min-h-14 w-full items-center gap-3 rounded-2xl border border-line bg-card px-4 py-2.5 text-left", className)}
     >
       <span className="min-w-0 flex-1">
-        <span className="block text-[15px] text-fg">{label}</span>
-        {description && <span className="mt-0.5 block text-[12.5px] leading-snug text-muted">{description}</span>}
+        <span className="block text-page text-fg">{label}</span>
+        {description && <span className="mt-0.5 block text-caption text-muted">{description}</span>}
       </span>
       <span
         className={cn("relative inline-flex h-[30px] w-[50px] shrink-0 rounded-full", checked ? "bg-accent" : "bg-raised border border-line-strong")}

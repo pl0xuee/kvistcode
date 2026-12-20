@@ -24,7 +24,7 @@ function ToastCard({ toast }: { toast: Toast }) {
   return (
     <div
       role={toast.tone === "err" || toast.tone === "warn" ? "alert" : "status"}
-      className="animate-toast pointer-events-auto flex w-full items-stretch overflow-hidden rounded-2xl border bg-card shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]"
+      className="animate-toast pointer-events-auto flex w-full items-stretch overflow-hidden rounded-2xl border bg-card shadow-[0_18px_40px_-12px_var(--pop-shadow)]"
       style={{ borderColor: `color-mix(in srgb, ${tone.color} 28%, var(--border))` }}
       // An Undo toast lasts exactly as long as the undo does: holding it must not keep a dead button.
       onPointerDown={() => !toast.action && holdToast(toast.id, true)}
@@ -44,10 +44,10 @@ function ToastCard({ toast }: { toast: Toast }) {
           <Icon name={tone.icon} size={17} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] leading-5 font-semibold text-fg">{toast.title}</span>
-          {toast.body && <span className="line-clamp-2 mt-0.5 block text-[13px] leading-[18px] text-muted">{toast.body}</span>}
+          <span className="block truncate text-copy leading-5 font-semibold text-fg">{toast.title}</span>
+          {toast.body && <span className="line-clamp-2 mt-0.5 block text-body leading-[18px] text-muted">{toast.body}</span>}
           {actionable && toast.reason === "permission" && (
-            <span className="mt-1 inline-block text-[12.5px] font-semibold text-warn">Review</span>
+            <span className="mt-1 inline-block text-caption font-semibold text-warn">Review</span>
           )}
         </span>
       </button>
@@ -58,7 +58,7 @@ function ToastCard({ toast }: { toast: Toast }) {
             dismissToast(toast.id);
             toast.action?.run();
           }}
-          className="press my-auto inline-flex h-11 shrink-0 items-center rounded-xl px-3 text-[14px] font-semibold text-accent"
+          className="press my-auto inline-flex h-11 shrink-0 items-center rounded-xl px-3 text-copy font-semibold text-accent"
         >
           {toast.action.label}
         </button>

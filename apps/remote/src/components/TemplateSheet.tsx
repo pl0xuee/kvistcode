@@ -78,12 +78,12 @@ function TemplateList({ templates, onChoose }: { templates: PromptTemplate[]; on
             onChange={(e) => setQuery(e.currentTarget.value)}
             placeholder="Search templates"
             autoComplete="off"
-            className="block h-11 w-full rounded-xl border border-line bg-card pr-3 pl-10 text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
+            className="block h-11 w-full rounded-xl border border-line bg-card pr-3 pl-10 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60"
           />
         </div>
       )}
       {list.length === 0 ? (
-        <p className="py-8 text-center text-[14px] text-steel">{templates.length === 0 ? hw("No templates yet. Add them in Kvistcode on your computer.") : "No templates match."}</p>
+        <p className="py-8 text-center text-copy text-steel">{templates.length === 0 ? hw("No templates yet. Add them in Kvistcode on your computer.") : "No templates match."}</p>
       ) : (
         <ul aria-label="Templates" className="overflow-hidden rounded-2xl border border-line bg-card">
           {list.map((t, i) => {
@@ -91,18 +91,18 @@ function TemplateList({ templates, onChoose }: { templates: PromptTemplate[]; on
             return (
               <li key={t.id} className={i > 0 ? "border-t border-line/70" : undefined}>
                 <button type="button" onClick={() => onChoose(t)} className="press-row flex min-h-14 w-full flex-col gap-0.5 px-3.5 py-2.5 text-left">
-                  <span className="flex items-center gap-2 text-[15px] font-medium text-fg">
+                  <span className="flex items-center gap-2 text-page font-medium text-fg">
                     <span className="min-w-0 truncate">{t.name}</span>
                     {fields > 0 && (
-                      <span className="shrink-0 rounded-md border border-line-strong px-1.5 text-[11px] font-normal text-steel">
+                      <span className="shrink-0 rounded-md border border-line-strong px-1.5 text-micro font-normal text-steel">
                         {fields} field{fields === 1 ? "" : "s"}
                       </span>
                     )}
                   </span>
-                  <span className="line-clamp-2 text-[13px] leading-snug text-muted">
+                  <span className="line-clamp-2 text-body text-muted">
                     {templateParts(t.text).map((p, j) =>
                       "field" in p ? (
-                        <span key={j} className="mx-px rounded-md bg-accent/10 px-1.5 py-px text-[12px] font-medium whitespace-nowrap text-accent">
+                        <span key={j} className="mx-px rounded-md bg-accent/10 px-1.5 py-px text-caption font-medium whitespace-nowrap text-accent">
                           {placeholderLabel(p.field)}
                         </span>
                       ) : (
@@ -141,7 +141,7 @@ function FillForm({ template, onBack, onDone }: { template: PromptTemplate; onBa
     >
       {fields.map((f, i) => (
         <div key={f}>
-          <label htmlFor={`tpl-${i}`} className="mb-1.5 block text-[13px] font-medium text-muted">
+          <label htmlFor={`tpl-${i}`} className="mb-1.5 block text-body font-medium text-muted">
             {placeholderLabel(f)}
           </label>
           <input
@@ -154,13 +154,13 @@ function FillForm({ template, onBack, onDone }: { template: PromptTemplate; onBa
             }}
             autoComplete="off"
             enterKeyHint={i === fields.length - 1 ? "done" : "next"}
-            className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-[16px] text-fg outline-none focus:border-accent/60"
+            className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-title text-fg outline-none focus:border-accent/60"
           />
         </div>
       ))}
       <div>
-        <p className="mb-1.5 text-[13px] font-medium text-muted">Preview</p>
-        <div className="max-h-32 overflow-y-auto rounded-xl border border-line bg-code px-3 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap text-muted">
+        <p className="mb-1.5 text-body font-medium text-muted">Preview</p>
+        <div className="max-h-32 overflow-y-auto rounded-xl border border-line bg-code px-3 py-2.5 text-body leading-[22px] whitespace-pre-wrap text-muted">
           {preview.split(/(\{\{[^{}]+\}\})/g).map((part, i) =>
             /^\{\{/.test(part) ? (
               <span key={i} className="rounded bg-accent/10 px-0.5 text-accent">
@@ -172,7 +172,7 @@ function FillForm({ template, onBack, onDone }: { template: PromptTemplate; onBa
           )}
         </div>
       </div>
-      {!ready && <p className="text-center text-[12.5px] text-steel">Fill in {fields.length === 1 ? "the field" : "every field"} to insert.</p>}
+      {!ready && <p className="text-center text-caption text-steel">Fill in {fields.length === 1 ? "the field" : "every field"} to insert.</p>}
       <div className="grid grid-cols-2 gap-2 pt-1">
         <Button variant="secondary" size="lg" onClick={onBack}>
           Back

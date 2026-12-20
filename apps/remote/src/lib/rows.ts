@@ -255,3 +255,14 @@ export function rowKeyForItem(rows: readonly Row[], itemId: string, seq: number)
   for (const r of rows) if (firstSeq(r) <= seq) best = r;
   return best && rows.length && firstSeq(rows[0]) <= seq ? best.key : null;
 }
+
+/**
+ * A usage or rate limit notice (the same phrases as `is_rate_limit` in kvistcode-core's session.rs). It is history
+ * once Kvistcode waits or the agent moved on (the dock carries what to do), so the timeline shows it as a quiet
+ * divider instead of a red error.
+ */
+export function isLimitNotice(text: string): boolean {
+  return /rate[ _-]?limit|usage limit|too many requests|\b429\b|quota|resource[ _]exhausted|(hit|reached) your limit|limit reached|out of credits|credit balance is too low|insufficient (credits|balance)/i.test(
+    text,
+  );
+}

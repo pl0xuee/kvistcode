@@ -127,7 +127,7 @@ export function CommitSheet({
         </div>
       ) : (
         <>
-          <label htmlFor="commit-message" className="mb-1.5 block text-[13px] font-medium text-muted">
+          <label htmlFor="commit-message" className="mb-1.5 block text-body font-medium text-muted">
             Commit message
           </label>
           <textarea
@@ -135,14 +135,14 @@ export function CommitSheet({
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             rows={3}
-            className="block w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-3 text-[16px] leading-[22px] text-fg outline-none focus:border-accent/60"
+            className="block w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-3 text-title leading-[22px] text-fg outline-none focus:border-accent/60"
           />
           {changes && changes.files > 0 && (
-            <p className="mt-2 px-1 font-mono text-[12.5px] text-muted tabular">
+            <p className="mt-2 px-1 font-mono text-caption text-muted tabular">
               {changeSummaryLine(changes.files, changes.additions, changes.deletions)}
             </p>
           )}
-          {blocked && <p className="mt-2 text-[13px] text-warn">{blocked}</p>}
+          {blocked && <p className="mt-2 text-body text-warn">{blocked}</p>}
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Button variant="secondary" size="lg" onClick={onClose}>
               Cancel
@@ -194,7 +194,7 @@ function Note({ tone, icon, children }: { tone: "ok" | "warn"; icon: "check" | "
       }
     >
       <Icon name={icon} size={18} className={tone === "ok" ? "mt-px shrink-0 text-ok" : "mt-px shrink-0 text-warn"} />
-      <div className="min-w-0 flex-1 text-[14px] leading-snug break-words text-fg">{children}</div>
+      <div className="min-w-0 flex-1 text-copy break-words text-fg">{children}</div>
     </div>
   );
 }
@@ -210,7 +210,7 @@ function ResultBody({ agent, result, onClose }: { agent: Agent; result: GitResul
         </Note>
         {result.files.length > 0 && <FileList title="Committed" files={result.files} />}
         {result.leftUncommitted > 0 && (
-          <p className="px-1 text-[13px] leading-snug text-muted">
+          <p className="px-1 text-body text-muted">
             The {plural(result.leftUncommitted, "other changed file")} stayed uncommitted: changes this agent didn't make, files you
             left out, or files in a nested repository. {hw(`Review ${result.leftUncommitted === 1 ? "it" : "them"} in Kvistcode on your computer.`)}
           </p>
@@ -243,7 +243,7 @@ function ResultBody({ agent, result, onClose }: { agent: Agent; result: GitResul
         <span className="selectable">{result.error}</span>
       </Note>
       {conflict && (
-        <p className="px-1 text-[13.5px] text-muted">
+        <p className="px-1 text-body text-muted">
           The agent can merge {agent.baseBranch ?? "the base branch"} into its branch, resolve the conflicts and commit. Then merge again.
         </p>
       )}
@@ -291,14 +291,14 @@ function MergedBody({ agent, result, onClose }: { agent: Agent; result: Extract<
     <div className="space-y-3">
       <Note tone="ok" icon="check">
         {result.summary ?? "Merged."}
-        {result.committed && <span className="mt-0.5 block text-[13px] text-muted">Committed {result.committed} first.</span>}
+        {result.committed && <span className="mt-0.5 block text-body text-muted">Committed {result.committed} first.</span>}
       </Note>
-      <p className="px-1 text-[13.5px] text-muted">{line}</p>
+      <p className="px-1 text-body text-muted">{line}</p>
       {unpublished && status && !pushable && (
         <div className="rounded-xl border border-line bg-card px-3.5 py-2.5">
-          <p className="text-[12.5px] text-steel">{hw("To publish it, run this on your computer:")}</p>
+          <p className="text-caption text-steel">{hw("To publish it, run this on your computer:")}</p>
           <div className="mt-1 flex items-center gap-2">
-            <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-fg">{pushCommand(status)}</code>
+            <code className="min-w-0 flex-1 truncate font-mono text-body text-fg">{pushCommand(status)}</code>
             <CopyButton text={pushCommand(status)} label="Copy command" />
           </div>
         </div>
@@ -333,17 +333,17 @@ function MergedBody({ agent, result, onClose }: { agent: Agent; result: Extract<
 function FileList({ title, hint, files }: { title: string; hint?: string; files: string[] }) {
   return (
     <div>
-      <p className="mb-1.5 px-1 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">
-        {title} <span className="tabular">{files.length}</span>
+      <p className="mb-1.5 px-1 text-copy font-medium text-muted">
+        {title} <span className="text-steel tabular">{files.length}</span>
       </p>
       <ul className="max-h-40 overflow-y-auto overscroll-contain rounded-xl border border-line bg-card py-1">
         {files.map((f) => (
-          <li key={f} className="truncate px-3.5 py-1.5 font-mono text-[13px] text-fg" title={f}>
+          <li key={f} className="truncate px-3.5 py-1.5 font-mono text-body text-fg" title={f}>
             {f}
           </li>
         ))}
       </ul>
-      {hint && <p className="mt-1.5 px-1 text-[12.5px] text-steel">{hint}</p>}
+      {hint && <p className="mt-1.5 px-1 text-caption text-steel">{hint}</p>}
     </div>
   );
 }

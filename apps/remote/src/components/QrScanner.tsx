@@ -116,7 +116,7 @@ export function QrScanner({
             <div className="h-[62vmin] w-[62vmin] rounded-3xl border-2 border-white/80 shadow-[0_0_0_100vmax_rgba(0,0,0,0.45)]" />
           </div>
         )}
-        <p className="absolute inset-x-0 top-[calc(var(--safe-top)+20px)] px-6 text-center text-[15px] font-medium text-white">
+        <p className="absolute inset-x-0 top-[calc(var(--safe-top)+20px)] px-6 text-center text-page font-medium text-white">
           {problem ??
             "Point the camera at the QR code in Kvistcode's Settings, Phone & remote"}
         </p>
