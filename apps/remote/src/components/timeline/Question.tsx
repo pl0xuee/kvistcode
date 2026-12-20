@@ -21,6 +21,7 @@ import { useStore } from "@/lib/store";
 import type { QuestionField, QuestionItem } from "@/lib/types";
 import { Icon, Spinner } from "../Icon";
 import { Button } from "../ui";
+import { DockedNote } from "./DockedNote";
 
 /** Unsent entries survive the card scrolling out of the virtual list (not unpairing). */
 const drafts = new Map<string, Draft>();
@@ -231,7 +232,7 @@ function FieldBlock({
       {(title || (desc && !single)) && (
         <div className="space-y-1">
           {title && (
-            <span className="inline-block max-w-full rounded-md bg-raised px-2 py-0.5 text-[12px] font-semibold tracking-wide break-words text-muted uppercase">
+            <span className="inline-block max-w-full rounded-md bg-raised px-2 py-0.5 text-[12.5px] leading-[18px] font-semibold break-words text-muted">
               {title}
             </span>
           )}
@@ -297,23 +298,8 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
   const [touched, setTouched] = useState(false);
   if (item.resolution !== null) return <ResolvedQuestion item={item} resolution={item.resolution} pending={false} />;
   if (sending) return <ResolvedQuestion item={item} resolution={sending} pending />;
-  if (docked) {
-    // The dock above the message box answers it (or opens this form in a sheet): the card is just the record.
-    return (
-      <section aria-label={`Question: ${item.message}`} className="rounded-2xl border border-warn/45 bg-card p-4">
-        <div className="flex items-start gap-2.5">
-          <Icon name="sparkle" size={18} className="mt-0.5 shrink-0 text-warn" />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-[15.5px] leading-snug font-semibold break-words text-fg">{questionHeadline(item)}</h3>
-            <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-muted">
-              <Icon name="arrowDown" size={15} className="shrink-0 text-steel" />
-              Answer in the panel below the conversation.
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
+  // The dock above the message box answers it (or opens this form in a sheet): the timeline keeps one line.
+  if (docked) return <DockedNote icon="sparkle" label="Question" text={questionHeadline(item)} />;
 
   const fields = primaryFields(item.fields);
   const single = fields.length === 1;
@@ -342,18 +328,24 @@ export const QuestionCard = memo(function QuestionCard({ item, readOnly, inSheet
   return (
     <section
       aria-label={`Question: ${item.message}`}
-      className="overflow-hidden rounded-2xl border border-warn/45 bg-card shadow-[0_0_0_1px_color-mix(in_srgb,var(--warn)_14%,transparent),0_16px_40px_-18px_color-mix(in_srgb,var(--warn)_50%,transparent)]"
+      // In a sheet the sheet's title and description already say what is asked: just the form.
+      className={cn(
+        !inSheet &&
+          "overflow-hidden rounded-2xl border border-warn/45 bg-card shadow-[0_0_0_1px_color-mix(in_srgb,var(--warn)_14%,transparent),0_16px_40px_-18px_color-mix(in_srgb,var(--warn)_50%,transparent)]",
+      )}
     >
-      <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
-        <Icon name="sparkle" size={16} className="text-warn" />
-        <span className="text-[12px] font-semibold tracking-wider text-warn uppercase">
-          {fields.length > 1 ? "Questions" : "Question"}
-          {item.source ? <span className="font-medium tracking-normal normal-case"> · {item.source}</span> : null}
-        </span>
-        <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
-      </div>
-      <div className="space-y-4 p-4">
-        {item.message && <h3 className="text-[15.5px] leading-snug font-semibold break-words text-fg">{item.message}</h3>}
+      {!inSheet && (
+        <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
+          <Icon name="sparkle" size={16} className="text-warn" />
+          <span className="text-[13px] leading-5 font-semibold text-warn">
+            {fields.length > 1 ? "Questions" : "Question"}
+            {item.source ? <span className="font-medium"> · {item.source}</span> : null}
+          </span>
+          <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
+        </div>
+      )}
+      <div className={cn("space-y-4", !inSheet && "p-4")}>
+        {item.message && !inSheet && <h3 className="text-[15.5px] leading-snug font-semibold break-words text-fg">{item.message}</h3>}
         {fields.map((f) => (
           <FieldBlock
             key={f.id}

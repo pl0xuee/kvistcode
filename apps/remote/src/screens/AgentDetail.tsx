@@ -4,7 +4,7 @@ import { useDesk } from "@/lib/wide";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { AddAgentsSheet } from "@/components/AddAgents";
 import { Dock } from "@/components/dock/Dock";
-import { PrChip } from "@/components/PrChip";
+import { PrChip, usePrChipShown } from "@/components/PrChip";
 import { SiblingStrip, useSiblings } from "@/components/SiblingStrip";
 import { canAddAgents } from "@/lib/together";
 import { ImageSource } from "@/components/LocalImage";
@@ -462,16 +462,17 @@ function AgentView({
   const canAdd = !readOnly && canAddAgents(agent);
   const openAdd = useCallback(() => setAddOpen(true), []);
   const desk = useDesk();
+  // The PR chip leads the settings row on a phone; the wide layout keeps it in the header line.
+  const prShown = usePrChipShown(agent, !desk);
   const chips = useMemo(
     () => (
       <>
         <SiblingStrip agentId={agent.id} onAdd={canAdd ? openAdd : undefined} />
         {/* On the desktop layout the settings sit in the message box and the PR in the header line. */}
-        {!desk && <SettingsChips agent={agent} onPick={setOptionSheet} />}
-        {!desk && <PrChip agent={agent} />}
+        {!desk && <SettingsChips agent={agent} onPick={setOptionSheet} lead={prShown ? <PrChip agent={agent} /> : null} />}
       </>
     ),
-    [agent, canAdd, openAdd, desk],
+    [agent, canAdd, openAdd, desk, prShown],
   );
   // `undefined` keeps the phone's message box.
   const composerTools = useMemo(() => (desk ? <SettingsChips agent={agent} onPick={setOptionSheet} inline /> : undefined), [agent, desk]);

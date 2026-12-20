@@ -17,8 +17,8 @@ const TONE: Record<PrTone, string> = {
 };
 
 /** Asks for the agent's PR status now, when the phone comes back to the screen, and every minute while it is open. */
-function usePrStatus(agent: Agent) {
-  const watch = hasBranch(agent);
+function usePrStatus(agent: Agent, on = true) {
+  const watch = on && hasBranch(agent);
   const id = agent.id;
   useEffect(() => {
     if (!watch) return;
@@ -34,13 +34,21 @@ function usePrStatus(agent: Agent) {
   }, [watch, id]);
 }
 
+/** Keeps the agent's PR status fresh (see usePrStatus) and says whether the chip has anything to show. */
+export function usePrChipShown(agent: Agent, on = true): boolean {
+  usePrStatus(agent, on);
+  return useStore((s) => on && !!s.prs[agent.id]?.pr && !!prChip(s.prs[agent.id]));
+}
+
 /**
- * The agent's pull request in one line under the header: number, state, checks and review. Where the server runs
- * the PR commands (the headless server) a tap opens the PR sheet (fix CI, address comments, merge); elsewhere it
- * opens the PR on GitHub. Nothing is shown for a branch without a PR, or when GitHub can't be asked (the desktop says why).
+ * The agent's pull request as one chip: number, state, checks and review. Where the server runs the PR commands
+ * (the headless server) a tap opens the PR sheet (fix CI, address comments, merge); elsewhere it opens the PR on
+ * GitHub. Nothing is shown for a branch without a PR, or when GitHub can't be asked (the desktop says why).
+ * `inline` sits in the wide layout's header line and keeps the status fresh itself; the phone's chip leads the
+ * settings row, whose owner calls usePrChipShown.
  */
 export const PrChip = memo(function PrChip({ agent, inline = false }: { agent: Agent; /** In the header line (headless wide layout). */ inline?: boolean }) {
-  usePrStatus(agent);
+  usePrStatus(agent, inline);
   const snap = useStore((s) => s.prs[agent.id]);
   const chip = useMemo(() => prChip(snap), [snap]);
   const actionable = useCan("pr_status");
@@ -69,43 +77,23 @@ export const PrChip = memo(function PrChip({ agent, inline = false }: { agent: A
   const cls = inline
     ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-line bg-card px-2 text-[12px] whitespace-nowrap"
     : "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-line-strong bg-card px-3 text-[12.5px] whitespace-nowrap";
-  const sheetEl = actionable && <PrSheet agent={agent} pr={snap.pr} chip={chip} open={sheet} onClose={() => setSheet(false)} />;
-  const button = (extra: string) => (
-    <button type="button" aria-haspopup="dialog" aria-label={`${chip.label}. Actions`} onClick={() => setSheet(true)} className={cn(extra, cls)}>
-      {body}
-    </button>
-  );
-  if (inline)
-    return actionable ? (
+  const extra = inline ? "hover:border-line-strong" : "press hit relative";
+  if (actionable)
+    return (
       <>
-        {button("hover:border-line-strong")}
-        {sheetEl}
+        <button type="button" aria-haspopup="dialog" aria-label={`${chip.label}. Actions`} onClick={() => setSheet(true)} className={cn(extra, cls)}>
+          {body}
+        </button>
+        <PrSheet agent={agent} pr={snap.pr} chip={chip} open={sheet} onClose={() => setSheet(false)} />
       </>
-    ) : chip.url ? (
-      <a href={chip.url} target="_blank" rel="noopener noreferrer" className={cn("hover:border-line-strong", cls)}>
-        {body}
-      </a>
-    ) : (
-      <span role="status" aria-label={chip.label} className={cls}>
-        {body}
-      </span>
     );
-  return (
-    <div className="scroll-x border-t border-line/60 [@media(orientation:landscape)_and_(max-height:500px)]:hidden">
-      <div className="mx-auto flex w-max min-w-full items-center px-safe py-1.5 md:w-full md:max-w-[860px]">
-        {actionable ? (
-          button("press hit relative")
-        ) : chip.url ? (
-          <a href={chip.url} target="_blank" rel="noopener noreferrer" className={cn("press hit relative", cls)}>
-            {body}
-          </a>
-        ) : (
-          <span role="status" aria-label={chip.label} className={cls}>
-            {body}
-          </span>
-        )}
-      </div>
-      {sheetEl}
-    </div>
+  return chip.url ? (
+    <a href={chip.url} target="_blank" rel="noopener noreferrer" className={cn(extra, cls)}>
+      {body}
+    </a>
+  ) : (
+    <span role="status" aria-label={chip.label} className={cls}>
+      {body}
+    </span>
   );
 });

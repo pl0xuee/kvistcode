@@ -79,7 +79,7 @@ export function isAllow(o: PermissionOption) {
 
 /**
  * The one-shot options, which are the only ones bound to the inbox's generic
- * "Approve"/"Deny" buttons and swipes (a swipe must never grant "always").
+ * "Allow"/"Deny" buttons and swipes (a swipe must never grant "always").
  */
 export function allowOnce(item: PermissionItem): PermissionOption | null {
   return item.options.find((o) => o.kind === "allow_once") ?? null;

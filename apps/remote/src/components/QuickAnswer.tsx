@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { answerQuestion } from "@/lib/controller";
 import { cn } from "@/lib/cn";
 import { quickAnswers, quickQuestion } from "@/lib/dock";
+import { primaryFields } from "@/lib/question";
 import { useStore } from "@/lib/store";
 import type { QuestionItem } from "@/lib/types";
 import { Icon, Spinner } from "./Icon";
@@ -124,7 +125,7 @@ export function QuestionSheet({ item, onClose, title }: { item: QuestionItem | n
   }, [item]);
   const q = item ?? shown;
   return (
-    <Sheet open={!!item} onClose={onClose} title="Question" description={title}>
+    <Sheet open={!!item} onClose={onClose} title={`${q && primaryFields(q.fields).length > 1 ? "Questions" : "Question"}${q?.source ? ` · ${q.source}` : ""}`} description={q?.message || title}>
       {q && <QuestionCard item={q} readOnly={false} inSheet />}
     </Sheet>
   );

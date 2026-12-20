@@ -48,7 +48,7 @@ function Result({ text }: { text: string }) {
   const long = text.length > RESULT_CLAMP_CHARS || text.split("\n").length > 8;
   return (
     <div className="border-t border-line/70 px-3 pt-2.5 pb-1">
-      <div className="mb-1 text-[11px] font-semibold tracking-wider text-steel uppercase">Result</div>
+      <div className="mb-1 text-[12px] leading-4 font-semibold text-steel">Result</div>
       <div className={cn("min-w-0", long && !full && "max-h-[9.5rem] overflow-hidden [mask-image:linear-gradient(180deg,#000_70%,transparent)]")}>
         <Markdown text={text} interim />
       </div>
@@ -123,9 +123,9 @@ export const SubagentCard = memo(function SubagentCard({
           <Icon name="bot" size={18} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-semibold tracking-wider text-steel uppercase">
+          <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-semibold text-steel">
             <span className="shrink-0 whitespace-nowrap">Sub-agent</span>
-            {kind ? <span className="truncate normal-case tracking-normal text-muted">· {kind}</span> : null}
+            {kind ? <span className="truncate font-medium text-muted">· {kind}</span> : null}
           </span>
           <span className="mt-0.5 line-clamp-2 block text-[14.5px] leading-snug font-medium text-fg">{description}</span>
           <SubagentChips chips={chips} className="mt-1" />
@@ -171,7 +171,7 @@ export const SubagentCard = memo(function SubagentCard({
                   noteUserLayoutChange();
                   setShowPrompt((v) => !v);
                 }}
-                className="press hit relative flex h-8 items-center gap-1 text-[12px] font-semibold tracking-wider text-steel uppercase"
+                className="press hit relative flex h-8 items-center gap-1 text-[12.5px] font-semibold text-steel"
                 aria-expanded={showPrompt}
               >
                 Task

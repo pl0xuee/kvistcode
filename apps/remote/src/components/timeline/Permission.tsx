@@ -86,7 +86,7 @@ export function PermissionButtons({
   const respond = async (o: PermissionOption) => {
     if (await confirmOption(o)) void respondToPermission(agentId, item.requestId, o.id);
   };
-  // The big pair always reads Deny / Approve (as in the Inbox and on the desktop); the agent's
+  // The big pair always reads Deny / Allow (as in the dock and the Inbox); the agent's
   // own option names ("Always allow", "Allow for this session", …) live under "More options".
   return (
     <div className="space-y-2">
@@ -108,11 +108,11 @@ export function PermissionButtons({
             size="lg"
             variant="primary"
             disabled={disabled}
-            aria-label={`Approve: ${allow.name}`}
+            aria-label={`Allow: ${allow.name}`}
             onClick={() => respond(allow)}
             className={cn(!reject && "col-span-2")}
           >
-            Approve
+            Allow
           </Button>
         )}
       </div>
@@ -168,6 +168,7 @@ export const PermissionCard = memo(function PermissionCard({
   let body: ReactNode;
   if (item.resolution !== null) body = <ResolvedRow item={item} resolution={item.resolution} pending={false} />;
   else if (sending) body = <ResolvedRow item={item} resolution={sending} pending />;
+  else if (docked) body = <DockedNote icon="shield" label="Needs approval" text={item.title} />;
   else
     body = (
       <section
@@ -176,7 +177,7 @@ export const PermissionCard = memo(function PermissionCard({
       >
         <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
           <Icon name="shield" size={16} className="text-warn" />
-          <span className="text-[12px] font-semibold tracking-wider text-warn uppercase">Permission needed</span>
+          <span className="text-[13px] leading-5 font-semibold text-warn">Needs approval</span>
           <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
         </div>
         <div className="space-y-3 p-4">
@@ -190,8 +191,6 @@ export const PermissionCard = memo(function PermissionCard({
               <Icon name="eye" size={16} className="shrink-0 text-steel" />
               Waiting for the owner to respond.
             </p>
-          ) : docked ? (
-            <DockedNote />
           ) : (
             <PermissionButtons agentId={item.agentId} item={item} onDenyWithReason={() => setReasonOpen(true)} />
           )}

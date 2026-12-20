@@ -69,7 +69,7 @@ export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agen
       {need && <NeedCard agent={agent} need={need} onSheet={setSheet} />}
       {hold && <BudgetHoldCard agent={agent} hold={hold} />}
       {block && <BlockedCard agent={agent} block={block} onSwitchAccount={onSwitchAccount} />}
-      <Chips agent={agent} sheet={sheet} onSheet={setSheet} />
+      <Chips agent={agent} sheet={sheet} onSheet={setSheet} quiet={!!need} />
       {sheetNeed && sheetNeed.kind !== "question" && (
         <>
           <OptionsSheet
@@ -129,7 +129,7 @@ function CardHeader({
         <Icon name={icon} size={17} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[11.5px] leading-tight font-semibold tracking-[0.08em] text-warn uppercase">{label}</p>
+        <p className="text-[13px] leading-4 font-semibold text-warn">{label}</p>
         {title && (
           <p
             className={cn(
@@ -198,7 +198,7 @@ function PermissionNeed({
   label: string;
   onSheet: (s: Sheets) => void;
 }) {
-  // The big pair reads Deny / Approve like everywhere else; the agent's own option names are under "Details".
+  // The big pair reads Deny / Allow like everywhere else; the agent's own option names are under "Details".
   const allow = allowOnce(item) ?? primaryAllow(item);
   const reject = rejectOnce(item) ?? primaryReject(item);
   const respond = async (o: NonNullable<typeof allow>) => {
@@ -234,10 +234,10 @@ function PermissionNeed({
           icon="check"
           className="short:h-11"
           disabled={!allow}
-          aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+          aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
           onClick={() => allow && void respond(allow)}
         >
-          Approve
+          Allow
         </Button>
       </div>
     </section>
@@ -303,7 +303,7 @@ function DeskPermissionNeed({
           <Icon name="shield" size={15} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] leading-tight font-semibold tracking-[0.08em] text-warn uppercase">{label}</p>
+          <p className="text-[12px] leading-4 font-semibold text-warn">{label}</p>
           <p className={cn("mt-0.5 line-clamp-2 text-[13.5px] leading-snug font-medium break-words text-fg", item.toolKind === "execute" && "font-mono text-[12.5px]")}>
             {item.title}
           </p>
@@ -323,7 +323,7 @@ function DeskPermissionNeed({
         <button
           type="button"
           disabled={!allow}
-          aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+          aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
           onClick={() => allow && void respond(allow)}
           // The main choice: the one solid button in the row.
           className={cn(btn, "border-warn bg-warn font-semibold text-warn-fg hover:brightness-110")}
@@ -491,7 +491,7 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
 const CHIP =
   "press-row relative flex h-[56px] pb-1.5 min-w-0 flex-1 basis-0 items-center gap-2.5 rounded-2xl border border-line bg-card px-3 text-left edge";
 
-function Chips({ agent, sheet, onSheet }: { agent: Agent; sheet: Sheets; onSheet: (s: Sheets) => void }) {
+function Chips({ agent, sheet, onSheet, quiet }: { agent: Agent; sheet: Sheets; onSheet: (s: Sheets) => void; /** A request is docked: the plan waits. */ quiet: boolean }) {
   const plan = useStore((s) => latestPlan(s.timelines[agent.id]?.items));
   const progress = useMemo(() => planProgress(plan), [plan]);
   const busy = isBusy(agent.status);
@@ -511,7 +511,8 @@ function Chips({ agent, sheet, onSheet }: { agent: Agent; sheet: Sheets; onSheet
     const t = setTimeout(() => setLingering(false), PLAN_LINGER_MS);
     return () => clearTimeout(t);
   }, [lingering]);
-  const showPlan = phase !== null;
+  // While a request waits in the dock the plan isn't moving, and the screen is better spent on the conversation.
+  const showPlan = phase !== null && !quiet;
 
   const running = useRunningSubagentList(agent.id);
   const showSubs = running.length > 0 && busy;

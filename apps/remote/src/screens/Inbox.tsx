@@ -345,7 +345,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
 }) {
   const [leaving, exit] = useExit();
   const [showDiff, setShowDiff] = useState(false);
-  // The big buttons always read "Deny" / "Approve" (the desktop's wording). Swipes only ever
+  // The big buttons always read "Deny" / "Allow", as in the dock and the timeline. Swipes only ever
   // mean the one-shot options; without one the button falls back to the closest option (an
   // "always" one asks to confirm) and the agent's own option names stay under "More options".
   const allowSafe = allowOnce(item);
@@ -363,9 +363,9 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
   return (
     <div className={cn("transition-[opacity,transform] duration-150", leaving ? "scale-[0.98] opacity-0" : "animate-enter")}>
       <Swipeable
-        rightLabel="Approve"
+        rightLabel="Allow"
         leftLabel="Deny"
-        onSwipeRight={canSwipe && allowSafe ? swipe(allowSafe, "Approved") : undefined}
+        onSwipeRight={canSwipe && allowSafe ? swipe(allowSafe, "Allowed") : undefined}
         onSwipeLeft={canSwipe && rejectSafe ? swipe(rejectSafe, "Denied") : undefined}
       >
         <article
@@ -422,10 +422,10 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
                 variant="primary"
                 icon="check"
                 disabled={!allow}
-                aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+                aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
                 onClick={() => allow && (isAlways(allow) ? void respond(allow) : exit(() => void respond(allow)))}
               >
-                Approve
+                Allow
               </Button>
             </div>
             <div className="-mx-2 -mb-2 flex items-center justify-between">

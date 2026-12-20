@@ -2,7 +2,7 @@
  * Owner controls for one agent: session settings (mode / model / effort, as
  * advertised by each provider), switching accounts, and lifecycle actions.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountDot } from "@/components/Identity";
 import { Icon, Spinner } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
@@ -62,15 +62,18 @@ export const SettingsChips = memo(function SettingsChips({
   agent,
   onPick,
   inline = false,
+  lead,
 }: {
   agent: Agent;
   onPick: (optionId: string) => void;
   /** In the message box's bottom row, as on the desktop app (headless server's wide layout). */
   inline?: boolean;
+  /** A chip that leads the row (the PR), so the header keeps a single row of chips. */
+  lead?: ReactNode;
 }) {
   const options = modeFirst(visibleOptions(plainConfigOptions(agent)));
   const busy = useStore((s) => s.busy);
-  const shown = options.length > 0;
+  const shown = options.length > 0 || (!inline && !!lead);
   const { ref, edges } = useScrollEdges(shown && !inline);
   if (!shown) return null;
   if (inline) {
@@ -117,6 +120,8 @@ export const SettingsChips = memo(function SettingsChips({
       )}
     >
       <div className="mx-auto flex w-max min-w-full max-w-none items-center gap-1.5 px-safe py-1.5 md:w-full md:max-w-[860px]">
+        {lead}
+        {lead && options.length > 0 && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line-strong" />}
         {options.map((o) => {
           const saving = !!busy[`config:${agent.id}:${o.id}`];
           const toggle = onOff(o);
