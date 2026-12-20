@@ -22,7 +22,7 @@ export interface ColumnFacts {
  * Which column an agent sits in, from its real state (no status of its own):
  *  - merged: its pull request merged, or Kvistcode merged its branch (archived or not),
  *  - review: it needs you (the Needs you queue), or it is quiet with work to ship: an open pull
- *    request, or changes in its worktree that no other branch has ("No PR yet"),
+ *    request, or work in its worktree that isn't merged anywhere yet ("No PR yet"),
  *  - working: running, or quiet with background work still going,
  *  - done: quiet with nothing to ship.
  * An archived agent that never merged is off the board. A quiet worktree agent not yet asked about
