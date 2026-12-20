@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { planChoices, planResolution, planTitle } from "@shared/planApproval";
+import { planChoices, planResolution, planTitle, primaryFirst } from "@shared/planApproval";
 import { respondToPermission } from "@/lib/controller";
 import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
@@ -65,7 +65,8 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
   } else if (docked) {
     body = <DockedNote icon="bookText" label="Plan to approve" text={planTitle(plan)} />;
   } else {
-    const { approve, keepPlanning } = planChoices(item);
+    const choices = planChoices(item);
+    const { keepPlanning } = choices;
     const respond = (id: string) => void respondToPermission(item.agentId, item.requestId, id);
     body = (
       <section
@@ -102,7 +103,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
             </p>
           ) : (
             <div className="space-y-2">
-              {approve.map((c, i) => (
+              {primaryFirst(choices).map((c, i) => (
                 <Button key={c.option.id} size="lg" variant={i === 0 ? "primary" : "secondary"} className="w-full" onClick={() => respond(c.option.id)}>
                   <span className="truncate">{c.label}</span>
                 </Button>
