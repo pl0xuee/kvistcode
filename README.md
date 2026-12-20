@@ -57,7 +57,7 @@ Coding agents are most useful when you can run several at once, but each vendor 
 Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 
 - **Terminals** with a "Send to agent" button that pastes output into the message box.
-- **Files.** Browse the agent's folder, read a file with syntax highlighting and make a quick edit. If the file changes on disk while you edit, Kvistcode says so before you save.
+- **Files.** Browse the agent's folder, read a file with syntax highlighting and make a quick edit. If the file changed on disk while you were editing, Kvistcode asks before it overwrites it.
 - **Scripts** detected from your project (npm, pnpm, yarn, bun, cargo, make, just, pytest, go), one click to run.
 - **Live preview.** When an agent or one of your terminals starts a dev server it appears in the Preview tab beside the conversation, with device widths and reload. Only servers on your own computer are shown.
 - **Run from the chat.** Shell code blocks in replies have a Run button that opens a terminal in the workspace and runs them. Risky commands (such as `rm -rf` or `sudo`) ask first, and "Paste without running" puts the commands in the terminal and leaves pressing Enter to you.
@@ -119,8 +119,7 @@ Pair your phone with a QR code and run the fleet from it, from anywhere over Tai
 ### Automation
 
 - **Schedules.** "Every weekday at 9:00, check for dependency updates."
-- **Triggers** (next to schedules, in **Automations**) start an agent when something happens elsewhere: a check fails on an open pull request, a PR or issue comment mentions a word you choose (both read through the GitHub CLI, `gh`), or a webhook arrives at Kvistcode on this computer, signed with the trigger's secret (Linear, Sentry, your own scripts). The event text reaches the agent fenced off as data, with secrets scrubbed. A triggered agent asks before acting unless you let that trigger run without asking, and each trigger has a daily cap.
-- **Board.** Plan work as cards on a project's board in Mission Control and start each one as an agent when you're ready.
+- **Triggers** (next to schedules, in **Automations**) start an agent when something happens elsewhere: a check fails on an open pull request, a PR or issue comment mentions a word you choose (both read through the GitHub CLI, `gh`), or a webhook with the trigger's secret arrives at Kvistcode on this computer (Linear, Sentry, your own scripts). The event text reaches the agent fenced off as data, with secrets scrubbed. A triggered agent asks before acting unless you let that trigger run without asking, and each trigger has a daily cap.
 - **Prompt templates** with fill-in placeholders.
 - **Tools & MCP.** Configure **MCP servers** once for every agent on every provider (or per project) with a connection test, and browse your skills, including the ones plugins bring. **Project rules** edits `CLAUDE.md` and `AGENTS.md` (with a warning if the file changed on disk), plus each project's permission rules, hooks and worktree setup.
 - **Kvistcode as an MCP server.** Off by default. Turn it on in Settings → Tools & MCP and other MCP clients (or your agents) can list Kvistcode's agents, read their status, diffs and summaries and, if you allow it, start agents and message them. It listens on this computer only and needs a token on every request.
@@ -196,7 +195,7 @@ Notes: a GPU with enough memory for the model makes a big difference, and small 
 
 [`docs/PLAN.md`](docs/PLAN.md) is the original design, kept for history; [`CHANGELOG.md`](CHANGELOG.md) says what shipped.
 
-Kvistcode also ships a light theme (Titanium):
+Kvistcode also has light themes (here, Titanium):
 
 <img width="100%" src="docs/screenshots/light-theme.png" alt="Mission Control in the light Titanium theme" />
 
@@ -213,6 +212,7 @@ Kvistcode is fully usable from the keyboard. Press `Ctrl+/` (or `?`) in the app 
 | `Ctrl+Shift+A` | Voice assistant: start or end; unmute when it is paused (when turned on) |
 | `Ctrl+Shift+F` | Search every conversation (or type `?` in the palette) |
 | `Ctrl+B` | Show or hide the agent list |
+| `Alt+Up` / `Alt+Down` | Previous / next agent (not while typing) |
 | `Alt+Left` / `Alt+Right` | Back / forward |
 | `Ctrl+1` to `9` | Jump to an agent, or to a tile in a grid |
 | `Ctrl+,` | Settings |

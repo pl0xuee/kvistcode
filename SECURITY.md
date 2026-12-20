@@ -40,4 +40,4 @@ Only the latest release gets security fixes. Installed copies update themselves 
 
 ## Verifying a download
 
-Releases are built by CI from this repository. Update bundles are signed with a minisign key whose public half is in `apps/desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); the app refuses an update that doesn't verify. The installers themselves are not yet OS code-signed, so macOS Gatekeeper and Windows SmartScreen may warn on first install.
+Releases are built by CI from this repository. Update bundles are signed with a minisign key whose public half is in `apps/desktop/src-tauri/tauri.conf.json` (`plugins.updater.pubkey`); the app refuses an update that doesn't verify. The installers themselves are not yet OS code-signed, so Windows SmartScreen may warn on first install.

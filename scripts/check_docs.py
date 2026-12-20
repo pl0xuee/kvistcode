@@ -105,6 +105,11 @@ STALE = [
         "there are nine themes; PLAN.md is historical",
     ),
     (
+        "SECURITY.md",
+        "macOS Gatekeeper",
+        "there is no macOS build",
+    ),
+    (
         "crates/kvistcode-server/src/main.rs",
         "voice or preview panes: those belong to the desktop shell",
         "voice and preview panes work in the browser",
