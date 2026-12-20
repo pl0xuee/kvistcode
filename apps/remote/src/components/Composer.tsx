@@ -469,7 +469,8 @@ export const Composer = memo(function Composer({
           <label className="sr-only" htmlFor={`composer-${agent.id}`}>
             Message {name}
           </label>
-          <div className="composer-box flex min-h-12 min-w-0 flex-1 items-center rounded-2xl border px-4 py-[9px] focus-within:border-accent/60">
+          {/* Below 375px a little less side padding keeps "Queue a message…" whole beside the stop button. */}
+          <div className="composer-box flex min-h-12 min-w-0 flex-1 items-center rounded-2xl border px-4 py-[9px] focus-within:border-accent/60 max-[374px]:px-3">
             <textarea
               id={`composer-${agent.id}`}
               ref={ref}
