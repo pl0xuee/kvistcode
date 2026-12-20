@@ -22,6 +22,9 @@ export function toggleShortcutHelp() {
 
 type Row = { keys: string[]; label: string; id?: ShortcutId };
 
+/** Shift+Enter inside a label, written like the key caps beside it. */
+const shiftEnter = isMac ? "⇧⏎" : "Shift+⏎";
+
 /** In two columns of about the same height: the first three sections, then the rest. */
 const SECTIONS: { title: string; rows: Row[] }[] = [
   {
@@ -75,7 +78,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       { keys: ["/"], label: "Slash commands (at the start of the message)" },
       { keys: ["@"], label: "Mention a file" },
       { keys: ["Esc"], label: "Stop this turn (press twice from an empty composer)" },
-      { keys: [modKey, "F"], label: "Find in this conversation (⏎ next, ⇧⏎ previous)" },
+      { keys: [modKey, "F"], label: `Find in this conversation (⏎ next, ${shiftEnter} previous)` },
       { keys: isMac ? ["⌥", "⇧", "↑", "↓"] : ["Alt", "⇧", "↑", "↓"], label: "Previous or next message you sent" },
       { keys: [modKey, "`"], label: "Show or hide the workspace panel (terminals, scripts)", id: "workspace" },
       { keys: [modKey, "⇧", "P"], label: "Show or hide the web preview beside the conversation", id: "preview" },
@@ -94,7 +97,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   {
     title: "Starting agents",
     rows: [
-      { keys: ["⏎"], label: "Home: start the agent (⇧⏎ for a new line)" },
+      { keys: ["⏎"], label: `Home: start the agent (${shiftEnter} for a new line)` },
       { keys: [modKey, "⏎"], label: "New agent: launch, from any field" },
       {
         keys: [isMac ? "⌥" : "Alt", "1–6"],

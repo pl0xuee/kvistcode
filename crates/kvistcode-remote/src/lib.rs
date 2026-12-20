@@ -2879,6 +2879,8 @@ async fn manifest(Query(q): Query<ManifestQuery>) -> impl IntoResponse {
 fn manifest_json(light: bool) -> Value {
     let color = if light { "#E8EBEF" } else { "#0B0D10" };
     json!({
+        // Said outright (it is also the default, the start URL), so both manifests are one app.
+        "id": "/",
         "name": "Kvistcode",
         "short_name": "Kvistcode",
         "start_url": "/",
@@ -4267,6 +4269,7 @@ mod tests {
         assert_eq!(light["background_color"], "#E8EBEF");
         assert_eq!(light["theme_color"], light["background_color"]);
         // Only the colours differ, so it stays the same installed app.
+        assert_eq!(dark["id"], light["id"]);
         assert_eq!(dark["start_url"], light["start_url"]);
         assert_eq!(dark["icons"], light["icons"]);
     }

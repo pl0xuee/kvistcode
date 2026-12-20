@@ -151,30 +151,33 @@ function IssuesBody({
 
   return (
     <DialogBody className="space-y-3 pt-2">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title, number, author or label"
-            aria-label="Search issues"
-            className="pl-9"
-            autoFocus
-          />
-          {searching && <Spinner className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel" />}
+      {/* Nothing to search or refresh until the sign-in below is done. */}
+      {!signIn && (
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by title, number, author or label"
+              aria-label="Search issues"
+              className="pl-9"
+              autoFocus
+            />
+            {searching && <Spinner className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel" />}
+          </div>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Refresh issues"
+            title="Refresh"
+            disabled={!list && !error}
+            onClick={() => void load()}
+          >
+            <RefreshCw className={cn("!h-3.5 !w-3.5", !list && !error && "animate-spin")} />
+          </Button>
         </div>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Refresh issues"
-          title="Refresh"
-          disabled={!list && !error}
-          onClick={() => void load()}
-        >
-          <RefreshCw className={cn("!h-3.5 !w-3.5", !list && !error && "animate-spin")} />
-        </Button>
-      </div>
+      )}
 
       {labels.length > 0 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by label">
