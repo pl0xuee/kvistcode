@@ -32,7 +32,7 @@ fn screen_name(view: &str) -> Option<&'static str> {
         "agents" => "the Agents screen",
         "mission" => "Mission Control",
         "compare" => "Compare",
-        "schedules" => "Schedules",
+        "schedules" => "Automations",
         "usage" => "Usage",
         "accounts" => "Accounts",
         "settings" => "Settings",
