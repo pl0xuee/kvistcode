@@ -58,12 +58,11 @@ jobs:
       - name: Unix-only tests are gated
         run: python3 scripts/check_unix_tests.py
 
-      # Type that drifts off the design tokens (arbitrary px sizes, relative leading). Warn mode:
-      # it lists what it finds without failing until the call sites move to the tokens; then --strict.
+      # Type that drifts off the design tokens (arbitrary px sizes, relative leading). Fails on any finding.
       - name: Design tokens
         run: |
           python3 scripts/check_tokens_test.py
-          python3 scripts/check_tokens.py
+          python3 scripts/check_tokens.py --strict
       # Doc sentences the app has outgrown (HEADLESS.md) must not come back.
       - name: No stale claims in the docs
         run: python3 scripts/check_docs.py
