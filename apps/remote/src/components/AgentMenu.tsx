@@ -17,7 +17,7 @@ import { Sheet } from "./Sheet";
 const LONG_PRESS_MS = 500;
 const MOVE_PX = 10;
 
-interface MenuItem {
+export interface MenuItem {
   label: string;
   icon: IconName;
   danger?: boolean;
@@ -26,7 +26,7 @@ interface MenuItem {
   run: () => unknown;
 }
 
-function MenuSheet({
+export function MenuSheet({
   open,
   onClose,
   title,

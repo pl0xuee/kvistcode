@@ -358,6 +358,11 @@ export const api = {
   /** PR and CI status of the agent's branch. GitHub is asked through `gh`, so allow it some time. */
   pr: (b: Backend, agentId: string) =>
     b.request("GET", agentPath(agentId, "/pr"), undefined, { timeoutMs: PR_TIMEOUT_MS }) as Promise<PrSnapshot>,
+  /** The desktop commands this device may run (`/api/invoke`, headless server only; the desktop app answers 404). */
+  invokable: (b: Backend) => b.request("GET", "/api/invoke") as Promise<{ level?: string; commands?: Record<string, string> }>,
+  /** Runs one of those commands with the arguments the desktop window would pass (camelCase keys). */
+  invoke: <T = unknown>(b: Backend, command: string, args: Record<string, unknown>, opts?: RequestOptions) =>
+    b.request("POST", `/api/invoke/${encodeURIComponent(command)}`, args, opts) as Promise<T>,
   /** Workflow runs still going for agents whose turn ended: counts by agent id. Older servers: 404. */
   background: (b: Backend) => b.request("GET", "/api/background") as Promise<unknown>,
   /** Full-text search over every conversation, grouped by agent. */

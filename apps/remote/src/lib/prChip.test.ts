@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasBranch, prChip } from "./prChip";
+import { hasBranch, prActions, prChip } from "./prChip";
 import type { PhonePr, PrSnapshot } from "./types";
 
 const snap = (pr: Partial<PhonePr> = {}, state: PrSnapshot["state"] = "ok"): PrSnapshot => ({
@@ -71,5 +71,24 @@ describe("hasBranch", () => {
     expect(hasBranch({ branch: "kvistcode/x", worktree: true })).toBe(true);
     expect(hasBranch({ branch: null, worktree: false })).toBe(false);
     expect(hasBranch({ branch: "main", worktree: false })).toBe(false);
+  });
+});
+
+describe("prActions", () => {
+  const pr = (p: Partial<PhonePr>) => snap(p).pr!;
+  it("offers merge on an open PR and the fixes it needs first", () => {
+    expect(prActions(pr({}))).toEqual(["merge"]);
+    expect(prActions(pr({ review: "changes_requested", summary: { passing: 1, failing: 1, pending: 0, overall: "failing" } }))).toEqual([
+      "fix_ci",
+      "review",
+      "merge",
+    ]);
+  });
+  it("offers ready, not merge, on a draft", () => {
+    expect(prActions(pr({ state: "draft" }))).toEqual(["ready"]);
+  });
+  it("offers nothing once the PR is merged or closed", () => {
+    expect(prActions(pr({ state: "merged", review: "changes_requested" }))).toEqual([]);
+    expect(prActions(pr({ state: "closed", summary: { passing: 0, failing: 3, pending: 0, overall: "failing" } }))).toEqual([]);
   });
 });

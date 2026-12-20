@@ -321,6 +321,7 @@ async function connect(ref: TokenRef, quiet = false) {
       navigate({ name: "agent", agentId: session.agentId }, { replace: true });
     }
     connection = openConnection(b, gen);
+    if (session.scope === "owner") void loadInvokable(b, gen);
   } catch (e) {
     if (gen !== generation) return;
     if (e instanceof ApiError && e.isUnauthorized) {
@@ -434,6 +435,26 @@ function onUnauthorized() {
     resetData();
     setState({ phase: "unpaired", unpairedReason: "revoked" });
   }
+}
+
+/**
+ * Which desktop commands this device may run (push, PR actions, rename, share links). Only the headless
+ * server serves them; the desktop app, an older server or a failed read leave the list empty, so the
+ * actions that need them stay hidden.
+ */
+async function loadInvokable(b: Backend, gen: number) {
+  let names: string[] = [];
+  try {
+    const r = await api.invokable(b);
+    // Each command with the level it needs ("phone" or "full"); this device's own level is `level`.
+    if (r && typeof r.commands === "object" && r.commands)
+      names = Object.entries(r.commands)
+        .filter(([, need]) => need === "phone" || r.level === "full")
+        .map(([name]) => name);
+  } catch {
+    // not served here
+  }
+  if (gen === generation) setState({ invokable: names });
 }
 
 function resetData() {

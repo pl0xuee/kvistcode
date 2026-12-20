@@ -4,7 +4,7 @@
  * owner/viewer split, so the real code paths are exercised.
  */
 import { ApiError, type Backend, type HttpMethod, type RequestOptions, type StreamHandlers } from "@/lib/api";
-import type { Agent, Attachment, AttentionReason, CreateAgentRequest, QuestionAnswers, RemoteEvent, ResponseStyle, SearchGroup, SearchHit, SearchResults, Session, TimelineItem } from "@/lib/types";
+import type { Agent, Attachment, PrSnapshot, AttentionReason, CreateAgentRequest, QuestionAnswers, RemoteEvent, ResponseStyle, SearchGroup, SearchHit, SearchResults, Session, TimelineItem } from "@/lib/types";
 import { CHECKOUT_PNG, ORDERS_PNG } from "./images";
 import { mockDiff } from "./diff";
 import { mockFolders } from "./folders";
@@ -70,6 +70,23 @@ type Listener = (e: RemoteEvent) => void;
 
 const VIEWER_AGENT = "a3";
 
+/** The desktop commands the mock serves over `/api/invoke` (with `&server=1`), all at the phone level. */
+const MOCK_COMMANDS = [
+  "pr_status",
+  "pr_fix_ci_prompt",
+  "pr_review_prompt",
+  "pr_mark_ready",
+  "pr_merge",
+  "create_pr",
+  "push_agent_branch",
+  "push_base_branch",
+  "rename_agent",
+  "create_share_link",
+  "cancel_limit_resume",
+  "dismiss_auto_review_finding",
+  "send_auto_review_findings",
+];
+
 /** Exactly the agent fields the real server keeps behind a share link (remote.rs VIEWER_FIELDS). */
 const VIEWER_FIELDS = new Set([
   "id", "title", "provider", "customAgentId", "status", "running", "worktree", "createdAt", "updatedAt",
@@ -115,6 +132,8 @@ export class MockBackend implements Backend {
   private readonly createdAt = Date.now();
   private responseStyle: ResponseStyle = "concise";
   private dailyCap: number | null = 15;
+  /** PR state changed from the phone (marked ready, merged), over what `mockPr` says. */
+  private prState = new Map<string, "open" | "merged">();
   /** The headless server's updater (`&server=1`; `&update=1` has one waiting). */
   private upd = { current: "0.9.0", latest: null as string | null, checkedAt: null as number | null, since: 0, phase: "idle" as "idle" | "checking" | "installing" };
   private layout = projectLayout;
@@ -345,6 +364,16 @@ export class MockBackend implements Backend {
       }
       return this.serverUpdate();
     }
+    if (path === "/api/invoke" || path.startsWith("/api/invoke/")) {
+      // Like the server: only the headless one serves the desktop's commands.
+      if (!this.s.server || this.s.old) throw new ApiError(404, "Not found");
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      if (method === "GET") return { level: "phone", commands: Object.fromEntries(MOCK_COMMANDS.map((c) => [c, "phone"])) };
+      const command = decodeURIComponent(path.slice("/api/invoke/".length));
+      if (!MOCK_COMMANDS.includes(command)) throw new ApiError(404, "Not found");
+      if (this.s.fail.has(command)) throw new ApiError(500, `${command} failed (simulated)`);
+      return this.invoke(command, (body ?? {}) as Record<string, unknown>);
+    }
     const check = /^\/api\/accounts\/([^/]+)\/check$/.exec(path);
     if (check && method === "POST" && !this.s.old) {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
@@ -441,7 +470,7 @@ export class MockBackend implements Backend {
     if (action === "pr" && method === "GET") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
       if (this.s.fail.has("pr")) throw new ApiError(500, "gh failed (simulated)");
-      return mockPr(id);
+      return this.pr(id);
     }
     if (action === "secret-files" && method === "GET") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
@@ -562,6 +591,83 @@ export class MockBackend implements Backend {
         return this.resume(agent);
     }
     throw new ApiError(404, "not found");
+  }
+
+  private pr(id: string): PrSnapshot {
+    const snap = mockPr(id);
+    const state = this.prState.get(id);
+    if (!snap.pr || !state) return snap;
+    return { ...snap, pr: { ...snap.pr, state } };
+  }
+
+  /** `POST /api/invoke/{command}` for the commands the phone uses (see MOCK_COMMANDS). */
+  private async invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
+    const agent = this.agents.get(String(args.agentId ?? ""));
+    if (!agent) throw new ApiError(404, "Agent not found");
+    const slow = () => delay(500 + Math.random() * 400);
+    switch (command) {
+      case "pr_status": {
+        const snap = this.pr(agent.id);
+        return snap.pr ? { ...snap, pr: { ...snap.pr, headSha: "9f3c2ab51e0d", base: agent.baseBranch ?? "main", checks: [] } } : snap;
+      }
+      case "pr_fix_ci_prompt":
+        await slow();
+        return { text: "CI is failing on this branch's pull request. Fix it.\n\n## e2e (chromium)\n\nError: expect(received).toBe(expected)\n  at checkout.spec.ts:42", omitted: 0 };
+      case "pr_review_prompt":
+        await slow();
+        return { text: "Address these review comments on the pull request:\n\n- src/auth/session.ts:88: the retry should back off, not loop.", omitted: 0 };
+      case "pr_mark_ready":
+        await slow();
+        this.prState.set(agent.id, "open");
+        return null;
+      case "pr_merge":
+        await slow();
+        if (!args.sha) throw new ApiError(400, "Invalid arguments: missing field `sha`");
+        this.prState.set(agent.id, "merged");
+        return `Merged #${this.pr(agent.id).pr?.number ?? ""} into ${agent.baseBranch ?? "main"} (${String(args.method)}).`;
+      case "create_pr":
+        await slow();
+        return `https://github.com/acme/acme-api/pull/1301`;
+      case "push_agent_branch":
+        await slow();
+        return `Pushed ${agent.branch ?? "the branch"} to origin.`;
+      case "push_base_branch":
+        await slow();
+        return { branch: agent.baseBranch ?? "main", upstream: `origin/${agent.baseBranch ?? "main"}`, ahead: 0, behind: 0 };
+      case "rename_agent": {
+        const title = String(args.title ?? "").trim();
+        if (!title) throw new ApiError(400, "The name can't be empty");
+        this.update(agent.id, { title });
+        return null;
+      }
+      case "create_share_link": {
+        const hours = Number(args.hours ?? 24);
+        const now = Date.now();
+        return { id: `s${now}`, agentId: agent.id, agentTitle: agent.title, url: `${location.origin}/#share=mock-${agent.id}`, createdAt: now, expiresAt: now + hours * 3_600_000 };
+      }
+      case "cancel_limit_resume":
+        this.update(agent.id, { limitResetsAt: null, limitResume: agent.limitResume ? { ...agent.limitResume, state: "cancelled" } : null });
+        this.push(this.newItem<"notice">(agent.id, { kind: "notice", level: "info", text: "Automatic resume cancelled for this agent. Continue it yourself when the limit is lifted." }));
+        return structuredClone(this.agents.get(agent.id));
+      case "dismiss_auto_review_finding":
+      case "send_auto_review_findings": {
+        const state = agent.autoReviewState;
+        if (!state) throw new ApiError(400, "This agent has no review findings to send");
+        const ids = command === "dismiss_auto_review_finding" ? [String(args.findingId)] : ((args.findingIds as string[] | undefined) ?? []);
+        const chosen = ids.length ? state.findings.filter((f) => ids.includes(f.id)) : state.findings;
+        if (command === "send_auto_review_findings") {
+          if (!chosen.length) throw new ApiError(400, "No matching review findings to send");
+          this.prompt(agent, `Fix these review findings:\n\n${chosen.map((f) => `- ${f.title}`).join("\n")}`);
+        }
+        const findings = state.findings.filter((f) => !chosen.includes(f));
+        const passed = command === "dismiss_auto_review_finding" && state.status === "findings" && findings.length === 0;
+        this.update(agent.id, {
+          autoReviewState: { ...state, findings, autoFixSent: command === "send_auto_review_findings" || state.autoFixSent, ...(passed ? { status: "passed" as const, summary: "All findings dismissed." } : {}) },
+        });
+        return structuredClone(this.agents.get(agent.id));
+      }
+    }
+    throw new ApiError(404, "Not found");
   }
 
   /** Matches in the timelines, grouped by agent like the core's `search_grouped` (words wrapped in \u0001 / \u0002). */
