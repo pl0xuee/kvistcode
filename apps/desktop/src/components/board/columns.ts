@@ -12,8 +12,8 @@ export const MERGED_RECENT_MS = 14 * 24 * 3600_000;
 /** What the board knows about an agent besides the agent itself. */
 export interface ColumnFacts {
   pr?: PrStatus;
-  /** Work in its worktree that is nowhere else yet; undefined until asked. */
-  unsaved?: boolean;
+  /** Work in its worktree that no other branch has yet (its own pushed copy aside); undefined until asked. */
+  unmerged?: boolean;
   /** Its turn ended but background work still runs. */
   background?: boolean;
 }
@@ -35,7 +35,7 @@ export function columnOf(a: Agent, facts: ColumnFacts = {}): AgentColumn | null 
   if (needsAttention(a) !== null) return "review";
   if (!QUIET.includes(a.status) || facts.background) return "working";
   if (info && (info.state === "open" || info.state === "draft")) return "review";
-  if (facts.unsaved ?? a.worktree) return "review";
+  if (facts.unmerged ?? a.worktree) return "review";
   return "done";
 }
 
@@ -48,7 +48,7 @@ export function boardColumns(
   prs: Record<string, PrStatus>,
   isProject: (a: Agent) => boolean,
   /** Git's answers so far: whether each agent asked about has work to ship. */
-  unsaved?: ReadonlyMap<string, boolean>,
+  unmerged?: ReadonlyMap<string, boolean>,
   background?: ReadonlySet<string>,
 ): Record<AgentColumn, Agent[]> {
   const out: Record<AgentColumn, Agent[]> = { working: [], review: [], done: [], merged: [] };
@@ -56,7 +56,7 @@ export function boardColumns(
     if (!isProject(a) || a.parentId) continue;
     const col = columnOf(a, {
       pr: prs[a.id],
-      unsaved: unsaved?.get(a.id),
+      unmerged: unmerged?.get(a.id),
       background: background?.has(a.id),
     });
     if (col) out[col].push(a);

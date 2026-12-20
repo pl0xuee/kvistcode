@@ -78,7 +78,7 @@ function useProjects(): string[] {
  * one of them changes (a new turn, a status), never on a timer. Answers are kept across asks, so a
  * card stays put until its new answer comes.
  */
-function useUnsavedWork(agents: Record<string, Agent>, inProject: (a: Agent) => boolean): ReadonlyMap<string, boolean> {
+function useUnmergedWork(agents: Record<string, Agent>, inProject: (a: Agent) => boolean): ReadonlyMap<string, boolean> {
   const asking = useMemo(() => toAskAbout(Object.values(agents), inProject), [agents, inProject]);
   const key = asking.map((a) => `${a.id}:${a.status}:${a.lastActivityAt}`).join(",");
   const [answers, setAnswers] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -87,7 +87,7 @@ function useUnsavedWork(agents: Record<string, Agent>, inProject: (a: Agent) => 
     if (ids.length === 0) return;
     let live = true;
     api
-      .agentsWithUnsavedWork(ids)
+      .agentsWithUnmergedWork(ids)
       .then((found) => {
         if (!live) return;
         const yes = new Set(found);
@@ -151,10 +151,10 @@ export function BoardPane() {
 
   const inProject = useCallback((a: Agent) => projectKey(a.projectPath) === project, [project]);
   const background = useBackgroundIds();
-  const unsaved = useUnsavedWork(agents, inProject);
+  const unmerged = useUnmergedWork(agents, inProject);
   const columns = useMemo(
-    () => boardColumns(Object.values(agents), prs, inProject, unsaved, background),
-    [agents, prs, inProject, unsaved, background],
+    () => boardColumns(Object.values(agents), prs, inProject, unmerged, background),
+    [agents, prs, inProject, unmerged, background],
   );
   const [doneOpen, setDoneOpen] = useState(false);
   const [olderMerged, setOlderMerged] = useState(false);
@@ -314,7 +314,7 @@ export function BoardPane() {
         </Column>
         <Column title="Needs review" count={columns.review.length} empty="Nothing waiting on you.">
           {columns.review.map((a) => (
-            <AgentCard key={a.id} agent={a} column="review" noPr={unsaved.get(a.id) === true} onOpen={openAgent} />
+            <AgentCard key={a.id} agent={a} column="review" noPr={unmerged.get(a.id) === true} onOpen={openAgent} />
           ))}
         </Column>
         <Column

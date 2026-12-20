@@ -2620,7 +2620,7 @@ export const mockApi: KvistcodeApi = {
     return delay({ base: a.baseBranch, behind: 0, conflicts: null }, 120);
   },
 
-  async agentsWithUnsavedWork(agentIds) {
+  async agentsWithUnmergedWork(agentIds) {
     // Every worktree agent has work on its branch until it is merged.
     const found = agentIds.filter((id) => {
       const a = db.agents.find((x) => x.id === id);

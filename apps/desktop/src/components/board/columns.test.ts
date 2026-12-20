@@ -46,12 +46,12 @@ describe("columnOf", () => {
     expect(columnOf(agent({ status: "error" }))).toBe("review");
   });
   it("keeps a quiet agent with an open pull request in review, but not a busy one", () => {
-    expect(columnOf(agent({ status: "idle" }), { pr: pr("open"), unsaved: false })).toBe("review");
+    expect(columnOf(agent({ status: "idle" }), { pr: pr("open"), unmerged: false })).toBe("review");
     expect(columnOf(agent({ status: "working" }), { pr: pr("draft") })).toBe("working");
   });
   it("puts a quiet agent with work no branch has under review, and one with nothing to ship under Done", () => {
-    expect(columnOf(agent({ status: "idle", worktree: true }), { unsaved: true })).toBe("review");
-    expect(columnOf(agent({ status: "idle", worktree: true }), { unsaved: false })).toBe("done");
+    expect(columnOf(agent({ status: "idle", worktree: true }), { unmerged: true })).toBe("review");
+    expect(columnOf(agent({ status: "idle", worktree: true }), { unmerged: false })).toBe("done");
     expect(columnOf(agent({ status: "stopped", worktree: false }))).toBe("done");
     // Not asked yet: a worktree agent counts as having work, so its card doesn't jump.
     expect(columnOf(agent({ status: "idle", worktree: true }))).toBe("review");

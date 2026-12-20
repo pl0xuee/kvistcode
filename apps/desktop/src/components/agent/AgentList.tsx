@@ -774,7 +774,9 @@ export function AgentList({
                         variant="ghost"
                         aria-label="Archive settled agents"
                         className="shrink-0 text-muted opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/settled:opacity-100"
-                        onClick={() => void archiveSettled(settledGroups(agents, background, query))}
+                        onClick={() =>
+                          void archiveSettled(settledGroups(agents, background, query), usePr.getState().byAgent)
+                        }
                       >
                         <Archive className="!h-3.5 !w-3.5" />
                       </Button>
@@ -1019,7 +1021,10 @@ function ProjectMenuItems({
         <KanbanSquare /> Open board
       </ContextMenuItem>
       <ContextMenuSeparator />
-      <ContextMenuItem disabled={settled.length === 0} onSelect={() => void archiveSettled(settled)}>
+      <ContextMenuItem
+        disabled={settled.length === 0}
+        onSelect={() => void archiveSettled(settled, usePr.getState().byAgent)}
+      >
         <Archive /> Archive settled agents
       </ContextMenuItem>
     </>

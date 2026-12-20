@@ -1,4 +1,4 @@
-//! `Core::unsaved_work`: what the Board and "Archive settled agents" ask before treating
+//! `Core::unmerged_work`: what the Board and "Archive settled agents" ask before treating
 //! an agent as having nothing left to ship.
 
 #![cfg(unix)]
@@ -21,7 +21,7 @@ impl EventSink for Sink {
 mod common;
 
 fn temp_dir(name: &str) -> PathBuf {
-    common::scratch(&format!("unsaved-{name}"))
+    common::scratch(&format!("unmerged-{name}"))
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -109,17 +109,17 @@ async fn worktree_work_counts_until_another_branch_has_it() {
     let branch = agent.branch.clone().expect("a worktree agent has a branch");
 
     // A fresh worktree has nothing of its own.
-    assert_eq!(core.unsaved_work(&agent.id).await.unwrap(), None);
+    assert_eq!(core.unmerged_work(&agent.id).await.unwrap(), None);
 
     // Uncommitted changes count.
     std::fs::write(cwd.join("new.txt"), "work\n").unwrap();
-    let problem = core.unsaved_work(&agent.id).await.unwrap().unwrap();
+    let problem = core.unmerged_work(&agent.id).await.unwrap().unwrap();
     assert!(problem.contains("uncommitted change"), "{problem}");
 
     // So do commits that only its branch has.
     git(&cwd, &["add", "-A"]);
     git(&cwd, &["commit", "-q", "-m", "work"]);
-    let problem = core.unsaved_work(&agent.id).await.unwrap().unwrap();
+    let problem = core.unmerged_work(&agent.id).await.unwrap().unwrap();
     assert!(problem.contains("commit"), "{problem}");
 
     // Once merged, nothing is left to ship.
@@ -127,9 +127,9 @@ async fn worktree_work_counts_until_another_branch_has_it() {
         &project,
         &["merge", "-q", "--no-ff", "-m", "merge", &branch],
     );
-    assert_eq!(core.unsaved_work(&agent.id).await.unwrap(), None);
+    assert_eq!(core.unmerged_work(&agent.id).await.unwrap(), None);
 
-    assert!(core.unsaved_work("nope").await.is_err());
+    assert!(core.unmerged_work("nope").await.is_err());
     core.shutdown().await;
 }
 
@@ -139,6 +139,42 @@ async fn an_agent_in_the_project_checkout_has_none_of_its_own() {
     let project = repo("checkout-project");
     let agent = create(&core, &account, &project, false).await;
     std::fs::write(project.join("dirty.txt"), "not the agent's alone\n").unwrap();
-    assert_eq!(core.unsaved_work(&agent.id).await.unwrap(), None);
+    assert_eq!(core.unmerged_work(&agent.id).await.unwrap(), None);
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_pushed_branch_still_has_work_to_merge() {
+    let (core, account) = core_with_mock("pushed").await;
+    let project = repo("pushed-project");
+    let remote = temp_dir("pushed-remote");
+    git(&remote, &["init", "-q", "--bare"]);
+    git(
+        &project,
+        &["remote", "add", "origin", &remote.to_string_lossy()],
+    );
+    let agent = create(&core, &account, &project, true).await;
+    let cwd = PathBuf::from(&agent.cwd);
+    let branch = agent.branch.clone().expect("a worktree agent has a branch");
+
+    std::fs::write(cwd.join("new.txt"), "work\n").unwrap();
+    git(&cwd, &["add", "-A"]);
+    git(&cwd, &["commit", "-q", "-m", "work"]);
+    git(&cwd, &["push", "-q", "origin", &branch]);
+    // Deleting would lose nothing now, but the work isn't merged anywhere.
+    let problem = core.unmerged_work(&agent.id).await.unwrap().unwrap();
+    assert!(problem.contains("commit"), "{problem}");
+
+    // Another branch holding it (here a second remote branch) counts.
+    git(
+        &cwd,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{branch}:refs/heads/main-copy"),
+        ],
+    );
+    assert_eq!(core.unmerged_work(&agent.id).await.unwrap(), None);
     core.shutdown().await;
 }

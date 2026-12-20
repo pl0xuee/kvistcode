@@ -115,17 +115,18 @@ pub async fn base_drift(core: &Core, agent_id: &str) -> Result<Option<BaseDrift>
     git_review::base_drift(&agent).await
 }
 
-/// How many agents' git checks run at once in [`agents_with_unsaved_work`].
-const UNSAVED_CHECKS_AT_ONCE: usize = 4;
+/// How many agents' git checks run at once in [`agents_with_unmerged_work`].
+const UNMERGED_CHECKS_AT_ONCE: usize = 4;
 
 /// Of `agent_ids`, the agents in a worktree of their own with work that is nowhere else yet:
-/// uncommitted changes, or commits no other branch contains. When git can't tell, the agent
+/// uncommitted changes, or commits no other branch contains (the branch's own copy on a remote
+/// doesn't count, so pushed work still has to be merged). When git can't tell, the agent
 /// counts as having some. Unknown ids are left out. For the Board and "Archive settled agents".
-pub async fn agents_with_unsaved_work(core: &Core, agent_ids: &[String]) -> Result<Vec<String>> {
+pub async fn agents_with_unmerged_work(core: &Core, agent_ids: &[String]) -> Result<Vec<String>> {
     use futures_util::stream::{self, StreamExt};
     let found: Vec<Option<String>> = stream::iter(agent_ids.iter().cloned())
-        .map(|id| async move { matches!(core.unsaved_work(&id).await, Ok(Some(_))).then_some(id) })
-        .buffered(UNSAVED_CHECKS_AT_ONCE)
+        .map(|id| async move { matches!(core.unmerged_work(&id).await, Ok(Some(_))).then_some(id) })
+        .buffered(UNMERGED_CHECKS_AT_ONCE)
         .collect()
         .await;
     Ok(found.into_iter().flatten().collect())
@@ -251,7 +252,7 @@ pub(crate) const SERVED: Served = &[
     ("apply_patch", Phone),
     ("base_branch_status", Phone),
     ("base_drift", Phone),
-    ("agents_with_unsaved_work", Phone),
+    ("agents_with_unmerged_work", Phone),
     ("push_base_branch", Phone),
     ("push_agent_branch", Phone),
 ];
@@ -356,9 +357,9 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let a: AgentArg = args(a)?;
             to_json(base_drift(&core, &a.agent_id).await?)
         }
-        "agents_with_unsaved_work" => {
+        "agents_with_unmerged_work" => {
             let a: AgentIdsArgs = args(a)?;
-            to_json(agents_with_unsaved_work(&core, &a.agent_ids).await?)
+            to_json(agents_with_unmerged_work(&core, &a.agent_ids).await?)
         }
         "push_base_branch" => {
             let a: AgentArg = args(a)?;

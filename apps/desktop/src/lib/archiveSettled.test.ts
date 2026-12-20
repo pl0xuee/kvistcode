@@ -1,19 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { seedAgents } from "./mock-data";
-import type { Agent } from "./types";
+import type { Agent, PrStatus } from "./types";
 import { useApp } from "@/store/app";
 import { settledGroups } from "./agents";
 import { archiveSettled } from "./actions";
 
 const archived: [string, boolean][] = [];
-let unsaved: string[] = [];
+let unmerged: string[] = [];
+const asked: string[][] = [];
 let refuse = new Set<string>();
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 vi.mock("./api", () => ({
   api: {
-    agentsWithUnsavedWork: async (ids: string[]) => ids.filter((id) => unsaved.includes(id)),
+    agentsWithUnmergedWork: async (ids: string[]) => {
+      asked.push(ids);
+      return ids.filter((id) => unmerged.includes(id));
+    },
     archiveAgent: async (id: string, on: boolean) => {
       if (refuse.has(id)) throw new Error("no");
       archived.push([id, on]);
@@ -62,7 +66,8 @@ describe("settledGroups", () => {
 describe("archiveSettled", () => {
   beforeEach(() => {
     archived.length = 0;
-    unsaved = [];
+    unmerged = [];
+    asked.length = 0;
     refuse = new Set();
     vi.mocked(toast).mockClear();
     const list = [ag("a"), ag("b"), ag("c"), ag("h", { parentId: "c" })];
@@ -70,8 +75,8 @@ describe("archiveSettled", () => {
   });
   const groups = () => settledGroups(Object.values(useApp.getState().agents));
 
-  it("archives the groups, keeps the ones with unsaved work, and Undo restores them all", async () => {
-    unsaved = ["h"];
+  it("archives the groups, keeps the ones with unmerged work, and Undo restores them all", async () => {
+    unmerged = ["h"];
     await archiveSettled(groups());
     expect(archived).toEqual([
       ["a", true],
@@ -82,7 +87,7 @@ describe("archiveSettled", () => {
     type Shown = [string, { description?: string; action: { onClick: () => void } }];
     const [title, opts] = vi.mocked(toast).mock.calls[0] as unknown as Shown;
     expect(title).toBe("Archived 2 agents");
-    expect(opts.description).toBe("Kept 1 with unsaved work: “c”.");
+    expect(opts.description).toBe("Kept 1 with unmerged work: “c”.");
 
     archived.length = 0;
     opts.action.onClick();
@@ -99,6 +104,24 @@ describe("archiveSettled", () => {
     const [title, opts] = vi.mocked(toast).mock.calls[0] as unknown as [string, { description?: string }];
     expect(title).toBe("Archived 3 agents");
     expect(opts.description).toBe("1 agent couldn't be archived.");
+  });
+
+  it("doesn't ask git about merged agents", async () => {
+    const s = useApp.getState().agents;
+    useApp.setState({ agents: { ...s, a: { ...s.a, mergedAt: 5 } } });
+    const pr = { number: 1, state: "merged" } as unknown as NonNullable<PrStatus["pr"]>;
+    unmerged = ["a", "b"];
+    await archiveSettled(groups(), { b: { state: "ok", reason: null, pr, fetchedAt: 1 } });
+    expect(asked).toEqual([["c", "h"]]);
+    expect(archived.map(([id]) => id)).toEqual(["a", "b", "c", "h"]);
+  });
+
+  it("leaves a group alone when one of it started working meanwhile", async () => {
+    const before = groups();
+    const s = useApp.getState().agents;
+    useApp.setState({ agents: { ...s, h: { ...s.h, status: "working" } } });
+    await archiveSettled(before);
+    expect(archived.map(([id]) => id)).toEqual(["a", "b"]);
   });
 
   it("says so when there is nothing to archive", async () => {

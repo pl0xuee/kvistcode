@@ -864,6 +864,28 @@ pub async fn unsaved_work_past(
     branch: Option<&str>,
     start: Option<&str>,
 ) -> Option<String> {
+    work_left(project_path, cwd, branch, start, true).await
+}
+
+/// `unsaved_work_past`, except that the branch's own copy on a remote doesn't count: a pushed
+/// branch that nothing else contains still has work to merge.
+pub async fn unmerged_work_past(
+    project_path: &Path,
+    cwd: &Path,
+    branch: Option<&str>,
+    start: Option<&str>,
+) -> Option<String> {
+    work_left(project_path, cwd, branch, start, false).await
+}
+
+/// Both of the above; `own_remote_counts`: whether the branch's copy on a remote keeps its commits.
+async fn work_left(
+    project_path: &Path,
+    cwd: &Path,
+    branch: Option<&str>,
+    start: Option<&str>,
+    own_remote_counts: bool,
+) -> Option<String> {
     let mut problems = Vec::new();
     let top = worktree_top(cwd).await;
     let mut head = None;
@@ -906,7 +928,12 @@ pub async fn unsaved_work_past(
             if let Some(b) = branch {
                 args.push(format!("--exclude={b}"));
             }
-            args.extend(["--branches".into(), "--remotes".into(), "--tags".into()]);
+            args.push("--branches".into());
+            // Each `--exclude` applies to the next ref list only.
+            if let Some(b) = branch.filter(|_| !own_remote_counts) {
+                args.push(format!("--exclude=*/{b}"));
+            }
+            args.extend(["--remotes".into(), "--tags".into()]);
             args.extend(start.map(String::from));
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             match git(&repo, &args).await {

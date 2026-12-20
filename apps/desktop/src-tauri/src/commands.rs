@@ -617,11 +617,11 @@ pub async fn base_drift(
 
 /// Of `agent_ids`, the worktree agents with uncommitted or unmerged work.
 #[tauri::command]
-pub async fn agents_with_unsaved_work(
+pub async fn agents_with_unmerged_work(
     core: State<'_, Core>,
     agent_ids: Vec<String>,
 ) -> CmdResult<Vec<String>> {
-    shared::git::agents_with_unsaved_work(&core, &agent_ids)
+    shared::git::agents_with_unmerged_work(&core, &agent_ids)
         .await
         .map_err(err)
 }

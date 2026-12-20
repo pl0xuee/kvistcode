@@ -3451,10 +3451,11 @@ impl Core {
         Ok(self.ctx(agent_id).clear_queue())
     }
 
-    /// What deleting the agent with its worktree would lose, worded as `delete_agent` words it:
-    /// uncommitted changes, or commits that no other branch contains. None when nothing would,
-    /// or when the agent has no worktree of its own (it works in the project's checkout).
-    pub async fn unsaved_work(&self, agent_id: &str) -> Result<Option<String>> {
+    /// The agent's work that is in no other branch yet, worded as `delete_agent` words it:
+    /// uncommitted changes, or commits that no other branch contains (its own branch pushed to a
+    /// remote doesn't count as another). None when there is none, or when the agent has no
+    /// worktree of its own (it works in the project's checkout).
+    pub async fn unmerged_work(&self, agent_id: &str) -> Result<Option<String>> {
         let agent = self.agent(agent_id)?;
         if !agent.worktree || agent.cwd == agent.project_path {
             return Ok(None);
@@ -3463,7 +3464,7 @@ impl Core {
         let start = (agent.parent_id.is_some() || agent.forked_from.is_some())
             .then_some(agent.base_commit.as_deref())
             .flatten();
-        Ok(git::unsaved_work_past(
+        Ok(git::unmerged_work_past(
             Path::new(&agent.project_path),
             Path::new(&agent.cwd),
             agent.branch.as_deref(),
