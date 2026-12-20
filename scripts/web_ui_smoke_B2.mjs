@@ -153,8 +153,8 @@ writeFileSync(join(cwd, "hello.ts"), 'export const hello = (name: string) => `He
 step("open the agent and its Review view");
 await waitFor("the agent in the list", `[...document.querySelectorAll('aside *')].some(e => e.children.length === 0 && e.textContent.trim() === 'Browser check')`);
 await js(`[...document.querySelectorAll('aside *')].find(e => e.children.length === 0 && e.textContent.trim() === 'Browser check').click()`);
-await waitFor("the agent header's Review button", `!!${findButton("Review")}`);
-await clickLabel("Review");
+await waitFor("the agent header's All changes button", `!!${findButton("All changes")}`);
+await clickLabel("All changes");
 await waitFor("the diff", "!!document.querySelector('[aria-label=Diff]') && document.querySelector('[aria-label=Diff]').innerText.includes('hello.ts') && document.querySelector('[aria-label=Diff]').innerText.includes('changed in the browser test')");
 expect(await js("document.querySelector('[aria-label=\"Changed files\"]').innerText.includes('a.txt')"), "both files listed");
 await sleep(800);
@@ -200,9 +200,9 @@ await send("Input.insertText", { text: "SUBAGENT" });
 await sleep(200);
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
 await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-await waitFor("the turn to end", `!!${findButton("Turn diff")}`, 30000);
+await waitFor("the turn to end", `!!${findButton("This turn")}`, 30000);
 writeFileSync(join(cwd, "a.txt"), "after the turn\n");
-await clickLabel("Turn diff");
+await clickLabel("This turn");
 await waitFor("the turn's diff", "([...document.querySelectorAll('[role=dialog]')].pop()?.innerText ?? '').includes('after the turn')");
 expect(true, "the turn diff dialog shows the change since the turn");
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -231,7 +231,7 @@ const read = await phone("get_diff", { agentId: agent.id });
 expect(read.status === 200 && Array.isArray(read.body.files), "but reads the diff");
 
 step("discard the worktree (with its confirmation)");
-await clickLabel("Review");
+await clickLabel("All changes");
 await waitFor("the review", "!!document.querySelector('[aria-label=\"Commit message\"]')");
 // Radix menus ignore synthetic clicks, and toasts can cover the button: open it from the keyboard.
 for (let i = 0; i < 5 && !(await js("!!document.querySelector('[role=menu]')")); i++) {

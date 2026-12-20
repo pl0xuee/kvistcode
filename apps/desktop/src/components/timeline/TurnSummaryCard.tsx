@@ -86,10 +86,11 @@ export const TurnSummaryLine = memo(function TurnSummaryLine({
                 label: `checkpoint #${checkpoint.seq}`,
               })
             }
+            title="What this turn changed"
             className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-micro text-steel transition-colors hover:bg-raised hover:text-fg"
           >
-            <GitCompare className="h-3 w-3" />
-            <span>Turn diff</span>
+            <History className="h-3 w-3" />
+            <span>This turn</span>
           </button>
           {agent && (
             <button
@@ -288,6 +289,25 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
     </Tooltip>
   );
   const quiet = "text-steel hover:text-fg text-caption";
+  // What this turn changed, even when it ended with no files of its own (the WorkedLine leaves it to this card).
+  const turnDiff = ckAvailable && turnCheckpoint && (
+    <Tooltip content="What this turn changed">
+      <Button
+        size="xs"
+        variant="ghost"
+        className={cn("ml-auto shrink-0", quiet)}
+        onClick={() =>
+          useUi.getState().setTurnDiff({
+            agentId: agent.id,
+            checkpointId: turnCheckpoint.id,
+            label: `checkpoint #${turnCheckpoint.seq}`,
+          })
+        }
+      >
+        <History /> This turn
+      </Button>
+    </Tooltip>
+  );
   // The likely next step gets the button: merge a worktree back, or open a PR for a branch.
   const next: "ship" | "pr" | "commit" = agent.worktree ? "ship" : agent.branch ? "pr" : "commit";
   const canFork = ckAvailable;
@@ -327,24 +347,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
               </span>
             )}
             {chips}
-            {ckAvailable && turnCheckpoint && (
-              <Tooltip content="What this turn changed">
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className={cn("ml-auto shrink-0", quiet)}
-                  onClick={() =>
-                    useUi.getState().setTurnDiff({
-                      agentId: agent.id,
-                      checkpointId: turnCheckpoint.id,
-                      label: `checkpoint #${turnCheckpoint.seq}`,
-                    })
-                  }
-                >
-                  <History /> This turn
-                </Button>
-              </Tooltip>
-            )}
+            {turnDiff}
             <Tooltip content="Review every change this agent has made">
               <Button
                 size="xs"
@@ -417,6 +420,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           <Check className="h-3.5 w-3.5 shrink-0 text-ok/70" aria-hidden />
           {title(state ?? `Done in ${formatElapsed(item.durationMs)}`)}
           {chips}
+          {turnDiff}
         </div>
       )}
 
