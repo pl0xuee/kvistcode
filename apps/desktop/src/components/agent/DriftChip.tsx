@@ -52,9 +52,9 @@ export function DriftChip({
   className,
 }: {
   agent: Agent;
-  /** Icon and count only. */
+  /** Icon and count only: "+3". */
   compact?: boolean;
-  /** Small, for a Mission card's footer: "main +3". */
+  /** Small, for a Mission card's footer. */
   tile?: boolean;
   className?: string;
 }) {
@@ -76,7 +76,7 @@ export function DriftChip({
         <button
           type="button"
           aria-label={label}
-          title={tile ? label : undefined}
+          title={label}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
           className={cn(
@@ -89,16 +89,10 @@ export function DriftChip({
           )}
         >
           {conflicts ? <TriangleAlert className="h-3 w-3 shrink-0" /> : <GitBranch className="h-3 w-3 shrink-0" />}
-          {tile ? (
-            <span className="truncate font-mono">
-              {drift.base} +{drift.behind}
-            </span>
-          ) : (
-            <>
-              <span className={cn("truncate", compact && "sr-only")}>{label}</span>
-              {compact && <span className="tabular">{drift.behind}</span>}
-            </>
-          )}
+          {/* "main +3": the sentence is the tooltip and the popover's heading, so the title keeps its room. */}
+          <span className="truncate font-mono tabular">
+            {compact ? `+${drift.behind}` : `${drift.base} +${drift.behind}`}
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
