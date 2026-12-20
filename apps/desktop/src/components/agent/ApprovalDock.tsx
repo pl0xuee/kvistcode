@@ -103,7 +103,7 @@ export function ApprovalSection({
   agent: Agent;
   item: PermissionItem;
   focused?: boolean;
-  /** A grid tile: one row of actions, the secondary ones as icons, so nothing is cut off. */
+  /** A grid tile: short labels, the secondary actions as icons, and a second row rather than a cut-off label. */
   compact?: boolean;
 }) {
   const identity = useIdentity(agent.provider, agent.customAgentId);
@@ -234,7 +234,8 @@ export function ApprovalSection({
       <div
         className={cn(
           "flex items-center border-t border-warn/15 bg-base/30",
-          compact ? "@container/dock gap-1.5 px-2.5 py-2" : "flex-wrap gap-2 px-3.5 py-2.5",
+          // A tile wraps the row rather than cut a label short: the icons move down together.
+          compact ? "@container/dock flex-wrap gap-1 px-2.5 py-2" : "flex-wrap gap-2 px-3.5 py-2.5",
         )}
       >
         {choices.map(({ option: o, label, tooltip, tone, short }, i) => {
@@ -248,44 +249,45 @@ export function ApprovalSection({
               variant={tone}
               onClick={() => void answer(o)}
               title={compact ? [label, tooltip].filter(Boolean).join(": ") : tooltip}
-              className={cn(!allow && !compact && "sm:ml-auto", compact && (i === 0 ? "min-w-0 max-w-[60%] shrink-0" : allow ? "min-w-0 shrink-[4]" : "min-w-0 max-w-[40%] shrink-0"))}
+              className={cn(!allow && !compact && "sm:ml-auto", compact && "min-w-0 max-w-full px-2")}
             >
               {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-              {/* A narrow tile says just "Approve", so "Keep planning" beside it still fits. */}
-              <span className={cn(compact && "truncate", compact && short && "@max-[400px]/dock:hidden")}>{label}</span>
-              {compact && short && <span className="hidden truncate @max-[400px]/dock:inline">{short}</span>}
+              {/* A narrow tile says just "Approve" or "Always"; the full label is in the tooltip. */}
+              <span className={cn(compact && "truncate", compact && short && "@max-[440px]/dock:hidden")}>{label}</span>
+              {compact && short && <span className="hidden @max-[440px]/dock:inline">{short}</span>}
               {k && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">{k}</Kbd>}
             </Button>,
             i === lastApprove && moreMenu,
           ];
         })}
-        {denyOption && !reasonOpen && (
-          <Button
-            size={compact ? "icon-sm" : "sm"}
-            variant="ghost"
-            disabled={busy !== null}
-            onClick={() => setReasonOpen(true)}
-            aria-label={compact ? (plan ? "Give feedback" : "Deny with a note") : undefined}
-            title={compact ? (plan ? "Give feedback…" : "Deny with a note…") : undefined}
-            className={cn(compact && "ml-auto shrink-0")}
-          >
-            <MessageSquareX />
-            {!compact && (plan ? "Give feedback…" : "Deny with a note…")}
-          </Button>
-        )}
-        <Tooltip content="Stop the whole turn instead of answering" shortcut={["Esc ×2"]}>
-          <Button
-            size={compact ? "icon-sm" : "sm"}
-            variant="ghost"
-            disabled={busy !== null}
-            onClick={() => void cancelTurn(agent)}
-            aria-label="Stop this turn"
-            className={cn(compact ? "shrink-0" : "ml-auto", compact && reasonOpen && "ml-auto")}
-          >
-            <Square className="!h-3 !w-3 fill-current" />
-            {!compact && "Stop turn"}
-          </Button>
-        </Tooltip>
+        <div className={cn(compact ? "ml-auto flex shrink-0 items-center gap-1" : "contents")}>
+          {denyOption && !reasonOpen && (
+            <Button
+              size={compact ? "icon-sm" : "sm"}
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => setReasonOpen(true)}
+              aria-label={compact ? (plan ? "Give feedback" : "Deny with a note") : undefined}
+              title={compact ? (plan ? "Give feedback…" : "Deny with a note…") : undefined}
+            >
+              <MessageSquareX />
+              {!compact && (plan ? "Give feedback…" : "Deny with a note…")}
+            </Button>
+          )}
+          <Tooltip content="Stop the whole turn instead of answering" shortcut={["Esc ×2"]}>
+            <Button
+              size={compact ? "icon-sm" : "sm"}
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => void cancelTurn(agent)}
+              aria-label="Stop this turn"
+              className={cn(!compact && "ml-auto")}
+            >
+              <Square className="!h-3 !w-3 fill-current" />
+              {!compact && "Stop turn"}
+            </Button>
+          </Tooltip>
+        </div>
       </div>
       {armed && keyed.always && (
         <div
