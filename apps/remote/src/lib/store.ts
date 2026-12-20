@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { BackgroundWork } from "./background";
-import type { Agent, Attachment, AttentionReason, BudgetStatus, PendingItem, PermissionMode, PrSnapshot, ProjectLayout, PromptTemplate, RemoteAccount, RemoteCustomAgent, ResponseStyle, Session, TimelineItem } from "./types";
+import type { Agent, Attachment, AttentionReason, BudgetStatus, PendingItem, PermissionMode, PrSnapshot, ProjectLayout, PromptTemplate, RemoteAccount, RemoteCustomAgent, ResponseStyle, Session, TimelineItem, UsageRow } from "./types";
 
 export type Phase =
   /** Checking the stored token. */
@@ -110,6 +110,10 @@ export interface State {
   usageAt: number | null;
   /** The computer runs a Kvistcode from before the phone could show usage. */
   usageUnsupported: boolean;
+  /** The period the Usage screen shows spend for, in days (today is 1; 0 = all). */
+  usageDays: number;
+  /** The usage log for `days`; null until read, or from a server that doesn't send it. */
+  usageHistory: { days: number; rows: UsageRow[] } | null;
   /** The last PR/CI status the server gave for each agent's branch. */
   prs: Record<string, PrSnapshot>;
   /**
@@ -168,6 +172,8 @@ export const initialState: State = {
   budget: null,
   usageAt: null,
   usageUnsupported: false,
+  usageDays: 7,
+  usageHistory: null,
   prs: {},
   invokable: null,
   background: {},

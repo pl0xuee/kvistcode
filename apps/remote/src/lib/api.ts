@@ -267,7 +267,8 @@ export const api = {
     ) as Promise<TimelineItem[]>;
   },
   /** Every account's usage windows and today against the daily limits: what the desktop already holds. */
-  usage: (b: Backend) => b.request("GET", "/api/usage") as Promise<UsageSnapshot>,
+  usage: (b: Backend, days?: number) =>
+    b.request("GET", days === undefined ? "/api/usage" : `/api/usage?days=${days}`) as Promise<UsageSnapshot>,
   /** Every pending approval across visible agents (cheaper than timelines for the inbox). */
   permissions: (b: Backend) =>
     b.request("GET", "/api/permissions") as Promise<TimelineItem[]>,

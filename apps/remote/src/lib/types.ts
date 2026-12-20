@@ -22,6 +22,7 @@ import type {
   Provider as CoreProvider,
   TimelineItem,
   ToolKind,
+  UsageRow,
   ToolStatus,
 } from "@shared/types";
 
@@ -37,7 +38,7 @@ export type {
   ToolStatus,
 };
 
-export type { TimelineItem };
+export type { TimelineItem, UsageRow };
 export type { QuestionAnswers, QuestionField, QuestionOption } from "@shared/types";
 export type { ResponseStyle, SearchGroup, SearchHit, SearchResults } from "@shared/types";
 export type { ConfigOption, ConfigOptionChoice, QueuedPrompt, SlashCommand, SubagentInfo } from "@shared/types";
@@ -188,6 +189,8 @@ export interface UsageSnapshot {
   budget: BudgetStatus | null;
   /** When the server answered (unix ms). */
   at: number;
+  /** Spend per day from the usage log, for `?days=` (older servers: absent). */
+  history?: UsageRow[];
 }
 
 /** What GET /api/agents/{id}/pr sends of a pull request: counts and a link, no check names or logs. */
