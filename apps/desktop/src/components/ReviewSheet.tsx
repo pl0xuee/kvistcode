@@ -716,7 +716,7 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
       <header className="texture flex shrink-0 items-center gap-3 border-b border-line px-5 py-3.5">
         <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="md" />
         <div className="min-w-0 flex-1">
-          <D.Title className="truncate text-[15px] font-semibold tracking-tight">Review · {agent.title}</D.Title>
+          <D.Title className="truncate text-title leading-[20px] font-semibold tracking-tight">Review · {agent.title}</D.Title>
           <div className="mt-0.5 flex items-center gap-x-2 whitespace-nowrap text-caption text-muted [&>*:not([data-shrink])]:shrink-0">
             <GitBranch className="h-3.5 w-3.5 text-steel" />
             <span data-shrink className="min-w-0 truncate font-mono text-meta" title={agent.branch ?? undefined}>
@@ -857,7 +857,7 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
           ) : !hasChanges ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
               <GitCommitHorizontal className="mb-3 h-8 w-8 text-steel" />
-              <p className="text-[14px] font-medium">Nothing to review</p>
+              <p className="text-copy font-medium">Nothing to review</p>
               <p className="mt-1 text-small text-muted">The working tree matches the base commit.</p>
             </div>
           ) : index ? (
@@ -1281,7 +1281,7 @@ function MoreItem({
       {icon}
       <span className="flex min-w-0 flex-col">
         <span>{label}</span>
-        {reason && <span className="whitespace-normal text-meta leading-snug text-steel">{reason}</span>}
+        {reason && <span className="whitespace-normal text-meta leading-[16px] text-steel">{reason}</span>}
       </span>
     </DropdownMenuItem>
   );

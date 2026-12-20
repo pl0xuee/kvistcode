@@ -745,8 +745,8 @@ function ComposerImpl({
 
   // The message text and the hint laid over it share one box. A single pane reads a size larger.
   const textBox = cn(
-    "px-4 pb-1 pt-3.5 text-[13.5px] leading-[22px]",
-    !compact && !tight && "px-[18px] pt-4 text-[15px] leading-6",
+    "px-4 pb-1 pt-3.5 text-body leading-[22px]",
+    !compact && !tight && "px-[18px] pt-4 text-copy leading-6",
   );
   // Icons only: the session options are what you read here; these explain themselves on hover.
   const tools = (
@@ -1140,7 +1140,7 @@ function SuggestMenu({
 
   return (
     <div
-      className="anim-pop absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-xl border border-line-strong bg-raised/95 shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge"
+      className="anim-pop absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-xl border border-line-strong bg-raised/95 shadow-lg backdrop-blur-xl edge"
       data-state="open"
     >
       <div className="flex items-center justify-between border-b border-line px-3 py-1.5 eyebrow text-steel">

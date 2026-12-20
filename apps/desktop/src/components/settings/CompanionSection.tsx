@@ -30,7 +30,7 @@ export function CompanionSection({ className }: { className?: string }) {
     <section className={className} aria-labelledby="companion-title">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-[260px]">
-          <h3 id="companion-title" className="text-[15px] font-semibold tracking-[-0.01em] text-fg">
+          <h3 id="companion-title" className="text-title leading-[20px] font-semibold tracking-[-0.01em] text-fg">
             Companion software
           </h3>
           <p className="mt-1 text-body text-muted">
@@ -103,7 +103,7 @@ function CompanionRow({ c, onInstall }: { c: CompanionInfo; onInstall: () => voi
           )}
           {c.recommended && !c.installed && <Badge tone="accent">Recommended</Badge>}
         </div>
-        <p className="mt-1 text-caption leading-relaxed text-muted">{c.purpose}</p>
+        <p className="mt-1 text-caption leading-[20px] text-muted">{c.purpose}</p>
       </div>
       {!c.installed && (
         <div className="shrink-0 max-sm:self-start">

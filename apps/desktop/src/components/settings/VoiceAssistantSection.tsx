@@ -134,7 +134,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
         }
       />
 
-      <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/[0.07] px-4 py-3 text-small leading-relaxed text-fg">
+      <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/[0.07] px-4 py-3 text-small leading-[21px] text-fg">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
         <p>
           <strong className="font-medium">{VA_PRIVACY_NOTICE}</strong> Unlike dictation, this is not processed on your
@@ -185,7 +185,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
                 <HotkeyRecorder disabled={hotkeySaving} onRecord={(acc) => void saveHotkey(acc)} />
               </div>
               {hotkeyError && (
-                <p role="alert" className="max-w-[300px] text-right text-meta leading-snug text-err">
+                <p role="alert" className="max-w-[300px] text-right text-meta leading-[16px] text-err">
                   {hotkeyError}
                 </p>
               )}

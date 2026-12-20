@@ -15,7 +15,7 @@ export function PlanChecklist({
   return (
     <ul className={cn("space-y-1", dense && "space-y-0.5")}>
       {entries.map((e, i) => (
-        <li key={i} className="flex items-start gap-2.5 text-small leading-snug">
+        <li key={i} className="flex items-start gap-2.5 text-small leading-[18px]">
           <span
             className={cn(
               "mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",

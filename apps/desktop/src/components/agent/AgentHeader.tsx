@@ -515,7 +515,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 <DropdownMenuItem onSelect={() => void compactContext(agent)}>
                   <Shrink /> Compact context
                   {agent.contextSize ? (
-                    <span className="ml-auto pl-3 text-xs text-steel tabular">
+                    <span className="ml-auto pl-3 text-caption text-steel tabular">
                       {Math.round(contextRatio(agent) * 100)}%
                     </span>
                   ) : null}
@@ -680,12 +680,12 @@ function Crumb({ agent }: { agent: Agent }) {
       ) : (
         <span
           title={`${basename(agent.projectPath)}${branch}`}
-          className="min-w-0 max-w-[180px] shrink-[3] truncate text-[14px] leading-5 text-muted"
+          className="min-w-0 max-w-[180px] shrink-[3] truncate text-copy text-muted"
         >
           {basename(agent.projectPath)}
         </span>
       )}
-      <span aria-hidden className="text-[14px] leading-5 text-steel">
+      <span aria-hidden className="text-copy text-steel">
         /
       </span>
     </>
@@ -719,7 +719,7 @@ function Chip({ children, className }: { children: React.ReactNode; className?: 
   return (
     <span
       className={cn(
-        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-card/60 px-2 text-xs",
+        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-line bg-card/60 px-2 text-caption",
         className,
       )}
     >
@@ -789,7 +789,7 @@ function EditableTitle({
             cancel();
           }
         }}
-        className="-ml-1.5 h-6 w-full rounded-md border border-accent/50 bg-base/60 px-1.5 text-[16px] font-semibold tracking-tight text-fg focus:outline-none focus:ring-3 focus:ring-accent/15 minimal:text-[14.5px]"
+        className="-ml-1.5 h-6 w-full rounded-md border border-accent/50 bg-base/60 px-1.5 text-title font-semibold tracking-tight text-fg focus:outline-none focus:ring-3 focus:ring-accent/15 minimal:text-copy"
       />
     );
   }
@@ -800,7 +800,7 @@ function EditableTitle({
       title={agent.title}
       className="group relative -ml-1.5 flex h-6 w-[calc(100%+6px)] items-center rounded-md px-1.5 text-left transition-colors hover:bg-raised/60 minimal:w-auto minimal:min-w-0"
     >
-      <h1 className="truncate text-[15.5px] font-semibold leading-snug tracking-[-0.015em] text-fg minimal:text-[14.5px] minimal:leading-5">
+      <h1 className="truncate text-title font-semibold leading-[21px] tracking-[-0.015em] text-fg minimal:text-copy minimal:leading-5">
         {agent.title}
       </h1>
       {/* Floats over the end of the row: the title keeps the room it would have given the icon. */}
@@ -841,14 +841,14 @@ function HandoffSub({ agent, onCustom }: { agent: Agent; onCustom: () => void })
           <DropdownMenuItem key={a.id} onSelect={() => void quick(a.provider, a.id, null)}>
             <ProviderGlyph provider={a.provider} size="xs" />
             <span className="truncate">Ask {PROVIDERS[a.provider].short}</span>
-            <span className="ml-auto truncate pl-3 text-xs text-steel">{a.name}</span>
+            <span className="ml-auto truncate pl-3 text-caption text-steel">{a.name}</span>
           </DropdownMenuItem>
         ))}
         {customs.slice(0, 3).map((c) => (
           <DropdownMenuItem key={c.id} onSelect={() => void quick("custom", CUSTOM_ACCOUNT_ID, c.id)}>
             <ProviderGlyph provider="custom" customAgentId={c.id} size="xs" />
             <span className="truncate">Ask {c.name}</span>
-            <span className="ml-auto truncate pl-3 text-xs text-steel">ACP</span>
+            <span className="ml-auto truncate pl-3 text-caption text-steel">ACP</span>
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />

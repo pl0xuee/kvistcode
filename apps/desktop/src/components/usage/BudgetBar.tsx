@@ -36,11 +36,11 @@ function Row({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.min(100, pct)}
-        className="mt-1.5 h-1.5 overflow-hidden rounded-[4px] bg-raised/70"
+        className="mt-1.5 h-1.5 overflow-hidden rounded-sm bg-raised/70"
       >
         <div
-          className={cn("h-full rounded-[4px] transition-[width] duration-300", FILL[level])}
-          style={{ width: `${budgetFill(spent, cap)}%` }}
+          className={cn("h-full w-full rounded-sm transition-transform duration-300", FILL[level])}
+          style={{ transform: `translateX(${budgetFill(spent, cap) - 100}%)` }}
         />
       </div>
     </div>

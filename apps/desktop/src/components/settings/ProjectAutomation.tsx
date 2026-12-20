@@ -26,7 +26,7 @@ function Group({
         <h3 className="text-body font-semibold text-fg">{title}</h3>
         <span className="ml-auto text-meta tabular text-steel">{count}</span>
       </header>
-      {count === 0 ? <p className="px-4 py-3 text-small leading-relaxed text-steel">{hint}</p> : children}
+      {count === 0 ? <p className="px-4 py-3 text-small leading-[21px] text-steel">{hint}</p> : children}
     </section>
   );
 }
@@ -52,7 +52,7 @@ function EntryRows({ entries }: { entries: ConfigEntry[] }) {
         <li key={e.path} className="group flex items-start gap-2 px-4 py-2 hover:bg-raised/40">
           <div className="min-w-0 flex-1">
             <code className="font-mono text-small text-fg">{e.name}</code>
-            {e.description && <p className="mt-0.5 text-caption leading-snug text-muted">{e.description}</p>}
+            {e.description && <p className="mt-0.5 text-caption leading-[16px] text-muted">{e.description}</p>}
           </div>
           <Revealer path={e.path} label={e.name} />
         </li>
@@ -73,7 +73,7 @@ export function ProjectAutomation({
 }) {
   return (
     <div className="space-y-4">
-      <p className="text-caption leading-relaxed text-muted">
+      <p className="text-caption leading-[20px] text-muted">
         Read-only. These are picked up from the project's <code className="font-mono text-fg">.claude</code> folder
         automatically; edit them in your editor.
       </p>

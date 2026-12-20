@@ -31,7 +31,7 @@ export function SettingRow({
         <label htmlFor={htmlFor} className="block text-body font-medium text-fg">
           {title}
         </label>
-        {description && <p className="mt-0.5 text-caption leading-relaxed text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-caption leading-[20px] text-muted">{description}</p>}
       </div>
       <div className={cn("flex max-w-full shrink-0 flex-wrap items-center gap-2", stack && "w-full")}>{children}</div>
     </div>
@@ -80,7 +80,7 @@ export function SectionHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0 flex-1 basis-[260px]">
-        <h2 className="text-[18px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>
+        <h2 className="text-title leading-[20px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>
         {description && <p className="mt-1 text-body text-muted">{description}</p>}
       </div>
       {right}

@@ -25,7 +25,7 @@ function Issue({ issue }: { issue: HealthIssue }) {
   return (
     <li
       className={cn(
-        "flex items-start gap-2 rounded-lg border px-3 py-2 text-caption leading-snug",
+        "flex items-start gap-2 rounded-lg border px-3 py-2 text-caption leading-[16px]",
         TONE[issue.severity],
       )}
     >
@@ -301,7 +301,7 @@ export function LocalHealthPanel({ account }: { account: Account }) {
                       }))}
                     />
                   </div>
-                  <p className="mt-1 text-meta leading-snug text-steel">
+                  <p className="mt-1 text-meta leading-[16px] text-steel">
                     How much an agent can keep in mind. Automatic picks up to 64k from your memory
                     {hw ? ` (${describeHardware(hw)})` : ""}. Bigger windows use more memory; below 32k agents forget
                     files and instructions.
@@ -339,7 +339,7 @@ export function LocalHealthPanel({ account }: { account: Account }) {
                       />
                     </div>
                   )}
-                  <p className="mt-1 text-meta leading-snug text-steel">
+                  <p className="mt-1 text-meta leading-[16px] text-steel">
                     When you hand an agent's work to another agent, a long conversation is summarized here first, for
                     free, so the next agent reads a short brief instead of the whole thing. Off by default; if the
                     server is down the full conversation is sent.

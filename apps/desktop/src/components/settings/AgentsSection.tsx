@@ -571,7 +571,7 @@ function AgentDialog({ draft, agents, onClose }: { draft: Draft | null; agents: 
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-medium text-muted">Color</span>
+              <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Color</span>
               <ColorSwatches value={color} onChange={setColor} aria-label="Agent color" />
             </div>
 
@@ -619,7 +619,7 @@ function AgentDialog({ draft, agents, onClose }: { draft: Draft | null; agents: 
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-medium text-muted">Environment variables</span>
+              <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Environment variables</span>
               <KeyValueEditor
                 label="Environment variable"
                 rows={env}
@@ -700,7 +700,7 @@ function TestPanel({ state, onRun }: { state: TestState; onRun: () => void }) {
               <CircleX className="h-4 w-4 shrink-0" />
               Couldn't connect
             </div>
-            <pre className="selectable max-h-40 overflow-auto whitespace-pre-wrap break-words px-3 pb-2.5 pt-1.5 font-mono text-meta leading-relaxed text-err/90">
+            <pre className="selectable max-h-40 overflow-auto whitespace-pre-wrap break-words px-3 pb-2.5 pt-1.5 font-mono text-meta leading-[20px] text-err/90">
               {state.message}
             </pre>
           </div>

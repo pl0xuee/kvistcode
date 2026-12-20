@@ -1,4 +1,4 @@
-import { Check, MessageCircleQuestion, MessageCircleX, Plug } from "lucide-react";
+import { Check, CircleHelp, Plug } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -245,7 +245,7 @@ export const QuestionCard = memo(function QuestionCard({
     return (
       <div className="flex h-8 items-center gap-2 px-1.5 text-small" data-question-request={item.requestId}>
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-warn/30 bg-warn/10 text-warn">
-          <MessageCircleQuestion className="h-3.5 w-3.5" />
+          <CircleHelp className="h-3.5 w-3.5" />
         </span>
         <span className="min-w-0 flex-1 truncate text-muted">{item.message}</span>
         <span className="shrink-0 text-meta font-medium text-warn">Answer below</span>
@@ -274,7 +274,7 @@ export const QuestionCard = memo(function QuestionCard({
     >
       <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/15 text-warn">
-          <MessageCircleQuestion className="h-4 w-4" />
+          <CircleHelp className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 eyebrow text-warn">
@@ -286,7 +286,7 @@ export const QuestionCard = memo(function QuestionCard({
               </span>
             )}
           </div>
-          <div className={cn("mt-0.5 break-words text-fg", multi ? "text-body text-muted" : "text-[14px] font-medium")}>
+          <div className={cn("mt-0.5 break-words text-fg", multi ? "text-body text-muted" : "text-copy font-medium")}>
             {item.message}
           </div>
         </div>
@@ -425,7 +425,7 @@ export function FieldBlock({
             {field.required && <span className="text-micro text-steel">Required</span>}
           </div>
           {field.description && !hideDescription && (
-            <div className={cn("break-words", multi ? "text-[13.5px] font-medium text-fg" : "text-small text-muted")}>
+            <div className={cn("break-words", multi ? "text-copy font-medium text-fg" : "text-small text-muted")}>
               {field.description}
             </div>
           )}
@@ -614,8 +614,8 @@ function OptionRow({
         </span>
       ) : (
         <span className="min-w-0 flex-1">
-          <span className="block text-[13.5px] font-medium text-fg">{label}</span>
-          {description && <span className="mt-0.5 block text-caption leading-snug text-muted">{description}</span>}
+          <span className="block text-copy font-medium text-fg">{label}</span>
+          {description && <span className="mt-0.5 block text-caption leading-[16px] text-muted">{description}</span>}
         </span>
       )}
       {hint && <Kbd className="mt-0.5 shrink-0">{hint}</Kbd>}
@@ -627,7 +627,6 @@ function ResolvedQuestion({ item }: { item: QuestionItem }) {
   const summary = useMemo(() => summarizeAnswers(item), [item]);
   const answered = item.resolution === "answered";
   const cancelled = item.resolution === "cancelled";
-  const Icon = answered ? MessageCircleQuestion : MessageCircleX;
   return (
     <div className="px-1.5 text-small">
       <div className="flex h-8 items-center gap-2">
@@ -637,7 +636,7 @@ function ResolvedQuestion({ item }: { item: QuestionItem }) {
             answered ? "border-ok/25 bg-ok/10 text-ok" : "border-line text-steel",
           )}
         >
-          <Icon className="h-3.5 w-3.5" />
+          <CircleHelp className="h-3.5 w-3.5" />
         </span>
         <span className="min-w-0 flex-1 truncate text-muted">{item.message}</span>
         <span className={cn("shrink-0 text-meta font-medium", answered ? "text-ok" : "text-steel")}>

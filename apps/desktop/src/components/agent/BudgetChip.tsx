@@ -119,7 +119,7 @@ function HeaderMeter({ agent, compact, nearOnly }: { agent: Agent; compact?: boo
     return (
       <Tooltip content={tip}>
         <span role="img" aria-label="Cost limit set, but this agent reports no cost" className="inline-flex">
-          <Badge className="h-7 px-1.5 text-xs opacity-70">
+          <Badge className="h-7 px-1.5 text-caption opacity-70">
             <Wallet />
             {!compact && <span>No cost</span>}
           </Badge>
@@ -133,15 +133,15 @@ function HeaderMeter({ agent, compact, nearOnly }: { agent: Agent; compact?: boo
       <span role="img" aria-label={`${label}, ${worst.pct}%`} className="inline-flex">
         <Badge
           tone={worst.level === "hit" ? "err" : worst.level === "warn" ? "warn" : "neutral"}
-          className={cn("h-7 gap-1.5 text-xs", compact ? "px-1.5" : "px-2")}
+          className={cn("h-7 gap-1.5 text-caption", compact ? "px-1.5" : "px-2")}
         >
           <Wallet />
           {!compact && (
             <>
               <span aria-hidden className="h-1 w-8 overflow-hidden rounded-full bg-raised">
                 <span
-                  className={cn("block h-full rounded-full transition-[width] duration-300", BAR[worst.level])}
-                  style={{ width: `${Math.min(100, worst.pct)}%` }}
+                  className={cn("block h-full w-full rounded-full transition-transform duration-300", BAR[worst.level])}
+                  style={{ transform: `translateX(${Math.min(100, worst.pct) - 100}%)` }}
                 />
               </span>
               <span className="tabular">{meterShort(worst)}</span>

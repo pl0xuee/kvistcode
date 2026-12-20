@@ -207,7 +207,7 @@ export function LocalSetup({
           {customUrl && !isLoopbackUrl(customUrl) && (
             <p
               role="note"
-              className="flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/[0.07] px-3 py-2 text-caption leading-snug text-warn"
+              className="flex items-start gap-2 rounded-lg border border-warn/30 bg-warn/[0.07] px-3 py-2 text-caption leading-[16px] text-warn"
             >
               <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
               <span>
@@ -223,7 +223,7 @@ export function LocalSetup({
 
       {/* Status of the selected server */}
       <div
-        className="rounded-lg border border-line bg-base/50 px-3 py-2.5 text-caption leading-relaxed"
+        className="rounded-lg border border-line bg-base/50 px-3 py-2.5 text-caption leading-[20px]"
         aria-live="polite"
       >
         {checking ? (

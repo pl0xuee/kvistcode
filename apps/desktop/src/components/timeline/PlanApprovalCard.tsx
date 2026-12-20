@@ -190,7 +190,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
           <div className={cn("eyebrow", docked ? "text-steel" : "text-warn")}>
             {docked ? `${identity.short}'s plan` : `${identity.short} has a plan for your approval`}
           </div>
-          <div className="mt-0.5 break-words text-[14px] font-medium text-fg">{planTitle(plan)}</div>
+          <div className="mt-0.5 break-words text-copy font-medium text-fg">{planTitle(plan)}</div>
         </div>
       </div>
       <div className="selectable mx-4 mb-3 max-h-[min(460px,55vh)] overflow-y-auto rounded-xl border border-line bg-base/40 px-4 py-3">

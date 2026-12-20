@@ -17,7 +17,7 @@ export function KpiTile({
         {icon}
         <span className="truncate">{label}</span>
       </div>
-      <div className="mt-2 text-[24px] font-semibold leading-none tracking-tight text-fg tabular">{value}</div>
+      <div className="mt-2 text-display font-semibold leading-none tracking-tight text-fg tabular">{value}</div>
       {sub && (
         <div className="mt-1.5 truncate text-meta text-muted" title={typeof sub === "string" ? sub : undefined}>
           {sub}

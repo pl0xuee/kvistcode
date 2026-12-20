@@ -1,9 +1,9 @@
 import {
   CalendarClock,
   Check,
+  CircleHelp,
   Gauge,
   GitBranch,
-  MessageCircleQuestion,
   ShieldAlert,
   ShieldCheck,
   Workflow,
@@ -179,7 +179,7 @@ export const AgentTile = memo(function AgentTile({
         <div className="relative mt-2.5 flex items-start gap-2.5 px-3.5">
           <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="md" className="mt-0.5" />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[13.5px] font-medium tracking-[-0.005em] text-fg">{agent.title}</h3>
+            <h3 className="truncate text-copy font-medium tracking-[-0.005em] text-fg">{agent.title}</h3>
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-meta text-steel">
               {account && <AccountAvatar account={account} size={13} showProvider={false} />}
               <span className="shrink-0">{account?.name ?? identity.short}</span>
@@ -211,7 +211,7 @@ export const AgentTile = memo(function AgentTile({
             </div>
           )}
           {message ? (
-            <p className={cn("line-clamp-3 text-small leading-relaxed text-muted", streaming && "caret")}>{message}</p>
+            <p className={cn("line-clamp-3 text-small leading-[21px] text-muted", streaming && "caret")}>{message}</p>
           ) : (
             <p className="text-small italic text-steel/70">No messages yet</p>
           )}
@@ -279,7 +279,7 @@ export const AgentTile = memo(function AgentTile({
           onKeyDown={(e) => e.stopPropagation()}
         >
           <div className="flex min-w-0 items-center gap-1.5 text-meta text-warn">
-            <MessageCircleQuestion className="h-3.5 w-3.5 shrink-0" />
+            <CircleHelp className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate font-medium">{question.message}</span>
           </div>
           <div className="mt-2 flex gap-1.5">

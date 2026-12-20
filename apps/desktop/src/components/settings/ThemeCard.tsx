@@ -30,7 +30,7 @@ export function ThemeCard({ id, active, onSelect }: { id: ThemeId; active: boole
         </div>
         <div className="flex w-[34%] flex-col gap-1 border-r border-line bg-panel p-1.5">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className={cn("flex items-center gap-1 rounded-[4px] px-1 py-[3px]", i === 0 && "bg-card")}>
+            <div key={i} className={cn("flex items-center gap-1 rounded-sm px-1 py-[3px]", i === 0 && "bg-card")}>
               <span
                 className={cn("h-1.5 w-1.5 rounded-full", i === 0 ? "bg-live" : i === 1 ? "bg-warn" : "bg-steel")}
               />
@@ -46,7 +46,7 @@ export function ThemeCard({ id, active, onSelect }: { id: ThemeId; active: boole
             <span className="block h-1 w-1/2 rounded-full bg-steel/50" />
           </div>
           <div className="mt-auto flex justify-end">
-            <span className="h-2.5 w-7 rounded-[4px] bg-accent" />
+            <span className="h-2.5 w-7 rounded-sm bg-accent" />
           </div>
         </div>
       </div>

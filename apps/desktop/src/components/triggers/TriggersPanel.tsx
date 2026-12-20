@@ -206,7 +206,7 @@ export function TriggersPanel() {
                     <button
                       type="button"
                       onClick={() => setEditing(t)}
-                      className="min-w-0 truncate text-left text-[13.5px] font-medium text-fg hover:underline hover:decoration-line-strong hover:underline-offset-4"
+                      className="min-w-0 truncate text-left text-copy font-medium text-fg hover:underline hover:decoration-line-strong hover:underline-offset-4"
                     >
                       {t.name}
                     </button>

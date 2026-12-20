@@ -1,6 +1,5 @@
 import {
   ArrowRightLeft,
-  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -116,7 +115,7 @@ export const UserBubble = memo(function UserBubble({
           <AttachmentStrip attachments={item.attachments} size={88} className="mb-1.5 justify-end" />
         )}
         {item.text && (
-          <div className="tl-user-text rounded-2xl rounded-br-md border border-line/70 bg-raised/60 text-[14.5px] leading-[23px] text-fg minimal:m-raised minimal:rounded-[14px] minimal:rounded-br-md minimal:leading-[23px]">
+          <div className="tl-user-text rounded-2xl rounded-br-md border border-line/70 bg-raised/60 text-[14.5px] leading-[23px] text-fg minimal:m-raised minimal:rounded-2xl minimal:rounded-br-md minimal:leading-[23px]">
             <div
               dir="auto"
               className={cn(
@@ -434,7 +433,7 @@ export const ThoughtBlock = memo(function ThoughtBlock({
         aria-expanded={open}
         className="tl-thought group flex max-w-full items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-steel transition-colors hover:text-muted minimal:h-7 minimal:gap-2 minimal:py-0"
       >
-        <Brain className={cn("tl-icon h-3.5 w-3.5 shrink-0", live && "text-accent animate-breathe")} />
+        <ThoughtDot className={cn("tl-icon h-3.5 w-3.5 shrink-0", live && "text-accent animate-breathe")} />
         <span className={cn("font-medium", live && "text-muted")}>Thought</span>
         <ChevronRight className={cn("h-3 w-3 shrink-0 transition-transform duration-150", open && "rotate-90")} />
         {!open && <span className="min-w-0 truncate text-steel">{preview}</span>}
@@ -461,6 +460,15 @@ export const ThoughtBlock = memo(function ThoughtBlock({
   );
 });
 
+/** Thinking: a plain dot, drawn in an icon's box so it lines up with the icons around it (the phone's too). */
+export function ThoughtDot({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 // ---------------------------------------------------------------- tool call
 
 export const TOOL_ICON: Record<ToolKind, ComponentType<{ className?: string }>> = {
@@ -470,7 +478,7 @@ export const TOOL_ICON: Record<ToolKind, ComponentType<{ className?: string }>> 
   move: ArrowRightLeft,
   search: Search,
   execute: SquareTerminal,
-  think: Brain,
+  think: ThoughtDot,
   fetch: Globe,
   other: Wrench,
 };
@@ -975,7 +983,7 @@ export const PermissionCard = memo(function PermissionCard({
           </div>
           <div
             className={cn(
-              "mt-0.5 break-words text-[14px] font-medium text-fg",
+              "mt-0.5 break-words text-copy font-medium text-fg",
               item.toolKind === "execute" && "font-mono text-body",
             )}
           >

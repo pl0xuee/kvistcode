@@ -62,7 +62,7 @@ export function RunButton({
               ? "This command can change or delete things. Run it?"
               : "Run this command from the agent?"}
           </p>
-          <pre className="selectable mb-3 max-h-40 overflow-auto rounded-lg border border-line bg-code p-2 font-mono text-caption leading-[1.5] whitespace-pre-wrap break-all">
+          <pre className="selectable mb-3 max-h-40 overflow-auto rounded-lg border border-line bg-code p-2 font-mono text-caption whitespace-pre-wrap break-all">
             {command}
           </pre>
           <div className="flex justify-end gap-2">

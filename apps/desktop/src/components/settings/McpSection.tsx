@@ -465,7 +465,7 @@ function McpDialog({
             </div>
 
             <div>
-              <span className="mb-1.5 block text-xs font-medium text-muted">Transport</span>
+              <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Transport</span>
               <Segmented
                 aria-label="Transport"
                 value={transport}
@@ -531,7 +531,7 @@ function McpDialog({
                   <p className="mt-1.5 text-caption text-steel">One argument per line. Blank lines are ignored.</p>
                 </div>
                 <div>
-                  <span className="mb-1.5 block text-xs font-medium text-muted">Environment variables</span>
+                  <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Environment variables</span>
                   <KeyValueEditor
                     label="Environment variable"
                     rows={env}
@@ -562,7 +562,7 @@ function McpDialog({
                   {show("url") && errors.url && <FieldError>{errors.url}</FieldError>}
                 </div>
                 <div>
-                  <span className="mb-1.5 block text-xs font-medium text-muted">Headers</span>
+                  <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Headers</span>
                   <KeyValueEditor
                     label="Header"
                     rows={headers}

@@ -201,8 +201,8 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
             : "What should an agent do?"
         }
         className={cn(
-          "block w-full resize-none bg-transparent px-4 pt-3.5 leading-relaxed text-fg placeholder:text-steel focus:outline-none minimal:px-[18px] minimal:pt-4",
-          compact ? "min-h-[56px] text-[13.5px]" : "min-h-[84px] text-[15px]",
+          "block w-full resize-none bg-transparent px-4 pt-3.5 text-fg placeholder:text-steel focus:outline-none minimal:px-[18px] minimal:pt-4",
+          compact ? "min-h-[56px] text-body leading-[22px]" : "min-h-[84px] text-copy leading-6",
         )}
       />
       <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-1.5">
@@ -268,7 +268,7 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
       {issues.length > 0 && <PreflightNotes issues={issues} className="border-t border-line px-4 py-2" />}
       {firstRun && (needsAccount || needsFolder) && (
         <div className="flex items-center gap-3 border-t border-line px-4 py-2">
-          <p className="min-w-0 flex-1 text-caption leading-snug text-muted">
+          <p className="min-w-0 flex-1 text-caption leading-[16px] text-muted">
             {needsAccount
               ? "Sign in to an account to start your first agent."
               : "Choose the folder your agent works in, or start a new project."}

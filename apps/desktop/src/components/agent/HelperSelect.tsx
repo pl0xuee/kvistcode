@@ -87,7 +87,7 @@ function HelperItems({ agent }: { agent: Agent }) {
           {e.label}
         </DropdownMenuCheckItem>
       ))}
-      <p className="border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
+      <p className="border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-[15px] text-steel">
         Claude starts sub-agents for side tasks. A change applies to the next one this agent starts.
       </p>
     </>

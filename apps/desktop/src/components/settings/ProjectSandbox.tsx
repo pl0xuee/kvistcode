@@ -154,7 +154,7 @@ export function ProjectSandbox({ project }: { project: string }) {
   return (
     <div className="space-y-4">
       <NeedsFullAccessNote what="sandboxing" className="mb-0" />
-      <p className="text-caption leading-relaxed text-muted">
+      <p className="text-caption leading-[20px] text-muted">
         Isolate unattended agents in this project using Bubblewrap (<code className="font-mono text-fg">bwrap</code>) on
         Linux or Docker containers cross-platform. Filesystem writes are restricted to the agent&rsquo;s worktree and a
         private <code className="font-mono text-fg">/tmp</code>. If a selected backend isn&rsquo;t installed, Kvistcode

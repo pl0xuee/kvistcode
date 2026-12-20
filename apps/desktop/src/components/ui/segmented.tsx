@@ -52,9 +52,9 @@ export function Segmented<T extends string>({
             disabled={o.disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              "relative flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] font-medium transition-colors disabled:opacity-45",
+              "relative flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl font-medium transition-colors disabled:opacity-45",
               wraps ? "flex-none" : "flex-1",
-              size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-body",
+              size === "sm" ? "h-7 px-2.5 text-caption" : "h-8 px-3 text-body",
               active ? "text-fg" : "text-muted hover:text-fg",
             )}
           >
@@ -62,7 +62,7 @@ export function Segmented<T extends string>({
               <m.span
                 layoutId={`seg-${id}`}
                 transition={{ type: "spring", stiffness: 500, damping: 38 }}
-                className="absolute inset-0 rounded-[10px] border border-line-strong bg-raised edge"
+                className="absolute inset-0 rounded-xl border border-line-strong bg-raised edge"
               />
             )}
             <span className="relative z-10 flex items-center gap-1.5">{o.label}</span>

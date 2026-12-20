@@ -114,8 +114,8 @@ export function WelcomeTour() {
             <Stage>{s.art()}</Stage>
             {/* One height for every step, so the dialog doesn't jump as the copy changes. */}
             <div className="min-h-[148px]">
-              <h2 className="mt-5 text-[20px] font-semibold leading-[26px] tracking-[-0.02em] text-fg">{s.title}</h2>
-              <p className="mt-1.5 text-[13.5px] leading-[21px] text-muted">{s.body}</p>
+              <h2 className="mt-5 text-heading font-semibold leading-[26px] tracking-[-0.02em] text-fg">{s.title}</h2>
+              <p className="mt-1.5 text-body leading-[21px] text-muted">{s.body}</p>
               <p className="mt-3.5 flex items-center gap-2 text-small leading-[18px] text-steel">
                 <span className="inline-flex gap-0.5">
                   {s.hint.keys.map((k) => (
@@ -141,12 +141,21 @@ export function WelcomeTour() {
                 onClick={() => go(i)}
                 className="flex h-4 w-4 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
               >
-                <span
-                  className={cn(
-                    "h-1.5 rounded-full transition-[width,background-color] duration-150",
-                    i === step ? "w-4 bg-accent" : "w-1.5 bg-line-strong",
-                  )}
-                />
+                {/* The current step's dot stretches into a bar: it grows from the dot while the dot fades. */}
+                <span className="relative flex h-1.5 w-4 justify-center">
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 rounded-full bg-line-strong transition-opacity duration-150",
+                      i === step && "opacity-0",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "absolute inset-0 rounded-full bg-accent transition-[opacity,transform] duration-150",
+                      i === step ? "opacity-100" : "scale-x-[0.375] opacity-0",
+                    )}
+                  />
+                </span>
               </button>
             ))}
           </div>
@@ -179,7 +188,7 @@ export function WelcomeTour() {
 
 function Stage({ children }: { children: ReactNode }) {
   return (
-    <div aria-hidden className="relative h-[176px] overflow-hidden rounded-[10px] border border-line bg-base/70">
+    <div aria-hidden className="relative h-[176px] overflow-hidden rounded-xl border border-line bg-base/70">
       <div className="relative flex h-full items-center justify-center px-5">{children}</div>
     </div>
   );
@@ -352,7 +361,7 @@ function FindArt() {
         style={{ animationDelay: "100ms" }}
       >
         <div className="eyebrow text-steel">Spending limit</div>
-        <div className="mt-1.5 text-[15px] font-semibold leading-[20px] tracking-tight text-fg tabular">
+        <div className="mt-1.5 text-title font-semibold leading-[20px] tracking-tight text-fg tabular">
           $3.20 <span className="text-micro font-normal text-steel">of $5.00</span>
         </div>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-raised">

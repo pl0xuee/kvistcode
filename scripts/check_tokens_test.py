@@ -34,13 +34,14 @@ class CheckTokensTest(unittest.TestCase):
     def test_flags_each_kind_of_drift(self):
         self.write(
             "apps/desktop/src/components/A.tsx",
-            '<p className="text-[13.5px] leading-snug sm:text-xs text-body text-muted" />\n',
+            '<p className="text-[13.5px] leading-snug sm:text-xs text-body text-muted" />\n<pre className="leading-[1.55]" />\n',
         )
         self.write("apps/remote/src/styles.css", "p { line-height: 1.45; }\nq { line-height: 20px; }\n")
         self.assertEqual(
             sorted(self.rules()),
             [
                 ("arbitrary-size", "text-[13.5px]"),
+                ("relative-leading", "leading-[1.55]"),
                 ("relative-leading", "leading-snug"),
                 ("stock-size", "text-xs"),
                 ("unitless-line-height", "line-height: 1.45"),
@@ -72,8 +73,24 @@ class CheckTokensTest(unittest.TestCase):
         self.write("apps/desktop/src/lib/utils.ts", 'export const FONT_SIZE_TOKENS = ["base"];\n')
         self.assertEqual(self.rules(), [])
 
+    def test_a_colour_named_like_a_size_is_a_colour(self):
+        # `text-base` is the page colour once the theme has --color-base; Tailwind emits the colour.
+        self.write("apps/desktop/src/F.tsx", '<i className="bg-ok text-base" /><b className="text-sm" />\n')
+        self.assertEqual(self.rules(), [("stock-size", "text-base"), ("stock-size", "text-sm")])
+        self.write("apps/desktop/src/styles/tokens.css", "@theme inline {\n  --color-base: var(--bg-0);\n}\n")
+        self.assertEqual(self.rules(), [("stock-size", "text-sm")])
+
+    def test_skips_comment_lines(self):
+        self.write(
+            "apps/desktop/src/lib/g.ts",
+            "/**\n * flags text-xs and text-[13.5px]\n */\n// leading-snug\nconst a = 1; // text-sm\n",
+        )
+        self.write("apps/desktop/src/H.tsx", "{/* text-xs here */}\n<i className=\"leading-snug\" />\n")
+        # A trailing comment still counts: only whole comment lines are skipped.
+        self.assertEqual(sorted(self.rules()), [("relative-leading", "leading-snug"), ("stock-size", "text-sm")])
+
     def test_the_repo_scans(self):
-        # Warn mode never fails; the real tree parses without errors.
+        # The real tree parses without errors (CI runs the script itself with --strict).
         self.assertIsInstance(check_tokens.scan(), list)
         self.assertTrue(check_tokens.font_size_tokens(check_tokens.ROOT))
 

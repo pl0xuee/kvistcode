@@ -1,4 +1,4 @@
-import { Download, Sparkles, X } from "lucide-react";
+import { Download, Star, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -94,7 +94,7 @@ export function PullModelDialog({
         className="w-[min(560px,calc(100vw-32px))]"
       >
         <DialogBody className="space-y-2">
-          <p className="text-caption leading-snug text-muted" aria-live="polite">
+          <p className="text-caption leading-[16px] text-muted" aria-live="polite">
             {!here ? (
               "This Ollama runs on another machine, so its memory and disk can't be checked from here."
             ) : hw ? (
@@ -131,7 +131,7 @@ export function PullModelDialog({
                       <span className="font-mono text-micro text-steel">{m.name}</span>
                       {best && (
                         <span className="inline-flex items-center gap-1 text-micro font-medium text-accent">
-                          <Sparkles className="h-3 w-3" /> Best for this computer
+                          <Star className="h-3 w-3" /> Best for this computer
                         </span>
                       )}
                     </div>
@@ -192,7 +192,7 @@ export function PullModelDialog({
               </div>
             );
           })}
-          <p className="text-meta leading-snug text-steel">{QUALITY_NOTE}</p>
+          <p className="text-meta leading-[16px] text-steel">{QUALITY_NOTE}</p>
 
           <div className="pt-2">
             <Label htmlFor="pull-custom">Or any model from the Ollama library</Label>

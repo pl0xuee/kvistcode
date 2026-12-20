@@ -158,7 +158,7 @@ function PanelBody() {
             <VoiceOrb phase={phase} level={level} size={48} />
             <div className="min-w-0 flex-1">
               <div
-                className={cn("text-[14px] font-medium leading-[20px]", phase === "error" ? "text-err" : "text-fg")}
+                className={cn("text-copy font-medium leading-[20px]", phase === "error" ? "text-err" : "text-fg")}
                 role="status"
                 aria-live="polite"
               >

@@ -39,7 +39,7 @@ export function ProviderCard({ info, className }: { info: ProviderInfo; classNam
         <ProviderGlyph provider={info.provider} size="lg" />
         <div className="min-w-0 flex-1 basis-[240px]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[14px] font-semibold tracking-tight">{info.displayName}</span>
+            <span className="text-copy font-semibold tracking-tight">{info.displayName}</span>
             <span className="text-caption text-steel">
               {meta.tagline} · {meta.vendor}
             </span>

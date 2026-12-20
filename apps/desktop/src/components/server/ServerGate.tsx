@@ -37,7 +37,7 @@ export function ServerGate({ children }: { children: ReactNode }) {
           </p>
         ) : state.kind === "offline" ? (
           <>
-            <h1 className="text-[17px] font-semibold">Can't open Kvistcode</h1>
+            <h1 className="text-title font-semibold">Can't open Kvistcode</h1>
             <p className="text-body text-muted" role="alert">
               {state.message}
             </p>
@@ -47,7 +47,7 @@ export function ServerGate({ children }: { children: ReactNode }) {
           </>
         ) : state.kind === "viewer" ? (
           <>
-            <h1 className="text-[17px] font-semibold">This link is read-only</h1>
+            <h1 className="text-title font-semibold">This link is read-only</h1>
             <p className="text-body text-muted">
               The desktop view needs a browser paired with the server. Read-only links open in the phone view.
             </p>
@@ -79,7 +79,7 @@ function PairForm({ error, onDone }: { error: string | null; onDone: (s: GateSta
 
   return (
     <>
-      <h1 className="text-[17px] font-semibold">Pair this browser</h1>
+      <h1 className="text-title font-semibold">Pair this browser</h1>
       <p className="text-body text-muted">
         On the server, run <code className="font-mono text-fg">kvistcode-server --pair</code> and open the link it
         prints, or paste the link or code here.

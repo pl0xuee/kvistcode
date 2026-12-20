@@ -38,7 +38,7 @@ export function PermissionModeChip({
     <DropdownMenu>
       <Tooltip
         content={
-          <span className="block max-w-[260px] leading-snug">
+          <span className="block max-w-[260px] leading-[16px]">
             <span className="font-medium">{PERMISSION_LABEL[value]}.</span> {PERMISSION_DESCRIPTION[value]} Click to
             change for this launch; the default is in Settings → New agents.
           </span>

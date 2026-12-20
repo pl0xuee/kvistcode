@@ -591,9 +591,9 @@ export function UsageView() {
                           </td>
                           <td className="py-2.5 pr-4">
                             <div className="flex items-center justify-end gap-2.5">
-                              <span className="hidden h-1.5 w-20 overflow-hidden rounded-[4px] bg-raised/70 @lg:block">
+                              <span className="hidden h-1.5 w-20 overflow-hidden rounded-sm bg-raised/70 @lg:block">
                                 <span
-                                  className="block h-full rounded-[4px]"
+                                  className="block h-full rounded-sm"
                                   style={{
                                     width: `${(usedBy(a, metric) / topMax) * 100}%`,
                                     background: identity(runtimeKey(a)).color,

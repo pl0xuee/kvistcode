@@ -124,7 +124,7 @@ export function AccountsView() {
                     <ProviderGlyph provider={p} size="md" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <h2 className="text-[14px] font-semibold tracking-tight">{meta.name}</h2>
+                        <h2 className="text-copy font-semibold tracking-tight">{meta.name}</h2>
                         <span className="text-caption text-steel">{meta.vendor}</span>
                       </div>
                       <p className="text-caption text-muted">
@@ -181,7 +181,7 @@ export function AccountsView() {
             })}
           </div>
 
-          <p className="mx-auto mt-6 max-w-[560px] text-center text-caption leading-relaxed text-steel">
+          <p className="mx-auto mt-6 max-w-[560px] text-center text-caption leading-[20px] text-steel">
             Kvistcode drives each vendor's official CLI. Subscriptions sign in through the vendor's own browser flow;
             API keys live in {KEY_STORE}.
           </p>

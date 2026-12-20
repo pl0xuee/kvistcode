@@ -74,7 +74,7 @@ export function WakePhraseGroup({
             <p
               id="va-wake-phrase-error"
               role="alert"
-              className="max-w-[300px] text-right text-meta leading-snug text-err"
+              className="max-w-[300px] text-right text-meta leading-[16px] text-err"
             >
               {problem}
             </p>
@@ -98,7 +98,7 @@ function WakeStatusRow({ assistantOn }: { assistantOn: boolean }) {
       <p
         role="status"
         className={cn(
-          "flex min-w-0 flex-1 basis-[220px] items-center gap-2 text-caption leading-relaxed",
+          "flex min-w-0 flex-1 basis-[220px] items-center gap-2 text-caption leading-[20px]",
           line.kind === "error" ? "text-err" : line.kind === "listening" ? "text-fg" : "text-muted",
         )}
       >

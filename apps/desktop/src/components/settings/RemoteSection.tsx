@@ -451,7 +451,7 @@ function ReachNote({
         <div className="text-body font-medium">
           {local ? "A phone can't reach this yet" : "This connection is not encrypted"}
         </div>
-        <p className="mt-0.5 text-small leading-relaxed text-muted">
+        <p className="mt-0.5 text-small leading-[21px] text-muted">
           {local
             ? 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
             : "Anyone on the same Wi-Fi could read what your phone sends and receives. Use it only on a network you trust, or switch to Tailscale."}
@@ -482,7 +482,7 @@ function FirewallCard({ firewall }: { firewall: NonNullable<RemoteStatus["firewa
         <div className="text-body font-medium">
           {isServerHost() ? "The server's firewall may block your phone" : "This computer's firewall may block your phone"}
         </div>
-        <p className="mt-0.5 text-small leading-relaxed text-muted">
+        <p className="mt-0.5 text-small leading-[21px] text-muted">
           {firewall.name} is on and doesn't allow Kvistcode's port, so a phone that scans the code waits on a blank
           page. Allow devices on your network by running this in a terminal:
         </p>
@@ -557,7 +557,7 @@ function TailscaleCard({ tailscale, onRecheck }: { tailscale: TailscaleStatus; o
     return (
       <div className="flex gap-3 rounded-xl border border-line bg-card/60 px-4 py-3 edge">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
-        <p className="text-small leading-relaxed text-muted">
+        <p className="text-small leading-[21px] text-muted">
           Shared over Tailscale with HTTPS. Your phone needs the Tailscale app, signed in to the same account; then scan
           the pairing code below.
         </p>
@@ -590,7 +590,7 @@ function TailscaleCard({ tailscale, onRecheck }: { tailscale: TailscaleStatus; o
       <div className="min-w-0 flex-1">
         <div className="text-body font-medium">{title}</div>
         {tailscale.message && (
-          <p className="selectable mt-0.5 text-small leading-relaxed text-muted">{tailscale.message}</p>
+          <p className="selectable mt-0.5 text-small leading-[21px] text-muted">{tailscale.message}</p>
         )}
         {tailscale.command && (
           <div className="mt-2 flex items-center gap-2">
@@ -689,7 +689,7 @@ function PairingCard({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <h3 className="text-[14px] font-semibold tracking-tight">Pair your phone</h3>
+          <h3 className="text-copy font-semibold tracking-tight">Pair your phone</h3>
           <Button size="xs" variant="ghost" className="ml-auto" onClick={() => onShow(false)}>
             <EyeOff className="!h-3.5 !w-3.5" /> Hide
           </Button>

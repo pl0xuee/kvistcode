@@ -138,7 +138,7 @@ function TalkHeroButton({ onDismiss }: { onDismiss?: () => void }) {
           <AudioLines className="h-[18px] w-[18px]" aria-hidden />
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-[13.5px] font-semibold">{live ? (status ?? label) : label}</span>
+          <span className="block truncate text-copy font-semibold">{live ? (status ?? label) : label}</span>
           <span className="block truncate text-caption text-muted">
             {live
               ? paused

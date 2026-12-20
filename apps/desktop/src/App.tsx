@@ -243,7 +243,7 @@ export function App() {
             toastOptions={{
               classNames: {
                 toast:
-                  "!rounded-xl !border !border-line-strong !bg-raised/95 !text-fg !shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl !font-sans",
+                  "!rounded-xl !border !border-line-strong !bg-raised/95 !text-fg !shadow-lg backdrop-blur-xl !font-sans",
                 description: "!text-muted",
                 actionButton: "!bg-accent !text-accent-fg !rounded-md !font-medium",
                 cancelButton: "!bg-card !text-muted",
@@ -349,12 +349,12 @@ function BootScreen({ error }: { error: string | null }) {
       </div>
       {error ? (
         <div className="max-w-md text-center">
-          <p className="text-[15px] font-semibold">Kvistcode couldn't start</p>
+          <p className="text-title font-semibold">Kvistcode couldn't start</p>
           <Button className="mt-4" variant="primary" onClick={() => void useApp.getState().boot()}>
             Try again
           </Button>
-          <p className="mt-3 text-xs text-muted">If it keeps happening, restart Kvistcode.</p>
-          <p className="selectable mt-3 break-words font-mono text-[11px] text-steel">Details: {error}</p>
+          <p className="mt-3 text-caption leading-[16px] text-muted">If it keeps happening, restart Kvistcode.</p>
+          <p className="selectable mt-3 break-words font-mono text-micro text-steel">Details: {error}</p>
         </div>
       ) : (
         <div

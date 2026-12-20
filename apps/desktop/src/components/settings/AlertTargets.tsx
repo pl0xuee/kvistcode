@@ -79,7 +79,7 @@ export function AlertTargets({ targets }: { targets: AlertTarget[] }) {
           That's the most targets Kvistcode keeps ({MAX_ALERT_TARGETS}).
         </p>
       )}
-      <div className="px-4 py-3 text-caption leading-relaxed text-muted">
+      <div className="px-4 py-3 text-caption leading-[20px] text-muted">
         <FieldError field="alerts" />
         Messages carry only the agent&rsquo;s name, its project, what happened and a one-line summary with secrets
         scrubbed, never file contents or your prompts. A burst is combined into one message, and a target gets at most

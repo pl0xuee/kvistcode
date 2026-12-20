@@ -1,4 +1,4 @@
-import { Bot, Sparkles, Workflow } from "lucide-react";
+import { Bot, Star, Workflow } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { readWorkChoice } from "@/lib/modelGuide";
@@ -145,10 +145,10 @@ function Body({ newProject, onClose }: { newProject: boolean; onClose: () => voi
         {tab === "claude" ? (
           <>
             <div className="flex items-start gap-3 rounded-xl border border-accent/25 bg-accent/[0.06] px-3.5 py-3">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+              <Star className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium text-fg">Recommended setup</p>
-                <p className="mt-0.5 text-caption leading-snug text-muted">
+                <p className="mt-0.5 text-caption leading-[16px] text-muted">
                   From Anthropic's model guide: Opus at medium effort for the main agent, and sub-agents on Sonnet.
                 </p>
               </div>
@@ -302,7 +302,7 @@ function OtherTab({
           </span>
           Sub-agents
         </div>
-        <p className="mt-1.5 text-caption leading-snug text-steel">
+        <p className="mt-1.5 text-caption leading-[16px] text-steel">
           {name} doesn't let Kvistcode choose its sub-agents' model, so they follow {name}'s own settings.
         </p>
       </section>
@@ -338,7 +338,7 @@ function Section({
         {title}
       </div>
       <div className="mt-2.5 grid grid-cols-2 gap-3 max-sm:grid-cols-1">{children}</div>
-      <p className="mt-2 text-caption leading-snug text-steel">{note}</p>
+      <p className="mt-2 text-caption leading-[16px] text-steel">{note}</p>
     </section>
   );
 }
@@ -346,7 +346,7 @@ function Section({
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <span aria-hidden className="mb-1 block text-micro font-medium uppercase tracking-wide text-steel">
+      <span aria-hidden className="eyebrow mb-1 block text-steel">
         {label}
       </span>
       {children}

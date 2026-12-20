@@ -90,7 +90,7 @@ export function CompareColumn({
         <div className="relative flex items-center gap-2.5">
           <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="lg" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[14px] font-semibold tracking-tight">
+            <div className="truncate text-copy font-semibold tracking-tight">
               {identity.name}
               {badge && <span className="ml-1.5 font-medium text-steel">{badge}</span>}
             </div>
@@ -108,7 +108,7 @@ export function CompareColumn({
         <div className="relative mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-muted tabular">
           <span className={cn("flex items-center gap-1", cheapest && "text-ok")}>
             {agentCostText(agent)}
-            {cheapest && <span className="text-micro uppercase tracking-wider">cheapest</span>}
+            {cheapest && <span className="eyebrow">cheapest</span>}
           </span>
           <span>{formatTokens(agent.tokensUsed)} tokens</span>
           {files > 0 ? (

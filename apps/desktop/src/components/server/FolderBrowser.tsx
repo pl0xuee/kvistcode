@@ -187,7 +187,7 @@ function Body({ start, onPick }: { start?: string; onPick: (path: string) => voi
           />
           {recent.length > 0 && (
             <>
-              <p className="mb-1 mt-3 flex items-center gap-1.5 px-2 text-micro font-medium uppercase tracking-wide text-steel">
+              <p className="mb-1 mt-3 flex items-center gap-1.5 eyebrow px-2 text-steel">
                 <Clock className="h-3 w-3" />
                 Recent
               </p>

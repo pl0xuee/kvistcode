@@ -120,7 +120,7 @@ export function SkillsPanel({ project }: { project: string | null }) {
 
       {project && skills?.some((s) => s.scope === "user") && (
         <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-xs font-medium text-muted">Switching off one of yours applies to</span>
+          <span className="text-caption font-medium text-muted">Switching off one of yours applies to</span>
           <Segmented<SwitchScope>
             size="sm"
             aria-label="Where switching a skill off applies"
@@ -422,7 +422,7 @@ function NewSkillDialog({
               </p>
             </div>
             <div>
-              <span className="mb-1.5 block text-xs font-medium text-muted">Available to</span>
+              <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">Available to</span>
               <Segmented<"user" | "project">
                 aria-label="Skill scope"
                 value={scope}

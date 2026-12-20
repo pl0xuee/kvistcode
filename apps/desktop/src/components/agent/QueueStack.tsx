@@ -265,7 +265,7 @@ function QueueRow({
         {index}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 whitespace-pre-wrap break-words text-small leading-snug text-fg/90">
+        <p className="line-clamp-2 whitespace-pre-wrap break-words text-small leading-[18px] text-fg/90">
           {item.text || <span className="italic text-steel">(images only)</span>}
         </p>
         {item.attachments > 0 && (

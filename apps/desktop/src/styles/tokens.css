@@ -191,7 +191,7 @@
   --text-heading--line-height: 28px;
   --text-display: 26px;
   --text-display--line-height: 32px;
-  /* Older names, now the same as caption and body (scripts/check_tokens.py lists their uses). */
+  /* Older names for caption and body, still in use; write caption and body in new code. */
   --text-meta: 12px;
   --text-meta--line-height: 18px;
   --text-small: 13px;

@@ -38,7 +38,7 @@ export function PageHeader({
             </div>
           )}
           <div className="min-w-0">
-            <h1 className="truncate text-[18px] font-semibold leading-tight tracking-tight text-fg @2xl/ph:text-[20px]">
+            <h1 className="truncate text-title font-semibold leading-[22px] tracking-tight text-fg @2xl/ph:text-heading @2xl/ph:leading-[25px]">
               {title}
             </h1>
             {subtitle && <p className="mt-0.5 truncate text-small text-muted">{subtitle}</p>}

@@ -253,7 +253,7 @@ export function AddAccountDialog({
                     </p>
                   </div>
                 ) : (
-                  <p className="rounded-lg border border-line bg-base/50 px-3 py-2.5 text-caption leading-relaxed text-muted">
+                  <p className="rounded-lg border border-line bg-base/50 px-3 py-2.5 text-caption leading-[20px] text-muted">
                     After you click <span className="text-fg">Add & sign in</span>, {PROVIDERS[provider].tagline}'s own
                     login runs in a terminal and opens your browser. Kvistcode never sees your password or tokens.
                     {SHARED_LOGIN[provider] &&

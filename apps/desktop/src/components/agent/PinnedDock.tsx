@@ -288,7 +288,7 @@ function ErrorRow({ agent }: { agent: Agent }) {
       </span>
       <div className="min-w-[160px] flex-1">
         <div className="text-body font-semibold">{identity.short} stopped with an error</div>
-        {notice && <div className="selectable line-clamp-2 text-caption leading-snug text-muted">{notice.text}</div>}
+        {notice && <div className="selectable line-clamp-2 text-caption leading-[16px] text-muted">{notice.text}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {lastPrompt?.kind === "user_message" && (
@@ -325,7 +325,7 @@ function BudgetRow({ agent, cap }: { agent: Agent; cap: number | null | undefine
       </span>
       <div className="min-w-[160px] flex-1">
         <div className="text-body font-semibold">Budget reached</div>
-        <div className="text-caption leading-snug text-muted">
+        <div className="text-caption leading-[16px] text-muted">
           {hold ? (
             <>
               {holdText(hold, costIsEquivalent(agent, accounts))} This agent is paused; raise the budget to keep going.

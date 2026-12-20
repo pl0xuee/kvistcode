@@ -35,7 +35,10 @@ import {
   Radio,
   Repeat,
   ChartColumn,
+  CircleArrowUp,
   CircleDot,
+  CircleHelp,
+  Compass,
   Columns3,
   CornerDownLeft,
   LayoutGrid,
@@ -48,8 +51,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
-  MessageCircleQuestion,
   ShieldX,
   Smartphone,
   UserPlus,
@@ -118,7 +119,7 @@ const itemClass =
   "group flex h-10 cursor-default select-none items-center gap-3 rounded-lg px-2.5 text-body text-fg outline-none data-[selected=true]:bg-gunmetal/80 data-[selected=true]:shadow-[inset_0_0_0_1px_var(--border-strong)] [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0";
 
 const groupClass =
-  "px-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-micro [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.08em] [&_[cmdk-group-heading]]:text-steel";
+  "px-1.5 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-micro [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-eyebrow [&_[cmdk-group-heading]]:text-steel";
 
 function IconBox({ children }: { children: ReactNode }) {
   return (
@@ -390,7 +391,7 @@ function Palette({
               ? "Search every conversation…"
               : "Search agents, actions and conversations…  (> start an agent, ? search chats)"
           }
-          className="h-12 flex-1 bg-transparent text-[14px] text-fg placeholder:text-steel focus:outline-none"
+          className="h-12 flex-1 bg-transparent text-copy text-fg placeholder:text-steel focus:outline-none"
         />
         {searching && <Spinner className="h-3.5 w-3.5" />}
         <Kbd>Esc</Kbd>
@@ -824,14 +825,14 @@ function Palette({
                 onSelect={() => run(() => openShortcutHelp())}
               />
               <PaletteAction
-                icon={<Sparkles />}
+                icon={<Compass />}
                 label="Show the tour again"
                 keywords={["welcome", "intro", "onboarding", "what's new", "help"]}
                 onSelect={() => run(() => openTour())}
               />
               {capability("updater").available && (
                 <PaletteAction
-                  icon={<Sparkles />}
+                  icon={<CircleArrowUp />}
                   label="Check for updates"
                   keywords={["update", "version", "upgrade"]}
                   onSelect={() => run(() => void checkForUpdates())}
@@ -1047,7 +1048,7 @@ function Palette({
                     className={itemClass}
                   >
                     <IconBox>
-                      <MessageCircleQuestion className="!text-warn" />
+                      <CircleHelp className="!text-warn" />
                     </IconBox>
                     <span className="min-w-0 flex-1 truncate">
                       Answer <span className="text-muted">· {item.message}</span>
@@ -1186,7 +1187,7 @@ function RenameMode({ agent, onCancel, onDone }: { agent: Agent; onCancel: () =>
             }
             if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
           }}
-          className="h-12 flex-1 bg-transparent text-[14px] text-fg focus:outline-none"
+          className="h-12 flex-1 bg-transparent text-copy text-fg focus:outline-none"
         />
       </div>
       <div className="flex items-center gap-3 px-4 py-2 text-micro text-steel">

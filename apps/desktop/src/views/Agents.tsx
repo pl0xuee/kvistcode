@@ -117,7 +117,7 @@ function PaneFailed({ error, onRetry }: { error: string; onRetry: () => void }) 
       role="alert"
       className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 bg-base p-8 text-center"
     >
-      <p className="text-[14px] font-semibold">This conversation couldn't be displayed</p>
+      <p className="text-copy font-semibold">This conversation couldn't be displayed</p>
       <p className="selectable max-w-md break-words font-mono text-meta text-muted">{error}</p>
       <Button size="sm" variant="secondary" className="mt-2" onClick={onRetry}>
         Try again
@@ -524,7 +524,7 @@ function Welcome() {
       <div className="relative mx-auto w-full max-w-[720px] px-5 pb-10 pt-[clamp(24px,12vh,120px)] @2xl:px-8">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="relative mb-4">
-            <div className="relative flex h-12 w-12 items-center justify-center rounded-[14px] border border-line bg-panel">
+            <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-panel">
               <AppMark size={26} />
             </div>
           </div>

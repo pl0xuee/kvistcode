@@ -47,7 +47,7 @@ export function DialogContent({
         onInteractOutside={onInteractOutside}
         onCloseAutoFocus={focus.onCloseAutoFocus}
         className={cn(
-          "anim-dialog fixed left-1/2 top-1/2 z-50 flex max-h-[min(88vh,820px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_24px_80px_-12px_rgba(0,0,0,0.6)] edge-strong focus:outline-none",
+          "anim-dialog fixed left-1/2 top-1/2 z-50 flex max-h-[min(88vh,820px)] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line-strong bg-card shadow-xl edge-strong focus:outline-none",
           className,
           // Narrow windows (tiling WMs): a near-full-height sheet with a scrolling body.
           // Short dialogs stay content-sized and anchor to the bottom; tall ones fill the window.
@@ -57,7 +57,7 @@ export function DialogContent({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 px-5 pb-1 pt-4 max-sm:px-4">
           <div className="min-w-0">
-            <D.Title className="text-[15px] font-semibold tracking-tight text-fg">{title}</D.Title>
+            <D.Title className="text-title leading-[20px] font-semibold tracking-tight text-fg">{title}</D.Title>
             {description ? (
               <D.Description className="mt-0.5 text-small text-muted">{description}</D.Description>
             ) : (

@@ -407,7 +407,7 @@ function ScheduleForm({
           </div>
           <div>
             <div className="mb-1.5 flex h-5 items-center justify-between">
-              <span className="text-xs font-medium text-muted" id="sch-days-label">
+              <span className="text-caption font-medium text-muted" id="sch-days-label">
                 Days
               </span>
               <div className="flex gap-1">

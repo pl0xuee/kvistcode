@@ -13,7 +13,7 @@ Input.displayName = "Input";
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   ({ className, ...props }, ref) => (
-    <textarea ref={ref} className={cn(fieldClass, "min-h-20 resize-none py-2 leading-relaxed", className)} {...props} />
+    <textarea ref={ref} className={cn(fieldClass, "min-h-20 resize-none py-2 leading-[21px]", className)} {...props} />
   ),
 );
 Textarea.displayName = "Textarea";
@@ -28,7 +28,7 @@ export function Label({
   htmlFor?: string;
 }) {
   return (
-    <label htmlFor={htmlFor} className={cn("mb-1.5 block text-xs font-medium text-muted", className)}>
+    <label htmlFor={htmlFor} className={cn("mb-1.5 block text-caption leading-[16px] font-medium text-muted", className)}>
       {children}
     </label>
   );

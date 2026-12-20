@@ -1,4 +1,4 @@
-import { Archive, Columns3, MessageSquare, Plus, Sparkles } from "lucide-react";
+import { Archive, Columns3, MessageSquare, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AgentGrid } from "@/components/compare/AgentGrid";
@@ -152,7 +152,7 @@ export function CompareView() {
               onClick={() => openNewAgent({ projectPath: group.agents[0].projectPath })}
             />
             <HeaderAction
-              icon={<Sparkles />}
+              icon={<Columns3 />}
               label="New comparison"
               variant="primary"
               onClick={() => openNewAgent({ compare: true })}
@@ -218,7 +218,7 @@ export function CompareView() {
           <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
           <div className="min-w-0 flex-1">
             <div className="eyebrow text-steel">Prompt</div>
-            <p className="selectable mt-0.5 line-clamp-3 text-body leading-relaxed text-fg">{prompt ?? group.title}</p>
+            <p className="selectable mt-0.5 line-clamp-3 text-body leading-[21px] text-fg">{prompt ?? group.title}</p>
           </div>
           {archived.length > 0 && (
             <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setShowArchived((v) => !v)}>

@@ -1,4 +1,4 @@
-import { Check, Gauge, MessageCircleQuestion, ShieldAlert, Workflow, X } from "lucide-react";
+import { Check, CircleHelp, Gauge, ShieldAlert, Workflow, X } from "lucide-react";
 import { memo, useState } from "react";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
 import { RelTime } from "@/components/RelTime";
@@ -158,7 +158,7 @@ export const AgentRowCompact = memo(function AgentRowCompact({
           {pending ? (
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           ) : asking ? (
-            <MessageCircleQuestion className="h-3.5 w-3.5 shrink-0" />
+            <CircleHelp className="h-3.5 w-3.5 shrink-0" />
           ) : working ? (
             <span className="h-1 w-1 shrink-0 rounded-full bg-accent animate-breathe" />
           ) : null}

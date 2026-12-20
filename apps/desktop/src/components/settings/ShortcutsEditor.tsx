@@ -167,7 +167,7 @@ function ShortcutRow({
         </p>
       )}
       {warning && (
-        <p role="alert" className="mt-1.5 text-meta leading-snug text-err">
+        <p role="alert" className="mt-1.5 text-meta leading-[16px] text-err">
           {warning}
         </p>
       )}

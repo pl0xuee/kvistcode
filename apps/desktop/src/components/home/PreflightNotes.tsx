@@ -61,7 +61,7 @@ export function PreflightNotes({ issues, className }: { issues: PreflightIssue[]
       {issues.map((i) => {
         const fix = FIXES[i.id];
         return (
-          <li key={i.id} className="flex items-start gap-1.5 text-caption leading-snug text-warn">
+          <li key={i.id} className="flex items-start gap-1.5 text-caption leading-[16px] text-warn">
             <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">{i.text}</span>
             {fix && (

@@ -259,8 +259,8 @@ export function VoiceSetupDialog() {
             <div className="space-y-1.5" role="status" aria-live="polite">
               <div className="h-1.5 overflow-hidden rounded-full bg-raised">
                 <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-150"
-                  style={{ width: `${pct}%` }}
+                  className="h-full w-full rounded-full bg-accent transition-transform duration-150"
+                  style={{ transform: `translateX(${pct - 100}%)` }}
                 />
               </div>
               <div className="tabular text-meta text-steel">

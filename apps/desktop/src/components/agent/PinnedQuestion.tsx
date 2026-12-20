@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, MessageCircleQuestion, Plug } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleHelp, Plug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
@@ -159,7 +159,7 @@ export function QuestionSection({
     <div role="group" aria-label={`Question from ${identity.short}: ${headline}`} data-question-dock>
       <div className="flex items-start gap-3 px-3.5 pb-2 pt-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/15 text-warn">
-          <MessageCircleQuestion className="h-4 w-4" aria-hidden />
+          <CircleHelp className="h-4 w-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-x-2 eyebrow text-warn">
@@ -181,14 +181,14 @@ export function QuestionSection({
               title={more ? "Show less" : "Show the whole question"}
               onClick={() => setMore((v) => !v)}
               className={cn(
-                "mt-0.5 block w-full rounded text-left text-[13.5px] font-medium leading-snug text-fg focus-visible:outline-offset-2",
+                "mt-0.5 block w-full rounded text-left text-copy font-medium leading-[19px] text-fg focus-visible:outline-offset-2",
                 !more && "line-clamp-2",
               )}
             >
               {headline}
             </button>
           ) : (
-            <div className="mt-0.5 break-words text-[13.5px] font-medium leading-snug text-fg">{headline}</div>
+            <div className="mt-0.5 break-words text-copy font-medium leading-[19px] text-fg">{headline}</div>
           )}
         </div>
         <Button
@@ -385,7 +385,7 @@ function ChoiceButton({
         <span
           aria-hidden
           className={cn(
-            "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+            "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border transition-colors",
             selected ? "border-warn bg-warn text-warn-fg" : "border-line-strong text-transparent",
           )}
         >

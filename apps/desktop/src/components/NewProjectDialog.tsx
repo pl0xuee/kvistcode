@@ -167,7 +167,7 @@ function Body({ onClose, onCreated }: { onClose: () => void; onCreated: (path: s
           <Switch id="np-git" checked={git} onCheckedChange={setGit} aria-label="Track changes with git" />
           <label htmlFor="np-git" className="min-w-0 cursor-pointer">
             <span className="block text-body text-fg">Track changes with git</span>
-            <span className="block text-caption leading-snug text-muted">
+            <span className="block text-caption leading-[16px] text-muted">
               Recommended. It lets several agents work in the same project without overwriting each other.
             </span>
           </label>

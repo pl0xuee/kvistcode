@@ -76,7 +76,7 @@ export function TokenInsights({ agents }: { agents: Agent[] }) {
             <span aria-hidden className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT[i.severity]}`} />
             <div className="min-w-0 flex-1">
               <div className="text-body font-medium text-fg">{i.title}</div>
-              <p className="mt-0.5 text-caption leading-relaxed text-muted">{i.detail}</p>
+              <p className="mt-0.5 text-caption leading-[20px] text-muted">{i.detail}</p>
             </div>
             {i.action && (
               <Button size="sm" variant="secondary" className="shrink-0" onClick={() => void run(i.action!)}>

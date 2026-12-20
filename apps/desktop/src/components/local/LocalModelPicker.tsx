@@ -162,7 +162,7 @@ export function LocalModelPicker({
           {selected?.tools === false && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-err/30 bg-err/[0.06] px-3 py-2 text-caption leading-snug text-err"
+              className="flex items-start gap-2 rounded-lg border border-err/30 bg-err/[0.06] px-3 py-2 text-caption leading-[16px] text-err"
             >
               <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
               <span>
@@ -184,11 +184,11 @@ export function LocalModelPicker({
           )}
         </>
       )}
-      <p className="text-meta leading-snug text-steel">{SMALL_MODEL_NOTE}</p>
+      <p className="text-meta leading-[16px] text-steel">{SMALL_MODEL_NOTE}</p>
       {ollama && (
         // Ollama reports the model's maximum but runs it with its own default window (4k tokens
         // on most graphics cards). Kvistcode starts the agent on a copy with a real window.
-        <p className="text-meta leading-snug text-steel">
+        <p className="text-meta leading-[16px] text-steel">
           Ollama's own default window is only 4k tokens, which silently cuts off an agent's instructions. Kvistcode
           starts the agent with a larger one that fits your memory. You can change that in the account's settings.
         </p>

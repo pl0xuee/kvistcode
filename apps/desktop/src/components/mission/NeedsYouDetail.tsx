@@ -116,7 +116,7 @@ export function NeedsYouDetail({
               <RelTime ts={agent.lastActivityAt} long />
             </span>
           </div>
-          <h2 className="mt-1 line-clamp-2 text-[17px] font-semibold leading-snug tracking-[-0.015em]">
+          <h2 className="mt-1 line-clamp-2 text-title font-semibold leading-[23px] tracking-[-0.015em]">
             {agent.title}
           </h2>
           <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-steel">
@@ -291,7 +291,7 @@ function PermissionPanel({
           </p>
           <p
             className={cn(
-              "break-words text-[14px] font-medium",
+              "break-words text-copy font-medium",
               plan === null && item.toolKind === "execute" && "font-mono text-body",
             )}
           >
@@ -400,7 +400,7 @@ function AgentContext({ agent, items }: { agent: TriageEntry["agent"]; items: Ti
       {text && (
         <div>
           <h3 className="eyebrow text-steel">Last said</h3>
-          <p className="selectable mt-1.5 line-clamp-4 break-words border-l-2 border-line-strong pl-3 text-small leading-relaxed text-muted">
+          <p className="selectable mt-1.5 line-clamp-4 break-words border-l-2 border-line-strong pl-3 text-small leading-[21px] text-muted">
             {text}
           </p>
         </div>
@@ -491,8 +491,8 @@ function RecoveryPanel({
           {icon}
         </span>
         <div className="min-w-0">
-          <p className="text-[13.5px] font-semibold">{title}</p>
-          <p className="selectable mt-0.5 break-words text-small leading-relaxed text-muted">{text}</p>
+          <p className="text-copy font-semibold">{title}</p>
+          <p className="selectable mt-0.5 break-words text-small leading-[21px] text-muted">{text}</p>
           {note}
         </div>
       </div>
@@ -553,7 +553,7 @@ function DonePanel({
               <span className="text-micro text-steel">Auto-fix sent once</span>
             )}
           </div>
-          <p className="mt-1 text-caption leading-relaxed text-muted">{review.error || review.summary}</p>
+          <p className="mt-1 text-caption leading-[20px] text-muted">{review.error || review.summary}</p>
           {review.findings.length > 0 && (
             <ul className="mt-2 space-y-1 text-caption">
               {review.findings.slice(0, 3).map((f) => (
@@ -616,7 +616,7 @@ function DonePanel({
       {message?.text ? (
         <Markdown text={message.text} agentId={agentId} />
       ) : fallback ? (
-        <p className="text-body leading-relaxed text-muted">{fallback}</p>
+        <p className="text-body leading-[21px] text-muted">{fallback}</p>
       ) : (
         <p className="text-body text-steel">The agent finished without a message.</p>
       )}
