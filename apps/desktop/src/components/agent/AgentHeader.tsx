@@ -313,7 +313,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             ))}
           {isHelper && !tight && <SyncChip agent={agent} />}
           {/* The account and the full budget meter are in the details card; the header warns near a limit. */}
-          {!noBudget && <BudgetChip agent={agent} compact always nearOnly />}
+          {!noBudget && <BudgetChip agent={agent} compact={tier !== "full"} always nearOnly />}
           {!tile && !tight && <PrChip agent={agent} compact />}
           {/* A review is said here while it runs or when it found something critical; the rest is in details. */}
           {agent.autoReviewState && !tight && reviewNeedsSaying(agent.autoReviewState) && (

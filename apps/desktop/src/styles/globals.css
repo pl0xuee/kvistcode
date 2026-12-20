@@ -522,10 +522,8 @@
 
   --animate-pulse-ring: pulse-ring 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   --animate-shimmer: shimmer 1.8s linear infinite;
-  --animate-spin-slow: spin 1.4s linear infinite;
   --animate-breathe: breathe 2.4s ease-in-out infinite;
   --animate-think-in: think-in 0.35s ease-out;
-  --animate-done-pop: done-pop 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.25);
   --animate-done-draw: done-draw 0.45s 0.12s ease-out both;
 }
 
@@ -570,17 +568,6 @@
   from {
     opacity: 0;
     transform: translateY(3px);
-  }
-}
-
-@keyframes done-pop {
-  0% {
-    transform: scale(0.6);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
   }
 }
 
@@ -1191,8 +1178,7 @@
     transition-duration: 0.001ms !important;
   }
   /* A busy spinner stays a (slow) spinner: a frozen one reads as a hang. */
-  .animate-spin,
-  .animate-spin-slow {
+  .animate-spin {
     animation-duration: 1.6s !important;
     animation-iteration-count: infinite !important;
   }
