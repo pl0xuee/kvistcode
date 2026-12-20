@@ -855,6 +855,26 @@ export interface BudgetStatus {
   level: BudgetLevel;
 }
 
+/**
+ * One day of spend from the usage ledger, agents folded together. The ledger starts with the version
+ * that added it: older spend is only in the agents' own totals.
+ */
+export interface UsageRow {
+  /** Local date, YYYY-MM-DD. */
+  day: string;
+  provider: Provider;
+  accountId: string;
+  customAgentId?: string | null;
+  projectPath: string;
+  /** The model's name as the agent showed it; null when unknown. */
+  model?: string | null;
+  usd: number;
+  tokens: number;
+  turns: number;
+  /** Spent by agents that have since been deleted (not in any agent's total any more). */
+  deleted: boolean;
+}
+
 export type AlertKind = "slack" | "discord" | "webhook";
 
 export interface AlertEvents {

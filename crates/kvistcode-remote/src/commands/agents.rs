@@ -11,7 +11,7 @@ use kvistcode_core::auto_review::AutoReviewConfig;
 use kvistcode_core::budget::{BudgetChoice, BudgetStatus};
 use kvistcode_core::{
     Agent, Attachment, Core, CreateAgentRequest, ForkAgentRequest, KvistcodeEvent, Provider,
-    Settings, SideChatEntry, TimelineItem,
+    Settings, SideChatEntry, TimelineItem, UsageRow,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -282,6 +282,12 @@ pub fn budget_status(core: &Core) -> BudgetStatus {
     core.budget_status()
 }
 
+/// Spend per day from the usage ledger, for the last `days` days (None: all of it).
+pub async fn usage_history(core: &Core, days: Option<u32>) -> Result<Vec<UsageRow>> {
+    let core = core.clone();
+    blocking(move || core.usage_history(days)).await
+}
+
 /// Answers an agent held at a spending limit: raise the limit that was hit, continue for one
 /// more turn, or stop. Returns the settings (a raised project or daily limit is stored there),
 /// unmasked: callers that send them off the machine mask them.
@@ -353,6 +359,7 @@ pub(crate) const SERVED: Served = &[
     ("fork_agent", Phone),
     ("ask_side_question", Phone),
     ("budget_status", Phone),
+    ("usage_history", Phone),
     // Answers the settings, masked.
     ("budget_resolve", Phone),
     ("set_agent_auto_review", Phone),
@@ -513,6 +520,13 @@ struct ForkArgs {
 struct SideQuestionArgs {
     agent_id: String,
     question: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UsageHistoryArgs {
+    #[serde(default)]
+    days: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -752,6 +766,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             to_json(ask_side_question(&core, &a.agent_id, &a.question).await?)
         }
         "budget_status" => to_json(budget_status(&core)),
+        "usage_history" => {
+            let a: UsageHistoryArgs = args(a)?;
+            to_json(usage_history(&core, a.days).await?)
+        }
         "budget_resolve" => {
             let a: BudgetResolveArgs = args(a)?;
             let mut settings = budget_resolve(&core, &a.agent_id, a.choice).await?;

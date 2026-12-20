@@ -199,6 +199,7 @@ macro_rules! handler {
             preview_proxy::preview_proxy_stop,
             commands::update_settings,
             budget::budget_status,
+            budget::usage_history,
             budget::budget_resolve,
             commands::set_interface_zoom,
             commands::take_pending_navigation,

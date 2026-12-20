@@ -76,6 +76,7 @@ pub use jsonrpc::kill_all_children;
 pub async fn git_work_tree(path: &std::path::Path) -> bool {
     git::repo_info(path).await.is_some()
 }
+pub use db::UsageRow;
 pub use local_mcp::LocalMcpSettings;
 pub use manager::Core;
 pub use model::*;

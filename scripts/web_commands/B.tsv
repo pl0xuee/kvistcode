@@ -32,6 +32,7 @@ handoff_agent	B	served	phone
 fork_agent	B	served	phone
 ask_side_question	B	served	phone
 budget_status	B	served	phone
+usage_history	B	served	phone
 budget_resolve	B	served	phone	answers the settings masked
 set_agent_auto_review	B	served	phone
 run_auto_review	B	served	phone

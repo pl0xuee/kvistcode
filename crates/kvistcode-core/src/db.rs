@@ -14,7 +14,10 @@ use serde_json::Value;
 
 use crate::model::{Account, Agent, ItemBody, NoticeLevel, Schedule, Settings, TimelineItem};
 
+mod ledger;
 mod search;
+
+pub use ledger::{LedgerDelta, LedgerKey, UsageRow};
 
 pub struct Db {
     /// Every write, and reads that must see them immediately.
@@ -282,6 +285,7 @@ impl Db {
         conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.execute_batch(SCHEMA)?;
         search::ensure_index(&conn)?;
+        ledger::ensure(&conn)?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version < SCHEMA_VERSION {
             if version < 3 {
@@ -415,6 +419,8 @@ impl Db {
         tx.execute("DELETE FROM queues WHERE agent_id = ?1", params![id])?;
         tx.execute("DELETE FROM checkpoints WHERE agent_id = ?1", params![id])?;
         tx.execute("DELETE FROM agents WHERE id = ?1", params![id])?;
+        // Its spend stays in the usage ledger, counted as a deleted agent's.
+        ledger::forget_agent(&tx, id)?;
         tx.commit()?;
         self.item_writes.lock().remove(id);
         // Give the freed pages back to the OS where the database supports it (new

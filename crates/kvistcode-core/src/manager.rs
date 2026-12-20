@@ -3507,6 +3507,7 @@ impl Core {
         crate::checkpoints::forget_agent(&agent).await;
         let pictures =
             crate::pictures::names_of(&self.inner.db.items(agent_id).unwrap_or_default());
+        self.budget_before_delete();
         if let Err(e) = self.inner.db.delete_agent(agent_id) {
             // Its process is gone: settle it like a stop, so it isn't left "working".
             ctx.end_turn_early(ExitIntent::Stop);
@@ -3519,6 +3520,7 @@ impl Core {
             });
             return Err(e);
         }
+        self.budget_after_delete();
         // Pictures live in files shared by hash: drop the ones no other agent shows.
         crate::pictures::unused_after_delete(
             &crate::pictures::dir(&self.inner.data_dir),
@@ -3778,10 +3780,7 @@ impl Core {
             crate::skill_prefs::project_key(Path::new(old)),
             crate::skill_prefs::project_key(Path::new(new)),
         );
-        self.inner
-            .budget
-            .lock()
-            .move_project(old, new, &self.inner.data_dir);
+        self.budget_move_project(old, new);
         let skills = crate::skill_prefs::update(&self.inner.data_dir, |prefs| {
             let keys: Vec<String> = prefs
                 .projects

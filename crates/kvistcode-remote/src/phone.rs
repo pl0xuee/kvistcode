@@ -156,20 +156,43 @@ pub(super) fn account_event(a: &Account) -> Value {
     json!({ "type": "account_updated", "account": v })
 }
 
-/// The phone's Usage screen: every account with its usage windows, and today against the
-/// daily limits. All of it is what the core already holds in memory (providers report
+/// How many days of the usage ledger `/api/usage` sends when the phone doesn't say.
+const USAGE_DAYS: u32 = 30;
+
+#[derive(Deserialize)]
+pub(super) struct UsageQuery {
+    /// Days of history (today is 1); 0 for all of it. Absent: `USAGE_DAYS`.
+    #[serde(default)]
+    days: Option<u32>,
+}
+
+/// The phone's Usage screen: every account with its usage windows, today against the
+/// daily limits, and spend per day from the usage ledger (`history`, see
+/// `kvistcode_core::UsageRow`). All of it is what the core already holds (providers report
 /// their windows while agents run), so asking again costs no provider call.
 pub(super) async fn usage(
     State(c): State<Ctx>,
     ConnectInfo(peer): Peer,
     headers: HeaderMap,
+    Query(q): Query<UsageQuery>,
 ) -> Result<Json<Value>, ApiError> {
     owner(&c.auth(&peer, &headers)?)?;
     let core = c.remote.core();
     let accounts: Vec<Value> = core.accounts()?.iter().map(account_view).collect();
+    let days = match q.days.unwrap_or(USAGE_DAYS) {
+        0 => None,
+        d => Some(d),
+    };
+    let history = {
+        let core = core.clone();
+        tokio::task::spawn_blocking(move || core.usage_history(days))
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))??
+    };
     Ok(Json(json!({
         "accounts": accounts,
         "budget": core.budget_status(),
+        "history": history,
         "at": now_ms(),
     })))
 }
@@ -1345,6 +1368,21 @@ mod tests {
         assert!(v["budget"]["todayUsd"].as_f64().unwrap() >= 0.5, "{body}");
         assert!(v["budget"]["day"].is_string() && v["budget"]["level"].is_string());
         assert!(v["at"].as_i64().unwrap() > 0);
+        // The same $0.50 is in today's row of the usage ledger.
+        let today = v["budget"]["day"].as_str().unwrap();
+        let history = v["history"].as_array().unwrap();
+        let spent: f64 = history
+            .iter()
+            .filter(|r| r["day"] == today && r["deleted"] == false)
+            .map(|r| r["usd"].as_f64().unwrap())
+            .sum();
+        assert!(spent >= 0.5, "{body}");
+        let (code, body) = rig
+            .call("GET", "/api/usage?days=0", Some(&owner), None)
+            .await;
+        assert_eq!(code, 200, "{body}");
+        let all: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(all["history"].as_array().unwrap().len(), history.len());
         for account in &known {
             if let Some(dir) = account.config_dir.as_deref().filter(|d| !d.is_empty()) {
                 assert!(!body.contains(dir), "a config folder was sent");

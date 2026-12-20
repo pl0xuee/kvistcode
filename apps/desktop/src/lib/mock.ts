@@ -10,6 +10,7 @@ import { budgetLevel } from "./budget";
 import { searchItems } from "./mock-search";
 import { mockBackgroundTasks } from "./mock-background";
 import { mockCleanBuildFiles, mockRemoveLeftover, mockStorageReport } from "./mock-storage";
+import { mockUsageHistory } from "./mock-usage";
 import { mockWorkflowProgress, mockWorkflowStart } from "./mock-workflow";
 import { pluralize } from "./format";
 import { LOCAL_KIND_LABEL } from "./local";
@@ -3261,6 +3262,10 @@ export const mockApi: KvistcodeApi = {
       dailyBudgetTurns: turnCap,
       level: worst,
     };
+  },
+
+  async usageHistory(days) {
+    return clone(mockUsageHistory(db.agents, days));
   },
 
   async budgetResolve(agentId, choice) {

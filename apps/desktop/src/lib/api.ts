@@ -62,6 +62,7 @@ import type {
   SavedSettings,
   BudgetChoice,
   BudgetStatus,
+  UsageRow,
   OutputFilterStats,
   AlertKind,
   ShareLink,
@@ -515,6 +516,8 @@ const tauriApi = {
     invoke<SavedSettings>("update_settings", { settings, baseRev: baseRev ?? null }),
   /** Today's spend (since local midnight) against the daily budget limits. */
   budgetStatus: () => invoke<BudgetStatus>("budget_status"),
+  /** Spend per day from the usage ledger for the last `days` days (today is 1); omit for all of it. */
+  usageHistory: (days?: number) => invoke<UsageRow[]>("usage_history", { days: days ?? null }),
   /**
    * Answers an agent held at a spending limit (raise the limit that was hit, continue one turn, or stop).
    * Returns the settings, since a raised project or daily limit is stored there.
