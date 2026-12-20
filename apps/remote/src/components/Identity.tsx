@@ -122,8 +122,8 @@ export function ProviderBadge({
   );
 }
 
-export function StatusDot({ status, size = 8, className }: { status: AgentStatus; size?: number; className?: string }) {
-  const meta = statusMeta(status);
+export function StatusDot({ status, size = 8, className, color }: { status: AgentStatus; size?: number; className?: string; /** Overrides the status's own colour. */ color?: string }) {
+  const meta = { ...statusMeta(status), ...(color ? { color } : null) };
   const hollow = status === "stopped";
   return (
     <span className={cn("relative inline-flex shrink-0", className)} style={{ width: size, height: size }} aria-hidden>

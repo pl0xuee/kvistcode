@@ -145,3 +145,11 @@ export async function pushBaseBranch(agentId: string): Promise<BaseBranchStatus 
   const r = await runCommand<BaseBranchStatus>("push_base_branch", { agentId }, { busyKey: `push-base:${agentId}`, failTitle: "Couldn't push", slow: true });
   return r?.value && typeof r.value.branch === "string" ? r.value : null;
 }
+
+/** Kvistcode won't continue this agent when its limit resets; the agent stays as it is. */
+export async function cancelLimitResume(agentId: string): Promise<boolean> {
+  const r = await runCommand<unknown>("cancel_limit_resume", { agentId }, { busyKey: `limit-cancel:${agentId}`, failTitle: "Couldn't change that" });
+  if (!r) return false;
+  ok("It won't resume by itself", "Resume it when you're ready.");
+  return true;
+}

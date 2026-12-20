@@ -20,9 +20,9 @@ import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus, subscribeSearchFocu
 import { devParam } from "@/lib/dev";
 import { basename, formatCost, formatTokens, plainPreview, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { agentIdentity, isBusy, isResumable, safeColor, statusMeta } from "@/lib/meta";
+import { agentIdentity, agentStatusMeta, isBusy, isResumable, safeColor } from "@/lib/meta";
 import { useDelayed } from "@/lib/hooks";
-import { resumesLabel } from "@/lib/resumes";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
 import { isProgrammaticScroll, isUserLayoutChange, onTimelineGrew } from "@/lib/scroll";
 import { accountOf, useBackground, useCostIsEquivalent, useOtherNeedsYouCount } from "@/lib/selectors";
@@ -101,7 +101,7 @@ const DetailHeader = memo(function DetailHeader({
   const otherNeedsYou = useOtherNeedsYouCount(agent?.id ?? null);
   const account = agent ? accountOf(accounts, agent) : undefined;
   const id = agent ? agentIdentity(agent, customAgents) : null;
-  const meta = agent ? statusMeta(agent.status) : null;
+  const meta = agent ? agentStatusMeta(agent) : null;
   // The turn ended but a workflow (or a background agent) it launched still runs: say so instead of "Idle".
   const bg = withSubagents(useBackground(agent), useBackgroundSubagentCount(agent?.id));
   const running = backgroundActive(bg);
@@ -120,7 +120,7 @@ const DetailHeader = memo(function DetailHeader({
               {folder && <span className="shrink-0 text-[14px] text-steel">/</span>}
               <h1 className="min-w-0 truncate text-[14px] font-semibold text-fg">{agent.title}</h1>
               <span className="flex shrink-0 items-center gap-1.5 text-[12.5px]">
-                <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} size={6} />
+                <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={6} />
                 {agent.budgetHold ? (
                   <span className="text-warn">{holdLabel(agent.budgetHold)}</span>
                 ) : running ? (
@@ -166,7 +166,7 @@ const DetailHeader = memo(function DetailHeader({
           <div className="min-w-0">
             <h1 className="truncate text-[15.5px] leading-tight font-semibold text-fg">{agent.title}</h1>
             <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-tight text-muted">
-              <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} size={7} />
+              <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={7} />
               {agent.budgetHold ? (
                 <span className="shrink-0 text-warn">{holdLabel(agent.budgetHold)}</span>
               ) : running ? (
@@ -625,7 +625,8 @@ function StatusBanner({
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const accounts = useStore((s) => s.accounts);
   const canSwitch = !readOnly && !!onSwitchAccount && switchableAccounts(agent, accounts).length > 1;
-  let tone: "violet" | "err" | "steel" | null = null;
+  const continues = continuesLabel(agent);
+  let tone: "violet" | "err" | "warn" | "steel" | null = null;
   let text = "";
   if (agent.status === "interrupted") {
     tone = "violet";
@@ -633,22 +634,22 @@ function StatusBanner({
   } else if (agent.status === "stopped") {
     tone = "steel";
     text = "This agent was stopped. Resume to continue the session.";
+  } else if (agent.status === "error" && continues) {
+    tone = "warn";
+    text = `${WAITING_TITLE}. ${continues}${canSwitch ? ", or switch accounts to keep going now." : "."}`;
   } else if (agent.status === "error") {
     tone = "err";
-    const resumes = resumesLabel(agent);
     text = agent.rateLimited
-      ? resumes
-        ? `Rate limit reached. ${resumes} automatically${canSwitch ? ", or switch accounts to keep going now." : "."}`
-        : canSwitch
-          ? "Rate limit reached on this account. Switch accounts to keep going."
-          : "Rate limit reached on this account. Try again later."
+      ? canSwitch
+        ? "Rate limit reached on this account. Switch accounts to keep going."
+        : "Rate limit reached on this account. Try again later."
       : "The last turn failed. Send a message to try again.";
   } else if (agent.rateLimited && canSwitch) {
     tone = "err";
     text = "Rate limit reached on this account. Switch accounts to keep going.";
   }
   if (!tone) return null;
-  const color = tone === "violet" ? "var(--violet)" : tone === "err" ? "var(--err)" : "var(--steel)";
+  const color = tone === "violet" ? "var(--violet)" : tone === "err" ? "var(--err)" : tone === "warn" ? "var(--warn)" : "var(--steel)";
   const resumable = !readOnly && isResumable(agent.status);
   return (
     <div className={inline ? "mt-5" : "mx-auto w-full max-w-[860px] px-safe pt-2.5"}>
@@ -661,7 +662,7 @@ function StatusBanner({
           background: `color-mix(in srgb, ${color} 8%, var(--bg-1))`,
         }}
       >
-        <Icon name={tone === "err" ? "alertCircle" : "info"} size={18} className="shrink-0" />
+        <Icon name={tone === "err" ? "alertCircle" : tone === "warn" ? "gauge" : "info"} size={18} className="shrink-0" />
         <p className="min-w-0 flex-1 py-1 text-[13px] leading-snug text-fg/90">{text}</p>
         {agent.rateLimited && canSwitch ? (
           <Button size="sm" variant="primary" icon="user" onClick={onSwitchAccount}>
@@ -768,8 +769,8 @@ function AgentDetailsSheet({
       <dl className="divide-y divide-line/70">
         <DetailRow label="Status">
           <span className="inline-flex items-center gap-1.5">
-            <StatusDot status={running ? "working" : agent.status} size={7} />
-            {running ? backgroundPill(bg) : statusMeta(agent.status).label}
+            <StatusDot status={running ? "working" : agent.status} color={running ? undefined : agentStatusMeta(agent).color} size={7} />
+            {running ? backgroundPill(bg) : agentStatusMeta(agent).label}
           </span>
         </DetailRow>
         {account && (

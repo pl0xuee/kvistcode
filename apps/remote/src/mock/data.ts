@@ -326,6 +326,7 @@ export function buildAgents(now: number): Agent[] {
       rateLimited: true,
       // Kvistcode on the desktop will continue it when the limit resets.
       limitResetsAt: now + 3 * 3_600_000,
+      limitResume: { state: "waiting", attempts: 0, hitAt: now - 34 * 60_000 },
       costUsd: 3.6,
       tokensUsed: 402_000,
       lastMessage: "Usage limit reached for this account.",
@@ -839,7 +840,7 @@ export function buildTimelines(now: number): Record<string, TimelineItem[]> {
       command: "npm install react@19 react-dom@19",
       output: "added 2 packages, changed 2 packages in 4s",
     }),
-    { ...base("a6", at(34)), kind: "notice", level: "error", text: "Usage limit reached for Claude Max (Work). It resets at 3:00 PM." },
+    { ...base("a6", at(34)), kind: "notice", level: "error", text: `Usage limit reached for Claude Max (Work). It resets at ${new Date(now + 3 * 3_600_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` },
   ];
 
   tl.a7 = [

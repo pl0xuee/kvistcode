@@ -27,8 +27,10 @@ import {
   subagentHeadline,
   type DockBlock,
 } from "@/lib/dock";
+import { cancelLimitResume, useCan } from "@/lib/commands";
 import { useNow } from "@/lib/hooks";
 import { allowOnce, confirmOption, isBusy, isResumable, primaryAllow, primaryReject, rejectOnce } from "@/lib/meta";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { permissionIndex } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { useInheritedConfig, useRunningSubagentList } from "@/lib/subagents";
@@ -414,12 +416,21 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const canSwitch = switchableAccounts(agent, accounts).length > 1;
   const resumable = isResumable(agent.status);
+  const canCancel = useCan("cancel_limit_resume");
+  const cancelling = useStore((s) => !!s.busy[`limit-cancel:${agent.id}`]);
+  const now = useNow();
   const kind = block.kind;
+  // Kvistcode continues it by itself at the reset: say when, and offer only what changes that.
+  const continues = kind === "usage_limit" ? continuesLabel(agent, now) : null;
   const tone = kind === "error" ? "err" : kind === "usage_limit" ? "warn" : "steel";
   const color = tone === "err" ? "var(--err)" : tone === "warn" ? "var(--warn)" : kind === "interrupted" ? "var(--violet)" : "var(--steel)";
-  const reset = kind === "usage_limit" ? resetClause(notice) : null;
-  const detail =
-    kind === "usage_limit"
+  // The provider's own words name the reset time only when Kvistcode doesn't know it.
+  const reset = kind === "usage_limit" ? (continues ?? resetClause(notice)) : null;
+  const detail = continues
+    ? canSwitch
+      ? "Or switch accounts to keep going now; the conversation comes along."
+      : "Nothing to do until then."
+    : kind === "usage_limit"
       ? notice || (canSwitch ? "Switch accounts to keep going; the conversation comes along." : "Try again after the limit resets.")
       : kind === "error"
         ? notice || "Retry to carry on where it left off."
@@ -438,21 +449,26 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
           <Icon name={kind === "usage_limit" ? "gauge" : kind === "error" ? "alertCircle" : "info"} size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] leading-snug font-semibold text-fg">{block.title}</p>
+          <p className="text-[14px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : block.title}</p>
           {reset && <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{reset}</p>}
           <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug break-words text-muted">
-            {reset && notice ? withoutReset(notice) || detail : detail}
+            {!continues && reset && notice ? withoutReset(notice) || detail : detail}
           </p>
         </div>
       </div>
-      {kind !== "conflict" && (
+      {kind !== "conflict" && (!continues || canSwitch || canCancel) && (
         <div className="button-row mt-2.5 short:mt-0 short:w-[min(360px,50%)] short:shrink-0">
           {kind === "usage_limit" && canSwitch && (
             <Button size="md" variant="primary" icon="user" onClick={onSwitchAccount}>
               Switch account
             </Button>
           )}
-          {(kind === "usage_limit" || kind === "error") && (
+          {continues && canCancel && (
+            <Button size="md" variant="secondary" loading={cancelling} onClick={() => void cancelLimitResume(agent.id)}>
+              Don't resume
+            </Button>
+          )}
+          {!continues && (kind === "usage_limit" || kind === "error") && (
             <Button
               size="md"
               variant={kind === "error" || !canSwitch ? "primary" : "secondary"}

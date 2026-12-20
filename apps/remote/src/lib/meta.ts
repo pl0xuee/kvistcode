@@ -1,4 +1,5 @@
 import { confirmAction } from "./confirm";
+import { waitingOnLimit } from "./resumes";
 import type { Agent, AgentStatus, PermissionItem, PermissionOption, Provider, RemoteCustomAgent } from "./types";
 
 export interface ProviderMeta {
@@ -63,6 +64,13 @@ export const STATUS: Record<AgentStatus, StatusMeta> = {
 
 export function statusMeta(status: AgentStatus): StatusMeta {
   return STATUS[status] ?? STATUS.idle;
+}
+
+const WAITING: StatusMeta = { label: "Waiting", color: "var(--warn)", live: false };
+
+/** As statusMeta, but a turn that failed on a usage limit Kvistcode will continue reads "Waiting", not "Error". */
+export function agentStatusMeta(agent: Pick<Agent, "status" | "rateLimited" | "limitResetsAt">): StatusMeta {
+  return agent.status === "error" && waitingOnLimit(agent) ? WAITING : statusMeta(agent.status);
 }
 
 export function isBusy(status: AgentStatus) {

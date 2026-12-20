@@ -16,6 +16,7 @@ import { acknowledgeAgent, loadPermissions, resumeAgent, respondToPermission, re
 import { devParam } from "@/lib/dev";
 import { diffStats } from "@/lib/diff";
 import { basename, plainPreview, plural, relativeTime } from "@/lib/format";
+import { cancelLimitResume, useCan } from "@/lib/commands";
 import { useNow } from "@/lib/hooks";
 import {
   agentIdentity,
@@ -29,6 +30,7 @@ import {
   swipeable,
 } from "@/lib/meta";
 import { primaryFields } from "@/lib/question";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { switchableAccounts, AccountSheet } from "./AgentControls";
 import { goBack, navigate } from "@/lib/router";
 import { accountOf, useInbox, useTriage, type InboxEntry } from "@/lib/selectors";
@@ -483,6 +485,10 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const limited = reason === "rate_limited";
   const canSwitch = switchableAccounts(agent, accounts).length > 1;
+  const canCancel = useCan("cancel_limit_resume");
+  const cancelling = useStore((s) => !!s.busy[`limit-cancel:${agent.id}`]);
+  // Kvistcode continues it at the reset: the same words as the dock, and no Retry that would hit the limit again.
+  const continues = limited ? continuesLabel(agent, now) : null;
   const text = notice ?? (agent.lastMessage ? plainPreview(agent.lastMessage) : limited ? "Paused until the limit resets, or switch to another account." : "Something went wrong.");
   const color = limited ? "var(--warn)" : "var(--err)";
   return (
@@ -495,8 +501,12 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <Icon name={limited ? "gauge" : "alertCircle"} size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-[15.5px] leading-snug font-semibold text-fg">{limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
-              <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
+              <h2 className="text-[15.5px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
+              {continues ? (
+                <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{continues}</p>
+              ) : (
+                <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
+              )}
             </div>
           </div>
           <div className="button-row">
@@ -504,6 +514,12 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <Button size="lg" variant="primary" icon="user" onClick={onSwitch}>
                 Switch account
               </Button>
+            ) : continues ? (
+              canCancel && (
+                <Button size="lg" variant="secondary" loading={cancelling} onClick={() => void cancelLimitResume(agent.id)}>
+                  Don't resume
+                </Button>
+              )
             ) : (
               <Button size="lg" variant="primary" icon={agent.running ? "refresh" : "play"} loading={resuming} onClick={() => void (agent.running ? retryAgent(agent.id) : resumeAgent(agent.id))}>
                 {agent.running ? "Retry" : "Resume"}
