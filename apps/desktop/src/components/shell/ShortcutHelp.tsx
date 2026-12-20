@@ -35,7 +35,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       { keys: [modKey, "⇧", "M"], label: "Mission Control: All agents", id: "mission" },
       { keys: [modKey, "⇧", "A"], label: "Voice assistant: start, end or unmute (Esc ends)", id: "voice" },
       { keys: [modKey, "B"], label: "Show or hide the agent list", id: "agentList" },
-      { keys: [modKey, "1–9"], label: "Jump to an agent" },
+      { keys: [modKey, "1–9"], label: "Jump to an agent, or to a tile in a grid" },
       { keys: isMac ? ["⌥", "↑", "↓"] : ["Alt", "↑", "↓"], label: "Previous or next agent (not while typing)" },
       { keys: [modKey, ","], label: "Settings", id: "settings" },
       { keys: [modKey, "+"], label: "Interface scale: larger", id: "zoomIn" },

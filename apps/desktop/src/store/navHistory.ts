@@ -89,7 +89,8 @@ function reachable(p: Place): Place | null {
   const agents = useApp.getState().agents;
   if (!agents[p.agentId]) return null;
   const group = p.tileGroup?.filter((id) => agents[id]) ?? null;
-  return { ...p, tileGroup: group && group.length > 1 ? group : null };
+  // A group of one is "Show alone" (its helpers kept out); a group that lost agents down to one is just the agent.
+  return { ...p, tileGroup: group && (group.length > 1 || p.tileGroup?.length === 1) ? group : null };
 }
 
 function show(p: Place) {

@@ -163,11 +163,6 @@ export function tilePlacement(
   return { units, rows, cells };
 }
 
-/**
- * The agents shown together when `selectedId` is open: the explicit group (agents started together,
- * or put together by hand) if it contains it, else the main agent and its helpers (when tiling them
- * is on), else just the one. Archived and deleted agents drop out (the open one stays).
- */
 /** Whether `agentId` is on screen in the agents view: the open agent, or one tiled beside it. */
 export function shownInAgentsView(
   agents: Readonly<Record<string, Agent>>,
@@ -179,6 +174,12 @@ export function shownInAgentsView(
   return tileIdsFor(agents, ui.selectedAgentId, ui.tileGroup, ui.tileHelpers).includes(agentId);
 }
 
+/**
+ * The agents shown together when `selectedId` is open: the explicit group (agents started together,
+ * or put together by hand) if it contains it, else the main agent and its helpers (when tiling them
+ * is on), else just the one. Archived and deleted agents drop out (the open one stays). A group of
+ * just the open agent ("Show alone") keeps its helpers out.
+ */
 export function tileIdsFor(
   agents: Readonly<Record<string, Agent>>,
   selectedId: string | null,
@@ -188,7 +189,7 @@ export function tileIdsFor(
   if (!selectedId || !agents[selectedId]) return [];
   if (tileGroup?.includes(selectedId)) {
     const live = tileGroup.filter((id) => agents[id] && (id === selectedId || !agents[id].archived));
-    if (live.length > 1) return live;
+    if (live.length > 1 || tileGroup.length === 1) return live;
   }
   if (tileHelpers) {
     const g = helperGroupOf(Object.values(agents), selectedId);

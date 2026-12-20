@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CalendarClock,
   CircleDot,
+  Columns2,
   Code2,
   Download,
   Gauge,
@@ -68,11 +69,11 @@ import {
   spotOf,
   withCustomOrder,
 } from "@/lib/projectLayout";
-import { MAX_TILES, nestHelpers, syncPresentation } from "@/lib/helpers";
+import { MAX_TILES, nestHelpers, syncPresentation, tileIdsFor } from "@/lib/helpers";
 import { relativeTime, relativeTimeLong } from "@/lib/format";
 import { useBackgroundIds, useStatusView } from "@/store/background";
 import type { Account, Agent, ProjectLayout } from "@/lib/types";
-import { basename, cn, errorMessage, modKey } from "@/lib/utils";
+import { basename, cn, errorMessage, isMac, modKey } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
 import { sidebarGroupOf } from "@/lib/look";
 import { Segmented } from "@/components/ui/segmented";
@@ -82,6 +83,7 @@ import { useApp } from "@/store/app";
 import { usePr } from "@/store/pr";
 import { ciSummary, listIndicator } from "@/lib/pr";
 import { useUi } from "@/store/ui";
+import { addToView } from "@/store/tiles";
 import { openBoardFor } from "../board/Board";
 import { useVa } from "@/store/voiceAssistant";
 import { isLive } from "@/lib/voiceAssistant";
@@ -355,13 +357,17 @@ export function AgentList({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ⌘1–9 targets come from the same ordering the shortcut uses (not the visible rows).
+  // ⌘1–9 targets come from the same ordering the shortcut uses (not the visible rows): while a grid is
+  // shown, its tiles.
   const order = useMemo(() => sidebarOrder(agents, layout, flat, background), [agents, layout, flat, background]);
+  const onAgentsPage = useUi((s) => s.view === "agents");
+  const tileGroup = useUi((s) => s.tileGroup);
+  const tileHelpers = useUi((s) => s.tileHelpers);
   const hotkeys = useMemo(() => {
-    const m = new Map<string, number>();
-    order.slice(0, 9).forEach((a, i) => m.set(a.id, i + 1));
-    return m;
-  }, [order]);
+    const tiles = onAgentsPage ? tileIdsFor(agentsMap, selected, tileGroup, tileHelpers) : [];
+    const ids = tiles.length > 1 ? tiles : order.slice(0, 9).map((a) => a.id);
+    return new Map(ids.map((id, i) => [id, i + 1]));
+  }, [order, onAgentsPage, agentsMap, selected, tileGroup, tileHelpers]);
   // "Agent 2" to the voice assistant is the 2nd agent in this same order (it lists the first 25). Shown only
   // while it is on. It numbers projects from its own list (recent and found folders), which this list isn't.
   const vaOn = useVa((s) => isLive(s));
@@ -1082,6 +1088,10 @@ const AgentRow = memo(function AgentRow({
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const resumable = agent.status === "interrupted" || agent.status === "stopped";
   const compact = density === "compact";
+  // "Show beside current": another agent is open and this one isn't on screen with it.
+  const beside = useUi(
+    (s) => s.selectedAgentId !== null && s.selectedAgentId !== agent.id && !(s.view === "agents" && s.tileGroup?.includes(agent.id)),
+  );
 
   const inputRef = useRef<HTMLInputElement>(null);
   /** Always start from the current title (it may have changed since the row mounted). */
@@ -1258,8 +1268,13 @@ const AgentRow = memo(function AgentRow({
         <ContextMenuTrigger asChild>
           <div
             ref={rowRef}
-            onClick={() => {
-              if (!renaming) open();
+            onClick={(e) => {
+              if (renaming) return;
+              // Ctrl/⌘+click puts it beside what is open.
+              if (isMac ? e.metaKey : e.ctrlKey) {
+                addToView(agent.id);
+                onNavigate?.();
+              } else open();
             }}
             className={cn(
               "group relative rounded-lg transition-colors duration-100 minimal:rounded-xl",
@@ -1367,6 +1382,11 @@ const AgentRow = memo(function AgentRow({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent onCloseAutoFocus={(e) => renaming && e.preventDefault()}>
+          {beside && (
+            <ContextMenuItem onSelect={() => addToView(agent.id)} shortcut={`${modKey}+Click`}>
+              <Columns2 /> Show beside current
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onSelect={startRename} shortcut="F2">
             <Pencil /> Rename
           </ContextMenuItem>

@@ -17,6 +17,7 @@ import {
   GitCompare,
   GitFork,
   Globe,
+  Maximize2,
   PanelBottom,
   PanelLeftOpen,
   PanelRight,
@@ -29,6 +30,7 @@ import {
   ShieldCheck,
   SquareTerminal,
   Trash2,
+  X,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { archiveAgent, attempt, exportConversation, renameAgent, resumeAgent, stopAgent } from "@/lib/actions";
@@ -39,7 +41,7 @@ import { runInNewTerminal } from "@/store/workspace";
 import { resumesShort } from "@/lib/limitResume";
 import { agentDerived } from "./derived";
 import { editStats } from "./editStats";
-import { headerFold } from "./headerFold";
+import { headerFold, headerSaysStatus, TILE_STATUS_WORD_WIDTH, tileStatusWord } from "./headerFold";
 import { canCompact, compactContext, contextRatio } from "./compact";
 import { api } from "@/lib/api";
 import { capability } from "@/lib/capabilities";
@@ -56,6 +58,7 @@ import { hasNewServer, previewOf, togglePreview, usePreview } from "@/store/prev
 import { openToolkit } from "@/store/toolkit";
 import { openPathInEditor, useEditors } from "@/store/editors";
 import { useUi } from "@/store/ui";
+import { removeFromView, showAlone } from "@/store/tiles";
 import { ProviderGlyph } from "../ProviderGlyph";
 import { StatusDot } from "../StatusDot";
 import { AddAgents } from "./AddAgents";
@@ -183,17 +186,26 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   const tileHelpers = useUi((s) => s.tileHelpers);
   const shownCount = useApp((s) => tileIdsFor(s.agents, agent.id, tileGroup, tileHelpers).length);
   const addRoom = MAX_TILES - Math.max(1, shownCount);
+  // In a grid of agents started together or put together by hand (not a main agent and its helpers).
+  const inGroup = shownCount > 1 && !!tileGroup?.includes(agent.id);
+  const otherEditors = editors.filter((ed) => ed.id !== preferredEditor?.id);
   // Narrow headers (a tile in a 2-up grid is about 400px) drop the budget chip, then fold every secondary
   // button into ⋯, so the title always keeps room.
   const { noBudget, tight } = headerFold(width);
   /** Room for "project /" before the title. */
   const crumb = width === 0 || width >= 720;
   const ownsPanels = !tile || tile.focused;
+  // A tile with room names a state that wants you beside its dot.
+  const statusWord = tile && (width === 0 || width >= TILE_STATUS_WORD_WIDTH) ? tileStatusWord(view) : null;
   const preview = usePreviewStatus(agent.id);
   const iconSize = tier === "compact" ? "icon-sm" : "icon";
   // Whether the ⋯ menu leads with the folded buttons (Resume, Review, Preview, details, tiled helpers).
   const folded =
-    (tight && (!!agent.worktree || ownsPanels)) || (resumable && !busy) || helperCount > 0 || isHelper;
+    (tight && (!!agent.worktree || ownsPanels)) ||
+    (resumable && !busy) ||
+    helperCount > 0 ||
+    isHelper ||
+    shownCount > 1;
   const newServer = tight && ownsPanels && preview.fresh;
   const moreLabel = newServer ? "More actions (new server detected)" : "More actions";
 
@@ -235,12 +247,15 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
           </Tooltip>
         )}
         {tile?.index && (
-          <span
-            className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-line-strong bg-card px-1 text-micro font-semibold text-muted tabular"
-            aria-label={`Agent ${tile.index}`}
-          >
-            {tile.index}
-          </span>
+          // The number ⌘1–9 goes to while the grid is shown.
+          <Tooltip content="Go to this tile" shortcut={[modKey, String(tile.index)]}>
+            <span
+              className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border border-line-strong bg-card px-1 text-micro font-semibold text-muted tabular"
+              aria-label={`Tile ${tile.index}`}
+            >
+              {tile.index}
+            </span>
+          </Tooltip>
         )}
         <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="sm" />
         {/* One line: "project / title". The title takes the room only while it is being renamed. */}
@@ -253,6 +268,17 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
         <div className="flex shrink-0 items-center gap-1.5">
           {!tile && !tight ? (
             <QuietStatus view={view} tail={tail} />
+          ) : statusWord ? (
+            // A tile with room: a state that wants you is said in a word, not by colour alone.
+            <Tooltip content={view.limited ? <LimitText agent={agent} /> : (view.detail ?? tail ?? view.meta.label)}>
+              <span
+                className="inline-flex h-6 min-w-0 shrink-0 items-center gap-1.5 text-small font-medium"
+                style={{ color: view.meta.colorVar }}
+              >
+                <StatusDot status={view.dot} size={6} done={done} limited={view.limited} />
+                {statusWord}
+              </span>
+            </Tooltip>
           ) : (
             // A tile or a tight header: the status as a dot, its words in the tooltip.
             <Tooltip content={view.detail ? `${view.pill}. ${view.detail}` : view.meta.label}>
@@ -303,6 +329,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             </Tooltip>
           )}
           {agent.rateLimited &&
+            !(statusWord && view.limited) &&
             (tight ? (
               <LimitMark agent={agent} />
             ) : (
@@ -415,10 +442,27 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                   <GitFork /> Open the main agent
                 </DropdownMenuItem>
               )}
-              {(helperCount > 0 || isHelper) && (
-                <DropdownMenuItem onSelect={() => useUi.getState().setTileHelpers(!tileHelpers)}>
+              {/* In a grid put together by hand or started together; a main agent's helpers have their own toggle. */}
+              {inGroup && (
+                <DropdownMenuItem onSelect={() => showAlone(agent.id)}>
+                  <Maximize2 /> Show alone
+                </DropdownMenuItem>
+              )}
+              {shownCount > 1 && (
+                <DropdownMenuItem onSelect={() => removeFromView(agent.id)}>
+                  <X /> Remove from this view
+                </DropdownMenuItem>
+              )}
+              {(helperCount > 0 || isHelper) && !inGroup && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    // Shown alone with tiling on: tile them again.
+                    if (shownCount <= 1) useUi.setState({ tileGroup: null });
+                    useUi.getState().setTileHelpers(shownCount <= 1);
+                  }}
+                >
                   <Columns2 />
-                  {tileHelpers
+                  {shownCount > 1
                     ? "Show one pane"
                     : isHelper
                       ? "Tile helpers"
@@ -426,6 +470,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 </DropdownMenuItem>
               )}
               {folded && <DropdownMenuSeparator />}
+              <DropdownMenuLabel>Agent</DropdownMenuLabel>
               {ownsPanels && (
                 <DropdownMenuItem
                   disabled={addRoom <= 0}
@@ -448,7 +493,6 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 </DropdownMenuItem>
               )}
               {!isHelper && <IssuesMenuItems agentId={agent.id} projectPath={agent.projectPath} />}
-              <DropdownMenuSeparator />
               <DropdownMenuItem
                 onSelect={() => {
                   keepFocus.current = false;
@@ -457,6 +501,58 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 }}
               >
                 <Pencil /> Rename
+              </DropdownMenuItem>
+              {agent.provider !== "custom" && (
+                <DropdownMenuItem onSelect={() => useUi.getState().setMoveAgent(agent)}>
+                  <Repeat /> Move to another account…
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={scheduleThis}>
+                <CalendarPlus /> Schedule this…
+              </DropdownMenuItem>
+              {canCompact(agent) && agent.running && (
+                <DropdownMenuItem onSelect={() => void compactContext(agent)}>
+                  <Shrink /> Compact context
+                  {agent.contextSize ? (
+                    <span className="ml-auto pl-3 text-xs text-steel tabular">
+                      {Math.round(contextRatio(agent) * 100)}%
+                    </span>
+                  ) : null}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Open</DropdownMenuLabel>
+              {!capability("openInEditor").available && (
+                <DropdownMenuItem disabled>
+                  <Code2 /> Open in editor (desktop app only)
+                </DropdownMenuItem>
+              )}
+              {preferredEditor && (
+                <DropdownMenuItem onSelect={() => void openPathInEditor(agent.cwd)}>
+                  <Code2 /> Open in {preferredEditor.name}
+                </DropdownMenuItem>
+              )}
+              {otherEditors.length > 0 && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Code2 /> Open in another editor
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {otherEditors.map((ed) => (
+                      <DropdownMenuItem
+                        key={ed.id}
+                        onSelect={() => void openPathInEditor(agent.cwd, { editorId: ed.id, remember: true })}
+                      >
+                        {ed.name}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+              <DropdownMenuItem
+                onSelect={() => void attempt("Couldn't open the folder", () => api.openPath(agent.cwd))}
+              >
+                <FolderOpen /> Open folder
               </DropdownMenuItem>
               {resumeCommand && (
                 <DropdownMenuItem
@@ -478,82 +574,27 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                   {workspaceRoom === 0 ? " (window is small)" : ""}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuSeparator />
-              {!capability("openInEditor").available && (
-                <DropdownMenuItem disabled>
-                  <Code2 /> Open in editor (desktop app only)
-                </DropdownMenuItem>
-              )}
-              {preferredEditor && (
-                <DropdownMenuItem onSelect={() => void openPathInEditor(agent.cwd)}>
-                  <Code2 /> Open in {preferredEditor.name}
-                </DropdownMenuItem>
-              )}
-              {editors.length > 1 && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <Code2 /> Open in editor…
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {editors.map((ed) => (
-                      <DropdownMenuItem
-                        key={ed.id}
-                        onSelect={() => void openPathInEditor(agent.cwd, { editorId: ed.id, remember: true })}
-                      >
-                        {ed.name}
-                        {ed.id === preferredEditor?.id && (
-                          <span className="ml-auto pl-3 text-xs text-steel">default</span>
-                        )}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
-              <DropdownMenuItem
-                onSelect={() => void attempt("Couldn't open the folder", () => api.openPath(agent.cwd))}
-              >
-                <FolderOpen /> Open folder
-              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => openToolkit(undefined, agent.projectPath)}>
                 <FolderCog /> Project settings…
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Share</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => useUi.getState().setShareAgent(agent)}>
+                <Radio /> Share live view…
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void exportConversation(agent)}>
                 <Download /> Export conversation…
               </DropdownMenuItem>
-              {agent.provider !== "custom" && (
-                <DropdownMenuItem onSelect={() => useUi.getState().setMoveAgent(agent)}>
-                  <Repeat /> Move to another account…
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => useUi.getState().setShareAgent(agent)}>
-                <Radio /> Share live view…
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={scheduleThis}>
-                <CalendarPlus /> Schedule this…
-              </DropdownMenuItem>
-              {canCompact(agent) && agent.running && (
-                <DropdownMenuItem onSelect={() => void compactContext(agent)}>
-                  <Shrink /> Compact context
-                  {agent.contextSize ? (
-                    <span className="ml-auto pl-3 text-xs text-steel tabular">
-                      {Math.round(contextRatio(agent) * 100)}%
-                    </span>
-                  ) : null}
-                </DropdownMenuItem>
-              )}
+              <DropdownMenuSeparator />
               {agent.running && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setConfirmShutdown(true)}>
-                    <Power /> Shut down agent…
-                  </DropdownMenuItem>
-                </>
+                <DropdownMenuItem onSelect={() => setConfirmShutdown(true)}>
+                  <Power /> Shut down agent…
+                </DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={() => void archiveAgent(agent, !agent.archived)}>
                 {agent.archived ? <ArchiveRestore /> : <Archive />}
                 {agent.archived ? "Unarchive" : "Archive"}
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
               <DropdownMenuItem danger onSelect={() => setDeleteAgent(agent)}>
                 <Trash2 /> Delete…
               </DropdownMenuItem>
@@ -615,9 +656,10 @@ function ReviewButton({ agentId, count, onClick }: { agentId: string; count: num
   );
 }
 
-/** The status as plain coloured words beside the title. A plain idle agent says nothing. */
+/** The status as plain coloured words beside the title. A plain idle agent says nothing, and a usage
+ * limit is said once, by the limit chip. */
 function QuietStatus({ view, tail }: { view: StatusView; tail: string | null }) {
-  if (view.dot === "idle" && !view.done) return null;
+  if (!headerSaysStatus(view)) return null;
   const tip = view.detail ?? tail;
   const status = (
     <span
@@ -653,10 +695,20 @@ function Crumb({ agent }: { agent: Agent }) {
   );
 }
 
+/** "Rate limited. Resumes 9:25 PM": what the limit mark says on hover. */
+function useLimitText(agent: Agent): string {
+  const enabled = useApp((s) => s.settings?.resumeAfterLimit ?? true);
+  const resumes = resumesShort(agent, enabled);
+  return `Rate limited${resumes ? `. ${resumes}` : ""}`;
+}
+
+function LimitText({ agent }: { agent: Agent }) {
+  return <>{useLimitText(agent)}</>;
+}
+
 /** The rate-limit chip when there is no room for words: an icon that says the same on hover and to screen readers. */
 function LimitMark({ agent }: { agent: Agent }) {
-  const enabled = useApp((s) => s.settings?.resumeAfterLimit ?? true);
-  const text = `Rate limited${resumesShort(agent, enabled) ? `. ${resumesShort(agent, enabled)}` : ""}`;
+  const text = useLimitText(agent);
   return (
     <Tooltip content={text}>
       <span role="img" aria-label={text} className="flex h-6 w-5 items-center justify-center text-warn">
