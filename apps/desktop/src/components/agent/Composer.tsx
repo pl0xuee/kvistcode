@@ -15,6 +15,7 @@ import { useElementWidth } from "@/hooks/useElementWidth";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useAttachments } from "@/hooks/useAttachments";
 import { latestPendingQuestion } from "@/lib/question";
+import { isPlanApproval } from "@/lib/planApproval";
 import { latestPending } from "../timeline/usePermissionKeys";
 import { useApp } from "@/store/app";
 import { useSideChat } from "@/store/sideChat";
@@ -57,6 +58,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ConfigOverflowMenu, ConfigSelect, pairModelEffort } from "./ConfigSelect";
 import { HelperSelect, HelperSubmenu, hasHelperChoice } from "./HelperSelect";
 import { plainConfigOptions } from "./composerModes";
+import { composerPlaceholder } from "./composerPlaceholder";
 import { PinnedDock } from "./PinnedDock";
 import { SideChatDock } from "./SideChatDock";
 import { useToolbarFit } from "./toolbarFit";
@@ -179,15 +181,16 @@ function ComposerImpl({
   const asking = useApp((s) => blocked && latestPendingQuestion(s.items[agent.id]) !== null);
   // An approval waits too: its actions are docked above the composer (see ApprovalDock), so the
   // composer drops Stop / "Waiting…" while you answer.
-  const approving = useApp((s) => blocked && latestPending(s.items[agent.id]) !== null);
+  const pending = useApp((s) => (blocked ? latestPending(s.items[agent.id]) : null));
+  const approving = pending !== null;
+  const planning = pending !== null && isPlanApproval(pending);
   const docked = approving || asking;
   const resumable = agent.status === "interrupted" || agent.status === "stopped";
   const busy = working || blocked;
   // Sending while the agent works queues the message; it runs right after this turn.
   const busySend = useApp((s) => s.settings?.busySend ?? "deliver");
   const helperAllowed = canStartHelper(agent);
-  const canSend =
-    !resumable && (text.trim().length > 0 || attach.attachments.length > 0 || pastes.length > 0) && !sending;
+  const canSend = (text.trim().length > 0 || attach.attachments.length > 0 || pastes.length > 0) && !sending;
 
   const query = slashQuery(text);
   const matches = useMemo(() => {
@@ -289,10 +292,10 @@ function ComposerImpl({
   useEffect(() => {
     const explicit = focusTick !== focusedForTick.current;
     focusedForTick.current = focusTick;
-    if (resumable || !focused) return;
+    if (!focused) return;
     if (blocked && !explicit) return;
     ref.current?.focus();
-  }, [agent.id, focusTick, resumable, focused]);
+  }, [agent.id, focusTick, focused]);
 
   // An approval arriving while the composer is focused with an empty draft releases focus.
   useEffect(() => {
@@ -423,10 +426,6 @@ function ComposerImpl({
       const skipped = attach.merge(images);
       if (skipped.length) toast.info(skipped.join(". "));
     }
-    if (resumable) {
-      toast("Moved to your draft", { description: "Resume the agent to edit and send it." });
-      return;
-    }
     requestAnimationFrame(() => {
       const el = ref.current;
       if (el) {
@@ -485,7 +484,7 @@ function ComposerImpl({
    * Sends the message. `deliver`: while the agent works it goes into the running turn right away (it reads it
    * at its next step, nothing is stopped); otherwise it queues behind the turn (or just runs, when idle).
    * If sending fails the text comes back into the composer; the backend queues rather than drops a message
-   * it couldn't deliver.
+   * it couldn't deliver. A stopped or interrupted agent is resumed first.
    */
   const submit = async (deliver: boolean) => {
     if (!canSend) return;
@@ -503,6 +502,7 @@ function ComposerImpl({
     const startsTurn = !busy || agent.status === "starting";
     announcePromptSent(agent.id, startsTurn);
     try {
+      if (resumable) await api.resumeAgent(agent.id, false);
       await api.sendPrompt(agent.id, value, images, deliver);
     } catch (e) {
       announcePromptSent(agent.id, startsTurn, true);
@@ -729,28 +729,16 @@ function ComposerImpl({
   const name = useIdentity(agent.provider, agent.customAgentId).short;
   const justDone = useIsDone(agent);
   const bg = useBackground(agent.id);
-  const bgNote = backgroundNote(bg);
-  const placeholder = blocked
-    ? asking
-      ? primary === "deliver"
-        ? `Answer above, or type a message…`
-        : `Answer above, or queue a message…`
-      : primary === "deliver"
-        ? `Approve or deny above, or type a message…`
-        : `Approve or deny above, or queue a message for after this turn…`
-    : working
-      ? agent.queue.length > 0
-        ? `${name} is working. ${primary === "deliver" ? "Type another message" : "Queue another message"}…  ↑ edits the last queued one`
-        : primary === "deliver"
-          ? `${name} is working. Type a follow-up: it reads it at its next step…`
-          : `${name} is working. Queue a follow-up message…`
-      : bgNote
-        ? `Turn finished. ${bgNote}. Reply, or start something new…`
-        : justDone
-          ? `Done. Reply, or start something new…`
-          : agent.availableCommands.length > 0
-            ? `Message ${name}…  / for commands, @ for files`
-            : `Message ${name}…  @ to mention files`;
+  const placeholder = composerPlaceholder({
+    name,
+    status: agent.status,
+    waiting: asking ? "question" : planning ? "plan" : approving ? "approval" : null,
+    deliver: primary === "deliver",
+    queued: agent.queue.length,
+    background: backgroundNote(bg) !== null,
+    justDone,
+    commands: agent.availableCommands.length > 0,
+  });
 
   // The message text and the hint laid over it share one box. A single pane reads a size larger.
   const textBox = cn(
@@ -802,309 +790,306 @@ function ComposerImpl({
             onEditQueued={stableTakeBack}
           />
         </div>
-        {resumable ? (
-          <ResumeBanner agent={agent} />
-        ) : (
-          <div
-            {...attach.dropHandlers}
-            className="m-composer group relative"
-          >
-            {attach.dragging && <DropOverlay />}
-            {escArmed && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-t-2xl border-b border-warn/25 minimal:rounded-t-[17px] bg-warn/[0.08] px-4 py-1.5 text-caption font-medium text-warn"
-              >
-                <Kbd>Esc</Kbd>
-                {blocked
-                  ? "Respond to the request above, or press Esc again to stop the turn"
-                  : "Press Esc again to stop the turn"}
+        {resumable && <ResumeBanner agent={agent} />}
+        <div {...attach.dropHandlers} className="m-composer group relative">
+          {attach.dragging && <DropOverlay />}
+          {escArmed && (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-t-2xl border-b border-warn/25 minimal:rounded-t-[17px] bg-warn/[0.08] px-4 py-1.5 text-caption font-medium text-warn"
+            >
+              <Kbd>Esc</Kbd>
+              {blocked
+                ? "Respond to the request above, or press Esc again to stop the turn"
+                : "Press Esc again to stop the turn"}
+            </div>
+          )}
+          <input {...attach.inputProps} />
+          {slashOpen && mode && (
+            <SuggestMenu
+              title={mode === "slash" ? `${name} commands` : "Files"}
+              items={suggestions}
+              active={activeIndex}
+              onHover={setSlashIndex}
+              onPick={pick}
+              mono={mode === "slash"}
+            />
+          )}
+          <AttachmentStrip
+            attachments={attach.attachments}
+            onRemove={attach.remove}
+            className="px-4 pt-3"
+            size={52}
+          />
+          {pastes.length > 0 && (
+            <ul className="flex flex-wrap gap-2 px-4 pt-3" aria-label="Pasted text">
+              {pastes.map((p, i) => (
+                <li
+                  key={p.id}
+                  className="flex h-7 items-center gap-1.5 rounded-lg border border-line-strong bg-base pl-2 pr-1 text-small"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-steel" />
+                  <span className="text-fg">{pastes.length > 1 ? `Pasted text ${i + 1}` : "Pasted text"}</span>
+                  <span className="text-steel">
+                    {sizeLabel(p.text.length)}, {lineCount(p.text).toLocaleString()} lines
+                  </span>
+                  <button
+                    type="button"
+                    className="rounded-md px-1.5 text-steel hover:bg-raised hover:text-fg"
+                    onClick={() => {
+                      setPastes(pastes.filter((q) => q.id !== p.id));
+                      const cur = textRef.current;
+                      const el = ref.current;
+                      const at = el ? Math.min(el.selectionStart ?? cur.length, cur.length) : cur.length;
+                      update(`${cur.slice(0, at)}${p.text}${cur.slice(at)}`, at + p.text.length);
+                      el?.focus();
+                    }}
+                  >
+                    Paste as text instead
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Remove pasted text"
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-err hover:text-err-fg"
+                    onClick={() => setPastes(pastes.filter((q) => q.id !== p.id))}
+                  >
+                    <X className="h-3 w-3" strokeWidth={2.5} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {working && (
+            <div className="shimmer-bar absolute inset-x-4 top-0 h-px overflow-hidden rounded-full" aria-hidden />
+          )}
+          <div className="relative">
+            {hint && text === hint.prefix && (
+              <div aria-hidden className={cn("pointer-events-none absolute inset-0 whitespace-pre-wrap", textBox)}>
+                <span className="invisible">{text}</span>
+                <span className="text-steel">{hint.hint}</span>
               </div>
             )}
-            <input {...attach.inputProps} />
-            {slashOpen && mode && (
-              <SuggestMenu
-                title={mode === "slash" ? `${name} commands` : "Files"}
-                items={suggestions}
-                active={activeIndex}
-                onHover={setSlashIndex}
-                onPick={pick}
-                mono={mode === "slash"}
-              />
-            )}
-            <AttachmentStrip
-              attachments={attach.attachments}
-              onRemove={attach.remove}
-              className="px-4 pt-3"
-              size={52}
+            <textarea
+              ref={ref}
+              value={text}
+              rows={1}
+              aria-label={`Message ${name}`}
+              dir="auto"
+              aria-autocomplete="list"
+              aria-controls={slashOpen ? "slash-menu" : undefined}
+              aria-activedescendant={slashOpen ? `suggest-${activeIndex}` : undefined}
+              placeholder={placeholder}
+              onChange={(e) => update(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+              onPaste={(e) => {
+                const big = e.clipboardData.getData("text/plain");
+                if (isBigPaste(big)) {
+                  e.preventDefault();
+                  // A paste replaces the selection; the chip takes the text, so the selection just goes.
+                  const el = e.currentTarget;
+                  const a = el.selectionStart ?? 0;
+                  const b = el.selectionEnd ?? a;
+                  if (b > a) update(text.slice(0, a) + text.slice(b), a);
+                  setPastes([...pastesRef.current, { id: nextPasteId(), text: big }]);
+                  return;
+                }
+                attach.onPaste(e);
+              }}
+              onKeyDown={onKeyDown}
+              onBlur={() => setSlashDismissed(true)}
+              onFocus={() => {
+                setSlashDismissed(false);
+                // Tabbing into another tile's composer makes that tile the focused one (a click already does).
+                if (compact && !focused) useUi.getState().openAgent(agent.id);
+              }}
+              className={cn(
+                "relative block max-h-[40vh] min-h-[52px] w-full resize-none field-sizing-content bg-transparent text-fg placeholder:text-steel focus:outline-hidden",
+                textBox,
+              )}
             />
-            {pastes.length > 0 && (
-              <ul className="flex flex-wrap gap-2 px-4 pt-3" aria-label="Pasted text">
-                {pastes.map((p, i) => (
-                  <li
-                    key={p.id}
-                    className="flex h-7 items-center gap-1.5 rounded-lg border border-line-strong bg-base pl-2 pr-1 text-small"
-                  >
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-steel" />
-                    <span className="text-fg">{pastes.length > 1 ? `Pasted text ${i + 1}` : "Pasted text"}</span>
-                    <span className="text-steel">
-                      {sizeLabel(p.text.length)}, {lineCount(p.text).toLocaleString()} lines
-                    </span>
-                    <button
-                      type="button"
-                      className="rounded-md px-1.5 text-steel hover:bg-raised hover:text-fg"
-                      onClick={() => {
-                        setPastes(pastes.filter((q) => q.id !== p.id));
-                        const cur = textRef.current;
-                        const el = ref.current;
-                        const at = el ? Math.min(el.selectionStart ?? cur.length, cur.length) : cur.length;
-                        update(`${cur.slice(0, at)}${p.text}${cur.slice(at)}`, at + p.text.length);
-                        el?.focus();
-                      }}
-                    >
-                      Paste as text instead
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Remove pasted text"
-                      className="flex h-5 w-5 items-center justify-center rounded-md text-muted hover:bg-err hover:text-err-fg"
-                      onClick={() => setPastes(pastes.filter((q) => q.id !== p.id))}
-                    >
-                      <X className="h-3 w-3" strokeWidth={2.5} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {working && (
-              <div className="shimmer-bar absolute inset-x-4 top-0 h-px overflow-hidden rounded-full" aria-hidden />
-            )}
-            <div className="relative">
-              {hint && text === hint.prefix && (
-                <div aria-hidden className={cn("pointer-events-none absolute inset-0 whitespace-pre-wrap", textBox)}>
-                  <span className="invisible">{text}</span>
-                  <span className="text-steel">{hint.hint}</span>
+          </div>
+          <div ref={toolbarRef} className="flex items-center gap-2 px-2.5 pb-2.5 pt-1 minimal:pt-1.5">
+            <div className="flex min-w-0 shrink-0 items-center gap-0.5">
+              {tools}
+              {leftOptions.map((opt) => (
+                <ConfigSelect
+                  key={opt.id}
+                  agent={agent}
+                  option={opt}
+                  effort={opt.id === modelId ? effort : null}
+                  compact={!roomy}
+                />
+              ))}
+              <ConfigOverflowMenu
+                agent={agent}
+                options={configOptions.slice(fold.inline)}
+                modelId={modelId}
+                effort={effort}
+                extra={helpers && !helpersInline ? <HelperSubmenu agent={agent} /> : undefined}
+              />
+              <span className={cn("mx-1.5 h-4 w-px bg-line", (!busy || fold.bare) && "hidden")} aria-hidden />
+            </div>
+            {/* Never narrower than the dot: a squeeze shows up as overflow and folds the toolbar instead of halving it. */}
+            <div
+              className={cn(
+                "flex items-center gap-1.5 overflow-hidden text-meta text-steel",
+                // A container, so the status label and the key hint show whole or not at all.
+                busy ? "@container min-w-2 flex-1" : "@container min-w-0 flex-1",
+                fold.bare && "hidden",
+              )}
+            >
+              {busy ? (
+                <>
+                  {/* A still dot; its label shows whenever it fits (a lone dot reads as noise). */}
+                  <span
+                    className={cn(
+                      "h-2 w-2 shrink-0 rounded-full",
+                      blocked ? "bg-warn" : "bg-accent",
+                    )}
+                  />
+                  <span className="sr-only whitespace-nowrap @[6.5rem]:not-sr-only">
+                    {blocked ? "Waiting for you" : "Working…"}
+                  </span>
+                </>
+              ) : (
+                <span className={cn("hidden items-center gap-1", keyHints && "@[12rem]:flex")}>
+                  <span className="mr-2 h-4 w-px bg-line" aria-hidden />
+                  <Kbd>⏎</Kbd> send <span className="mx-1 text-line-strong">·</span> <Kbd>⇧</Kbd>
+                  <Kbd>⏎</Kbd> newline
+                </span>
+              )}
+            </div>
+            <div ref={actionsRef} className="ml-auto flex shrink-0 items-center gap-1.5">
+              {rightOptions.length + (helpersInline ? 1 : 0) > 0 && (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {rightOptions.map((opt) => (
+                    <ConfigSelect
+                      key={opt.id}
+                      agent={agent}
+                      option={opt}
+                      effort={opt.id === modelId ? effort : null}
+                      compact={!roomy}
+                    />
+                  ))}
+                  {helpersInline && <HelperSelect agent={agent} compact={!roomy} />}
                 </div>
               )}
-              <textarea
-                ref={ref}
-                value={text}
-                rows={1}
-                aria-label={`Message ${name}`}
-                dir="auto"
-                aria-autocomplete="list"
-                aria-controls={slashOpen ? "slash-menu" : undefined}
-                aria-activedescendant={slashOpen ? `suggest-${activeIndex}` : undefined}
-                placeholder={placeholder}
-                onChange={(e) => update(e.target.value, e.target.selectionStart ?? e.target.value.length)}
-                onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-                onPaste={(e) => {
-                  const big = e.clipboardData.getData("text/plain");
-                  if (isBigPaste(big)) {
-                    e.preventDefault();
-                    // A paste replaces the selection; the chip takes the text, so the selection just goes.
-                    const el = e.currentTarget;
-                    const a = el.selectionStart ?? 0;
-                    const b = el.selectionEnd ?? a;
-                    if (b > a) update(text.slice(0, a) + text.slice(b), a);
-                    setPastes([...pastesRef.current, { id: nextPasteId(), text: big }]);
-                    return;
-                  }
-                  attach.onPaste(e);
-                }}
-                onKeyDown={onKeyDown}
-                onBlur={() => setSlashDismissed(true)}
-                onFocus={() => {
-                  setSlashDismissed(false);
-                  // Tabbing into another tile's composer makes that tile the focused one (a click already does).
-                  if (compact && !focused) useUi.getState().openAgent(agent.id);
-                }}
-                className={cn(
-                  "relative block max-h-[40vh] min-h-[52px] w-full resize-none field-sizing-content bg-transparent text-fg placeholder:text-steel focus:outline-hidden",
-                  textBox,
-                )}
-              />
-            </div>
-            <div ref={toolbarRef} className="flex items-center gap-2 px-2.5 pb-2.5 pt-1 minimal:pt-1.5">
-              <div className="flex min-w-0 shrink-0 items-center gap-0.5">
-                {tools}
-                {leftOptions.map((opt) => (
-                  <ConfigSelect
-                    key={opt.id}
-                    agent={agent}
-                    option={opt}
-                    effort={opt.id === modelId ? effort : null}
-                    compact={!roomy}
-                  />
-                ))}
-                <ConfigOverflowMenu
-                  agent={agent}
-                  options={configOptions.slice(fold.inline)}
-                  modelId={modelId}
-                  effort={effort}
-                  extra={helpers && !helpersInline ? <HelperSubmenu agent={agent} /> : undefined}
-                />
-                <span className={cn("mx-1.5 h-4 w-px bg-line", (!busy || fold.bare) && "hidden")} aria-hidden />
-              </div>
-              {/* Never narrower than the dot: a squeeze shows up as overflow and folds the toolbar instead of halving it. */}
-              <div
-                className={cn(
-                  "flex items-center gap-1.5 overflow-hidden text-meta text-steel",
-                  // A container, so the status label and the key hint show whole or not at all.
-                  busy ? "@container min-w-2 flex-1" : "@container min-w-0 flex-1",
-                  fold.bare && "hidden",
-                )}
-              >
-                {busy ? (
-                  <>
-                    {/* A still dot; its label shows whenever it fits (a lone dot reads as noise). */}
-                    <span
-                      className={cn(
-                        "h-2 w-2 shrink-0 rounded-full",
-                        blocked ? "bg-warn" : "bg-accent",
-                      )}
-                    />
-                    <span className="sr-only whitespace-nowrap @[6.5rem]:not-sr-only">
-                      {blocked ? "Waiting for you" : "Working…"}
-                    </span>
-                  </>
-                ) : (
-                  <span className={cn("hidden items-center gap-1", keyHints && "@[12rem]:flex")}>
-                    <span className="mr-2 h-4 w-px bg-line" aria-hidden />
-                    <Kbd>⏎</Kbd> send <span className="mx-1 text-line-strong">·</span> <Kbd>⇧</Kbd>
-                    <Kbd>⏎</Kbd> newline
-                  </span>
-                )}
-              </div>
-              <div ref={actionsRef} className="ml-auto flex shrink-0 items-center gap-1.5">
-                {rightOptions.length + (helpersInline ? 1 : 0) > 0 && (
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    {rightOptions.map((opt) => (
-                      <ConfigSelect
-                        key={opt.id}
-                        agent={agent}
-                        option={opt}
-                        effort={opt.id === modelId ? effort : null}
-                        compact={!roomy}
-                      />
-                    ))}
-                    {helpersInline && <HelperSelect agent={agent} compact={!roomy} />}
-                  </div>
-                )}
-                <ComposerVoiceButtons onText={insertDictation} />
-                {busy && !docked && (
-                  <Tooltip content="Stop this turn" shortcut={["Esc ×2"]}>
-                    <Button
-                      size="sm"
-                      variant={blocked ? "ghost" : "secondary"}
-                      onClick={() => void cancelTurn(agent)}
-                      aria-label="Stop this turn"
-                      className={cn("gap-1.5", stopIsMain ? "m-send" : "m-round")}
-                    >
-                      <Square className="!h-3 !w-3 fill-current" />
-                    </Button>
-                  </Tooltip>
-                )}
-                {/* Nothing to send yet, so the split button waits (its menu would only say "type first"). */}
-                {busy && !canSend ? null : busy ? (
-                  <div className="flex items-center m-send-split">
-                    <Tooltip
-                      content={
-                        primary === "deliver"
-                          ? `Send now: ${name} reads it at its next step and keeps working. Nothing is stopped${helperAllowed ? ` · ${modKey}⏎ starts a helper instead` : ""}`
-                          : primary === "helper"
-                            ? "Start a helper: works in parallel and merges back"
-                            : `Queue message: runs right after the current turn${helperAllowed ? ` · ${modKey}⏎ starts a helper instead` : ""}`
-                      }
-                      shortcut={["⏎"]}
-                    >
-                      <Button
-                        size={fold.iconButtons ? "icon-sm" : "sm"}
-                        // Flat until there's something to send, so it doesn't read as clickable.
-                        variant={canSend ? "primary" : "secondary"}
-                        disabled={!canSend}
-                        onClick={() => void send("queueButton")}
-                        aria-label={
-                          primary === "deliver"
-                            ? "Send into the running turn"
-                            : primary === "helper"
-                              ? "Start a helper with this message"
-                              : "Queue message (runs after the current turn)"
-                        }
-                        className="rounded-l-lg rounded-r-none minimal:rounded-l-full"
-                      >
-                        {primary === "deliver" ? (
-                          <ArrowUp className="!h-4 !w-4" strokeWidth={2.5} />
-                        ) : primary === "helper" ? (
-                          <GitFork className="!h-4 !w-4" />
-                        ) : (
-                          <ListPlus className="!h-4 !w-4" />
-                        )}
-                        {!fold.iconButtons &&
-                          (primary === "deliver" ? "Send" : primary === "helper" ? "Helper" : "Queue")}
-                      </Button>
-                    </Tooltip>
-                    {hasBusyAlternatives && (
-                      <DropdownMenu>
-                        <Tooltip content="More ways to send" side="top">
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              size="icon-sm"
-                              variant={canSend ? "primary" : "secondary"}
-                              aria-label="More ways to send"
-                              className="w-6 rounded-l-none rounded-r-lg border-l border-l-black/20 minimal:w-7 minimal:rounded-r-full"
-                            >
-                              <ChevronDown className="!h-3.5 !w-3.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                        </Tooltip>
-                        <DropdownMenuContent align="end" side="top">
-                          {primary !== "deliver" && canDeliver && (
-                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("deliverMenu")}>
-                              <ArrowUp /> Send into the running turn
-                              <span className="ml-auto pl-4 text-micro text-steel">read at its next step</span>
-                            </DropdownMenuItem>
-                          )}
-                          {primary !== "queue" && (
-                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("queueMenu")}>
-                              <ListPlus /> Queue until the turn ends
-                              <span className="ml-auto pl-4 text-micro text-steel">nothing interrupted</span>
-                            </DropdownMenuItem>
-                          )}
-                          {primary !== "helper" && helperAllowed && (
-                            <DropdownMenuItem disabled={!canSend} onSelect={() => void send("helperMenu")}>
-                              <GitFork /> Start a helper now
-                              <span className="ml-auto pl-4 text-micro text-steel">{modKey}⏎</span>
-                            </DropdownMenuItem>
-                          )}
-                          {!canSend && (
-                            <div className="px-2.5 pb-1.5 pt-0.5 text-meta text-steel">Type a message first.</div>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                ) : (
+              <ComposerVoiceButtons onText={insertDictation} />
+              {busy && !docked && (
+                <Tooltip content="Stop this turn" shortcut={["Esc ×2"]}>
+                  <Button
+                    size="sm"
+                    variant={blocked ? "ghost" : "secondary"}
+                    onClick={() => void cancelTurn(agent)}
+                    aria-label="Stop this turn"
+                    className={cn("gap-1.5", stopIsMain ? "m-send" : "m-round")}
+                  >
+                    <Square className="!h-3 !w-3 fill-current" />
+                  </Button>
+                </Tooltip>
+              )}
+              {/* Nothing to send yet, so the split button waits (its menu would only say "type first"). */}
+              {busy && !canSend ? null : busy ? (
+                <div className="flex items-center m-send-split">
                   <Tooltip
-                    content={agent.queuePaused && agent.queue.length > 0 ? "Send (resumes the paused queue)" : "Send"}
+                    content={
+                      primary === "deliver"
+                        ? `Send now: ${name} reads it at its next step and keeps working. Nothing is stopped${helperAllowed ? ` · ${modKey}⏎ starts a helper instead` : ""}`
+                        : primary === "helper"
+                          ? "Start a helper: works in parallel and merges back"
+                          : `Queue message: runs right after the current turn${helperAllowed ? ` · ${modKey}⏎ starts a helper instead` : ""}`
+                    }
                     shortcut={["⏎"]}
                   >
                     <Button
-                      size="icon-sm"
+                      size={fold.iconButtons ? "icon-sm" : "sm"}
+                      // Flat until there's something to send, so it doesn't read as clickable.
                       variant={canSend ? "primary" : "secondary"}
                       disabled={!canSend}
-                      onClick={() => void send()}
-                      aria-label={agent.queuePaused && agent.queue.length > 0 ? "Send and resume queue" : "Send"}
-                      className="rounded-lg m-send"
+                      onClick={() => void send("queueButton")}
+                      aria-label={
+                        primary === "deliver"
+                          ? "Send into the running turn"
+                          : primary === "helper"
+                            ? "Start a helper with this message"
+                            : "Queue message (runs after the current turn)"
+                      }
+                      className="rounded-l-lg rounded-r-none minimal:rounded-l-full"
                     >
-                      <ArrowUp className="!h-4 !w-4" strokeWidth={2.5} />
+                      {primary === "deliver" ? (
+                        <ArrowUp className="!h-4 !w-4" strokeWidth={2.5} />
+                      ) : primary === "helper" ? (
+                        <GitFork className="!h-4 !w-4" />
+                      ) : (
+                        <ListPlus className="!h-4 !w-4" />
+                      )}
+                      {!fold.iconButtons &&
+                        (primary === "deliver" ? "Send" : primary === "helper" ? "Helper" : "Queue")}
                     </Button>
                   </Tooltip>
-                )}
-              </div>
+                  {hasBusyAlternatives && (
+                    <DropdownMenu>
+                      <Tooltip content="More ways to send" side="top">
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            size="icon-sm"
+                            variant={canSend ? "primary" : "secondary"}
+                            aria-label="More ways to send"
+                            className="w-6 rounded-l-none rounded-r-lg border-l border-l-black/20 minimal:w-7 minimal:rounded-r-full"
+                          >
+                            <ChevronDown className="!h-3.5 !w-3.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                      </Tooltip>
+                      <DropdownMenuContent align="end" side="top">
+                        {primary !== "deliver" && canDeliver && (
+                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("deliverMenu")}>
+                            <ArrowUp /> Send into the running turn
+                            <span className="ml-auto pl-4 text-micro text-steel">read at its next step</span>
+                          </DropdownMenuItem>
+                        )}
+                        {primary !== "queue" && (
+                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("queueMenu")}>
+                            <ListPlus /> Queue until the turn ends
+                            <span className="ml-auto pl-4 text-micro text-steel">nothing interrupted</span>
+                          </DropdownMenuItem>
+                        )}
+                        {primary !== "helper" && helperAllowed && (
+                          <DropdownMenuItem disabled={!canSend} onSelect={() => void send("helperMenu")}>
+                            <GitFork /> Start a helper now
+                            <span className="ml-auto pl-4 text-micro text-steel">{modKey}⏎</span>
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+              ) : (
+                <Tooltip
+                  content={
+                    resumable
+                      ? "Send (resumes the agent)"
+                      : agent.queuePaused && agent.queue.length > 0
+                        ? "Send (resumes the paused queue)"
+                        : "Send"
+                  }
+                  shortcut={["⏎"]}
+                >
+                  <Button
+                    size="icon-sm"
+                    variant={canSend ? "primary" : "secondary"}
+                    disabled={!canSend}
+                    onClick={() => void send()}
+                    aria-label={agent.queuePaused && agent.queue.length > 0 ? "Send and resume queue" : "Send"}
+                    className="rounded-lg m-send"
+                  >
+                    <ArrowUp className="!h-4 !w-4" strokeWidth={2.5} />
+                  </Button>
+                </Tooltip>
+              )}
             </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
@@ -1203,8 +1188,8 @@ function ResumeBanner({ agent }: { agent: Agent }) {
         <div className="text-body font-medium">{interrupted ? "Interrupted mid-turn" : "Agent shut down"}</div>
         <div className="truncate text-caption text-muted">
           {interrupted
-            ? "The session is saved. Resume continues the turn from exactly where it stopped."
-            : "The session is saved. Resume to reattach and keep chatting."}
+            ? "Resume continues the turn where it stopped."
+            : "The session is saved. Resume, or just send a message."}
         </div>
       </div>
       <Button

@@ -5,7 +5,15 @@ import type { SettingsSection } from "@/store/ui";
 export type AccountError = "auth" | "quota";
 
 // Mirrors `looks_like_auth_error` in kvistcode-core (jsonrpc.rs).
-const AUTH_WORDS = new Set(["auth", "authentication", "unauthenticated", "unauthorized", "login", "401", "reauthenticate"]);
+const AUTH_WORDS = new Set([
+  "auth",
+  "authentication",
+  "unauthenticated",
+  "unauthorized",
+  "login",
+  "401",
+  "reauthenticate",
+]);
 const AUTH_PHRASES = [
   "log in",
   "sign in",
@@ -16,7 +24,14 @@ const AUTH_PHRASES = [
   "api key is missing",
 ];
 const QUOTA_WORDS = new Set(["quota", "429"]);
-const QUOTA_PHRASES = ["rate limit", "usage limit", "credit balance", "insufficient credits", "insufficient balance", "out of credits"];
+const QUOTA_PHRASES = [
+  "rate limit",
+  "usage limit",
+  "credit balance",
+  "insufficient credits",
+  "insufficient balance",
+  "out of credits",
+];
 
 /** "auth" or "quota" when switching the agent to another account could fix the error, else null. */
 export function accountError(text: string): AccountError | null {

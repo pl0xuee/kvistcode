@@ -2065,11 +2065,6 @@ export function seedItems(): Record<string, TimelineItem[]> {
       output: "Wrote screenshots/dashboard-light.png\nWrote screenshots/dashboard-dark.png",
       command: "npx playwright screenshot --full-page http://localhost:5173/analytics screenshots/",
     },
-    {
-      kind: "notice",
-      level: "warn",
-      text: "Kvistcode closed while this agent was working. Resume to pick up where it left off.",
-    },
   ]);
 
   out["a-deps"] = build("a-deps", 320, [
