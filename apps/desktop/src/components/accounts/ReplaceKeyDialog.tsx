@@ -11,7 +11,7 @@ import { Input, Label } from "../ui/input";
 import { Spinner } from "../ui/misc";
 import { KEY_STORE } from "@/lib/server/signin";
 
-/** Replace an API-key account's key (stored in the OS keychain by the backend). */
+/** Replace an API-key account's key (the backend stores it where `secretStoreLabel` says). */
 export function ReplaceKeyDialog({
   account,
   open,

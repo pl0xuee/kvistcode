@@ -6,10 +6,11 @@
 
 import { api } from "@/lib/api";
 import { host } from "@/lib/host";
+import { secretStoreLabel } from "@/lib/secretStore";
 import { serverInvoke } from "./transport";
 
-/** Where API keys are kept: the keychain of the computer running Kvistcode. */
-export const KEY_STORE = host === "server" ? "the Kvistcode server's secret store" : "your OS keychain";
+/** Where API keys are kept, on the computer running Kvistcode. */
+export const KEY_STORE = secretStoreLabel(host === "server");
 
 export type SigninPhase = "installing" | "starting" | "waiting" | "verifying" | "done" | "failed" | "cancelled";
 

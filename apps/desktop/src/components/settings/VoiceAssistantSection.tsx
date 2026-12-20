@@ -13,6 +13,7 @@ import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { api } from "@/lib/api";
 import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
 import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_CHOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
+import { secretStoreLabel } from "@/lib/secretStore";
 import { cn, errorMessage, isMac } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
@@ -199,7 +200,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
         {keyAccounts.length === 0 ? (
           <SettingRow
             title="Choose an OpenAI account"
-            description="You have no OpenAI API key account yet. Add one in Accounts (Codex, API key). The key stays in your system keychain."
+            description={`You have no OpenAI API key account yet. Add one in Accounts (Codex, API key). The key stays in ${secretStoreLabel()}.`}
             stack
           >
             <Button size="sm" variant="primary" onClick={() => setView("accounts")}>

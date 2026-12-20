@@ -98,6 +98,7 @@ import { fieldErrorId, saveSettingsPatch, useFieldError } from "@/components/set
 import { api } from "@/lib/api";
 import { updateCount } from "@/lib/toolVersions";
 import { clockTime } from "@/lib/format";
+import { secretStoreLabel } from "@/lib/secretStore";
 import type { AttentionReason, Settings, SoundPack } from "@/lib/types";
 import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } from "@/lib/utils";
 import { MAX_SCALE, MIN_SCALE, DEFAULT_SCALE, SCALE_PRESETS, SCALE_STEP } from "@/lib/zoom";
@@ -1674,7 +1675,7 @@ function About({ settings }: { settings: Settings }) {
       </Spot>
 
       <p className="mt-6 text-caption leading-relaxed text-steel">
-        No telemetry. Your keys stay in your OS keychain, and every agent runs through its vendor's official CLI.
+        No telemetry. Your keys stay in {secretStoreLabel()}, and every agent runs through its vendor's official CLI.
       </p>
     </>
   );
