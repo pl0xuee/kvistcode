@@ -8,6 +8,7 @@ import type { Trigger, TriggerWebhookStatus } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
+import { EmptyState } from "../EmptyState";
 import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -17,7 +18,7 @@ import { NeedsCommand } from "../ui/Unavailable";
 import { TriggerDialog } from "./TriggerDialog";
 import { blankTrigger, firedToday, hiddenNote, SOURCE_LABEL } from "./triggers";
 
-/** Event triggers: the Schedules page's counterpart for things that happen elsewhere. */
+/** The Triggers tab of Automations: start agents when something happens elsewhere. "New trigger" is in the page header. */
 export function TriggersPanel() {
   const [triggers, setTriggers] = useState<Trigger[] | null>(null);
   const [webhook, setWebhook] = useState<TriggerWebhookStatus | null>(null);
@@ -28,6 +29,7 @@ export function TriggersPanel() {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [port, setPort] = useState("");
   const openAgent = useUi((s) => s.openAgent);
+  const draft = useUi((s) => s.triggerDraft);
 
   const load = useCallback(async () => {
     try {
@@ -112,30 +114,22 @@ export function TriggersPanel() {
     try {
       const s = await api.setTriggerWebhook(enabled, Number.isInteger(n) && n > 0 ? n : null);
       setWebhook(s);
-      if (s.error) toast.error("The webhook listener didn't start", { description: s.error });
+      if (s.error) toast.error("Incoming webhooks didn't start", { description: s.error });
     } catch (e) {
-      toast.error("Couldn't change the webhook listener", { description: errorMessage(e) });
+      toast.error("Couldn't change incoming webhooks", { description: errorMessage(e) });
     }
   };
 
-  const newTrigger = () => {
+  // "New trigger" (the page header, the palette): open the editor on a blank trigger, once.
+  useEffect(() => {
+    if (!draft) return;
     const { accounts, settings } = useApp.getState();
     setEditing(blankTrigger(accounts, settings?.recentProjects[0]));
-  };
+    useUi.getState().clearTriggerDraft();
+  }, [draft]);
 
   return (
-    <section aria-label="Event triggers" className="mt-10">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-[14px] font-medium text-fg">Event triggers</h2>
-          <p className="text-caption text-muted">
-            Start an agent when a GitHub check fails, someone mentions a keyword, or a webhook arrives.
-          </p>
-        </div>
-        <Button variant="secondary" onClick={newTrigger}>
-          <Plus /> New trigger
-        </Button>
-      </div>
+    <section aria-label="Triggers">
 
       {webhook && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card px-4 py-3 text-small">
@@ -145,10 +139,10 @@ export function TriggersPanel() {
                 <Switch
                   checked={webhook.enabled}
                   onCheckedChange={(v) => void applyWebhook(v)}
-                  aria-label="Webhook listener"
+                  aria-label="Incoming webhooks"
                 />
                 <Webhook className="h-3.5 w-3.5 text-steel" />
-                Webhook listener
+                Incoming webhooks
               </label>
               <span className="flex items-center gap-1.5 text-muted">
                 Port
@@ -156,7 +150,7 @@ export function TriggersPanel() {
                   value={port}
                   onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))}
                   onBlur={() => webhook.enabled && String(webhook.port) !== port && void applyWebhook(true)}
-                  aria-label="Webhook listener port"
+                  aria-label="Incoming webhooks port"
                   className="h-8 w-20 tabular"
                   inputMode="numeric"
                 />
@@ -183,11 +177,19 @@ export function TriggersPanel() {
           <Spinner className="h-4 w-4 text-steel" />
         </div>
       ) : triggers.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-small text-muted">
-          No triggers yet. A trigger can fix failing CI, answer a mention, or look into an alert as soon as it arrives.
-        </p>
+        <EmptyState
+          className="py-12"
+          icon={<Zap />}
+          title="No triggers yet"
+          description="A trigger can fix failing CI, answer a mention, or look into an alert as soon as it arrives."
+          action={
+            <Button variant="primary" onClick={() => useUi.getState().openNewTrigger()}>
+              <Plus /> New trigger
+            </Button>
+          }
+        />
       ) : (
-        <ul className="space-y-2.5" aria-label="Event triggers">
+        <ul className="space-y-2.5" aria-label="Triggers">
           {triggers.map((t) => (
             <li
               key={t.id}

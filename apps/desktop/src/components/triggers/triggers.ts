@@ -12,7 +12,7 @@ export const SOURCE_HELP: Record<TriggerSource, string> = {
   github_mention:
     "Starts an agent when a pull request or issue comment mentions the word below. Only comments from the repository's owners, members and collaborators count unless you allow others.",
   webhook:
-    "Starts an agent when something sends a request to this trigger's private address (Linear, Sentry, a script). Needs the webhook listener below to be on.",
+    "Starts an agent when something sends a request to this trigger's private address (Linear, Sentry, a script). Needs incoming webhooks to be on.",
 };
 
 /**

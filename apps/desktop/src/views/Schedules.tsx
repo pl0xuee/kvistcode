@@ -9,6 +9,7 @@ import { ScheduleRow } from "@/components/schedules/ScheduleRow";
 import { TriggersPanel } from "@/components/triggers/TriggersPanel";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { onScheduleEvent } from "@/lib/scheduleEvents";
@@ -19,9 +20,12 @@ import { errorMessage, getServerTimeZone } from "@/lib/utils";
 import { useFreshNow } from "@/components/schedules/useFreshNow";
 import { useShallow } from "zustand/react/shallow";
 import { useApp } from "@/store/app";
-import { useUi } from "@/store/ui";
+import { useUi, type AutomationsTab } from "@/store/ui";
 
+/** Automations: schedules (start agents on a timetable) and triggers (start them when something happens). */
 export function SchedulesView() {
+  const tab = useUi((s) => s.automationsTab);
+  const openAutomations = useUi((s) => s.openAutomations);
   const [schedules, setSchedules] = useState<Schedule[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Schedule | null>(null);
@@ -153,21 +157,47 @@ export function SchedulesView() {
     <div className="@container flex h-full flex-col">
       <PageHeader
         icon={<CalendarClock />}
-        title="Schedules"
-        subtitle={subtitle}
-        right={
-          <HeaderAction
-            variant="primary"
-            icon={<Plus />}
-            label="New schedule"
-            onClick={() => setEditing(blankSchedule())}
-          />
+        title="Automations"
+        subtitle={
+          tab === "schedules"
+            ? subtitle
+            : "Start an agent when a GitHub check fails, someone mentions a keyword, or a webhook arrives."
         }
-      />
+        right={
+          tab === "schedules" ? (
+            <HeaderAction
+              variant="primary"
+              icon={<Plus />}
+              label="New schedule"
+              onClick={() => setEditing(blankSchedule())}
+            />
+          ) : (
+            <HeaderAction
+              variant="primary"
+              icon={<Plus />}
+              label="New trigger"
+              onClick={() => useUi.getState().openNewTrigger()}
+            />
+          )
+        }
+      >
+        <Segmented<AutomationsTab>
+          size="sm"
+          aria-label="Automations"
+          value={tab}
+          onChange={openAutomations}
+          options={[
+            { value: "schedules", label: "Schedules" },
+            { value: "triggers", label: "Triggers" },
+          ]}
+        />
+      </PageHeader>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1040px] flex-1 flex-col px-4 pb-10 pt-4 @2xl:px-6 @2xl:pb-16 @2xl:pt-6">
-          {loadError ? (
+          {tab === "triggers" ? (
+            <TriggersPanel />
+          ) : loadError ? (
             <div
               role="alert"
               className="flex items-center gap-3 rounded-xl border border-err/30 bg-err/[0.06] px-4 py-3 text-body"
@@ -225,14 +255,13 @@ export function SchedulesView() {
               ))}
             </ul>
           )}
-          {schedules !== null && !loadError && (
+          {tab === "schedules" && schedules !== null && !loadError && (
             <p className="mt-6 text-center text-meta text-steel">
               {isServerHost()
                 ? `Times are in the server's time zone${serverZone ? ` (${serverZone})` : ""}. Schedules run while kvistcode-server is running.`
                 : "Times are local. Schedules run while Kvistcode is running, including when it's minimized to the tray."}
             </p>
           )}
-          <TriggersPanel />
         </div>
       </div>
 
