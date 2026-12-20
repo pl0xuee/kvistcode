@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs (or updates) kvistcode-server for the current user, sets it up to start on boot,
-# and prints a pairing link. Safe to run again: that updates it and restarts the service.
+# and prints a full-access pairing link for your browser (on a terminal only). Safe to run
+# again: that updates it and restarts the service.
 #
 #   curl -fsSL https://github.com/pl0xuee/kvistcode/releases/latest/download/kvistcode-server-install.sh | sh
 #
@@ -238,20 +239,28 @@ elif [ "$SERVICE" = 1 ]; then
 fi
 
 # ---- pairing ------------------------------------------------------------------------
-if [ "$STARTED" = 1 ]; then
+# The link pairs your own browser with full access (settings that run commands here), so it
+# is only shown on a terminal: never in a log or a CI job's output.
+if [ "$STARTED" = 1 ] && [ ! -t 1 ]; then
+  step "Pair your browser"
+  say "Not on a terminal, so no pairing link is shown here. On this machine, run:"
+  say "  kvistcode-server --pair --full   (your own browser, full access)"
+  say "  kvistcode-server --pair          (a phone or another browser)"
+elif [ "$STARTED" = 1 ]; then
   step "Pair your browser"
   link=""
   i=0
   while [ $i -lt 60 ]; do
-    if link=$("$BIN" --pair 2>/dev/null); then break; fi
+    if link=$("$BIN" --pair --full 2>/dev/null); then break; fi
     link=""
     i=$((i + 1))
     sleep 1
   done
   if [ -n "$link" ]; then
     printf '%s\n' "$link"
+    say "Pair a phone or another browser with everyday access: kvistcode-server --pair"
   else
-    say "The server is starting; get a pairing link in a moment with: kvistcode-server --pair"
+    say "The server is starting; get a pairing link in a moment with: kvistcode-server --pair --full"
     if [ "$OTHER_USER" = 1 ]; then
       say "If it doesn't come up, see: sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service -e"
     else

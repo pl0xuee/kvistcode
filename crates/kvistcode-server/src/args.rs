@@ -44,6 +44,12 @@ OPTIONS
                         replaced and you start it again.
     --now               With --update: restart the running server right away, even
                         while agents work (their turns are stopped).
+    --rollback          Go back to the version the last update replaced (kept next to
+                        the binary as kvistcode-server.previous), and exit. Restart
+                        the server to run it. The server does this by itself when a
+                        new version fails to start twice.
+    --status            Show how the server is doing (address, uptime, updates,
+                        devices, agents) and exit.
     --no-auto-update    Don't install updates by themselves (the web app still says
                         when one is out). By default the server installs updates
                         when no agent is working.
@@ -67,6 +73,8 @@ pub struct Args {
     /// `--update --now`: don't wait for the agents.
     pub now: bool,
     pub sign_in: Option<Provider>,
+    pub rollback: bool,
+    pub status: bool,
     pub no_auto_update: bool,
     pub no_tool_updates: bool,
     pub help: bool,
@@ -83,6 +91,8 @@ const SWITCHES: &[&str] = &[
     "--unpair-all",
     "--update",
     "--now",
+    "--rollback",
+    "--status",
     "--no-auto-update",
     "--no-tool-updates",
     "--help",
@@ -145,6 +155,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--unpair-all" => out.unpair_all = true,
             "--update" => out.update = true,
             "--now" => out.now = true,
+            "--rollback" => out.rollback = true,
+            "--status" => out.status = true,
             "--sign-in" => {
                 let v = value("--sign-in")?;
                 out.sign_in = Some(match v.to_ascii_lowercase().as_str() {
@@ -168,14 +180,21 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     if std::env::var_os("KVISTCODE_NO_TOOL_UPDATES").is_some_and(|v| v == "1") {
         out.no_tool_updates = true;
     }
-    if [out.pair, out.unpair_all, out.update, out.sign_in.is_some()]
-        .iter()
-        .filter(|x| **x)
-        .count()
+    if [
+        out.pair,
+        out.unpair_all,
+        out.update,
+        out.sign_in.is_some(),
+        out.rollback,
+        out.status,
+    ]
+    .iter()
+    .filter(|x| **x)
+    .count()
         > 1
     {
         return Err(
-            "--pair, --unpair-all, --update and --sign-in can't be combined; pick one".into(),
+            "--pair, --unpair-all, --update, --rollback, --status and --sign-in can't be combined; pick one".into(),
         );
     }
     if out.now && !out.update {
@@ -314,5 +333,15 @@ mod tests {
         assert!(a.data_dir.unwrap().ends_with("-kv"));
         let a = p(&["--data-dir=--lan"]).unwrap();
         assert!(a.data_dir.unwrap().ends_with("--lan") && !a.lan);
+    }
+
+    #[test]
+    fn parses_rollback_and_status() {
+        assert!(p(&["--rollback"]).unwrap().rollback);
+        let a = p(&["--status", "--data-dir", "/x"]).unwrap();
+        assert!(a.status && !a.rollback);
+        assert!(p(&["--status", "--pair"]).is_err());
+        assert!(p(&["--rollback", "--update"]).is_err());
+        assert!(p(&["--status=yes"]).is_err());
     }
 }

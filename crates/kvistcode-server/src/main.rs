@@ -1,14 +1,16 @@
 //! `kvistcode-server`: Kvistcode without a window. Boots the same core the desktop app uses
-//! (agents, queue, schedules, triggers), serves the phone web app from `kvistcode-remote`,
-//! and is paired and controlled from any browser. It sends the same background alerts as the
-//! desktop app (Slack, Discord, webhooks, phone pushes). No tray, hotkeys, OS notifications,
-//! voice or preview panes: those belong to the desktop shell.
+//! (agents, queue, schedules, triggers), serves the phone app and the desktop app's own UI
+//! from `kvistcode-remote`, and is paired and controlled from any browser, voice and preview
+//! panes included. It sends the same background alerts as the desktop app (Slack, Discord,
+//! webhooks, phone pushes). No tray, hotkeys, OS notifications or sounds: those belong to the
+//! desktop shell.
 
 mod admin;
 mod args;
 mod banner;
 mod lock;
 mod maintenance;
+mod restart;
 mod signin;
 mod tls;
 #[cfg(unix)]
@@ -92,6 +94,17 @@ fn main() {
         run_update(&data_dir, args.now);
         return;
     }
+    if args.status {
+        match admin::status(&data_dir) {
+            Ok(text) => print!("{text}"),
+            Err(e) => fail(&e),
+        }
+        return;
+    }
+    if args.rollback {
+        run_rollback(&data_dir);
+        return;
+    }
     if args.unpair_all {
         match admin::unpair_all(&data_dir) {
             Ok(()) => println!(
@@ -132,6 +145,28 @@ fn main() {
 
     let _log_guard = init_logging(&data_dir.join("logs"));
     info!(version = VERSION, data_dir = %data_dir.display(), "starting kvistcode-server");
+    // A new version that failed to start twice in a row: back to the one it replaced.
+    #[cfg(unix)]
+    if let Some(failed) = restart::count_start(&data_dir) {
+        warn!(%failed, "this version failed to start twice; going back to the previous one");
+        match update::current_exe()
+            .ok_or_else(|| "couldn't tell where kvistcode-server is installed".to_string())
+            .and_then(|exe| update::roll_back(&exe))
+        {
+            Ok(previous) => {
+                info!(%previous, "rolled back; starting it");
+                restart::skip_version(&data_dir, &failed);
+                restart::end(&data_dir, restart::Stop::Rollback { failed });
+                drop(_lock);
+                drop(_log_guard);
+                restart_in_place();
+                fail("couldn't start the earlier version; start kvistcode-server again");
+            }
+            Err(e) => warn!("couldn't go back to the previous version: {e}"),
+        }
+    }
+    let start = restart::begin(&data_dir);
+    info!(why = %start.last_restart, "this start");
 
     // No OS keychain on most servers: keep secrets in a private file in the data folder.
     // (`KVISTCODE_SECRETS=memory` still wins; that is for tests.)
@@ -148,8 +183,18 @@ fn main() {
         Ok(r) => r,
         Err(e) => fail(&format!("couldn't start the async runtime: {e}")),
     };
-    let (code, restart) = match runtime.block_on(run(args, data_dir)) {
-        Ok(restart) => (0, restart),
+    let (code, restart) = match runtime.block_on(run(args, data_dir.clone(), start)) {
+        Ok(restart) => {
+            if restart {
+                restart::end(&data_dir, restart::Stop::Update);
+            } else {
+                restart::end(&data_dir, restart::Stop::Stopped);
+                // It started and stopped cleanly: an update to it is good.
+                #[cfg(unix)]
+                restart::proven(&data_dir);
+            }
+            (0, restart)
+        }
         Err(e) => {
             eprintln!("kvistcode-server: {e:#}");
             (1, false)
@@ -180,9 +225,12 @@ fn run_update(data_dir: &Path, now: bool) {
                 fail("couldn't tell where kvistcode-server is installed");
             };
             match update::update_file(&exe) {
-                Ok(Some(v)) => println!(
-                    "Kvistcode {v} is installed. Start it again with `kvistcode-server` (or `systemctl --user restart kvistcode-server`)."
-                ),
+                Ok(Some(v)) => {
+                    restart::mark_pending(data_dir, &v);
+                    println!(
+                        "Kvistcode {v} is installed. Start it again with `kvistcode-server` (or `systemctl --user restart kvistcode-server`)."
+                    )
+                }
                 Ok(None) => println!("Kvistcode {VERSION} is the latest version."),
                 Err(e) => fail(&e),
             }
@@ -193,6 +241,36 @@ fn run_update(data_dir: &Path, now: bool) {
 #[cfg(not(unix))]
 fn run_update(_: &Path, _: bool) {
     fail("--update isn't supported on this system; download the new version by hand");
+}
+
+/// `--rollback`: puts back the version the last update replaced.
+#[cfg(unix)]
+fn run_rollback(data_dir: &Path) {
+    let Some(exe) = update::current_exe() else {
+        fail("couldn't tell where kvistcode-server is installed");
+    };
+    match update::roll_back(&exe) {
+        Ok(previous) => {
+            // Not again by itself: an update to the same version would undo this.
+            restart::skip_version(data_dir, VERSION);
+            restart::proven(data_dir);
+            let running = admin::is_running(data_dir);
+            println!(
+                "Kvistcode {previous} is back in place of {VERSION}. {}",
+                if running {
+                    "Restart the server to run it: `systemctl --user restart kvistcode-server`, or stop it and start `kvistcode-server` again."
+                } else {
+                    "Start it with `kvistcode-server` (or `systemctl --user start kvistcode-server`)."
+                }
+            );
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+#[cfg(not(unix))]
+fn run_rollback(_: &Path) {
+    fail("--rollback isn't supported on this system; download the earlier version by hand");
 }
 
 /// Runs the freshly installed binary in this process (same pid, same arguments).
@@ -230,10 +308,12 @@ impl EventSink for ChannelSink {
 }
 
 /// Runs until stopped. `Ok(true)`: an update was installed; restart into it.
-async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
+async fn run(args: args::Args, data_dir: PathBuf, start: restart::Start) -> anyhow::Result<bool> {
     let handle = tokio::runtime::Handle::current();
     let (tx, mut rx) = unbounded_channel::<KvistcodeEvent>();
     let sink: Arc<dyn EventSink> = Arc::new(ChannelSink(tx));
+    // A new install: no database yet.
+    let fresh = !data_dir.join("armada.db").exists();
     let core = Core::open(data_dir.clone(), sink)?;
     let remote = Remote::new(
         core.clone(),
@@ -242,6 +322,10 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         handle.clone(),
     );
     remote.set_headless(true);
+    remote.set_server_run(kvistcode_remote::server_status::ServerRun {
+        started_at: start.started_at,
+        last_restart: start.last_restart.clone(),
+    });
     // `--https`: LAN access with the server's own certificate, kept in the data folder.
     remote.set_certificates(Some(Arc::new(tls::Store::new(&data_dir))));
     // Wakes the tool maintenance when an agent needs a tool that isn't installed yet.
@@ -250,6 +334,11 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     // Background alerts as the desktop sends them (webhooks and phone pushes; no window, so
     // no OS notifications or sounds).
     let attention = Arc::new(kvistcode_remote::attention::Engine::headless(core.clone()));
+    {
+        // Phone pushes open the agent in the browser, where the server is reached.
+        let remote = remote.clone();
+        attention.set_link_base(move || remote.public_url());
+    }
 
     // Core events to connected browsers, merged like the desktop does for its window.
     // `stop_pump`: on shutdown the pump hands what is still queued to the alerts, then ends.
@@ -318,6 +407,11 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         if let Some(port) = args.port {
             s.remote.port = port;
         }
+        // Nobody may be at the server when it restarts (after an update, a reboot): new
+        // installs pick up interrupted work by themselves. Existing ones keep their choice.
+        if fresh {
+            s.auto_resume = true;
+        }
     })?;
     // The `--pair` socket first: a script that waits for the port can pair right away.
     #[cfg(unix)]
@@ -342,8 +436,52 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     // Re-pings approvals left waiting (stopped with the other background tasks).
     background.push(attention.spawn_escalation(&handle));
     {
-        let core = core.clone();
-        background.push(tokio::spawn(async move { core.startup().await }));
+        // The agents the last restart for an update cut off resume whatever `auto_resume` says.
+        let cut_off = restart::take_resume(&data_dir);
+        let (core, attention, dir) = (core.clone(), attention.clone(), data_dir.clone());
+        let rolled_back_from = start.rolled_back_from.clone();
+        background.push(tokio::spawn(async move {
+            let watched = core.startup_resuming(&cut_off).await;
+            if let Some(failed) = rolled_back_from {
+                let body = format!(
+                    "Kvistcode {failed} failed to start twice, so the server went back to {VERSION}. It won't install {failed} by itself again."
+                );
+                let attention = attention.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    attention.server_notice("Kvistcode update failed to start", &body, true)
+                })
+                .await;
+            }
+            if cut_off.is_empty() {
+                return;
+            }
+            let mut resumed = 0;
+            for (_, task) in watched {
+                if task.await.unwrap_or(false) {
+                    resumed += 1;
+                }
+            }
+            restart::resume_done(&dir);
+            let body = resumed_text(resumed, cut_off.len());
+            info!("{body}");
+            let _ = tokio::task::spawn_blocking(move || {
+                attention.server_notice(
+                    &format!("Kvistcode restarted for an update to {VERSION}"),
+                    &body,
+                    false,
+                )
+            })
+            .await;
+        }));
+    }
+    #[cfg(unix)]
+    {
+        // Served this long: the update that brought this version is good.
+        let dir = data_dir.clone();
+        background.push(tokio::spawn(async move {
+            tokio::time::sleep(restart::PROVEN_AFTER).await;
+            restart::proven(&dir);
+        }));
     }
     if args.no_tool_updates {
         info!("--no-tool-updates: not installing tools or checking sign-ins");
@@ -440,11 +578,24 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
         // Browser terminals and previews: one short grace period, then a hard kill.
         let _ = tokio::task::spawn_blocking(kvistcode_remote::commands::streaming::shutdown).await;
         info!("shutting down agents");
+        let interrupted_before = interrupted(&core);
         if tokio::time::timeout(Duration::from_secs(10), core.shutdown())
             .await
             .is_err()
         {
             warn!("core shutdown timed out");
+        }
+        if restarting {
+            // The agents this restart cut off (an approval nobody answered, or --now) carry
+            // on in the new version.
+            let cut_off: Vec<String> = interrupted(&core)
+                .into_iter()
+                .filter(|id| !interrupted_before.contains(id))
+                .collect();
+            if !cut_off.is_empty() {
+                info!(agents = cut_off.len(), "resuming these after the restart");
+            }
+            restart::save_resume(&data_dir, &cut_off);
         }
         if !matches!(alerts.await, Ok(true)) {
             warn!("some alerts were still being sent at exit");
@@ -457,6 +608,29 @@ async fn run(args: args::Args, data_dir: PathBuf) -> anyhow::Result<bool> {
     // Anything still alive (a stuck handshake): end its whole process tree.
     let _ = tokio::task::spawn_blocking(kvistcode_core::kill_all_children).await;
     Ok(restarting)
+}
+
+/// Agents marked interrupted, archived ones aside.
+fn interrupted(core: &Core) -> std::collections::HashSet<String> {
+    core.agents()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| a.status == kvistcode_core::AgentStatus::Interrupted && !a.archived)
+        .map(|a| a.id)
+        .collect()
+}
+
+/// The alert after a restart for an update: how many of the `total` cut-off agents resumed.
+fn resumed_text(resumed: usize, total: usize) -> String {
+    let agents = |n: usize| if n == 1 { "agent" } else { "agents" };
+    if resumed == total {
+        format!("{resumed} {} resumed.", agents(resumed))
+    } else {
+        format!(
+            "{resumed} of {total} {} resumed. Open Kvistcode to continue the rest.",
+            agents(total)
+        )
+    }
 }
 
 /// Checks the sign-in of every account (`all`) or of those [`needs_recheck`], each in its own
@@ -530,9 +704,7 @@ async fn print_startup(remote: &Arc<Remote>, args: &args::Args, port: &u16) {
             "{}",
             banner::pairing(&url, expires_at, args.data_dir.as_deref(), false)
         ),
-        None if !terminal => {
-            println!("To pair a phone, run `kvistcode-server --pair` and open the link it shows.")
-        }
+        None if !terminal => print!("{}", banner::pair_hint(args.data_dir.as_deref())),
         None => {
             println!("No pairing link yet. Run `kvistcode-server --pair` in a moment to get one.")
         }
@@ -712,5 +884,15 @@ mod tests {
         assert!(!colours(true, Some(OsStr::new("0"))));
         assert!(!colours(false, None));
         assert!(!colours(false, Some(OsStr::new("1"))));
+    }
+
+    #[test]
+    fn the_restart_alert_counts_the_agents_that_resumed() {
+        assert_eq!(resumed_text(1, 1), "1 agent resumed.");
+        assert_eq!(resumed_text(3, 3), "3 agents resumed.");
+        assert_eq!(
+            resumed_text(1, 2),
+            "1 of 2 agents resumed. Open Kvistcode to continue the rest."
+        );
     }
 }

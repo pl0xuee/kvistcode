@@ -7,6 +7,9 @@
 //! binary runs and reports the expected version, and then renames it over its own file. The
 //! running process keeps going until no agent is working, then restarts itself in place
 //! (same process id, so systemd and friends don't notice).
+//!
+//! The binary it replaces is kept as `kvistcode-server.previous`, so a version that fails to
+//! start can be rolled back (see `restart.rs` and `--rollback`).
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -260,23 +263,8 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
     if !found {
         return Err("the update doesn't contain kvistcode-server".into());
     }
-    // ETXTBSY: another thread forking (an agent starting) can briefly hold the file we just
-    // wrote open in its child.
-    let mut out = std::process::Command::new(&staged)
-        .arg("--version")
-        .output();
-    for _ in 0..20 {
-        match &out {
-            Err(e) if e.raw_os_error() == Some(26) => {
-                std::thread::sleep(Duration::from_millis(50));
-                out = std::process::Command::new(&staged)
-                    .arg("--version")
-                    .output();
-            }
-            _ => break,
-        }
-    }
-    let out = out.map_err(|e| format!("the new version doesn't start on this machine: {e}"));
+    let out = version_of(&staged)
+        .map_err(|e| format!("the new version doesn't start on this machine: {e}"));
     let ok = out.as_ref().is_ok_and(|o| {
         String::from_utf8_lossy(&o.stdout).trim() == format!("kvistcode-server {version}")
     });
@@ -286,6 +274,7 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
             format!("the downloaded file isn't kvistcode-server {version}; nothing was changed")
         }));
     }
+    keep_previous(exe);
     std::fs::rename(&staged, exe).map_err(|e| {
         let _ = std::fs::remove_file(&staged);
         format!("couldn't replace {}: {e}", exe.display())
@@ -297,6 +286,77 @@ pub fn install(exe: &Path, tarball: &[u8], version: &str) -> Result<(), String> 
     Ok(())
 }
 
+/// Runs `bin --version`.
+fn version_of(bin: &Path) -> std::io::Result<std::process::Output> {
+    // ETXTBSY: another thread forking (an agent starting) can briefly hold the file we just
+    // wrote open in its child.
+    let mut out = std::process::Command::new(bin).arg("--version").output();
+    for _ in 0..20 {
+        match &out {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(Duration::from_millis(50));
+                out = std::process::Command::new(bin).arg("--version").output();
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// Where the binary an update replaced is kept: `<exe>.previous`.
+pub fn previous_path(exe: &Path) -> PathBuf {
+    let mut name = exe.file_name().unwrap_or_default().to_os_string();
+    name.push(".previous");
+    exe.with_file_name(name)
+}
+
+/// Keeps a copy of `exe` as [`previous_path`] (best effort: an update still installs without).
+fn keep_previous(exe: &Path) {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // A hard link under a temporary name, renamed into place: never a half-made `.previous`.
+    let tmp = exe.with_file_name(format!(
+        ".kvistcode-server.prev-{}-{seq}",
+        std::process::id()
+    ));
+    let kept =
+        std::fs::hard_link(exe, &tmp).and_then(|()| std::fs::rename(&tmp, previous_path(exe)));
+    // Also after a rename that did nothing: renaming a file over another link to it (the
+    // same binary kept already) leaves both names.
+    let _ = std::fs::remove_file(&tmp);
+    if let Err(e) = kept {
+        warn!("couldn't keep the current version for a rollback: {e}");
+    }
+}
+
+/// Puts the binary the last update replaced back in place of `exe`, once it answers
+/// `--version`. Returns its version.
+pub fn roll_back(exe: &Path) -> Result<String, String> {
+    let previous = previous_path(exe);
+    if !previous.exists() {
+        return Err(format!(
+            "there is no earlier version to go back to ({} isn't there; one is kept from the next update on)",
+            previous.display()
+        ));
+    }
+    let out =
+        version_of(&previous).map_err(|e| format!("the earlier version doesn't start: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let Some(version) = text.trim().strip_prefix("kvistcode-server ") else {
+        return Err(format!(
+            "{} isn't a kvistcode-server binary; nothing was changed",
+            previous.display()
+        ));
+    };
+    let version = version.to_string();
+    std::fs::rename(&previous, exe)
+        .map_err(|e| format!("couldn't put the earlier version back: {e}"))?;
+    if let Some(dir) = exe.parent() {
+        let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+    }
+    Ok(version)
+}
+
 /// Removes staged binaries and write probes in `dir` that an install or check killed halfway
 /// left behind. Only ones older than [`STALE_STAGE`]: another server may be installing now.
 fn remove_stale_stages(dir: &Path) {
@@ -305,7 +365,9 @@ fn remove_stale_stages(dir: &Path) {
     };
     for entry in entries.flatten() {
         let ours = entry.file_name().to_str().is_some_and(|n| {
-            n.starts_with(".kvistcode-server.new") || n.starts_with(".kvistcode-server.probe-")
+            n.starts_with(".kvistcode-server.new")
+                || n.starts_with(".kvistcode-server.probe-")
+                || n.starts_with(".kvistcode-server.prev-")
         });
         let stale = || {
             entry
@@ -414,6 +476,8 @@ pub struct Updater {
     core: Core,
     exe: Option<PathBuf>,
     pub auto: bool,
+    /// A version rolled back here: not installed again by itself (by hand it still is).
+    skip: Option<String>,
     state: Mutex<State>,
     /// `replace_problem` for the status (polled by the web app); installs always check anew.
     problem: ProblemCache,
@@ -444,9 +508,10 @@ fn now_ms() -> i64 {
 impl Updater {
     pub fn new(core: Core, auto: bool) -> Arc<Self> {
         Arc::new(Self {
-            core,
+            core: core.clone(),
             exe: current_exe(),
             auto,
+            skip: crate::restart::skipped_version(core.data_dir()),
             state: Mutex::new(State {
                 phase: Phase::Idle,
                 latest: None,
@@ -557,6 +622,7 @@ impl Updater {
         match &result {
             Ok(Some(version)) => {
                 info!(%version, "update installed; restarting once no agent is working");
+                crate::restart::mark_pending(self.core.data_dir(), version);
                 s.phase = Phase::Waiting;
                 s.installed = Some(version.clone());
                 s.now = now;
@@ -598,6 +664,17 @@ impl Updater {
         self.restart.notify_one();
     }
 
+    /// The release found is one that was rolled back here.
+    fn skips_latest(&self) -> bool {
+        let s = self.state.lock();
+        let skipped =
+            self.skip.is_some() && s.latest.as_ref().map(|r| &r.version) == self.skip.as_ref();
+        if skipped {
+            info!(version = ?self.skip, "not installing this update by itself: it was rolled back here");
+        }
+        skipped
+    }
+
     /// Checks every few hours; with `auto`, installs what it finds.
     pub fn spawn_background(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let me = self.clone();
@@ -608,7 +685,7 @@ impl Updater {
                 let found = tokio::task::spawn_blocking(move || u.check_blocking())
                     .await
                     .unwrap_or(false);
-                if found && me.auto && me.replace_problem().is_none() {
+                if found && me.auto && !me.skips_latest() && me.replace_problem().is_none() {
                     let u = me.clone();
                     let _ = tokio::task::spawn_blocking(move || u.install_blocking(false)).await;
                 }
@@ -805,15 +882,20 @@ mod tests {
             "kvistcode-server 9.9.9"
         );
         assert_eq!(leftovers(&dir), Vec::<String>::new());
+        // The old one is kept for a rollback.
+        assert_eq!(
+            std::fs::read_to_string(dir.join("kvistcode-server.previous")).unwrap(),
+            "old"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Files in `dir` other than the binary itself.
+    /// Files in `dir` other than the binary itself (and the copy kept for a rollback).
     fn leftovers(dir: &Path) -> Vec<String> {
         std::fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|n| n != "kvistcode-server")
+            .filter(|n| n != "kvistcode-server" && n != "kvistcode-server.previous")
             .collect()
     }
 
@@ -963,6 +1045,38 @@ mod tests {
         let mut left = leftovers(&dir);
         left.sort();
         assert_eq!(left, [".kvistcode-server.new-2-0", "notes.txt"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_rollback_puts_the_kept_version_back() {
+        let dir = scratch("rollback");
+        let exe = dir.join("kvistcode-server");
+        let none = roll_back(&exe).unwrap_err();
+        assert!(none.contains("no earlier version"), "{none}");
+        std::fs::write(&exe, "old").unwrap();
+        install(&exe, &tarball("9.9.8", "kvistcode-server"), "9.9.8").unwrap();
+        install(&exe, &tarball("9.9.9", "kvistcode-server"), "9.9.9").unwrap();
+        assert_eq!(roll_back(&exe).unwrap(), "9.9.8");
+        let out = std::process::Command::new(&exe)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "kvistcode-server 9.9.8"
+        );
+        // Used up: a second rollback has nothing to go back to.
+        assert!(roll_back(&exe).is_err());
+        // A kept file that isn't the server is left alone.
+        std::fs::write(previous_path(&exe), "#!/bin/sh\necho something else\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(previous_path(&exe), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        assert!(roll_back(&exe).is_err());
+        assert!(previous_path(&exe).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
