@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   CalendarClock,
+  ChevronRight,
   Copy,
   FolderOpen,
   GitBranch,
@@ -11,15 +12,17 @@ import {
   TriangleAlert,
   Zap,
 } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { relativeTimeLong } from "@/lib/format";
 import { useIdentity } from "@/hooks/useIdentity";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/lib/permissionModes";
+import { scheduleRuns } from "@/lib/runs";
 import { nextRun, scheduleNow, scheduleSummary, untilSchedule, whenLabel } from "@/lib/schedules";
 import type { Account, Agent, Schedule } from "@/lib/types";
 import { basename, cn, prettyPath } from "@/lib/utils";
 import { AccountAvatar } from "../AccountAvatar";
 import { ProviderGlyph } from "../ProviderGlyph";
+import { RunHistory } from "../RunHistory";
 import { StatusDot } from "../StatusDot";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
@@ -60,6 +63,7 @@ export const ScheduleRow = memo(function ScheduleRow({
   const identity = useIdentity(schedule.provider, schedule.customAgentId);
   const runtime = account ? `${identity.short} · ${account.name}` : identity.name;
   const note = lastRunNote(schedule, lastAgent !== undefined);
+  const [runsOpen, setRunsOpen] = useState(false);
 
   return (
     <li
@@ -140,6 +144,17 @@ export const ScheduleRow = memo(function ScheduleRow({
                   </span>
                 </Tooltip>
               )}
+              {schedule.lastRunAt && (
+                <button
+                  type="button"
+                  aria-expanded={runsOpen}
+                  onClick={() => setRunsOpen((o) => !o)}
+                  className="-mx-1 flex items-center gap-0.5 rounded px-1 text-meta text-steel transition-colors hover:text-fg"
+                >
+                  <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", runsOpen && "rotate-90")} />
+                  Runs
+                </button>
+              )}
             </div>
             <p className="mt-1.5 line-clamp-1 text-caption text-steel" title={schedule.prompt}>
               {schedule.prompt}
@@ -195,6 +210,21 @@ export const ScheduleRow = memo(function ScheduleRow({
                         <span className="truncate">Open agent</span>
                         <ArrowUpRight className="h-3 w-3 shrink-0 opacity-60 group-hover/link:opacity-100" />
                       </button>
+                    ) : note === "skipped" ? (
+                      lastAgent ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAgent(lastAgent.id)}
+                          title="The run before was still working"
+                          className="group/link flex max-w-full items-center gap-1 text-meta text-muted transition-colors hover:text-accent"
+                        >
+                          <StatusDot status={lastAgent.status} size={6} />
+                          <span className="truncate">Skipped: still working</span>
+                          <ArrowUpRight className="h-3 w-3 shrink-0 opacity-60 group-hover/link:opacity-100" />
+                        </button>
+                      ) : (
+                        <span className="block text-meta text-steel">Skipped: still working</span>
+                      )
                     ) : note === "removed" ? (
                       <span className="block text-meta text-steel">Agent removed</span>
                     ) : null}
@@ -254,6 +284,11 @@ export const ScheduleRow = memo(function ScheduleRow({
           </div>
         </div>
       </div>
+      {runsOpen && (
+        <div className="mt-3 border-t border-line/70 pt-2">
+          <RunHistory select={(agents) => scheduleRuns(agents, schedule.id)} onOpenAgent={onOpenAgent} />
+        </div>
+      )}
     </li>
   );
 });

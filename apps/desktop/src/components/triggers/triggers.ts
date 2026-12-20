@@ -24,6 +24,25 @@ export const DEFAULT_EVENT_FILTER = {
   sentry: ["issue.created", "event_alert.triggered"],
 } as const;
 
+/** How a webhook trigger picks its events: `eventFilter` null, [] or a list. */
+export type EventFilterMode = "defaults" | "all" | "custom";
+
+export function eventFilterMode(filter: string[] | null | undefined): EventFilterMode {
+  if (!filter) return "defaults";
+  return filter.length === 0 ? "all" : "custom";
+}
+
+/** "Issue.create, Comment" → ["Issue.create", "Comment"]: commas or spaces between, no repeats. */
+export function parseEventFilter(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+}
+
+export const EVENT_FILTER_HELP: Record<EventFilterMode, string> = {
+  defaults: `Linear: new issues (${DEFAULT_EVENT_FILTER.linear.join(", ")}). Sentry: new issues and alerts (${DEFAULT_EVENT_FILTER.sentry.join(", ")}). Anything else: every event.`,
+  all: "Every request starts an agent, up to the daily limit.",
+  custom: "An event type (Issue) or a type and action (Issue.create), in any case. Other events are ignored.",
+};
+
 export function defaultAccount(accounts: Account[], provider: Provider): Account | undefined {
   const mine = accounts.filter((a) => a.provider === provider);
   return mine.find((a) => a.status?.loggedIn) ?? mine[0];
@@ -43,6 +62,9 @@ export function blankTrigger(accounts: Account[], recentProject: string | undefi
     worktree: true,
     model: null,
     customAgentId: null,
+    baseRef: null,
+    // Sent as null, not left out: a trigger without the field is an old one, which fires on every event.
+    eventFilter: null,
     runWithoutAsking: false,
     keyword: "@kvistcode",
     allowOutsiders: false,

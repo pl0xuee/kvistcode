@@ -1748,6 +1748,8 @@ export interface Trigger {
   updatedAt: number;
   lastFiredAt: number | null;
   lastAgentId: string | null;
+  /** The agents its last runs started, newest first. Set by the app. */
+  recentAgentIds?: string[];
   lastError: string | null;
   lastPolledAt: number | null;
   firedDay: string;

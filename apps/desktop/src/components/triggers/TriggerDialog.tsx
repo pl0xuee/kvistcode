@@ -1,4 +1,4 @@
-import { Check, Copy, FolderOpen, GitBranch, RefreshCw, TriangleAlert, Zap } from "lucide-react";
+import { Check, Copy, FolderOpen, GitBranch, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -10,6 +10,8 @@ import { pickFolder } from "@/lib/window";
 import { useApp } from "@/store/app";
 import { copyText } from "../CopyButton";
 import { ProviderGlyph } from "../ProviderGlyph";
+import { RunWithoutAsking } from "../RunWithoutAsking";
+import { StartFromPicker } from "../StartFromPicker";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
 import { Input, Label, Textarea } from "../ui/input";
@@ -18,7 +20,17 @@ import { Segmented } from "../ui/segmented";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { NeedsCommand } from "../ui/Unavailable";
-import { authHelp, defaultAccount, SOURCE_HELP, SOURCE_LABEL, starterPrompt } from "./triggers";
+import {
+  authHelp,
+  defaultAccount,
+  EVENT_FILTER_HELP,
+  type EventFilterMode,
+  eventFilterMode,
+  parseEventFilter,
+  SOURCE_HELP,
+  SOURCE_LABEL,
+  starterPrompt,
+} from "./triggers";
 
 /** Create/edit dialog. `trigger === null` closes it; an object with `id: ""` creates. */
 export function TriggerDialog({
@@ -71,6 +83,8 @@ function TriggerForm({
   const accounts = useApp((s) => s.accounts);
   const [draft, setDraft] = useState<Trigger>(initial);
   const [saving, setSaving] = useState(false);
+  const [filterMode, setFilterMode] = useState<EventFilterMode>(eventFilterMode(initial.eventFilter));
+  const [filterText, setFilterText] = useState((initial.eventFilter ?? []).join(", "));
   const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -102,10 +116,25 @@ function TriggerForm({
 
   const save = async () => {
     if (saving) return;
+    const custom = parseEventFilter(filterText);
+    if (draft.source === "webhook" && filterMode === "custom" && custom.length === 0) {
+      toast.error("List the events to start on", { description: "Or choose Every event." });
+      return;
+    }
     setSaving(true);
     try {
       const saved = await api.saveTrigger({
         ...draft,
+        // Only webhooks filter; the others keep what they had.
+        eventFilter:
+          draft.source !== "webhook"
+            ? (draft.eventFilter ?? null)
+            : filterMode === "defaults"
+              ? null
+              : filterMode === "all"
+                ? []
+                : custom,
+        baseRef: draft.worktree ? (draft.baseRef ?? null) : null,
         name: draft.name.trim(),
         prompt: draft.prompt.trim(),
         projectPath: draft.projectPath.trim(),
@@ -219,6 +248,32 @@ function TriggerForm({
               ]}
             />
             <p className="mt-2 text-meta text-steel">{authHelp(draft.auth)}</p>
+          </div>
+        )}
+        {draft.source === "webhook" && (
+          <div>
+            <Label>Events</Label>
+            <Segmented
+              size="sm"
+              aria-label="Events that start an agent"
+              value={filterMode}
+              onChange={(v) => setFilterMode(v as EventFilterMode)}
+              options={[
+                { value: "defaults", label: "Sender's defaults" },
+                { value: "all", label: "Every event" },
+                { value: "custom", label: "Only these" },
+              ]}
+            />
+            {filterMode === "custom" && (
+              <Input
+                aria-label="Events to start on"
+                value={filterText}
+                onChange={(e) => setFilterText(e.target.value)}
+                placeholder="Issue.create, Comment"
+                className="mt-2 font-mono text-small"
+              />
+            )}
+            <p className="mt-2 text-meta text-steel">{EVENT_FILTER_HELP[filterMode]}</p>
           </div>
         )}
         {draft.source === "webhook" && initial.id && <WebhookDetails trigger={initial} listenerOn={listenerOn} />}
@@ -340,24 +395,22 @@ function TriggerForm({
             />
             <span className="text-meta text-steel">runs a day</span>
           </label>
+          {draft.worktree && (
+            <StartFromPicker
+              projectPath={draft.projectPath}
+              value={draft.baseRef ?? null}
+              onChange={(v) => set("baseRef", v)}
+              branches={false}
+            />
+          )}
         </div>
 
-        <div className="rounded-xl border border-line bg-base/40 px-3 py-2.5">
-          <label className="flex items-center gap-2 text-small text-fg">
-            <Switch
-              checked={draft.runWithoutAsking}
-              onCheckedChange={(v) => set("runWithoutAsking", v)}
-              aria-label="Run without asking"
-            />
-            <Zap className={cn("h-3.5 w-3.5", draft.runWithoutAsking ? "text-warn" : "text-steel")} />
-            Run without asking
-          </label>
-          <p role="note" className={cn("mt-1.5 text-meta", draft.runWithoutAsking ? "text-warn" : "text-steel")}>
-            {draft.runWithoutAsking
-              ? "The agent edits files and runs commands on its own, driven by text from outside. Someone who can send this trigger an event can steer it. Only use it for events you trust."
-              : "The agent asks before editing files or running commands, even if Run without asking is your app-wide default."}
-          </p>
-        </div>
+        <RunWithoutAsking
+          checked={draft.runWithoutAsking}
+          onChange={(v) => set("runWithoutAsking", v)}
+          onNote="The agent edits files and runs commands on its own, driven by text from outside. Someone who can send this trigger an event can steer it. Only use it for events you trust."
+          offNote="The agent asks before editing files or running commands, even if Run without asking is your app-wide default."
+        />
       </DialogBody>
       <DialogFooter>
         <Button variant="ghost" onClick={onClose}>

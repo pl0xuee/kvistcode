@@ -27,3 +27,12 @@ describe("lastRunNote", () => {
     expect(lastRunNote(s(2, null, "Folder not found"), false)).toBe("failed");
   });
 });
+
+describe("lastRunNote after a skipped run", () => {
+  it("says the run was skipped while the previous one worked", () => {
+    expect(lastRunNote({ ...s(500, "a1", null), lastSkippedAt: 500 }, true)).toBe("skipped");
+  });
+  it("goes back to the agent once a later run starts one", () => {
+    expect(lastRunNote({ ...s(900, "a2", null), lastSkippedAt: 500 }, true)).toBe("agent");
+  });
+});

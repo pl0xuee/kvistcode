@@ -1,14 +1,15 @@
-import { CalendarClock, Check, FolderOpen, GitBranch, ShieldCheck, TriangleAlert, Zap } from "lucide-react";
+import { CalendarClock, Check, FolderOpen, GitBranch, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
-import { PERMISSION_LABEL } from "@/lib/permissionModes";
 import {
   DAY_LONG,
   DAY_SHORT,
   nextRun,
   normalizeDays,
+  REPEAT_HOURS,
+  repeatLabel,
   runsOn,
   scheduleNow,
   untilSchedule,
@@ -21,6 +22,8 @@ import { pickFolder } from "@/lib/window";
 import { useFreshNow } from "./useFreshNow";
 import { useApp } from "@/store/app";
 import { ProviderGlyph } from "../ProviderGlyph";
+import { RunWithoutAsking } from "../RunWithoutAsking";
+import { StartFromPicker } from "../StartFromPicker";
 import { TemplatePicker } from "../TemplatePicker";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
@@ -179,6 +182,8 @@ function ScheduleForm({
         prompt: draft.prompt.trim(),
         projectPath: draft.projectPath.trim(),
         days: normalizeDays(draft.days),
+        model: draft.model?.trim() || null,
+        baseRef: draft.worktree ? (draft.baseRef ?? null) : null,
       });
       onSaved(saved);
       toast.success(initial.id ? "Schedule updated" : "Schedule created", { description: saved.name });
@@ -309,21 +314,36 @@ function ScheduleForm({
         </div>
 
         <div>
-          <Label htmlFor="sch-project">Project folder</Label>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <FolderOpen className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
+          <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
+            <div>
+              <Label htmlFor="sch-project">Project folder</Label>
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <FolderOpen className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
+                  <Input
+                    id="sch-project"
+                    value={draft.projectPath}
+                    onChange={(e) => set("projectPath", e.target.value)}
+                    placeholder="/path/to/project"
+                    className="pl-9 font-mono text-small"
+                  />
+                </div>
+                <Button variant="secondary" className="h-9" onClick={() => void browse()}>
+                  Browse…
+                </Button>
+              </div>
+            </div>
+            <div>
+              <Label htmlFor="sch-model">Model (optional)</Label>
               <Input
-                id="sch-project"
-                value={draft.projectPath}
-                onChange={(e) => set("projectPath", e.target.value)}
-                placeholder="/path/to/project"
-                className="pl-9 font-mono text-small"
+                id="sch-model"
+                value={draft.model ?? ""}
+                onChange={(e) => set("model", e.target.value)}
+                disabled={draft.provider === "custom"}
+                placeholder={draft.provider === "custom" ? "Agent default" : "Provider default"}
+                className="font-mono text-small"
               />
             </div>
-            <Button variant="secondary" className="h-9" onClick={() => void browse()}>
-              Browse…
-            </Button>
           </div>
           {recent.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -425,6 +445,34 @@ function ScheduleForm({
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <label className="flex items-center gap-2 text-small text-fg">
+            Repeat
+            <Select
+              aria-label="Repeat"
+              value={String(draft.everyHours ?? 0)}
+              onValueChange={(v) => set("everyHours", Number(v) || null)}
+              className="h-8 w-auto text-small"
+              options={[...new Set([0, ...REPEAT_HOURS, draft.everyHours ?? 0])]
+                .sort((a, b) => a - b)
+                .map((h) => ({ value: String(h), label: repeatLabel(h || null) }))}
+            />
+          </label>
+          <label className="flex items-center gap-2 text-small text-fg">
+            <Switch
+              checked={draft.skipIfRunning ?? false}
+              onCheckedChange={(v) => set("skipIfRunning", v)}
+              aria-label="Skip a run while the last one is still working"
+            />
+            Skip a run while the last one is still working
+          </label>
+        </div>
+        {!!draft.everyHours && (
+          <p className="-mt-2 text-meta text-steel">
+            Repeats until midnight, then starts again at the set time on the next chosen day.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <label className="flex items-center gap-2 text-small text-fg">
             <Switch
               checked={draft.worktree}
               onCheckedChange={(v) => set("worktree", v)}
@@ -434,33 +482,22 @@ function ScheduleForm({
             Isolated worktree
             <span className="text-meta text-steel">(each run gets its own branch)</span>
           </label>
-          <div className="flex items-center gap-2 text-small text-fg">
-            <span className="flex items-center gap-1.5">
-              {(draft.permissionMode ?? defaultMode) === "auto" ? (
-                <Zap className="h-3.5 w-3.5 text-accent" />
-              ) : (
-                <ShieldCheck className="h-3.5 w-3.5 text-steel" />
-              )}
-              Starts in
-            </span>
-            <Segmented
-              size="sm"
-              aria-label="Permission mode for runs"
-              value={draft.permissionMode ?? "default"}
-              onChange={(v) => set("permissionMode", v === "default" ? null : v)}
-              options={[
-                { value: "default", label: `Default (${PERMISSION_LABEL[defaultMode === "auto" ? "auto" : "ask"]})` },
-                { value: "ask", label: PERMISSION_LABEL.ask },
-                { value: "auto", label: PERMISSION_LABEL.auto },
-              ]}
+          {draft.worktree && (
+            <StartFromPicker
+              projectPath={draft.projectPath}
+              value={draft.baseRef ?? null}
+              onChange={(v) => set("baseRef", v)}
+              branches={false}
             />
-          </div>
+          )}
         </div>
-        {(draft.permissionMode ?? defaultMode) === "auto" && (
-          <p role="note" className="-mt-2 text-meta text-warn">
-            Runs unattended with auto-approval; changes to the project between runs aren't reviewed.
-          </p>
-        )}
+
+        <RunWithoutAsking
+          checked={(draft.permissionMode ?? defaultMode) === "auto"}
+          onChange={(on) => set("permissionMode", on ? "auto" : "ask")}
+          onNote="Each run edits files and runs commands on its own, with nobody watching. Changes to the project between runs aren't reviewed."
+          offNote="Each run asks before editing files or running commands, and waits until you answer."
+        />
 
         <div
           aria-live="polite"

@@ -151,18 +151,34 @@ export function formatClock(time: string): string {
   return new Date(2000, 0, 1, t[0], t[1]).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-/** "Every day at 2:00 AM", "Weekdays at 8:30 AM", "Mon, Wed at 9:00 AM". */
-export function scheduleSummary(s: Pick<Schedule, "time" | "days">): string {
+/** The "Repeat" choices offered for a schedule, in hours (any 1-23 is valid). */
+export const REPEAT_HOURS = [1, 2, 3, 4, 6, 8, 12];
+
+/** "Once a day", "Every hour", "Every 3 hours". */
+export function repeatLabel(everyHours: number | null | undefined): string {
+  if (!everyHours) return "Once a day";
+  return everyHours === 1 ? "Every hour" : `Every ${everyHours} hours`;
+}
+
+/**
+ * "Every day at 2:00 AM", "Weekdays at 8:30 AM", "Mon, Wed at 9:00 AM"; repeating ones say so:
+ * "Weekdays, every 2 hours from 8:30 AM", "Every hour from 9:00 AM".
+ */
+export function scheduleSummary(s: Pick<Schedule, "time" | "days"> & Pick<Partial<Schedule>, "everyHours">): string {
   const days = normalizeDays(s.days);
-  const at = formatClock(s.time);
-  if (days.length === 0) return `Every day at ${at}`;
+  const clock = formatClock(s.time);
+  const repeats = !!s.everyHours && s.everyHours >= 1 && s.everyHours <= 23;
+  const at = repeats ? `${repeatLabel(s.everyHours).toLowerCase()} from ${clock}` : `at ${clock}`;
+  let when: string | null;
   const key = days.join(",");
-  if (key === "1,2,3,4,5") return `Weekdays at ${at}`;
-  if (key === "0,6") return `Weekends at ${at}`;
-  if (days.length === 1) return `${DAY_LONG[days[0]]}s at ${at}`;
+  if (days.length === 0) when = repeats ? null : "Every day";
+  else if (key === "1,2,3,4,5") when = "Weekdays";
+  else if (key === "0,6") when = "Weekends";
+  else if (days.length === 1) when = `${DAY_LONG[days[0]]}s`;
   // Week starts Monday for display.
-  const ordered = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-  return `${ordered.map((d) => DAY_SHORT[d]).join(", ")} at ${at}`;
+  else when = [...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAY_SHORT[d]).join(", ");
+  if (!when) return at.charAt(0).toUpperCase() + at.slice(1);
+  return repeats ? `${when}, ${at}` : `${when} ${at}`;
 }
 
 /** "in 45s", "in 12m", "in 3h 12m", "in 2d 4h". */
