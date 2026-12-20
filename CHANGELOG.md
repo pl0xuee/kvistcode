@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.7 — 2026-12-20
 
 - Grid tiles: approval buttons such as "This session" and "Keep planning" now show their full names. In a very narrow tile the buttons wrap onto two lines instead of being cut short.
 - Issues: if you aren't signed in to GitHub, the dialog shows a Sign in to GitHub button, and the issues load once you've signed in.
