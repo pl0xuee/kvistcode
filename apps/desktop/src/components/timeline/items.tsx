@@ -27,7 +27,6 @@ import {
   Timer,
   Trash2,
   TriangleAlert,
-  Users,
   Wrench,
 } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
@@ -35,6 +34,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Compo
 import { respondPermission } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { PREVIEW_LINK_HINT, splitLoopbackUrls } from "@/lib/external";
+import { accountError, settingsTarget } from "@/lib/errorActions";
 import { pluralize } from "@/lib/format";
 import type { Agent, Attachment, PermissionOption, TimelineItem, ToolKind } from "@/lib/types";
 import { cn, errorMessage, scrollBehavior } from "@/lib/utils";
@@ -1138,7 +1138,13 @@ export const NoticeBanner = memo(function NoticeBanner({
     agent.status !== "interrupted" &&
     agent.status !== "stopped" &&
     !!isLatest;
-  const recover = item.level === "error" && agent && isLatest && !limitCard;
+  const section = settingsTarget(item.text);
+  const recover =
+    item.level === "error" &&
+    agent &&
+    isLatest &&
+    !limitCard &&
+    (!!lastPrompt || (agent.provider !== "custom" && !!accountError(item.text)) || !!section);
   const retry = async () => {
     if (!agent || !lastPrompt || retrying) return;
     setRetrying(true);
@@ -1170,33 +1176,24 @@ export const NoticeBanner = memo(function NoticeBanner({
       </div>
       {recover && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-err/20 px-2 py-1.5">
-          {lastPrompt && agent.running && (
+          {lastPrompt && (
             <Button size="xs" variant="ghost" className="text-fg" disabled={retrying} onClick={() => void retry()}>
               {retrying ? <Spinner className="h-3 w-3" /> : <RotateCcw className="!h-3 !w-3" />}
               Retry last message
             </Button>
           )}
-          {agent.provider !== "custom" && !agent.rateLimited && (
+          {agent.provider !== "custom" && accountError(item.text) && (
             <Button size="xs" variant="ghost" className="text-fg" onClick={() => useUi.getState().setMoveAgent(agent)}>
               <Repeat className="!h-3 !w-3" />
               Switch account
             </Button>
           )}
-          {agent.provider !== "custom" && (
-            <Button size="xs" variant="ghost" className="text-fg" onClick={() => useUi.getState().setView("accounts")}>
-              <Users className="!h-3 !w-3" />
-              Accounts
+          {section && (
+            <Button size="xs" variant="ghost" className="text-fg" onClick={() => useUi.getState().openSettings(section)}>
+              <Settings2 className="!h-3 !w-3" />
+              Open settings
             </Button>
           )}
-          <Button
-            size="xs"
-            variant="ghost"
-            className="text-fg"
-            onClick={() => useUi.getState().openSettings(agent.provider === "custom" ? "agents" : "providers")}
-          >
-            <Settings2 className="!h-3 !w-3" />
-            Open settings
-          </Button>
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@ import type { TimelineItem } from "@/lib/types";
 import {
   formatElapsed,
   helperInfo,
+  idleLabel,
   inheritedOf,
   liveStep,
   shouldShowThinking,
@@ -80,12 +81,16 @@ describe("liveStep", () => {
     expect(liveStep([sub, child])).toBeNull();
     expect(text([call("read", "Read x.ts"), sub, child])).toBe("Reading x.ts");
   });
-  it("says Thinking and Writing for a live thought and message, then falls back to the verbs", () => {
+  it("says Thinking and Writing for a live thought and message, else nothing names a step", () => {
     expect(text([user, thought])).toBe("Thinking…");
     expect(text([user, msg])).toBe("Writing…");
     expect(liveStep([user, msg], true)).toBeNull();
     expect(liveStep([user])).toBeNull();
     expect(liveStep([])).toBeNull();
+  });
+  it("says a steady Thinking with no step, and who it waits for after a silence", () => {
+    expect(idleLabel("Claude", false)).toBe("Thinking…");
+    expect(idleLabel("Claude", true)).toBe("Waiting for Claude");
   });
 });
 
