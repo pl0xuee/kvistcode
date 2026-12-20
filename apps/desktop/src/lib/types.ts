@@ -1082,6 +1082,8 @@ export interface RemoteDevice {
   createdAt: number;
   /** Unix ms of its last request; 0 when it hasn't connected since pairing. */
   lastSeen: number;
+  /** What it may do in the server's browser app: everyday ("phone") or full access. */
+  level: "phone" | "full";
 }
 
 export interface RemoteStatus {

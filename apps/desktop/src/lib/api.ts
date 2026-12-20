@@ -10,6 +10,7 @@
 import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
 import { host } from "./host";
+import type { DeviceLevel } from "./server/auth";
 import { onWindowEvent, serverEvents, serverInvoke, serverInvokeWithChannel } from "./server/transport";
 import type {
   ExternalSession,
@@ -621,6 +622,10 @@ const tauriApi = {
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   remoteRotateToken: () => invoke<RemoteStatus>("remote_rotate_token"),
   remoteRevokeDevice: (id: string) => invoke<RemoteStatus>("remote_revoke_device", { id }),
+  remoteRenameDevice: (id: string, name: string) => invoke<RemoteStatus>("remote_rename_device", { id, name }),
+  /** Full access, or everyday ("phone") access. A browser can't change its own. */
+  remoteSetDeviceLevel: (id: string, level: DeviceLevel) =>
+    invoke<RemoteStatus>("remote_set_device_level", { id, level }),
   /** `hours`: 1, 24 or 168 (7 days). */
   createShareLink: (agentId: string, hours?: number) => invoke<ShareLink>("create_share_link", { agentId, hours }),
   revokeShareLink: (id: string) => invoke<void>("revoke_share_link", { id }),

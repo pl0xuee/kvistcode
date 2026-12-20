@@ -135,7 +135,11 @@ pub struct Engine {
     answered: Mutex<VecDeque<String>>,
     /// Slack, Discord and webhook targets.
     webhooks: webhooks::Hub,
+    /// The address a phone opens this Kvistcode at, while it can (see [`Engine::set_link_base`]).
+    link_base: Mutex<Option<LinkBase>>,
 }
+
+type LinkBase = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 struct PendingApproval {
     request_id: Option<String>,
@@ -168,7 +172,25 @@ impl Engine {
             pending: Mutex::new(HashMap::new()),
             answered: Mutex::new(VecDeque::new()),
             webhooks,
+            link_base: Mutex::new(None),
         }
+    }
+
+    /// Where phone pushes link to: `base` gives the phone server's address while it is on
+    /// (`None` otherwise). Tapping a push then opens the agent it is about.
+    pub fn set_link_base(&self, base: impl Fn() -> Option<String> + Send + Sync + 'static) {
+        *self.link_base.lock() = Some(Arc::new(base));
+    }
+
+    /// The page a push opens (`route`: the phone app's, e.g. `agent/<id>`). Only with "full"
+    /// push detail: the link tells the ntfy server this Kvistcode's address.
+    fn push_link(&self, settings: &Settings, route: &str) -> Option<String> {
+        if settings.ntfy_detail != "full" {
+            return None;
+        }
+        let base = self.link_base.lock().clone()?;
+        let base = base()?;
+        Some(format!("{}/#/{route}", base.trim_end_matches('/')))
     }
 
     /// kvistcode-server's engine: no window (so never "looking at it"), webhooks and pushes only.
@@ -298,9 +320,47 @@ impl Engine {
                         AttentionReason::Error,
                         title,
                         body,
+                        self.push_link(&settings, ""),
                         self.webhooks.sending(),
                     );
                 }
+            }
+        }
+        true
+    }
+
+    /// A note about the server itself rather than any one agent ("Restarted for an update",
+    /// "Update failed to start"): alert targets and a phone push, as for a full disk. Quiet
+    /// hours apply. `failed`: something went wrong (a failure alert rather than a finished one).
+    pub fn server_notice(&self, title: &str, body: &str, failed: bool) -> bool {
+        let settings = self.settings();
+        if self.quiet_now(&settings) {
+            debug!("server notice suppressed: quiet hours");
+            return false;
+        }
+        let (event, reason) = if failed {
+            (webhooks::Event::Failed, AttentionReason::Error)
+        } else {
+            (webhooks::Event::Finished, AttentionReason::Done)
+        };
+        if settings.alert_targets.iter().any(|t| t.enabled) {
+            let alert = webhooks::AlertEvent::new(event, title, "", body);
+            self.webhooks.dispatch(&settings.alert_targets, &alert);
+        }
+        if !settings.notifications.enabled || self.window_focused() {
+            return true;
+        }
+        if let Some(url) = settings.ntfy_url.as_deref().map(str::trim) {
+            if !url.is_empty() {
+                // Versions and counts only: minimal and full pushes say the same.
+                push_ntfy(
+                    url.to_string(),
+                    reason,
+                    title.to_string(),
+                    body.to_string(),
+                    self.push_link(&settings, ""),
+                    self.webhooks.sending(),
+                );
             }
         }
         true
@@ -498,11 +558,13 @@ impl Engine {
                     };
                     let (ptitle, pbody) =
                         push_text(&settings.ntfy_detail, reason, push_title, body);
+                    let link = self.push_link(&settings, &push_route(agent_id, reason, body));
                     push_ntfy(
                         url.to_string(),
                         reason,
                         ptitle,
                         pbody,
+                        link,
                         self.webhooks.sending(),
                     );
                 }
@@ -745,18 +807,35 @@ fn push_text(detail: &str, reason: AttentionReason, title: &str, body: &str) -> 
     (redact_secrets(title).into_owned(), generic.to_string())
 }
 
+/// The phone app's page for a push about `agent_id`: the agent, or the inbox for an alert
+/// about several agents at once ("Resumed 3 agents").
+fn push_route(agent_id: &str, reason: AttentionReason, body: &str) -> String {
+    let plain = !agent_id.is_empty()
+        && agent_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let grouped =
+        reason == AttentionReason::Done && kvistcode_core::limit_resume::is_resumed_body(body);
+    if plain && !grouped {
+        format!("agent/{agent_id}")
+    } else {
+        "inbox".into()
+    }
+}
+
 fn push_ntfy(
     url: String,
     reason: AttentionReason,
     title: String,
     body: String,
+    click: Option<String>,
     sending: webhooks::Sending,
 ) {
     let spawned = std::thread::Builder::new()
         .name("kvistcode-ntfy".into())
         .spawn(move || {
             let _sending = sending;
-            if let Err(e) = send_ntfy(&url, reason, &title, &body) {
+            if let Err(e) = send_ntfy(&url, reason, &title, &body, click.as_deref()) {
                 warn!("{e}");
             }
         });
@@ -1200,6 +1279,107 @@ mod engine_tests {
         // No window: the taskbar flash is asked of the surface (a no-op on the server).
         assert_eq!(r.surface.toasts.lock().len(), 1);
         assert_eq!(*r.surface.flashes.lock(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_full_push_opens_the_agent_and_a_minimal_one_names_no_address() {
+        let r = rig(events(false, false, false));
+        let push = |engine: &Arc<Engine>, agent_id: &str, body: &str| {
+            engine.on_attention(agent_id, AttentionReason::Done, "Fix login", body, None);
+        };
+        // Minimal: no link (it would tell the ntfy server where this Kvistcode is).
+        r.engine
+            .set_link_base(|| Some("https://box.tailnet.ts.net/".into()));
+        push(&r.engine, "a1", "Done");
+        let rx = r.rx;
+        let (minimal, rx) =
+            tokio::task::spawn_blocking(move || (rx.next_to("/secret-topic").expect("a push"), rx))
+                .await
+                .unwrap();
+        assert!(!minimal.head.contains("click:"), "{}", minimal.head);
+
+        r.source.settings.lock().ntfy_detail = "full".into();
+        push(&r.engine, "a1", "Done");
+        push(
+            &r.engine,
+            "a1",
+            "Resumed 3 agents after your rate limit reset",
+        );
+        let (agent, grouped, rx) = tokio::task::spawn_blocking(move || {
+            let agent = rx.next_to("/secret-topic").expect("a push");
+            let grouped = rx.next_to("/secret-topic").expect("a push");
+            (agent, grouped, rx)
+        })
+        .await
+        .unwrap();
+        assert!(
+            agent
+                .head
+                .contains("click: https://box.tailnet.ts.net/#/agent/a1\r\n"),
+            "{}",
+            agent.head
+        );
+        assert!(
+            grouped
+                .head
+                .contains("click: https://box.tailnet.ts.net/#/inbox\r\n"),
+            "{}",
+            grouped.head
+        );
+
+        // The phone server is off: no link.
+        r.engine.set_link_base(|| None);
+        push(&r.engine, "a1", "Done");
+        let off = tokio::task::spawn_blocking(move || rx.next_to("/secret-topic").expect("a push"))
+            .await
+            .unwrap();
+        assert!(!off.head.contains("click:"), "{}", off.head);
+    }
+
+    #[test]
+    fn push_links_go_to_the_agent_or_the_inbox() {
+        let done = AttentionReason::Done;
+        assert_eq!(push_route("a1", done, "Done"), "agent/a1");
+        assert_eq!(
+            push_route("a1", done, "Resumed 2 agents after your rate limit reset"),
+            "inbox"
+        );
+        assert_eq!(push_route("", done, "Done"), "inbox");
+        assert_eq!(push_route("../x?y", done, "Done"), "inbox");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_server_notice_goes_to_alert_targets_and_the_phone() {
+        let r = rig(events(false, true, true));
+        assert!(r.engine.server_notice(
+            "Kvistcode restarted for an update",
+            "2 agents resumed.",
+            false
+        ));
+        assert!(r
+            .engine
+            .server_notice("Update failed to start", "Went back to 1.1.5.", true));
+        let rx = r.rx;
+        let (first, second, push) = tokio::task::spawn_blocking(move || {
+            let first = rx.next_to("/hook").expect("a webhook");
+            let second = rx.next_to("/hook");
+            let push = rx.next_to("/secret-topic").expect("a push");
+            (first, second, push)
+        })
+        .await
+        .unwrap();
+        // The second may be held back and sent with the first (the rate limit).
+        let sent = format!(
+            "{}{}",
+            first.body,
+            second.map(|r| r.body).unwrap_or_default()
+        );
+        assert!(sent.contains("restarted for an update"), "{sent}");
+        assert!(push.body.contains("agents resumed") || push.body.contains("Went back"));
+        assert!(
+            r.surface.toasts.lock().is_empty(),
+            "no toast for the server"
+        );
     }
 
     #[test]
