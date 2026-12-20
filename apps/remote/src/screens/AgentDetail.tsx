@@ -27,7 +27,8 @@ import { useDelayed } from "@/lib/hooks";
 import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
 import { isProgrammaticScroll, isUserLayoutChange, onTimelineGrew } from "@/lib/scroll";
-import { accountOf, useBackground, useCostIsEquivalent, useOtherNeedsYouCount } from "@/lib/selectors";
+import { accountOf, useBackground, useCostIsEquivalent } from "@/lib/selectors";
+import { hasChanges } from "@/lib/changes";
 import { EQUIVALENT_NOTE } from "@/lib/cost";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { useStore, type PendingPrompt, type Timeline as TimelineState } from "@/lib/store";
@@ -100,7 +101,7 @@ const DetailHeader = memo(function DetailHeader({
 }) {
   const accounts = useStore((s) => s.accounts);
   const customAgents = useStore((s) => s.customAgents);
-  const otherNeedsYou = useOtherNeedsYouCount(agent?.id ?? null);
+  const changes = useStore((s) => (agent ? hasChanges(s.timelines[agent.id]?.items, !!s.prs[agent.id]?.pr) : false));
   const account = agent ? accountOf(accounts, agent) : undefined;
   const id = agent ? agentIdentity(agent, customAgents) : null;
   const meta = agent ? agentStatusMeta(agent) : null;
@@ -135,8 +136,7 @@ const DetailHeader = memo(function DetailHeader({
               </span>
               <PrChip agent={agent} inline />
               <span className="flex-1" />
-              {otherNeedsYou > 0 && <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
-              {onDetails && <ReviewButton agentId={agent.id} wide />}
+              {onDetails && changes && <ReviewButton agentId={agent.id} wide />}
               {onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
             </>
           ) : (
@@ -153,10 +153,7 @@ const DetailHeader = memo(function DetailHeader({
       left={readOnly ? <span className="w-2.5" /> : <IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />}
       right={
         <>
-          {!readOnly && otherNeedsYou > 0 && (
-            <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />
-          )}
-          {agent && onDetails && !readOnly && <ReviewButton agentId={agent.id} />}
+          {agent && onDetails && !readOnly && changes && <ReviewButton agentId={agent.id} />}
           {agent && onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
         </>
       }
@@ -166,8 +163,8 @@ const DetailHeader = memo(function DetailHeader({
         <div className="flex min-w-0 items-center gap-2.5">
           <ProviderBadge agent={agent} size={32} />
           <div className="min-w-0">
-            <h1 className="truncate text-[15.5px] leading-tight font-semibold text-fg">{agent.title}</h1>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-tight text-muted">
+            <h1 className="line-clamp-2 text-[15.5px] leading-5 font-semibold break-words text-fg">{agent.title}</h1>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-4 text-muted">
               <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={7} />
               {agent.budgetHold ? (
                 <span className="shrink-0 text-warn">{holdLabel(agent.budgetHold)}</span>
@@ -208,7 +205,7 @@ function ReviewButton({ agentId, wide = false }: { agentId: string; wide?: boole
       className="press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-medium text-muted active:bg-raised active:text-fg"
     >
       <Icon name="file" size={wide ? 18 : 20} />
-      <span className={wide ? undefined : "hidden min-[400px]:inline"}>Review</span>
+      <span className={wide ? undefined : "hidden min-[375px]:inline"}>Review</span>
     </button>
   );
 }

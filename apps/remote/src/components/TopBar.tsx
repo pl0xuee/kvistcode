@@ -6,10 +6,11 @@ import { useStore, type Connection } from "@/lib/store";
 import { Icon, Spinner } from "./Icon";
 
 /** Sticky, translucent app header that respects the notch / status bar. */
+/** The screen's header bar: at least 56px, taller when the title takes two lines. */
 export function TopBar({ left, children, right, below }: { left?: ReactNode; children?: ReactNode; right?: ReactNode; below?: ReactNode }) {
   return (
     <header className="chrome sticky top-0 z-30 border-b border-line/70 pt-[var(--safe-top)]">
-      <div className="mx-auto flex h-14 w-full max-w-[860px] items-center gap-1 pr-[max(6px,var(--safe-right))] pl-[max(6px,var(--safe-left))] [@media(orientation:landscape)_and_(max-height:500px)]:h-11">
+      <div className="mx-auto flex min-h-14 w-full max-w-[860px] items-center gap-1 py-1 pr-[max(6px,var(--safe-right))] pl-[max(6px,var(--safe-left))] [@media(orientation:landscape)_and_(max-height:500px)]:min-h-11 [@media(orientation:landscape)_and_(max-height:500px)]:py-0">
         {left}
         <div className="flex min-w-0 flex-1 items-center">{children}</div>
         {right}
