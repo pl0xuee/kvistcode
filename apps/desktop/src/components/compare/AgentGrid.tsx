@@ -59,6 +59,7 @@ const GridColumn = memo(function GridColumn({
   cheapest,
   badge,
   keeping,
+  kept,
   onOpen,
   onKeep,
 }: {
@@ -68,6 +69,7 @@ const GridColumn = memo(function GridColumn({
   cheapest: boolean;
   badge?: string;
   keeping: boolean;
+  kept: boolean;
   onOpen: (id: string) => void;
   onKeep: (a: Agent) => void;
 }) {
@@ -83,6 +85,7 @@ const GridColumn = memo(function GridColumn({
       onOpen={() => onOpen(agent.id)}
       onKeep={() => onKeep(agent)}
       keeping={keeping}
+      kept={kept}
     />
   );
 });
@@ -99,10 +102,13 @@ export function AgentGrid({
   agents,
   onKeep,
   keepDisabled,
+  isKept,
 }: {
   agents: Agent[];
   onKeep: (a: Agent) => void;
   keepDisabled?: (a: Agent) => boolean;
+  /** The answer that was kept (the others are archived): it offers to merge instead. */
+  isKept?: (a: Agent) => boolean;
 }) {
   const accounts = useApp((s) => s.accounts);
   const customAgents = useApp((s) => s.settings?.customAgents);
@@ -222,6 +228,7 @@ export function AgentGrid({
                 cheapest={showCheapest && a.costUsd === minCost}
                 badge={numbers.get(a.id)}
                 keeping={keepDisabled?.(a) ?? false}
+                kept={isKept?.(a) ?? false}
                 onOpen={openAgent}
                 onKeep={keep}
               />
