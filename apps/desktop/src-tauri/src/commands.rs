@@ -1696,7 +1696,7 @@ pub async fn remote_rename_device(
     shared::settings::remote_rename_device(&remote, &id, &name).map_err(err)
 }
 
-/// Gives one paired device full or everyday access (`"full"` or `"phone"`).
+/// Gives one paired device full or phone access (`"full"` or `"phone"`).
 #[tauri::command]
 pub async fn remote_set_device_level(
     remote: State<'_, Arc<Remote>>,

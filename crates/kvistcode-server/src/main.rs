@@ -156,6 +156,7 @@ fn main() {
             Ok(previous) => {
                 info!(%previous, "rolled back; starting it");
                 restart::skip_version(&data_dir, &failed);
+                restart::retry_resume(&data_dir);
                 restart::end(&data_dir, restart::Stop::Rollback { failed });
                 drop(_lock);
                 drop(_log_guard);

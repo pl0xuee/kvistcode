@@ -197,6 +197,17 @@ pub fn resume_done(dir: &Path) {
     remove(&path(dir, RESUME_FILE));
 }
 
+/// The starts that used up the tries were a version that is being rolled back: the version
+/// it goes back to gets them anew.
+#[cfg(unix)]
+pub fn retry_resume(dir: &Path) {
+    let file = path(dir, RESUME_FILE);
+    if let Some(mut marker) = read::<ResumeMarker>(&file) {
+        marker.tries = 0;
+        write(&file, &marker);
+    }
+}
+
 #[cfg(unix)]
 const PENDING_FILE: &str = "update-pending.json";
 #[cfg(unix)]
@@ -329,6 +340,15 @@ mod tests {
         assert_eq!(take_resume(&dir), agents);
         resume_done(&dir);
         assert!(take_resume(&dir).is_empty());
+        // A rollback: the version gone back to resumes them, though the failed one tried twice.
+        #[cfg(unix)]
+        {
+            save_resume(&dir, &agents);
+            take_resume(&dir);
+            take_resume(&dir);
+            retry_resume(&dir);
+            assert_eq!(take_resume(&dir), agents);
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

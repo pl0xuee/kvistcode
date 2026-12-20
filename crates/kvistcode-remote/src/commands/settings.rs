@@ -466,7 +466,7 @@ pub fn remote_rename_device(remote: &Remote, id: &str, name: &str) -> Result<Rem
     Ok(remote.status())
 }
 
-/// Gives one paired device full or everyday access.
+/// Gives one paired device full or phone access.
 pub fn remote_set_device_level(
     remote: &Remote,
     id: &str,
@@ -1671,7 +1671,7 @@ mod tests {
                 .unwrap()
         };
 
-        // Everyday browsers can't do either, not even to themselves.
+        // Phone-access browsers can't do either, not even to themselves.
         let rename = json!({ "id": phone_id, "name": "  Work laptop  " });
         assert_eq!(
             s.invoke("remote_rename_device", &phone, rename.clone())

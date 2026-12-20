@@ -75,7 +75,7 @@ You can pair as many browsers as you like. For a new one, run this on the server
 
 ```sh
 kvistcode-server --pair --full     # your own browser: full access
-kvistcode-server --pair            # a phone or another browser: everyday access
+kvistcode-server --pair            # a phone or another browser: phone access
 # add --data-dir <path> to either if you used one
 ```
 
@@ -83,7 +83,7 @@ It asks the running server (over a private socket in the data folder, readable o
 
 On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents in any permission mode, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals), accounts and keys need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
 
-To sign out one device, use **Revoke** next to it in Settings → Phone & remote, in a browser with full access; there you can also rename a device or change its access. A device can also sign itself out. Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`.
+To sign out one device, use **Revoke** next to it in Settings → Phone & remote, in a browser with full access. Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`.
 
 ## Reaching it: LAN or Tailscale
 

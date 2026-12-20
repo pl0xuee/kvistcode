@@ -1623,7 +1623,7 @@ impl Remote {
         Ok(())
     }
 
-    /// Gives one paired device full or everyday (`phone`) access. Its open streams end, so
+    /// Gives one paired device full or phone access. Its open streams end, so
     /// they come back with what the new level may see; limiting it also ends the previews
     /// and terminals it opened.
     pub fn set_device_level(&self, id: &str, level: DeviceLevel) -> anyhow::Result<()> {

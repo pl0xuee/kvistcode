@@ -258,7 +258,7 @@ elif [ "$STARTED" = 1 ]; then
   done
   if [ -n "$link" ]; then
     printf '%s\n' "$link"
-    say "Pair a phone or another browser with everyday access: kvistcode-server --pair"
+    say "Pair a phone or another browser (phone access): kvistcode-server --pair"
   else
     say "The server is starting; get a pairing link in a moment with: kvistcode-server --pair --full"
     if [ "$OTHER_USER" = 1 ]; then

@@ -623,7 +623,7 @@ const tauriApi = {
   remoteRotateToken: () => invoke<RemoteStatus>("remote_rotate_token"),
   remoteRevokeDevice: (id: string) => invoke<RemoteStatus>("remote_revoke_device", { id }),
   remoteRenameDevice: (id: string, name: string) => invoke<RemoteStatus>("remote_rename_device", { id, name }),
-  /** Full access, or everyday ("phone") access. A browser can't change its own. */
+  /** Full or phone access. A browser can't change its own. */
   remoteSetDeviceLevel: (id: string, level: DeviceLevel) =>
     invoke<RemoteStatus>("remote_set_device_level", { id, level }),
   /** `hours`: 1, 24 or 168 (7 days). */
