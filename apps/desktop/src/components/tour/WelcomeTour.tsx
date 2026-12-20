@@ -57,7 +57,7 @@ const STEPS: TourStep[] = [
     title: "One key reaches everything",
     body: "The command palette starts agents, opens projects and runs any command. Type > to start an agent, or ? to search every conversation.",
     hint: { keys: [modKey, "K"], label: "Open the command palette" },
-    art: FindArt,
+    art: PaletteArt,
   },
 ];
 
@@ -369,6 +369,40 @@ function FindArt() {
         </div>
         <div className="mt-2 text-micro leading-[14px] text-steel">Pauses at the limit</div>
       </div>
+    </div>
+  );
+}
+
+function PaletteArt() {
+  const rows: [string, string, boolean][] = [
+    ["Start an agent", "⏎", true],
+    ["Open project…", "", false],
+    ["Search every conversation", "?", false],
+  ];
+  return (
+    <div className="tour-rise w-full max-w-[340px] rounded-lg border border-line-strong bg-card p-1.5 edge-strong">
+      <div className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-base/60 px-2">
+        <span className="font-mono text-micro leading-[14px] text-accent">&gt;</span>
+        <span className="text-micro leading-[14px] text-fg">fix the flaky login test</span>
+        <span className="ml-auto flex gap-0.5">
+          <Kbd className="!h-[16px] !min-w-[16px] !text-micro">{modKey}</Kbd>
+          <Kbd className="!h-[16px] !min-w-[16px] !text-micro">K</Kbd>
+        </span>
+      </div>
+      {rows.map(([label, key, active], i) => (
+        <div
+          key={label}
+          style={{ animationDelay: `${80 + i * 60}ms` }}
+          className={cn(
+            "tour-rise mt-1 flex h-6 items-center gap-2 rounded-md px-2",
+            active ? "bg-accent/[0.09] text-fg" : "text-muted",
+          )}
+        >
+          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", active ? "bg-accent" : "bg-raised")} />
+          <span className="min-w-0 flex-1 truncate text-micro leading-[14px]">{label}</span>
+          {key && <Kbd className="!h-[16px] !min-w-[16px] !text-micro">{key}</Kbd>}
+        </div>
+      ))}
     </div>
   );
 }

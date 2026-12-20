@@ -134,7 +134,7 @@ function ShortcutRow({
             onClick={toggle}
             onBlur={stop}
             className={cn(
-              "flex h-8 min-w-[88px] items-center justify-center gap-1 rounded-md border px-2 transition-colors",
+              "flex h-8 min-w-[88px] items-center justify-end gap-1 rounded-md border px-2 transition-colors",
               recording
                 ? "border-accent bg-accent/10 text-accent"
                 : "border-transparent hover:border-line hover:bg-raised focus-visible:border-line",
