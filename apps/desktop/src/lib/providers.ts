@@ -123,15 +123,35 @@ export const STATUS: Record<AgentStatus, StatusMeta> = {
   stopped: { label: "Stopped", colorVar: "color-mix(in srgb, var(--steel) 55%, transparent)", live: false },
 };
 
+/**
+ * Colours for accounts and custom agents: muted, and clear of the state hues (Working, Needs you, Error,
+ * Ready, Interrupted), so an account dot next to a status never reads as one. Indigo first (the default).
+ */
 export const ACCOUNT_COLORS = [
-  "#4FC3F7",
-  "#D97757",
-  "#10A37F",
-  "#A78BFA",
-  "#F5B544",
-  "#F472B6",
-  "#3DDC97",
-  "#E5E7EB",
-  "#FF5C6C",
-  "#7D8B99",
+  "#7B8FE0", // indigo
+  "#4AB5AA", // teal
+  "#DD88B5", // rose
+  "#96BC5C", // lime
+  "#C889D2", // orchid
+  "#CE8464", // copper
+  "#71AE6F", // moss
+  "#AEB159", // olive
 ];
+
+/**
+ * Older palettes offered the state colours themselves. The backend shows such a stored colour as the
+ * nearest swatch above when it reads the account (`migrate_account_color` in kvistcode-core's db.rs, kept in
+ * step by a test); the new value is saved only when the user next edits the account. The browser mock uses
+ * this copy.
+ */
+export const LEGACY_ACCOUNT_COLORS: Readonly<Record<string, string>> = {
+  "#4FC3F7": "#7B8FE0",
+  "#F5B544": "#CE8464",
+  "#3DDC97": "#4AB5AA",
+  "#FF5C6C": "#DD88B5",
+  "#A78BFA": "#C889D2",
+};
+
+export function migrateAccountColor(color: string): string {
+  return LEGACY_ACCOUNT_COLORS[color.toUpperCase()] ?? color;
+}

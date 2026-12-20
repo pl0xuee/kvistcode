@@ -282,15 +282,17 @@ impl WeakCore {
     }
 }
 
+/// A new system account's colour. OpenCode and local models get account swatches, not the state colours
+/// their providers draw with (see `db::migrate_account_color`).
 fn provider_color(p: Provider) -> &'static str {
     match p {
         Provider::Claude => "#D97757",
         Provider::Codex => "#10A37F",
         Provider::Grok => "#E5E7EB",
         Provider::Gemini => "#4285F4",
-        Provider::Opencode => "#3DDC97",
+        Provider::Opencode => "#4AB5AA",
         Provider::Cursor => "#9AA4B2",
-        Provider::Local => "#4FC3F7",
+        Provider::Local => "#7B8FE0",
         Provider::Custom => "#B39DDB",
     }
 }

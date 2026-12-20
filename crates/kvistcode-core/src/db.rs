@@ -152,6 +152,27 @@ pub(crate) fn restrict_file(path: &Path) {
 #[cfg(not(unix))]
 pub(crate) fn restrict_file(_path: &Path) {}
 
+/// Older account palettes offered the state colours themselves (Working, Needs you, Ready, Error,
+/// Interrupted), so an account dot read as a status. An account stored with one shows as the nearest
+/// account swatch (`ACCOUNT_COLORS` / `LEGACY_ACCOUNT_COLORS` in apps/desktop/src/lib/providers.ts, kept in
+/// step by a test there). Only the copy read is changed: the row keeps its colour until the account is saved.
+const LEGACY_ACCOUNT_COLORS: [(&str, &str); 5] = [
+    ("#4FC3F7", "#7B8FE0"),
+    ("#F5B544", "#CE8464"),
+    ("#3DDC97", "#4AB5AA"),
+    ("#FF5C6C", "#DD88B5"),
+    ("#A78BFA", "#C889D2"),
+];
+
+pub(crate) fn migrate_account_color(color: &mut String) {
+    if let Some((_, swatch)) = LEGACY_ACCOUNT_COLORS
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(color))
+    {
+        *color = (*swatch).to_string();
+    }
+}
+
 /// Writes a file only the owner can read.
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut opts = std::fs::OpenOptions::new();
@@ -327,8 +348,11 @@ impl Db {
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for row in rows {
-            match serde_json::from_str(&row?) {
-                Ok(a) => out.push(a),
+            match serde_json::from_str::<Account>(&row?) {
+                Ok(mut a) => {
+                    migrate_account_color(&mut a.color);
+                    out.push(a)
+                }
                 Err(e) => tracing::warn!("skipping unreadable account row: {e}"),
             }
         }
@@ -1408,6 +1432,40 @@ mod tests {
             .tool_calls_since_containing("a", 20, &[])
             .unwrap()
             .is_empty());
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_account_stored_with_a_state_colour_reads_as_its_swatch() {
+        let dir = temp("account-colors");
+        let db = Db::open(&dir.join("armada.db")).unwrap();
+        // Rows as v1.1.5 wrote them: one in the old accent, one in a colour the new palette keeps.
+        let row = |id: &str, color: &str| {
+            format!(
+                r#"{{"id":"{id}","provider":"claude","name":"{id}","color":"{color}","authKind":"oauth","isSystem":false,"configDir":null,"createdAt":1,"status":null}}"#
+            )
+        };
+        for (id, color) in [("a", "#4fc3f7"), ("b", "#D97757")] {
+            db.conn
+                .lock()
+                .execute(
+                    "INSERT INTO accounts (id, data) VALUES (?1, ?2)",
+                    params![id, row(id, color)],
+                )
+                .unwrap();
+        }
+        let mut read = db.accounts().unwrap();
+        read.sort_by(|x, y| x.id.cmp(&y.id));
+        let colors: Vec<&str> = read.iter().map(|a| a.color.as_str()).collect();
+        assert_eq!(colors, ["#7B8FE0", "#D97757"]);
+        // Reading never rewrites the row.
+        let stored: String = db
+            .conn
+            .lock()
+            .query_row("SELECT data FROM accounts WHERE id = 'a'", [], |r| r.get(0))
+            .unwrap();
+        assert!(stored.contains("#4fc3f7"), "{stored}");
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
