@@ -164,7 +164,7 @@ fn served_here(headless: bool, command: &str) -> bool {
 
 /// The level a device acts at here. The desktop app serves only `phone` commands, so a device
 /// paired with it never acts as `full`, whatever level it was given.
-fn level_here(headless: bool, level: DeviceLevel) -> DeviceLevel {
+pub(crate) fn level_here(headless: bool, level: DeviceLevel) -> DeviceLevel {
     if headless {
         level
     } else {

@@ -2978,6 +2978,7 @@ async fn session(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    let headless = c.remote.headless.load(std::sync::atomic::Ordering::SeqCst);
     let (name, agent_id) = match &scope {
         Scope::Owner => ("owner", None),
         Scope::Viewer(id) => ("viewer", Some(id.clone())),
@@ -2985,10 +2986,11 @@ async fn session(
     Ok(Json(json!({
         "scope": name,
         "agentId": agent_id,
-        // What this device may do with the desktop web app (`null` for share links).
-        "level": c.remote.device_level(&token),
+        // What this device may do with the desktop web app (`null` for share links); with the
+        // desktop app, always `phone` (it serves only the phone's commands).
+        "level": c.remote.device_level(&token).map(|l| invoke::level_here(headless, l)),
         "version": c.remote.version,
-        "headless": c.remote.headless.load(std::sync::atomic::Ordering::SeqCst),
+        "headless": headless,
         // Over HTTPS with the server's own certificate: its fingerprint, to compare.
         "tlsFingerprint": c.remote.tls_fingerprint(),
         // The server's home folder (paths show it as `~`), not the browser's; never for share links.

@@ -641,7 +641,6 @@ export class MockBackend implements Backend {
     return { ...snap, pr: { ...snap.pr, state } };
   }
 
-  /** `POST /api/invoke/{command}` for the commands the phone uses (see MOCK_COMMANDS). */
   /** This browser's access, as the server reports it. */
   private level(): "phone" | "full" {
     return this.s.server && this.s.full ? "full" : "phone";
@@ -661,6 +660,7 @@ export class MockBackend implements Backend {
     };
   }
 
+  /** `POST /api/invoke/{command}` for the commands the phone uses (see MOCK_COMMANDS). */
   private async invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
     if (command === "revoke_share_link") return null;
     if (command === "remote_status") return this.deviceStatus();

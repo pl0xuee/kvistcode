@@ -400,6 +400,9 @@ async fn the_desktop_app_serves_only_the_phone_api() {
         assert_eq!(code, 200, "{body}");
         assert_eq!(body["level"], "phone");
         assert_eq!(body["commands"]["rename_agent"], "phone");
+        let (code, session) = s.get("/api/session", &token).await;
+        assert_eq!(code, 200, "{session}");
+        assert_eq!(session["level"], "phone", "{session}");
         assert!(body["commands"].get("get_state").is_none(), "{body}");
         assert!(body["commands"].get("remote_revoke_device").is_none());
         assert_eq!(s.post("/api/invoke/get_state", &token, "").await.0, 404);
@@ -423,6 +426,8 @@ async fn the_desktop_app_serves_only_the_phone_api() {
     let token = s.device(DeviceLevel::Phone);
     assert_eq!(s.get("/api/invoke", &token).await.0, 200);
     assert_eq!(s.post("/api/invoke/get_state", &token, "").await.0, 200);
+    let full = s.device(DeviceLevel::Full);
+    assert_eq!(s.get("/api/session", &full).await.1["level"], "full");
     s.stop().await;
 }
 
