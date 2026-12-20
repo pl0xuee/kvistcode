@@ -149,7 +149,10 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               placeholder={owner ? "Search agents and conversations" : "Search agents"}
               autoComplete="off"
               enterKeyHint="search"
-              className="block h-11 w-full rounded-xl border border-line bg-panel pr-11 pl-10 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60 [&::-webkit-search-cancel-button]:appearance-none"
+              className={cn(
+                "block h-11 w-full text-ellipsis rounded-xl border border-line bg-panel pl-10 text-title text-fg outline-none placeholder:text-steel focus:border-accent/60 [&::-webkit-search-cancel-button]:appearance-none",
+                query ? "pr-11" : "pr-3",
+              )}
             />
             {query && (
               <button

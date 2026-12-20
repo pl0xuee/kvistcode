@@ -141,8 +141,13 @@ export function Review({ agentId }: { agentId: string }) {
                 <span className="font-mono">{diff.branch}</span> → <span className="font-mono">{diff.baseBranch ?? "base"}</span> ·{" "}
               </>
             ) : null}
-            {diff.uncommitted ? `${plural(diff.uncommitted, "uncommitted file")}` : "Everything committed"}
-            {diff.ahead ? ` · ${plural(diff.ahead, "commit")} ahead` : ""}
+            <span className="whitespace-nowrap">{diff.uncommitted ? plural(diff.uncommitted, "uncommitted file") : "Everything committed"}</span>
+            {diff.ahead ? (
+              <>
+                {" · "}
+                <span className="whitespace-nowrap">{plural(diff.ahead, "commit")} ahead</span>
+              </>
+            ) : null}
           </p>
         </section>
 
@@ -228,7 +233,8 @@ export function Review({ agentId }: { agentId: string }) {
         <div className="chrome sticky bottom-0 z-20 border-t border-line/70 pb-[max(12px,var(--safe-bottom))]">
           <div className="mx-auto w-full max-w-[860px] px-safe pt-3">
             {blocked && <p className="mb-2 text-center text-caption text-warn">{blocked}</p>}
-            <div className={cn("grid gap-2", diff.worktree ? "grid-cols-2" : "grid-cols-1")}>
+            {/* "Commit & merge" gets the wider column so it fits on a 360px phone. */}
+            <div className={cn("grid gap-2", diff.worktree ? "grid-cols-[2fr_3fr]" : "grid-cols-1")}>
               <Button variant={diff.worktree ? "secondary" : "primary"} size="lg" disabled={!!blocked || !diff.uncommitted} onClick={() => setSheet("commit")}>
                 Commit
               </Button>

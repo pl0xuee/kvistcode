@@ -357,7 +357,8 @@ export function AgentActions({
         </Button>
       )}
       {(onRename || onShare) && (
-        <div className={cn("grid gap-2", onRename && onShare && "grid-cols-2")}>
+        // Side by side from 375px; on a narrower phone "Share live view" doesn't fit half the width.
+        <div className={cn("grid gap-2", onRename && onShare && "min-[375px]:grid-cols-2")}>
           {onRename && (
             <Button variant="secondary" icon="pencil" onClick={onRename}>
               Rename

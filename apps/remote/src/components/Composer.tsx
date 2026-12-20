@@ -495,7 +495,8 @@ export const Composer = memo(function Composer({
               autoComplete="off"
               autoCorrect="on"
               spellCheck
-              className="block max-h-[168px] w-full resize-none bg-transparent text-title leading-[22px] text-fg outline-none placeholder:text-steel"
+              // One line of placeholder: wrapped on a narrow phone, it would make the empty field two lines tall.
+              className="block max-h-[168px] w-full resize-none bg-transparent text-title leading-[22px] text-fg outline-none placeholder:truncate placeholder:text-steel"
             />
           </div>
           {showStop ? (
