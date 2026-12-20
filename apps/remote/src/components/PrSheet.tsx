@@ -61,7 +61,7 @@ function Actions({ agent, pr, chip, onClose, onMerge }: { agent: Agent; pr: Phon
         <div className="overflow-hidden rounded-2xl border border-line bg-card">
           {actions.includes("fix_ci") && (
             <Row
-              icon="sparkle"
+              icon="wrench"
               tone="accent"
               label="Ask the agent to fix CI"
               hint="Sends the agent the logs of the failing checks"
@@ -73,7 +73,7 @@ function Actions({ agent, pr, chip, onClose, onMerge }: { agent: Agent; pr: Phon
           )}
           {actions.includes("review") && (
             <Row
-              icon="sparkle"
+              icon="pencil"
               tone="accent"
               label="Address review comments"
               hint="Sends the open comments to the agent"

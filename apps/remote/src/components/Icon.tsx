@@ -137,13 +137,6 @@ const PATHS = {
       <path d="M12.5 15H17" />
     </>
   ),
-  /** Only for "an agent will write this" (an action that sends the agent a task). */
-  sparkle: (
-    <>
-      <path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7z" />
-      <path d="M18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
-    </>
-  ),
   circleHelp: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -151,7 +144,7 @@ const PATHS = {
       <circle cx="12" cy="16.9" r=".6" fill="currentColor" />
     </>
   ),
-  /** Thinking: a plain dot, not a sparkle. */
+  /** Thinking: a plain dot. */
   dot: <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />,
   globe: (
     <>
