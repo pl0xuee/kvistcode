@@ -39,7 +39,7 @@ function useElapsed(since: number): number {
 function ElapsedText({ since }: { since: number }) {
   const elapsed = useElapsed(since);
   if (elapsed < 3000) return null;
-  return <span className="tabular shrink-0 text-2xs text-steel">· {formatElapsed(elapsed)}</span>;
+  return <span className="tabular shrink-0 text-micro text-steel">· {formatElapsed(elapsed)}</span>;
 }
 
 function Elapsed({ since }: { since: number }) {

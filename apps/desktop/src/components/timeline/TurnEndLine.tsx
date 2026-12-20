@@ -74,9 +74,9 @@ export function TurnEndLine({
       >
         {end.label}
         {end.elapsedMs !== null && end.elapsedMs >= 1000 && (
-          <span className="tabular text-2xs font-normal text-steel">· {formatElapsed(end.elapsedMs)}</span>
+          <span className="tabular text-micro font-normal text-steel">· {formatElapsed(end.elapsedMs)}</span>
         )}
-        {end.note && <span className="text-2xs font-normal text-accent">· {end.note}</span>}
+        {end.note && <span className="text-micro font-normal text-accent">· {end.note}</span>}
       </span>
       {end.tone === "done" && agentId && available && checkpoint && (
         <button
@@ -111,7 +111,7 @@ export function EverythingFinishedLine({ detail }: { detail?: string }) {
       </span>
       <span className="flex items-baseline gap-1.5 text-small font-medium text-ok minimal:text-[13.5px] minimal:font-normal">
         Everything finished
-        {detail && <span className="text-2xs font-normal text-steel">· {detail}</span>}
+        {detail && <span className="text-micro font-normal text-steel">· {detail}</span>}
       </span>
     </div>
   );

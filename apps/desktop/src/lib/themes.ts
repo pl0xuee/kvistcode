@@ -70,3 +70,10 @@ export function isLightTheme(id: string | undefined): boolean {
   if (id === SYSTEM_THEME) return systemPrefersLight();
   return THEMES.some((t) => t.id === id && t.light);
 }
+
+/** Draw a theme: `data-theme` picks its colours, `data-scheme` ("light" or "dark") drives the `light:`
+    variant and the few rules shared by every light theme (see styles/globals.css). */
+export function applyTheme(id: ThemeId, root: HTMLElement = document.documentElement): void {
+  root.dataset.theme = id;
+  root.dataset.scheme = isLightTheme(id) ? "light" : "dark";
+}

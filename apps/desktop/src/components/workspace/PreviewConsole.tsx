@@ -48,7 +48,7 @@ export function PreviewConsole({
               <span
                 className={cn(
                   "absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-[3px] text-micro font-semibold leading-none tabular",
-                  errors ? "bg-err text-err-fg" : "bg-warn text-warn-fg",
+                  errors ? "bg-err text-err-fg" : "bg-warn-solid text-warn-solid-fg",
                 )}
               >
                 {total > 99 ? "99+" : total}

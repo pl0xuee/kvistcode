@@ -114,8 +114,9 @@ export const DONE_META: StatusMeta = { label: "Ready to review", colorVar: "var(
 export const LIMITED_META: StatusMeta = { label: "Rate limited", colorVar: "var(--warn)", live: false };
 
 export const STATUS: Record<AgentStatus, StatusMeta> = {
-  starting: { label: "Starting", colorVar: "var(--accent)", live: true },
-  working: { label: "Working", colorVar: "var(--accent)", live: true },
+  // --live is the accent unless a theme's accent shares a hue with warn, err or violet (styles/tokens.css).
+  starting: { label: "Starting", colorVar: "var(--live)", live: true },
+  working: { label: "Working", colorVar: "var(--live)", live: true },
   needs_permission: { label: "Needs you", colorVar: "var(--warn)", live: true },
   idle: { label: "Idle", colorVar: "var(--steel)", live: false },
   error: { label: "Error", colorVar: "var(--err)", live: false },

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Tokens shared with the phone app: role colours, Gunmetal and Titanium, type, corners, focus. */
+@import "./tokens.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@xterm/xterm/css/xterm.css";
@@ -12,62 +14,14 @@
 @custom-variant minimal (&:where([data-look="minimal"], [data-look="minimal"] *));
 /* The Terminal look (the conversation drawn like a terminal): `terminal:` styles apply only in it. */
 @custom-variant terminal (&:where([data-chat="terminal"], [data-chat="terminal"] *));
-/* The light themes: `light:` styles lift a dimmed colour to full strength where the dark themes can afford the dimming. */
-@custom-variant light (&:where([data-theme="titanium"] *, [data-theme="paper"] *, [data-theme="lilac"] *));
+/* The light themes (<html data-scheme="light">, set with the theme by lib/themes.ts): `light:` styles lift a dimmed
+   colour to full strength where the dark themes can afford the dimming. */
+@custom-variant light (&:where([data-scheme="light"] *));
 
 /* ------------------------------------------------------------------------
- * Theme tokens. "Gunmetal" values come straight from docs/PLAN.md §8.
- * Every theme redefines the same variables on <html data-theme>.
+ * The other themes. Gunmetal (the default) and Titanium are in tokens.css; every theme redefines
+ * the same variables on <html data-theme>. lib/themeTokens.test.ts checks contrast and state hues.
  * ---------------------------------------------------------------------- */
-:root,
-[data-theme="gunmetal"] {
-  color-scheme: dark;
-  --bg-0: #0b0d10;
-  --bg-1: #12151a;
-  --bg-2: #191d23;
-  --bg-3: #21262d;
-  --gunmetal: #2c3539;
-  --border: #2a3038;
-  --border-strong: #606a77;
-  --text-1: #e6eaef;
-  --text-2: #9aa4b2;
-  --steel: #8693a1;
-  --accent: #4fc3f7;
-  --accent-fg: #06141b;
-  --warn: #f5b544;
-  --warn-fg: #1a1204;
-  --ok: #3ddc97;
-  --err: #ff5c6c;
-  --err-fg: #1f0408;
-  --violet: #a78bfa;
-  --claude: #d97757;
-  --openai: #10a37f;
-  --grok: #e5e7eb;
-  --gemini: #4285f4;
-
-  --edge: rgba(255, 255, 255, 0.05);
-  --edge-strong: rgba(255, 255, 255, 0.08);
-  --scrim: rgba(4, 6, 8, 0.62);
-  --shadow-color: 0 0% 0%;
-  --texture-opacity: 0.5;
-  --code-bg: #0e1115;
-  --diff-add: rgba(61, 220, 151, 0.11);
-  --diff-del: rgba(255, 92, 108, 0.11);
-
-  /* Syntax highlighting (Shiki css-variables theme, see lib/highlight.ts). */
-  --syntax-foreground: currentColor;
-  --syntax-background: transparent;
-  --syntax-token-comment: #6b7886;
-  --syntax-token-keyword: #c4a7ff;
-  --syntax-token-string: #8fdcb0;
-  --syntax-token-string-expression: #8fdcb0;
-  --syntax-token-constant: #f5b544;
-  --syntax-token-parameter: #e6eaef;
-  --syntax-token-function: #6cc9f5;
-  --syntax-token-punctuation: #8693a1;
-  --syntax-token-link: #4fc3f7;
-}
-
 [data-theme="carbon"] {
   color-scheme: dark;
   --bg-0: #060606;
@@ -84,8 +38,8 @@
   --accent-fg: #06141b;
   --warn: #f5b544;
   --warn-fg: #1a1204;
-  --ok: #3ddc97;
-  --err: #ff5c6c;
+  --ok: #3ddc8f;
+  --err: #ff5c72;
   --err-fg: #1f0408;
   --violet: #a78bfa;
   --claude: #d97757;
@@ -114,54 +68,6 @@
   --syntax-token-link: #5ec8f8;
 }
 
-[data-theme="titanium"] {
-  color-scheme: light;
-  --bg-0: #e8ebef;
-  --bg-1: #eff1f4;
-  --bg-2: #f8f9fb;
-  --bg-3: #e3e7ec;
-  --gunmetal: #d6dce3;
-  --border: #d2d8df;
-  --border-strong: #6f7a88;
-  --text-1: #12161b;
-  --text-2: #4a5462;
-  --steel: #56616e;
-  --accent: #0268a4;
-  --accent-fg: #ffffff;
-  --warn: #704305;
-  --warn-fg: #ffffff;
-  --ok: #0a6a49;
-  --err: #a81f35;
-  --err-fg: #ffffff;
-  --violet: #6243cc;
-  --claude: #c25e3e;
-  --openai: #0d8a6b;
-  --grok: #39414c;
-  --gemini: #1a73e8;
-  --edge: rgba(255, 255, 255, 0.9);
-  --edge-strong: rgba(255, 255, 255, 1);
-  --scrim: rgba(40, 48, 58, 0.35);
-  --texture-opacity: 0.25;
-  /* A custom agent's own colour is picked for dark surfaces: its mark mixes this much of it with the text colour. */
-  --glyph-ink: 60%;
-  --code-bg: #f1f3f6;
-  --diff-add: rgba(16, 133, 92, 0.1);
-  --diff-del: rgba(212, 47, 67, 0.09);
-
-  /* Syntax highlighting (Shiki css-variables theme, see lib/highlight.ts). */
-  --syntax-foreground: currentColor;
-  --syntax-background: transparent;
-  --syntax-token-comment: #5d6672;
-  --syntax-token-keyword: #6d4fd8;
-  --syntax-token-string: #0c7652;
-  --syntax-token-string-expression: #0c7652;
-  --syntax-token-constant: #8f5609;
-  --syntax-token-parameter: #12161b;
-  --syntax-token-function: #0268a4;
-  --syntax-token-punctuation: #56616e;
-  --syntax-token-link: #0268a4;
-}
-
 [data-theme="midnight"] {
   color-scheme: dark;
   --bg-0: #080b18;
@@ -178,10 +84,10 @@
   --accent-fg: #060a1c;
   --warn: #f5b544;
   --warn-fg: #1a1204;
-  --ok: #3ddc97;
-  --err: #ff6b7a;
+  --ok: #3ddc8f;
+  --err: #ff6b7f;
   --err-fg: #1f0408;
-  --violet: #b59cff;
+  --violet: #e08cf5;
   --claude: #d97757;
   --openai: #10a37f;
   --grok: #e5e7eb;
@@ -225,7 +131,7 @@
   --warn: #f5b544;
   --warn-fg: #1a1204;
   --ok: #9be564;
-  --err: #ff6b6b;
+  --err: #ff6b7f;
   --err-fg: #1f0408;
   --violet: #b49cff;
   --claude: #d97757;
@@ -270,7 +176,7 @@
   --accent-fg: #16061f;
   --warn: #f5b544;
   --warn-fg: #1a1204;
-  --ok: #3ddc97;
+  --ok: #3ddc8f;
   --err: #ff6b86;
   --err-fg: #1f0408;
   --violet: #8fa7ff;
@@ -314,9 +220,11 @@
   --steel: #a08f7f;
   --accent: #ff9a55;
   --accent-fg: #1c0b02;
+  /* The accent is orange like warn and err: Working is blue here. */
+  --live: #62b8f5;
   --warn: #f5d044;
   --warn-fg: #1a1500;
-  --ok: #3ddc97;
+  --ok: #3ddc8f;
   --err: #ff6262;
   --err-fg: #1f0408;
   --violet: #b49cff;
@@ -360,16 +268,24 @@
   --steel: #5f5648;
   --accent: #9c430e;
   --accent-fg: #ffffff;
+  /* The accent is brown like warn: Working is blue here. */
+  --live: #1a669f;
   --warn: #6b4005;
   --warn-fg: #ffffff;
-  --ok: #0a6a49;
-  --err: #a81f35;
+  --ok: #0a6a40;
+  --err: #a81f3a;
   --err-fg: #ffffff;
   --violet: #6243cc;
   --claude: #c25e3e;
   --openai: #0d8a6b;
   --grok: #39414c;
   --gemini: #1a73e8;
+  /* Filled warn is amber, as in Titanium. */
+  --warn-solid: #e9a42f;
+  --warn-solid-fg: #2a1800;
+  --ok-solid-fg: #ffffff;
+  --shadow-lg-alpha: 0.16;
+  --shadow-xl-alpha: 0.2;
   --edge: rgba(255, 255, 255, 0.9);
   --edge-strong: rgba(255, 255, 255, 1);
   --scrim: rgba(48, 40, 28, 0.35);
@@ -410,14 +326,20 @@
   --accent-fg: #ffffff;
   --warn: #6b4005;
   --warn-fg: #ffffff;
-  --ok: #0a6a49;
-  --err: #a81f35;
+  --ok: #0a6a40;
+  --err: #a81f3a;
   --err-fg: #ffffff;
-  --violet: #7d36c4;
+  --violet: #9c2aa0;
   --claude: #c25e3e;
   --openai: #0d8a6b;
   --grok: #39414c;
   --gemini: #1a73e8;
+  /* Filled warn is amber, as in Titanium. */
+  --warn-solid: #e9a42f;
+  --warn-solid-fg: #2a1800;
+  --ok-solid-fg: #ffffff;
+  --shadow-lg-alpha: 0.16;
+  --shadow-xl-alpha: 0.2;
   --edge: rgba(255, 255, 255, 0.9);
   --edge-strong: rgba(255, 255, 255, 1);
   --scrim: rgba(36, 30, 60, 0.35);
@@ -464,61 +386,9 @@
   color: var(--accent);
 }
 
-/* The warn text colour is a dark brown for contrast on light surfaces; as a button fill it reads muddy. */
-[data-theme="titanium"] button.bg-warn.text-warn-fg,
-[data-theme="paper"] button.bg-warn.text-warn-fg,
-[data-theme="lilac"] button.bg-warn.text-warn-fg {
-  background-color: #e9a42f;
-  color: #2a1800;
-}
-
 @theme inline {
-  --color-base: var(--bg-0);
-  --color-panel: var(--bg-1);
-  --color-card: var(--bg-2);
-  --color-raised: var(--bg-3);
-  --color-gunmetal: var(--gunmetal);
-  --color-line: var(--border);
-  --color-line-strong: var(--border-strong);
-  --color-fg: var(--text-1);
-  --color-muted: var(--text-2);
-  --color-steel: var(--steel);
-  --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
-  --color-warn: var(--warn);
-  --color-warn-fg: var(--warn-fg);
-  --color-ok: var(--ok);
-  --color-err: var(--err);
-  --color-err-fg: var(--err-fg);
-  --color-violet: var(--violet);
-  --color-claude: var(--claude);
-  --color-openai: var(--openai);
-  --color-grok: var(--grok);
-  --color-code: var(--code-bg);
-
   --font-sans: "Geist Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
-
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  /* Type steps in px, each on a whole-pixel line (a site can still set its own leading). Keep in step with
-     FONT_SIZE_TOKENS in lib/utils.ts. */
-  --text-micro: 11px;
-  --text-micro--line-height: 16px;
-  --text-meta: 11.5px;
-  --text-meta--line-height: 17px;
-  --text-caption: 12px;
-  --text-caption--line-height: 18px;
-  --text-small: 12.5px;
-  --text-small--line-height: 19px;
-  --text-body: 13px;
-  --text-body--line-height: 20px;
-
-  /* One set of corners: 6px for chips and buttons, 10px for cards and panels, 14px for the message box. */
-  --radius-md: 6px;
-  --radius-lg: 6px;
-  --radius-xl: 10px;
-  --radius-2xl: 14px;
 
   --animate-pulse-ring: pulse-ring 1.6s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
   --animate-shimmer: shimmer 1.8s linear infinite;
@@ -627,8 +497,8 @@
     background: var(--bg-0);
     color: var(--text-1);
     font-family: var(--font-sans);
-    font-size: 13.5px;
-    line-height: 20px;
+    font-size: var(--text-copy);
+    line-height: var(--text-copy--line-height);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -659,7 +529,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--accent) 80%, transparent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -688,15 +558,6 @@
 }
 
 @layer components {
-  /* Small uppercase label (section headings, field captions, badges). Colour comes from the site. */
-  .eyebrow {
-    font-size: 11px;
-    line-height: 16px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
   /* Machined edge: 1px inner highlight on the top edge. */
   .edge {
     box-shadow: inset 0 1px 0 0 var(--edge);
