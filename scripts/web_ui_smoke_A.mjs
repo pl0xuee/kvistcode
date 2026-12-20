@@ -344,7 +344,7 @@ async function main() {
   await sleep(600);
   check((await text()).includes("kvistcode-server --pair --full") || Object.keys(await greyed()).some((r) => r.includes("--pair --full")), "phone: Phone & remote explains re-pairing with full access");
   await shot("web-ui-A-phone-remote.png");
-  await js(`[...document.querySelectorAll('nav [role=group] button')].find(b => b.innerText.trim() === 'Projects').click()`);
+  await js(`[...document.querySelectorAll('nav [role=group] button')].find(b => b.innerText.trim() === 'Project rules').click()`);
   await sleep(600);
 
   ws.close();

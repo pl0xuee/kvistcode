@@ -107,8 +107,8 @@ async function chooseFolder(path, field) {
   check(await js(dialogOpen), "the folder browser closes on its own, the dialog behind it stays");
 }
 // Whether the schedule dialog's "Run without asking" option is disabled (undefined: not found).
-const skipAskingDisabled = `[...document.querySelectorAll('[role=dialog] [aria-label="Permission mode for runs"] [role=radio]')]
-  .find(e => e.innerText.trim() === 'Run without asking')?.disabled`;
+// The dialog's "Run without asking" switch (components/RunWithoutAsking.tsx); undefined if missing.
+const skipAskingDisabled = `document.querySelector('[role=dialog] [role=switch][aria-label="Run without asking"]')?.disabled`;
 const dialogOpen = "!!document.querySelector('[role=dialog]')";
 const dialogClosed = "!document.querySelector('[role=dialog]')";
 async function call(token, command, args = {}) {
