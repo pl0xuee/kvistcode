@@ -391,7 +391,14 @@ function PlanNeed({ agent, item, label, onSheet }: { agent: Agent; item: Permiss
               Keep planning
             </Button>
           )}
-          <Button size="md" variant="outline" icon="pencil" className={cn(!keepPlanning && "col-span-2")} onClick={() => onSheet("plan")}>
+          {/* Below 375px the label alone fits half the width. */}
+          <Button
+            size="md"
+            variant="outline"
+            icon="pencil"
+            className={cn("max-[374px]:[&>svg]:hidden", !keepPlanning && "col-span-2")}
+            onClick={() => onSheet("plan")}
+          >
             More choices
           </Button>
         </div>

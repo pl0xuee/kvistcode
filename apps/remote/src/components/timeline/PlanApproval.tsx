@@ -109,12 +109,13 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
                 </Button>
               ))}
               {keepPlanning && (
-                <div className="grid grid-cols-2 gap-2">
+                // Side by side when both labels fit, stacked on a narrow phone or in the plan sheet.
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2">
                   <Button size="md" variant="danger" onClick={() => respond(keepPlanning.id)}>
                     Keep planning
                   </Button>
                   <Button size="md" variant="outline" icon="pencil" onClick={() => setReasonOpen(true)}>
-                    With feedback…
+                    Give feedback…
                   </Button>
                 </div>
               )}
