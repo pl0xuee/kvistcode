@@ -87,6 +87,7 @@ async fn only_the_agents_an_update_cut_off_resume_without_auto_resume() {
         permission_mode: Some("ask".into()),
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     };
     let mut waiting = Vec::new();
     for prompt in ["PERM cut off", "PERM left alone"] {

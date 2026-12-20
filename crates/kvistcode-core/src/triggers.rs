@@ -120,8 +120,9 @@ pub struct Trigger {
     pub base_ref: Option<String>,
     /// For webhooks: the events that start an agent, each a type ("Issue") or a type and
     /// action ("Issue.create"), case-insensitive. None = the sender's defaults (see
-    /// [`default_event_filter`]); empty = every event.
-    #[serde(default)]
+    /// [`default_event_filter`]); empty = every event. A trigger saved before filters existed
+    /// has no field and keeps firing on every event, as it always did.
+    #[serde(default = "every_event")]
     pub event_filter: Option<Vec<String>>,
     /// Off unless the user turns it on for this trigger: the agent then runs with
     /// auto-approval. Otherwise it asks, whatever the app-wide default is.
@@ -909,6 +910,10 @@ impl HookSender {
             Self::Other
         }
     }
+}
+
+fn every_event() -> Option<Vec<String>> {
+    Some(Vec::new())
 }
 
 /// The events a webhook trigger starts an agent for when it has no filter of its own: new
@@ -2065,7 +2070,8 @@ mod tests {
         let store = TriggerStore::open(&dir);
         let t = store.get("t1").expect("the old trigger loads");
         assert_eq!(t.base_ref, None);
-        assert_eq!(t.event_filter, None);
+        // It fired on every event before filters existed and still does.
+        assert_eq!(t.event_filter, Some(Vec::new()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
