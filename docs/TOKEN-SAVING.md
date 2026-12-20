@@ -100,14 +100,14 @@ What Kvistcode does with it:
 | 8 | Per-project brief so agents don't re-explore | 5-10% | low | Not built (below) |
 | 9 | Trim Kvistcode guidance / briefing | <0.1% | high | Not worth it |
 | 10 | Disable unused skills (each agent lists ~4.7k tokens of commands/skills) | ~1% on big agents, ~20% on small ones | medium | Exists (Skills settings) |
-| 11 | Record the model per turn in Usage | enables better advice | high | Follow-up (touches session.rs) |
+| 11 | Record the model per turn in Usage | enables better advice | high | **Built** (Usage splits spend by model, per day) |
 
 ### Project brief (D)
 Claude Code already reads `CLAUDE.md` once per session into the cached prefix, and `/init` writes one.
 A separate Kvistcode-managed brief would duplicate it, can go stale, and could leak secrets. Better:
 keep it in the repo, under 200 lines (Anthropic's guidance), regenerate with `/init` when the
-architecture changes. The main Kvistcode repo has no CLAUDE.md or AGENTS.md; running `/init` there is the
-cheapest first step. Not built: the data does not show a clear saving and it would add a second source of truth.
+architecture changes. The Kvistcode repo itself now has an `AGENTS.md` (and a `CLAUDE.md` that points to
+it). Not built: the data does not show a clear saving and it would add a second source of truth.
 
 ## Mechanics worth knowing (sources)
 

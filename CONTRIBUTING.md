@@ -26,7 +26,7 @@ python3 scripts/release_notes.py --check
 
 Things that have bitten us:
 
-- **Windows and macOS run the Rust tests too.** Anything Unix-only (python3 mock agents, `libc`, shell scripts) needs `#[cfg(unix)]`, including the helpers only those tests use, or Windows clippy fails with dead-code errors that Linux can't show you.
+- **Windows runs the Rust tests too.** Anything Unix-only (python3 mock agents, `libc`, shell scripts) needs `#[cfg(unix)]`, including the helpers only those tests use, or Windows clippy fails with dead-code errors that Linux can't show you.
 - **Commands cross a boundary.** A new or changed `#[tauri::command]` must be registered in `handler!()`, wrapped in `apps/desktop/src/lib/api.ts` and implemented in `mock.ts`; `check_contract.py` tells you what is missing.
 - **Legacy `armada` names stay.** The app id `dev.armada.app`, `armada.db`, the `armada.*` storage keys and a few others are kept on purpose so installed copies keep their data. See the table in [`docs/RELEASING.md`](docs/RELEASING.md#names-that-still-say-armada) before renaming anything.
 - **Don't bump the version or tag a release in a pull request.** The maintainer does that ([how releases work](docs/RELEASING.md)).
