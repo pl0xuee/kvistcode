@@ -155,7 +155,8 @@ pub(crate) fn restrict_file(_path: &Path) {}
 /// Older account palettes offered the state colours themselves (Working, Needs you, Ready, Error,
 /// Interrupted), so an account dot read as a status. An account stored with one shows as the nearest
 /// account swatch (`ACCOUNT_COLORS` / `LEGACY_ACCOUNT_COLORS` in apps/desktop/src/lib/providers.ts, kept in
-/// step by a test there). Only the copy read is changed: the row keeps its colour until the account is saved.
+/// step by a test there). Reading never writes: the row keeps its colour until the account is next saved (an
+/// edit, or a status or usage update), which stores the swatch.
 const LEGACY_ACCOUNT_COLORS: [(&str, &str); 5] = [
     ("#4FC3F7", "#7B8FE0"),
     ("#F5B544", "#CE8464"),

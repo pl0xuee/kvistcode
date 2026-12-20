@@ -142,8 +142,8 @@ export const ACCOUNT_COLORS = [
 /**
  * Older palettes offered the state colours themselves. The backend shows such a stored colour as the
  * nearest swatch above when it reads the account (`migrate_account_color` in kvistcode-core's db.rs, kept in
- * step by a test); the new value is saved only when the user next edits the account. The browser mock uses
- * this copy.
+ * step by a test). Reading never writes: the swatch is stored the next time the account is saved. The
+ * browser mock uses this copy.
  */
 export const LEGACY_ACCOUNT_COLORS: Readonly<Record<string, string>> = {
   "#4FC3F7": "#7B8FE0",
