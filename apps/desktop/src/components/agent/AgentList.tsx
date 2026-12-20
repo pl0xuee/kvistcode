@@ -53,6 +53,7 @@ import {
   isBusy,
   sidebarOrder,
   projectKey,
+  providersOnSeveralAccounts,
   type ProjectGroup,
 } from "@/lib/agents";
 import {
@@ -71,6 +72,7 @@ import {
 } from "@/lib/projectLayout";
 import { MAX_TILES, nestHelpers, syncPresentation, tileIdsFor } from "@/lib/helpers";
 import { relativeTime, relativeTimeLong } from "@/lib/format";
+import { backgroundRow } from "@/lib/background";
 import { useBackgroundIds, useStatusView } from "@/store/background";
 import type { Account, Agent, ProjectLayout } from "@/lib/types";
 import { basename, cn, errorMessage, isMac, modKey } from "@/lib/utils";
@@ -116,6 +118,7 @@ import {
 } from "../ui/menu";
 import { Kbd } from "../ui/kbd";
 import { Tooltip } from "../ui/tooltip";
+import { AccountAvatar } from "../AccountAvatar";
 
 const COLLAPSE_KEY = "armada.collapsedProjects";
 
@@ -195,12 +198,8 @@ export function AgentList({
     [flat, nesting, agents, query, background],
   );
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  // Name the account on a row only for providers that have more than one, so it tells agents apart.
-  const multiAccount = useMemo(() => {
-    const seen = new Map<string, number>();
-    for (const a of accounts) seen.set(a.provider, (seen.get(a.provider) ?? 0) + 1);
-    return new Set([...seen].filter(([, n]) => n > 1).map(([provider]) => provider));
-  }, [accounts]);
+  // Mark the account on a row only when that provider's agents use more than one, so it tells them apart.
+  const multiAccount = useMemo(() => providersOnSeveralAccounts(agents), [agents]);
   const searching = query.trim().length > 0;
   // Counts every project that has agents, not only the ones matching the filter.
   const total = useMemo(
@@ -1062,7 +1061,7 @@ const AgentRow = memo(function AgentRow({
   showProject = false,
   showAccount = true,
 }: {
-  /** False when this provider has a single account, so naming it on every row is noise. */
+  /** False when this provider's agents all use one account, so marking it on every row is noise. */
   showAccount?: boolean;
   nested?: boolean;
   /** Archived rows sit outside a project card, so they name their project. */
@@ -1085,6 +1084,8 @@ const AgentRow = memo(function AgentRow({
   const [confirmShutdown, setConfirmShutdown] = useState(false);
   const view = useStatusView(agent);
   const { done, meta: status } = view;
+  // The long background form ("1 command and 1 helper running in the background") doesn't fit a row.
+  const statusLabel = view.background ? backgroundRow(view.bg) : status.label;
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const resumable = agent.status === "interrupted" || agent.status === "stopped";
   const compact = density === "compact";
@@ -1147,7 +1148,7 @@ const AgentRow = memo(function AgentRow({
         tabIndex: 0,
         "data-agent-row": "",
         "aria-current": selected ? ("true" as const) : undefined,
-        "aria-label": `${agent.title}, ${status.label}`,
+        "aria-label": `${agent.title}, ${statusLabel}`,
       };
 
   // The title, or its field while renaming.
@@ -1328,7 +1329,7 @@ const AgentRow = memo(function AgentRow({
                           : status.colorVar,
                     }}
                   >
-                    {status.label}
+                    {statusLabel}
                   </span>
                   <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
                     {hintsEl}
@@ -1350,10 +1351,15 @@ const AgentRow = memo(function AgentRow({
                       </span>
                     )}
                     {indicatorsEl}
-                    {showAccount && (
-                      <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">
-                        {agent.provider === "custom" ? identity.name : (account?.name ?? "—")}
-                      </span>
+                    {showAccount && agent.provider === "custom" && (
+                      <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">{identity.name}</span>
+                    )}
+                    {showAccount && agent.provider !== "custom" && account && (
+                      <Tooltip content={account.name}>
+                        <span className="ml-auto flex shrink-0 pl-1" aria-label={`Account: ${account.name}`}>
+                          <AccountAvatar account={account} size={14} showProvider={false} compact />
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
                 )}

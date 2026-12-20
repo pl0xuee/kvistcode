@@ -125,6 +125,12 @@ export function backgroundShort(b: BackgroundWork): string {
   return "";
 }
 
+/** A sidebar row's status line: "Working · 2 in background". Its tooltip says what they are. */
+export function backgroundRow(b: BackgroundWork): string {
+  const n = b.workflows + tasksRunning(b) + b.subagents;
+  return n > 0 ? `Working · ${n} in background` : "";
+}
+
 /** The sentence for a tooltip: what finished, and what is still going. */
 export function backgroundDetail(b: BackgroundWork): string {
   const parts: string[] = [];
