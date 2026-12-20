@@ -22,6 +22,7 @@ export function toggleShortcutHelp() {
 
 type Row = { keys: string[]; label: string; id?: ShortcutId };
 
+/** In two columns of about the same height: the first three sections, then the rest. */
 const SECTIONS: { title: string; rows: Row[] }[] = [
   {
     title: "Anywhere",
@@ -50,6 +51,16 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     rows: [...APPROVAL_KEYS, { keys: ["⏎"], label: "Allow once, when focus is on the approval card" }],
   },
   {
+    title: "Mission Control: Needs you",
+    rows: [
+      { keys: ["J"], label: "Next" },
+      { keys: ["K"], label: "Previous" },
+      { keys: ["⏎"], label: "Open the agent" },
+      { keys: ["E"], label: "Done (mark it handled)" },
+      { keys: ["⇧", "E"], label: "Archive" },
+    ],
+  },
+  {
     title: "Agent view",
     rows: [
       { keys: ["⏎"], label: "Send (while the agent works: queue, start a helper, or ask, per Settings)" },
@@ -69,20 +80,15 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       { keys: [modKey, "`"], label: "Show or hide the workspace panel (terminals, scripts)", id: "workspace" },
       { keys: [modKey, "⇧", "P"], label: "Show or hide the web preview beside the conversation", id: "preview" },
       { keys: [modKey, "⇧", "R"], label: "Review the agent's changes (agents with their own worktree)", id: "review" },
-      { keys: ["F2"], label: "Rename the focused agent in the list" },
-      { keys: ["↑", "↓"], label: "Move between agents in the list (Home and End too)" },
-      { keys: isMac ? ["⌥", "↑", "↓"] : ["Alt", "↑", "↓"], label: "Move the focused project up or down" },
-      { keys: ["/"], label: "Filter the agent list (when nothing is focused)" },
     ],
   },
   {
-    title: "Mission Control: Needs you",
+    title: "Agent list",
     rows: [
-      { keys: ["J"], label: "Next" },
-      { keys: ["K"], label: "Previous" },
-      { keys: ["⏎"], label: "Open the agent" },
-      { keys: ["E"], label: "Done (mark it handled)" },
-      { keys: ["⇧", "E"], label: "Archive" },
+      { keys: ["/"], label: "Filter the list (when nothing is focused)" },
+      { keys: ["F2"], label: "Rename the focused agent" },
+      { keys: ["↑", "↓"], label: "Move between agents (Home and End too)" },
+      { keys: isMac ? ["⌥", "↑", "↓"] : ["Alt", "↑", "↓"], label: "Move the focused project up or down" },
     ],
   },
   {
@@ -107,6 +113,13 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   },
 ];
 
+const FIRST_COLUMN = 3;
+
+/** A key cap as the shortcut settings write it: "Shift" outside macOS, like "Ctrl" and "Alt". */
+export function capLabel(key: string, mac = isMac): string {
+  return !mac && key === "⇧" ? "Shift" : key;
+}
+
 /** "?" / Ctrl+/ overlay listing every keyboard shortcut. */
 export function ShortcutHelp() {
   const open = useHelp((s) => s.open);
@@ -120,30 +133,34 @@ export function ShortcutHelp() {
         className="w-[min(760px,calc(100vw-16px))]"
         sheet
       >
-        <DialogBody className="grid gap-x-8 gap-y-5 pb-5 sm:grid-cols-2">
-          {SECTIONS.map((sec) => (
-            <section key={sec.title} aria-labelledby={`sc-${sec.title}`}>
-              <h3 id={`sc-${sec.title}`} className="mb-2 eyebrow text-steel">
-                {sec.title}
-              </h3>
-              <dl className="space-y-1.5">
-                {sec.rows.map((r) => {
-                  const keys = r.id ? capsFor(r.id, map) : r.keys;
-                  return (
-                    <div key={r.label} className="flex items-center justify-between gap-3 text-small">
-                      <dt className="text-muted">{r.label}</dt>
-                      <dd className="flex shrink-0 gap-0.5">
-                        {keys.length > 0 ? (
-                          keys.map((k) => <Kbd key={k}>{k}</Kbd>)
-                        ) : (
-                          <span className="text-steel">Not set</span>
-                        )}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            </section>
+        <DialogBody className="grid items-start gap-x-8 gap-y-5 pb-5 sm:grid-cols-2">
+          {[SECTIONS.slice(0, FIRST_COLUMN), SECTIONS.slice(FIRST_COLUMN)].map((column, i) => (
+            <div key={i} className="space-y-5">
+              {column.map((sec) => (
+                <section key={sec.title} aria-labelledby={`sc-${sec.title}`}>
+                  <h3 id={`sc-${sec.title}`} className="mb-2 eyebrow text-steel">
+                    {sec.title}
+                  </h3>
+                  <dl className="space-y-1.5">
+                    {sec.rows.map((r) => {
+                      const keys = r.id ? capsFor(r.id, map) : r.keys;
+                      return (
+                        <div key={r.label} className="flex items-center justify-between gap-3 text-small">
+                          <dt className="text-muted">{r.label}</dt>
+                          <dd className="flex shrink-0 gap-0.5">
+                            {keys.length > 0 ? (
+                              keys.map((k) => <Kbd key={k}>{capLabel(k)}</Kbd>)
+                            ) : (
+                              <span className="text-steel">Not set</span>
+                            )}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </section>
+              ))}
+            </div>
           ))}
         </DialogBody>
       </DialogContent>
