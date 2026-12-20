@@ -20,7 +20,6 @@ import { toast } from "sonner";
 import { AccountRow } from "@/components/accounts/AccountRow";
 import { AddAccountDialog } from "@/components/accounts/AddAccountDialog";
 import { AppMark } from "@/components/AppMark";
-import { AccentText, HeroBackdrop } from "@/components/HeroBackdrop";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
 import { ToolPickRow } from "@/components/onboarding/ToolPickRow";
 import { providerReady } from "@/components/settings/ProviderCard";
@@ -33,7 +32,10 @@ import { startLogin } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { commandAvailable } from "@/lib/capabilities";
 import { isServerHost } from "@/lib/host";
+import { PERMISSION_LABEL } from "@/lib/permissionModes";
+import { FullAccessNotice, needsFullAccess } from "@/lib/server/NeedsFullAccess";
 import {
+  isTicked,
   moveOnAction,
   offeredFirst,
   primaryAction,
@@ -43,7 +45,7 @@ import {
   signInOffers,
 } from "@/lib/firstRun";
 import { PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
-import type { Settings } from "@/lib/types";
+import type { Settings, SoundPack } from "@/lib/types";
 import { basename, cn, errorMessage, modKey, prettyPath } from "@/lib/utils";
 import { discoverProjectsOnce } from "@/lib/launchDefaults";
 import { useApp } from "@/store/app";
@@ -63,6 +65,7 @@ const STEPS = [
   { id: "welcome", label: "Welcome" },
   { id: "providers", label: "Providers" },
   { id: "accounts", label: "Accounts" },
+  { id: "agents", label: "Agents" },
   { id: "prefs", label: "Alerts" },
   { id: "done", label: "Ready" },
 ] as const;
@@ -113,7 +116,6 @@ export function Onboarding() {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <style>{ONBOARDING_CSS}</style>
-      <HeroBackdrop />
 
       {/* Step indicator, with "Skip setup" in the same row (in flow, so it never overlaps). */}
       <div className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pt-6 sm:px-5">
@@ -185,6 +187,7 @@ export function Onboarding() {
             {id === "welcome" && <Welcome onNext={() => go(1)} />}
             {id === "providers" && <ProvidersStep />}
             {id === "accounts" && <AccountsStep />}
+            {id === "agents" && <AgentsStep />}
             {id === "prefs" && <PrefsStep />}
             {id === "done" && <DoneStep onFinish={finish} finishing={finishing} onAddAccount={() => go(2)} />}
           </div>
@@ -235,7 +238,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
         style={{ animationDelay: "40ms" }}
         className="ob-rise text-balance text-[34px] font-semibold leading-tight tracking-[-0.035em]"
       >
-        Many agents, <AccentText>you in control</AccentText>.
+        Many agents, <span className="text-muted">you in control</span>.
       </h1>
       <p
         style={{ animationDelay: "90ms" }}
@@ -273,9 +276,12 @@ function Welcome({ onNext }: { onNext: () => void }) {
 
 function ProvidersStep() {
   const providers = useApp((s) => s.providers);
+  const accounts = useApp((s) => s.accounts);
   const runs = useInstalls((s) => s.runs);
-  const unticked = useInstalls((s) => s.unticked);
+  const picks = useInstalls((s) => s.picks);
   const log = useInstalls((s) => s.log);
+  // A browser paired with phone access can't install on the server: say so once, and lock the boxes.
+  const locked = needsFullAccess("install_providers");
   // Scanning starts as soon as the step opens, so there is no "nothing found" flash before it begins.
   const canDetect = commandAvailable("detect_providers");
   const [detecting, setDetecting] = useState(canDetect);
@@ -327,17 +333,21 @@ function ProvidersStep() {
       </div>
       <div className="space-y-2.5">
         {providers.length > 0 ? (
-          providers.map((p, i) => (
-            <ToolPickRow
-              key={p.provider}
-              info={p}
-              state={states[i]}
-              run={runs[p.provider]}
-              ticked={!unticked.includes(p.provider)}
-              onToggle={() => useInstalls.getState().toggle(p.provider)}
-              onRetry={() => void useInstalls.getState().start([p.provider])}
-            />
-          ))
+          providers.map((p, i) => {
+            const ticked = !locked && isTicked(p.provider, picks, accounts);
+            return (
+              <ToolPickRow
+                key={p.provider}
+                info={p}
+                state={states[i]}
+                run={runs[p.provider]}
+                ticked={ticked}
+                locked={locked}
+                onToggle={() => useInstalls.getState().toggle(p.provider, ticked)}
+                onRetry={() => void useInstalls.getState().start([p.provider])}
+              />
+            );
+          })
         ) : detecting ? (
           [0, 1, 2].map((i) => <div key={i} className="skeleton h-[70px] rounded-xl" />)
         ) : (
@@ -353,6 +363,12 @@ function ProvidersStep() {
         )}
       </div>
       {note && <p className="mt-3 text-caption text-muted">{note}</p>}
+      {locked && (
+        <FullAccessNotice
+          what="install tools on the server"
+          className="mt-3 flex flex-col items-start gap-2 rounded-xl border border-line bg-card p-4 text-small text-muted edge"
+        />
+      )}
       {log && (
         <div className="mt-3">
           <button
@@ -391,10 +407,20 @@ function InstallLog({ text }: { text: string }) {
 /** The footer button of the tools step: install what's ticked, then carry on once one tool is ready. */
 function ProvidersNext({ onNext }: { onNext: () => void }) {
   const providers = useApp((s) => s.providers);
+  const accounts = useApp((s) => s.accounts);
   const runs = useInstalls((s) => s.runs);
-  const unticked = useInstalls((s) => s.unticked);
-  const selected = selectedTools(providers, runs, unticked);
+  const picks = useInstalls((s) => s.picks);
   const states = providers.map((p) => rowState(p, runs[p.provider]));
+  // With phone access the step body explains why nothing can be installed: only the way on is left.
+  if (needsFullAccess("install_providers")) {
+    const label = states.some((s) => s === "ready") ? "Continue" : "Skip for now";
+    return (
+      <Button variant="primary" onClick={onNext}>
+        {label} <ArrowRight />
+      </Button>
+    );
+  }
+  const selected = selectedTools(providers, runs, picks, accounts);
   const action = primaryAction(states, selected.length);
   const moveOn = moveOnAction(states, action);
   const cantInstall = action.kind === "install" && !commandAvailable("install_providers");
@@ -531,6 +557,78 @@ function AccountsStep() {
   );
 }
 
+const MODES = [
+  { value: "ask", description: "Asks you before it changes files or runs commands." },
+  { value: "auto", description: "Changes files and runs commands on its own, within each tool's own limits." },
+] as const;
+
+function AgentsStep() {
+  const settings = useApp((s) => s.settings);
+  if (!settings) return null;
+  const mode = settings.defaultPermissionMode;
+  return (
+    <>
+      <StepHeader
+        title="How much can agents do on their own?"
+        description="You can still pick another mode each time you start an agent."
+      />
+      <div role="radiogroup" aria-label="Permissions for new agents" className="space-y-2.5">
+        {MODES.map((m) => (
+          <label
+            key={m.value}
+            className={cn(
+              "flex cursor-pointer items-center gap-3.5 rounded-xl border bg-card p-4 edge transition-colors",
+              mode === m.value ? "border-accent/45" : "border-line hover:border-line-strong",
+            )}
+          >
+            <input
+              type="radio"
+              name="ob-permission-mode"
+              checked={mode === m.value}
+              onChange={() => void save({ defaultPermissionMode: m.value })}
+              className="peer sr-only"
+            />
+            <span
+              aria-hidden
+              className={cn(
+                "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60",
+                mode === m.value ? "border-accent" : "border-line-strong",
+              )}
+            >
+              {mode === m.value && <span className="h-2 w-2 rounded-full bg-accent" />}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13.5px] font-medium">{PERMISSION_LABEL[m.value]}</span>
+              <span className="block text-caption text-muted">{m.description}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-6">
+        <PrefCard
+          icon={<GitBranch />}
+          title="Give each agent its own copy"
+          description="Each agent works in its own copy of the project, so parallel agents don't edit each other's files."
+          control={
+            <Switch
+              aria-label="Give each agent its own copy"
+              checked={settings.defaultWorktree}
+              onCheckedChange={(v) => void save({ defaultWorktree: v })}
+            />
+          }
+        />
+      </div>
+    </>
+  );
+}
+
+/** The sound set, as the Sounds step names it. */
+const SOUND_PACK_NOTE: Record<SoundPack, string> = {
+  soft: "Soft mallet tones",
+  glass: "Bell and crystal tones",
+  classic: "Plain tones",
+};
+
 function PrefsStep() {
   const settings = useApp((s) => s.settings);
   const [volume, setVolume] = useState(settings?.sounds.volume ?? 0.6);
@@ -548,7 +646,7 @@ function PrefsStep() {
         <PrefCard
           icon={<Volume2 />}
           title="Sounds"
-          description="Short metallic cues, designed for Kvistcode."
+          description={`${SOUND_PACK_NOTE[s.pack]}. You can pick another set in Settings.`}
           control={
             <Switch
               aria-label="Sounds"
@@ -609,18 +707,6 @@ function PrefsStep() {
               aria-label="Smart mute"
               checked={n.smartMute}
               onCheckedChange={(v) => void save({ notifications: { ...n, smartMute: v } })}
-            />
-          }
-        />
-        <PrefCard
-          icon={<GitBranch />}
-          title="Give each agent its own copy"
-          description="Each agent works in its own copy of the project, so parallel agents don't edit each other's files."
-          control={
-            <Switch
-              aria-label="Default worktree"
-              checked={settings.defaultWorktree}
-              onCheckedChange={(v) => void save({ defaultWorktree: v })}
             />
           }
         />

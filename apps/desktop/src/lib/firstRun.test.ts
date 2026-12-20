@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyExit,
   applyLogLine,
+  isTicked,
   moveOnAction,
   offeredFirst,
   primaryAction,
@@ -36,23 +37,31 @@ const account = (provider: Provider, loggedIn: boolean | null, isSystem = true, 
 const ALL_MISSING = [tool("claude", false), tool("codex", false), tool("grok", false)];
 
 describe("what is ticked", () => {
-  it("ticks the missing tools by default and skips ready ones", () => {
-    const list = [tool("claude", true), tool("codex", false), tool("grok", false)];
-    expect(selectedTools(list, {}, [])).toEqual(["codex", "grok"]);
+  it("ticks nothing by default when no tool has a sign-in", () => {
+    expect(selectedTools(ALL_MISSING, {}, {}, [])).toEqual([]);
+    expect(isTicked("codex", {}, [account("codex", null)])).toBe(false);
+    expect(isTicked("codex", {}, [account("codex", false)])).toBe(false);
   });
 
-  it("leaves out what was unticked", () => {
-    expect(selectedTools(ALL_MISSING, {}, ["codex"])).toEqual(["claude", "grok"]);
+  it("ticks the missing tools you already have a sign-in for, and skips ready ones", () => {
+    const list = [tool("claude", true), tool("codex", false), tool("grok", false)];
+    const accounts = [account("claude", true), account("codex", true, false), account("grok", false)];
+    expect(selectedTools(list, {}, {}, accounts)).toEqual(["codex"]);
+  });
+
+  it("follows what the person picked over the default", () => {
+    const accounts = [account("codex", true)];
+    expect(selectedTools(ALL_MISSING, {}, { codex: false, grok: true }, accounts)).toEqual(["grok"]);
   });
 
   it("leaves out tools that are already started or failed (they have their own Retry)", () => {
     const runs: Runs = { claude: { status: "installing" }, codex: { status: "failed", reason: "x" } };
-    expect(selectedTools(ALL_MISSING, runs, [])).toEqual(["grok"]);
+    expect(selectedTools(ALL_MISSING, runs, { claude: true, codex: true, grok: true }, [])).toEqual(["grok"]);
   });
 
   it("treats a Claude whose helper is missing as not ready", () => {
     const claude = tool("claude", true, { adapterRequired: true, adapterInstalled: false });
-    expect(selectedTools([claude], {}, [])).toEqual(["claude"]);
+    expect(selectedTools([claude], {}, { claude: true }, [])).toEqual(["claude"]);
   });
 });
 

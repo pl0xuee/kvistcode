@@ -14,6 +14,7 @@ export function ToolPickRow({
   state,
   run,
   ticked,
+  locked = false,
   onToggle,
   onRetry,
 }: {
@@ -21,6 +22,8 @@ export function ToolPickRow({
   state: RowState;
   run: AgentRun | undefined;
   ticked: boolean;
+  /** The box can't be changed: this browser can't install anything. */
+  locked?: boolean;
   onToggle: () => void;
   onRetry: () => void;
 }) {
@@ -47,7 +50,13 @@ export function ToolPickRow({
     >
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">
         {state === "idle" ? (
-          <Checkbox id={id} checked={ticked} onCheckedChange={onToggle} aria-label={`Install ${info.displayName}`} />
+          <Checkbox
+            id={id}
+            checked={ticked}
+            disabled={locked}
+            onCheckedChange={onToggle}
+            aria-label={`Install ${info.displayName}`}
+          />
         ) : state === "ready" ? (
           <CircleCheck className="h-4 w-4 text-ok" aria-hidden />
         ) : state === "failed" ? (
