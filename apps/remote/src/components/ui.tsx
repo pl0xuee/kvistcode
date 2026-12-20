@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, Fragment, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Icon, Spinner, type IconName } from "./Icon";
 
@@ -52,6 +52,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   );
 });
+
+/** Text with a line-break chance after each "/", so a long path wraps at a folder rather than mid-name. */
+export function breakAfterSlashes(text: string): ReactNode {
+  if (!text.includes("/")) return text;
+  return text.split("/").flatMap((part, i) => (i === 0 ? [part] : [<Fragment key={i}>/<wbr /></Fragment>, part]));
+}
 
 /** 44×44 icon-only button for headers and toolbars. */
 export const IconButton = forwardRef<

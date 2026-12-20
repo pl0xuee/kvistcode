@@ -320,6 +320,9 @@
     box-shadow: inset 0 0 0 1px var(--border);
     color: color-mix(in srgb, var(--text-1) 88%, var(--accent));
     overflow-wrap: anywhere;
+    /* Each line of a wrapped span gets its own rounded ends, as on the desktop. */
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
   }
   .md-link {
     color: var(--accent);

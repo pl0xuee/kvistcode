@@ -278,7 +278,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
       {stats.length > 0 && (
         <dl className="mt-1 grid border-t border-line/70" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s, i) => (
-            <div key={s.label} className={cn("relative px-3 py-2.5 text-center", i > 0 && "border-l border-line/70")}>
+            <div key={s.label} className={cn("relative px-1.5 py-2.5 text-center", i > 0 && "border-l border-line/70")}>
               <dt className="truncate text-micro leading-4 text-steel">{s.label}</dt>
               <dd className="flex items-center justify-center gap-1 text-copy leading-5 font-semibold text-fg tabular">
                 {s.value}

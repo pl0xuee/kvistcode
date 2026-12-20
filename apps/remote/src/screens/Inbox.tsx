@@ -10,7 +10,7 @@ import { Swipeable } from "@/components/Swipeable";
 import { PermissionSubject } from "@/components/timeline/Permission";
 import { TOOL_ICON } from "@/components/timeline/Items";
 import { ConnectionPill, TopBar } from "@/components/TopBar";
-import { Button, IconButton } from "@/components/ui";
+import { breakAfterSlashes, Button, IconButton } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { acknowledgeAgent, loadPermissions, resumeAgent, respondToPermission, respondWithUndo, retryAgent, retryState } from "@/lib/controller";
 import { devParam } from "@/lib/dev";
@@ -381,7 +381,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
               <span className="mt-px inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn/12 text-warn">
                 <Icon name={item.toolKind ? TOOL_ICON[item.toolKind] : "shield"} size={16} />
               </span>
-              <h2 className="min-w-0 flex-1 pt-0.5 text-page font-semibold break-words text-fg">{item.title}</h2>
+              <h2 className="min-w-0 flex-1 pt-0.5 text-page font-semibold break-words text-fg">{breakAfterSlashes(item.title)}</h2>
             </div>
 
             <div data-noswipe className="space-y-2">

@@ -47,7 +47,7 @@ describe("PlanApprovalCard", () => {
     expect(out).toContain("Approve · auto-accept edits");
     expect(out).toContain("Approve · review each edit");
     expect(out).toContain("Keep planning");
-    expect(out).toContain("With feedback…");
+    expect(out).toContain("Give feedback…");
   });
 
   it("offers no buttons to a viewer", () => {

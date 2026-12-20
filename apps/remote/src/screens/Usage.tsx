@@ -256,7 +256,7 @@ function SpendSection() {
               setUsageDays(p.days);
             }}
             className={cn(
-              "press h-10 min-w-0 truncate rounded-lg px-2 text-body font-medium",
+              "press h-11 min-w-0 truncate rounded-lg px-2 text-body font-medium",
               p.days === days ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
             )}
           >
@@ -450,7 +450,7 @@ function AccountCard({ account, spend, now }: { account: RemoteAccount; spend: S
             title="Check again"
             disabled={checking}
             onClick={() => void checkAccount(account.id)}
-            className="-mr-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-steel hover:text-fg disabled:opacity-60"
+            className="hit relative -mr-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-steel hover:text-fg disabled:opacity-60"
           >
             {checking ? <Spinner size={15} /> : <Icon name="refresh" size={15} />}
           </button>

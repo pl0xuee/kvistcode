@@ -165,10 +165,13 @@ export const SettingsChips = memo(function SettingsChips({
 
 /** Pick a value for one session option. */
 export function OptionSheet({ agent, optionId, onClose }: { agent: Agent; optionId: string | null; onClose: () => void }) {
-  const option = plainConfigOptions(agent).find((o) => o.id === optionId) ?? null;
-  const [shown, setShown] = useState<ConfigOption | null>(option);
-  if (option && option !== shown) setShown(option);
-  const o = option ?? shown;
+  // Keep the last option's id (not the object: plainConfigOptions builds a new one on every
+  // render, so comparing objects re-rendered forever) so the sheet keeps its content while it closes.
+  const [shownId, setShownId] = useState(optionId);
+  if (optionId && optionId !== shownId) setShownId(optionId);
+  const options = plainConfigOptions(agent);
+  const option = options.find((o) => o.id === optionId) ?? null;
+  const o = option ?? options.find((x) => x.id === shownId) ?? null;
   return (
     <Sheet open={!!option} onClose={onClose} title={o?.name ?? "Setting"} description="Applies to this agent's session">
       {o && (
@@ -354,7 +357,8 @@ export function AgentActions({
         </Button>
       )}
       {(onRename || onShare) && (
-        <div className={cn("grid gap-2", onRename && onShare && "grid-cols-2")}>
+        // Side by side from 375px; on a narrower phone "Share live view" doesn't fit half the width.
+        <div className={cn("grid gap-2", onRename && onShare && "min-[375px]:grid-cols-2")}>
           {onRename && (
             <Button variant="secondary" icon="pencil" onClick={onRename}>
               Rename

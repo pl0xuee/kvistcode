@@ -51,21 +51,27 @@ export function HoldBody({ agent, hold, compact, onContinued }: { agent: Agent; 
           {reach && <p className="mt-1 text-caption text-steel">{reach}</p>}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Button size="md" variant="warn" icon="arrowUp" disabled={busy} className={compact ? "col-span-2" : undefined} onClick={() => void choose({ action: "raise", by: first })}>
-          Raise by {raiseLabel(hold, first)}
-        </Button>
-        {!compact && (
-          <Button size="md" variant="secondary" disabled={busy} onClick={() => void choose({ action: "raise", by: second })}>
-            Raise by {raiseLabel(hold, second)}
+      <div className="space-y-2">
+        {/* The two raise steps sit side by side only where "Raise by 10 turns" fits half the width: not on a phone. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
+          <Button size="md" variant="warn" icon="arrowUp" disabled={busy} onClick={() => void choose({ action: "raise", by: first })}>
+            Raise by {raiseLabel(hold, first)}
           </Button>
-        )}
-        <Button size="md" variant="secondary" icon="play" disabled={busy} onClick={() => void choose({ action: "continue_once" })}>
-          Continue once
-        </Button>
-        <Button size="md" variant="ghost" icon="stop" disabled={busy} onClick={() => void choose({ action: "stop" })}>
-          Stop
-        </Button>
+          {!compact && (
+            <Button size="md" variant="secondary" disabled={busy} onClick={() => void choose({ action: "raise", by: second })}>
+              Raise by {raiseLabel(hold, second)}
+            </Button>
+          )}
+        </div>
+        {/* "Continue once" gets the wider column so it fits on a 360px phone; "Stop" needs little room. */}
+        <div className="grid grid-cols-[3fr_2fr] gap-2">
+          <Button size="md" variant="secondary" icon="play" disabled={busy} onClick={() => void choose({ action: "continue_once" })}>
+            Continue once
+          </Button>
+          <Button size="md" variant="ghost" icon="stop" disabled={busy} onClick={() => void choose({ action: "stop" })}>
+            Stop
+          </Button>
+        </div>
       </div>
     </div>
   );

@@ -9,7 +9,7 @@ import { useStore } from "@/lib/store";
 import type { PermissionItem, PermissionOption } from "@/lib/types";
 import { DenyReasonSheet } from "../DenyReasonSheet";
 import { Icon, Spinner } from "../Icon";
-import { Button, type ButtonVariant } from "../ui";
+import { breakAfterSlashes, Button, type ButtonVariant } from "../ui";
 import { DiffList } from "./DiffView";
 import { DockedNote } from "./DockedNote";
 import { CommandBlock, TOOL_ICON } from "./Items";
@@ -183,7 +183,7 @@ export const PermissionCard = memo(function PermissionCard({
         <div className="space-y-3 p-4">
           <div className="flex items-start gap-2.5">
             {item.toolKind && <Icon name={TOOL_ICON[item.toolKind]} size={18} className="mt-0.5 shrink-0 text-steel" />}
-            <h3 className="min-w-0 flex-1 text-page font-semibold break-words text-fg">{item.title}</h3>
+            <h3 className="min-w-0 flex-1 text-page font-semibold break-words text-fg">{breakAfterSlashes(item.title)}</h3>
           </div>
           <PermissionSubject item={item} />
           {readOnly ? (
