@@ -32,7 +32,9 @@ export function mockUsageHistory(agents: Agent[], days?: number | null): UsageRo
         model: modelOf(a),
         usd: a.costUsd * share,
         tokens: Math.round(a.tokensUsed * share),
-        turns: Math.round((a.turns ?? 0) * share),
+        // Seeded agents don't count their turns: about one per 60k tokens, at least one on a day with use.
+        turns:
+          a.tokensUsed > 0 ? Math.max(1, Math.round((a.turns ?? Math.ceil(a.tokensUsed / 60_000)) * share)) : 0,
         deleted: false,
       });
     }
