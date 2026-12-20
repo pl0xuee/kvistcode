@@ -33,28 +33,31 @@ Coding agents are most useful when you can run several at once, but each vendor 
 - **Local models.** Run agents on Ollama, LM Studio or any OpenAI-compatible server (llama.cpp, vLLM, a GPU box on your network). Kvistcode detects Ollama and LM Studio, lists their models, and lets you pick one per agent. Local agents are free and need no sign-in; nothing leaves your computer unless you point at another machine, which Kvistcode warns about. See the [quickstart](#run-models-locally).
 - **Multiple accounts per provider.** Every account has its own isolated login, so you can run two Claude Max accounts and three ChatGPT accounts at once. API keys are kept in your OS keychain.
 - **Compare mode.** Send one prompt to several providers, read the answers side by side and keep the one you like. **Handoff** lets one agent review another's work ("have Codex review Claude's work").
-- **Many agents per project.** Start up to 8 on the same task. They open together as full conversations in a grid that fits the window, each in its own worktree so they can't overwrite each other, and **Add agents** in an agent's header starts more in the same project. The sidebar is organised by project.
+- **Many agents per project.** Start up to 8 on the same task. They open together as full conversations in a grid that fits the window, each in its own worktree so they can't overwrite each other, and **Add agents** in an agent's ⋯ menu starts more in the same project. The sidebar is organised by project.
 - Agents survive closing the window (Kvistcode lives in the tray), crashes and reboots, and can be resumed.
 - Messages typed while an agent is busy queue up and run in order; edit, drop or send one right now. Paste screenshots or attach images, and `@`-mention files with fuzzy search. Slash-command autocomplete shows each agent's own commands.
+- **Side questions.** `/btw <question>` asks something about the agent's work without interrupting it. The answer comes from a separate read-only run and shows above the message box; the agent's turn goes on.
+- **Import terminal sessions.** Continue a Claude Code or Codex session you started in a terminal: **Terminal sessions** in the New agent dialog lists the ones for that project (Kvistcode only reads them). The other way works too: **Open in terminal** in a Claude or Codex agent's ⋯ menu continues it in that CLI, signed in as the agent's account.
 
 <img width="100%" src="docs/screenshots/compare.png" alt="Compare mode showing one prompt answered by Claude, ChatGPT (Codex) and Grok in three columns, each with a Keep this one button" />
 
 ### A calmer conversation
 
-- **Quiet timeline.** Runs of tool calls and thoughts fold into one line ("Read 4 files, edited 2 files, ran 3 commands"); answers, approvals, plans and errors stay in view.
+- **Quiet timeline.** Runs of tool calls and thoughts fold into one line ("read 4 files · edited 2 · ran 3 commands"); answers, approvals, plans and errors stay in view.
 - **Clear signals.** A thinking indicator while the agent works, then a "Done" line with the turn's time, a green status pill, a window title that shows what the selected agent is doing, and an optional chime for long tasks.
-- **Syntax highlighting** in code blocks, diffs and commands, matching each theme (Gunmetal, Carbon and Titanium).
+- **Two looks and nine themes.** Clean reads like a chat app; Terminal reads like Claude Code in a terminal. Six dark themes and three light ones, or follow the system. Code blocks, diffs and commands are highlighted to match.
 - **Images inline.** Screenshots that agents take or view appear as pictures, not file paths.
 
-<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code, a changed-files card with Commit, Commit and merge, Open PR and Fork buttons, and a header showing the project, the pull request and a Review button" />
+<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code and the end-of-turn card: the changed files, the turn's time and cost, and a Commit and merge button with the other actions in a menu. The header shows the project, the pull request and a Review button" />
 
-<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation: the prompt, its tool calls folded into a one-line 'Worked for 6m 42s' summary, and a screenshot of the checkout page the agent captured" />
+<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation: the prompt, its tool calls folded into one summary line, and a screenshot of the checkout page the agent captured" />
 
 ### Workspace: terminals, scripts, preview
 
-Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
+Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 
 - **Terminals** with a "Send to agent" button that pastes output into the message box.
+- **Files.** Browse the agent's folder, read a file with syntax highlighting and make a quick edit. If the file changed on disk while you were editing, Kvistcode asks before it overwrites it.
 - **Scripts** detected from your project (npm, pnpm, yarn, bun, cargo, make, just, pytest, go), one click to run.
 - **Live preview.** When an agent or one of your terminals starts a dev server it appears in the Preview tab beside the conversation, with device widths and reload. Only servers on your own computer are shown.
 - **Run from the chat.** Shell code blocks in replies have a Run button that opens a terminal in the workspace and runs them. Risky commands (such as `rm -rf` or `sudo`) ask first, and "Paste without running" puts the commands in the terminal and leaves pressing Enter to you.
@@ -65,7 +68,7 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 
 - **Worktree isolation.** Every agent gets its own branch and working copy.
 - **Diff review.** A review sheet with syntax-highlighted diffs, per-file and per-hunk revert, a "Viewed" checkbox, and line comments that go back to the agent.
-- **Commit, merge and PR.** Commit, Commit & merge or Open PR right from the end-of-turn summary (files changed, commands run, time, cost). Open a PR as a draft or against another base branch, with a description that already has the size of the change and "Closes #N".
+- **Commit, merge and PR.** The end-of-turn card (files changed, time, cost) offers the likely next step, Commit, Commit & merge or Open PR, with the others in its menu. Open a PR as a draft or against another base branch, with a description that already has the size of the change and "Closes #N".
 - **PR and CI status.** Each agent shows its pull request, check results and review state. "Fix CI" sends the failing logs to the agent and "Address comments" sends reviewers' feedback; you see and can edit the message first.
 - **Merge from the PR panel.** Squash, merge or rebase, with a heads-up if checks are failing or review comments are still open. The panel shows the base branch and whether GitHub considers the PR ready, and can take a draft out of draft.
 - **Work from GitHub issues.** Browse a project's open issues and start an agent on one, in its own worktree with a branch named after the issue.
@@ -77,17 +80,17 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 
 ### Visibility: know what every agent is doing
 
-- **One Mission Control**, with two tabs. **Needs you** is the queue of every pending approval, question, error, spending hold and finished task, with keyboard triage (J / K / E). **All agents** shows the whole fleet live, with a grid or list view and filters. The rail badge, tab count, window title and tray all show the same number.
+- **One Mission Control**, with three tabs. **Needs you** is the queue of every pending approval, question, error, spending hold and finished task, with keyboard triage (J / K / E). **All agents** shows the whole fleet live, as tiles or compact rows, with search and filters. **Board** shows one project's work in columns: Backlog cards you start as agents when you're ready, then Working, Needs review, Done and Merged, placed by each agent's real state. The sidebar badge, the tab count, the window title and the tray all show the same number.
 - **What needs you stays pinned** above the message box wherever you have scrolled: approvals, questions with one-tap answers, blockers (usage limit, error, spending limit, merge conflict), live plan progress, and sub-agents with a timer.
 - **Sub-agents you can see.** When Claude or Codex hands work to a sub-agent it appears as its own card with its tool calls nested inside, and the title bar counts running sub-agents across the fleet.
-- **Usage.** An agent's details show your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters and a Usage page.
-- **Notifications** the moment an agent needs you: sounds and custom sound packs, Approve / Deny in the notification on Linux (plain notifications on macOS and Windows), a phone push via ntfy, and re-pings when an approval goes stale. Alerts can also go to Slack, Discord or any webhook (see below).
+- **Usage.** An agent's details show your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters. The Usage page shows spend for today, 7 days, 30 days or all time, by provider, account, project or model, and keeps counting agents you've deleted.
+- **Notifications** the moment an agent needs you: sounds and custom sound packs, Approve / Deny in the notification on Linux (plain notifications on Windows), a phone push via ntfy, and re-pings when an approval goes stale. Alerts can also go to Slack, Discord or any webhook (see below).
 
 <img width="100%" src="docs/screenshots/agent-grid.png" alt="A project's agents tiled in a grid: the same task run on Grok, Codex and Claude side by side, plus agents waiting for an approval, an answer and a plan review" />
 
 ### Search and spending limits
 
-- **Search every conversation.** Press `Ctrl/Cmd+Shift+F`, or type `?` in the command palette. It finds messages, commands, file paths and summaries, including archived agents, and jumps to the exact spot. Search runs on your computer only.
+- **Search every conversation.** Press `Ctrl+Shift+F`, or type `?` in the command palette. It finds messages, commands, file paths and summaries, including archived agents, and jumps to the exact spot. Search runs on your computer only.
 - **Spending limits.** Set a limit per agent, per project or per day, in dollars or tokens. When one is reached the agent finishes its turn (nothing is cut off), then waits in Needs you: raise the limit, continue once, or stop. The agent header warns when a limit is close or reached, and the agent's details show the full meter whenever a limit applies.
 - **Alerts to Slack, Discord or any webhook**, next to ntfy, with a switch for each kind of event and a Send test button. The addresses are kept in your OS keychain.
 
@@ -97,13 +100,13 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 
 ### Voice dictation
 
-Press the mic in the message box (Ctrl/Cmd+Shift+D) and speak. Speech is transcribed on your computer with Whisper; audio never leaves it. The speech model is downloaded once, when you choose to (about 148 MB by default).
+Press the mic in the message box (Ctrl+Shift+D) and speak. Speech is transcribed on your computer with Whisper; audio never leaves it. The speech model is downloaded once, when you choose to (about 148 MB by default).
 
 ### Voice assistant
 
-Optional and off by default. Press Ctrl/Cmd+Shift+A and just talk: ask what your agents are doing, start one, message or stop one, or open a view. It uses OpenAI's Realtime API (`gpt-realtime`), so it needs an OpenAI API key account, **sends your voice and the agent information it reads to OpenAI**, and is billed per minute to that account. It can never approve permissions, delete agents, commit or push.
+Optional and off by default. Press Ctrl+Shift+A and just talk: ask what your agents are doing, start one, message or stop one, or open a view. It uses OpenAI's Realtime API (`gpt-realtime`), so it needs an OpenAI API key account, **sends your voice and the agent information it reads to OpenAI**, and is billed per minute to that account. It can never approve permissions, delete agents, commit or push.
 
-Say "mute", "pause listening", "stop listening" or "go to sleep" (or press the Mute button) and Kvistcode hangs up and releases the microphone: nothing is sent or billed while it is paused. Press Unmute or Ctrl/Cmd+Shift+A to carry on; that starts a fresh conversation, so the earlier context is not kept. Waking by voice is not possible yet, because nothing is listening while paused; that needs an on-device wake-word engine, which Kvistcode does not have.
+Say "mute", "pause listening", "stop listening" or "go to sleep" (or press the Mute button) and Kvistcode hangs up and releases the microphone: nothing is sent or billed while it is paused. Press Unmute or Ctrl+Shift+A to carry on; that starts a fresh conversation, so the earlier context is not kept. Waking by voice is not possible yet, because nothing is listening while paused; that needs an on-device wake-word engine, which Kvistcode does not have.
 
 ### Phone companion
 
@@ -116,11 +119,18 @@ Pair your phone with a QR code and run the fleet from it, from anywhere over Tai
 ### Automation
 
 - **Schedules.** "Every weekday at 9:00, check for dependency updates."
+- **Triggers** (next to schedules, in **Automations**) start an agent when something happens elsewhere: a check fails on an open pull request, a PR or issue comment mentions a word you choose (both read through the GitHub CLI, `gh`), or a webhook with the trigger's secret arrives at Kvistcode on this computer (Linear, Sentry, your own scripts). The event text reaches the agent fenced off as data, with secrets scrubbed. A triggered agent asks before acting unless you let that trigger run without asking, and each trigger has a daily cap.
 - **Prompt templates** with fill-in placeholders.
-- **Tools & instructions.** One Settings page to edit `CLAUDE.md` and `AGENTS.md` (with a warning if the file changed on disk), configure **MCP servers** once for every agent on every provider (or per project) with a connection test, and browse your skills and plugins.
+- **Tools & MCP.** Configure **MCP servers** once for every agent on every provider (or per project) with a connection test, and browse your skills, including the ones plugins bring. **Project rules** edits `CLAUDE.md` and `AGENTS.md` (with a warning if the file changed on disk), plus each project's permission rules, hooks and worktree setup.
+- **Kvistcode as an MCP server.** Off by default. Turn it on in Settings → Tools & MCP and other MCP clients (or your agents) can list Kvistcode's agents, read their status, diffs and summaries and, if you allow it, start agents and message them. It listens on this computer only and needs a token on every request.
 - **Rate-limit failover.** When an account hits its usage limit, continue on another signed-in account (ask first, or switch automatically; off by default).
 - **Auto mode by default** for agents that offer one (Claude, Codex and any ACP agent with an "auto" mode); pick Ask per agent. New agents start without a prompt and wait for you.
 - **Export** any conversation as Markdown or JSON.
+
+### Safety
+
+- **Sandbox** (per project, off by default; Settings → Project rules → Sandbox). Agents run in Bubblewrap on Linux or in a Docker container, with write access only to their worktree and their account's folder, and no network unless you allow it. If the sandbox you chose isn't available, the agent doesn't start. A shield in the agent's header shows it is on.
+- **Second opinion** (per project, off by default; Settings → Project rules → Second opinion). After a turn that changed code, another provider reviews the diff (Codex for a Claude agent, Claude for a Codex agent, or one you pick). Its findings show in the review sheet next to the lines they are about, with **Fix** to send one to the agent or **Apply as comment**. Optionally, critical findings go back to the agent once on their own, within your spending and turn limits.
 
 ### Accounts
 
@@ -183,49 +193,52 @@ Notes: a GPU with enough memory for the model makes a big difference, and small 
 | Local | Codex CLI pointed at your Ollama / LM Studio / OpenAI-compatible server | `codex app-server` |
 | Anything else | Gemini CLI (`gemini --acp`), Goose (`goose acp`), OpenCode (`opencode acp`), ... | ACP |
 
-See [`docs/PLAN.md`](docs/PLAN.md) for the architecture and roadmap.
+[`docs/PLAN.md`](docs/PLAN.md) is the original design, kept for history; [`CHANGELOG.md`](CHANGELOG.md) says what shipped.
 
-Kvistcode also ships a light theme (Titanium):
+Kvistcode also has light themes (here, Titanium):
 
 <img width="100%" src="docs/screenshots/light-theme.png" alt="Mission Control in the light Titanium theme" />
 
 ## Keyboard shortcuts
 
-Kvistcode is fully usable from the keyboard. Press `Ctrl/Cmd+/` (or `?`) in the app for the full cheat sheet. Use `Cmd` on macOS and `Ctrl` elsewhere.
+Kvistcode is fully usable from the keyboard. Press `Ctrl+/` (or `?`) in the app for the full cheat sheet; most of these can be changed in Settings → Keyboard. On a Mac (the server's web app in a browser), the cheat sheet shows the Mac keys.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl/Cmd+K` | Command palette (type `>` to start an agent) |
-| `Ctrl/Cmd+N` | New agent |
-| `Ctrl/Cmd+J` | Mission Control: Needs you (again for the next one) |
-| `Ctrl/Cmd+I` | Mission Control: Needs you (same as J) |
-| `Ctrl/Cmd+Shift+M` | Mission Control: All agents |
-| `Ctrl/Cmd+Shift+A` | Voice assistant: start or end; unmute when it is paused (when turned on) |
-| `Ctrl/Cmd+Shift+F` | Search every conversation (or type `?` in the palette) |
-| `Ctrl/Cmd+B` | Show or hide the agent list |
-| `Ctrl/Cmd+1` to `9` | Jump to an agent |
-| `Ctrl/Cmd+,` | Settings |
-| `Ctrl/Cmd++` / `-` / `0` | Zoom in / out / reset |
-| `Ctrl/Cmd+/` | Shortcut cheat sheet (also `?`) |
+| `Ctrl+K` | Command palette (type `>` to start an agent) |
+| `Ctrl+N` | New agent |
+| `Ctrl+J` | Mission Control: Needs you (again for the next one) |
+| `Ctrl+Shift+M` | Mission Control: All agents |
+| `Ctrl+Shift+A` | Voice assistant: start or end; unmute when it is paused (when turned on) |
+| `Ctrl+Shift+F` | Search every conversation (or type `?` in the palette) |
+| `Ctrl+B` | Show or hide the agent list |
+| `Alt+Up` / `Alt+Down` | Previous / next agent (not while typing) |
+| `Alt+Left` / `Alt+Right` | Back / forward |
+| `Ctrl+1` to `9` | Jump to an agent, or to a tile in a grid |
+| `Ctrl+,` | Settings |
+| `Ctrl++` / `-` / `0` | Zoom in / out / reset |
+| `Ctrl+/` | Shortcut cheat sheet (also `?`) |
 | `Esc` | Close the open dialog or menu |
 | `Enter` / `Shift+Enter` | Send (while the agent works: into the running turn, or queue / helper, per Settings) / new line |
-| `Ctrl/Cmd+Enter` | While the agent works: start a helper agent with this message |
-| `Ctrl/Cmd+Shift+D` | Dictate: start or stop |
+| `Ctrl+Enter` | While the agent works: start a helper agent with this message |
+| `Ctrl+Shift+D` | Dictate: start or stop |
 | `/` / `@` | Slash commands / mention a file (in the message box) |
 | `Esc` | Stop this turn (press twice from an empty composer) |
-| `` Ctrl/Cmd+` `` | Show or hide the workspace panel |
-| `Ctrl/Cmd+Shift+P` | Show or hide the web preview beside the conversation |
+| `` Ctrl+` `` | Show or hide the workspace panel |
+| `Ctrl+Shift+P` | Show or hide the web preview beside the conversation |
+| `Ctrl+Shift+R` | Review the agent's changes |
+| `Ctrl+F` | Find in this conversation |
 | `F2` | Rename the focused agent in the list |
 | `A` / `Y`, `D` / `N` | Allow once / deny a pending approval (`Shift+A` always allow, press twice) |
 | `J` / `K` / `Enter` / `E` / `Shift+E` | In Needs you: next / previous / open / done / archive |
-| `Up` / `Down` (or `j` / `k`), `Enter`, `Ctrl/Cmd+Enter` | In a diff: move between lines, comment on the line, save the comment |
+| `Up` / `Down` (or `j` / `k`), `Enter`, `Ctrl+Enter` | In a diff: move between lines, comment on the line, save the comment |
 
 ## Build from source
 
 Prerequisites:
 
 - Rust (stable) and Node.js 22
-- `cmake`, a C++ compiler and libclang (voice dictation builds whisper.cpp and generates its bindings; preinstalled on GitHub's macOS and Windows runners)
+- `cmake`, a C++ compiler and libclang (voice dictation builds whisper.cpp and generates its bindings; preinstalled on GitHub's Windows runners)
 - On Linux, the Tauri system libraries:
   ```bash
   sudo apt-get install -y \
@@ -270,10 +283,12 @@ KVISTCODE_GROK_COMMAND="python3 my_agent.py" npm run tauri dev
 
 ```
 crates/kvistcode-core/     agent supervisor, ACP + Codex clients, storage, accounts, installer
-apps/desktop/src-tauri/    Tauri shell: commands, tray, sounds, notifications, terminals, git review
+crates/kvistcode-remote/   phone server (HTTP + live updates, pairing), GitHub and git review
+crates/kvistcode-server/   kvistcode-server: the core and the phone server, no window
+apps/desktop/src-tauri/    Tauri shell: commands, tray, sounds, notifications, terminals
 apps/desktop/src/          React UI
-apps/remote/               phone companion (single-file web app served by the desktop app)
-docs/                      plan, release process and screenshots
+apps/remote/               phone companion (single-file web app served by the desktop app and the server)
+docs/                      server, local models, release process, screenshots, design history
 scripts/                   release notes and CI checks; gen_sounds.py synthesizes the notification sounds
 ```
 
@@ -283,12 +298,13 @@ Tests need no network or tokens (a mock ACP agent stands in for the real ones). 
 
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 (cd apps/desktop && npx tsc --noEmit && npm test)
-(cd apps/remote && npm test)
+(cd apps/remote && npx tsc --noEmit && npm test)
 python3 scripts/check_contract.py
 python3 scripts/check_unix_tests.py
+python3 scripts/check_docs.py
 ```
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the details, and [`SECURITY.md`](SECURITY.md) to report a vulnerability privately.

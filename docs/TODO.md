@@ -1,4 +1,6 @@
-# Kvistcode — Future Roadmap & Todo
+# Kvistcode — Roadmap from v0.7.4 (done)
+
+> **Historical.** Every checked item below has shipped. Of the deferred ones, the headless server shipped too, as `kvistcode-server` (see [HEADLESS.md](HEADLESS.md)); the hosted relay and native phone apps were not built. This file is kept as a record and is no longer updated; the [`CHANGELOG`](../CHANGELOG.md) says what shipped when.
 
 Prioritized backlog from comparing Kvistcode (as of v0.7.4) against T3 Code, Claude Code Desktop, Cursor, Conductor, Superset, and Vibe Kanban.
 
@@ -76,4 +78,4 @@ Git worktrees isolate repository files, not the broader filesystem or network—
 ## Explicitly Deferred (for now)
 
 - **Hosted relay tunnel & native iOS/Android apps (T3 Connect style):** Tailscale + the embedded phone PWA already cover remote control with zero server infrastructure; revisit only if Tailscale setup becomes a real barrier.
-- **Headless remote daemon & SSH workspaces:** Valuable for driving a remote dev box from a laptop, but requires splitting the single-process architecture (`kvistcoded` + client); keep as a dedicated future milestone once the local workflow is airtight.
+- **Headless remote daemon & SSH workspaces:** Valuable for driving a remote dev box from a laptop, but requires splitting the single-process architecture (`kvistcoded` + client); keep as a dedicated future milestone once the local workflow is airtight. *Later shipped in another shape: `kvistcode-server` runs the core with no window and serves the app to any browser.*

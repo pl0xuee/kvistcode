@@ -1,5 +1,7 @@
 # Redesign: the Minimal look
 
+> **Historical.** The design record for today's layout. It is not kept up to date: where it and the app differ, the app wins.
+
 Goal: a calmer Kvistcode whose agent view reads like Claude Code, Codex and T3 Code, with every
 current feature kept. Dark first. Approved 2026-11-12 (fourth mockup: T3-inspired, dark gunmetal).
 

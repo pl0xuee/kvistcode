@@ -50,6 +50,66 @@ STALE = [
         "a browser with full access signs in from Settings → Accounts",
     ),
     (
+        "README.md",
+        "One Mission Control**, with two tabs",
+        "Mission Control has three tabs: Needs you, All agents and Board",
+    ),
+    (
+        "README.md",
+        "**Add agents** in an agent's header",
+        "Add agents is in the agent's ⋯ menu",
+    ),
+    (
+        "README.md",
+        "plain notifications on macOS and Windows",
+        "there is no macOS build",
+    ),
+    (
+        "README.md",
+        "Use `Cmd` on macOS and `Ctrl` elsewhere",
+        "there is no macOS build; only the server's web app runs on a Mac",
+    ),
+    (
+        "README.md",
+        "preinstalled on GitHub's macOS and Windows runners",
+        "CI builds no macOS app",
+    ),
+    (
+        "README.md",
+        "matching each theme (Gunmetal, Carbon and Titanium)",
+        "there are nine themes",
+    ),
+    (
+        "README.md",
+        "for the architecture and roadmap",
+        "docs/PLAN.md is the historical design; the CHANGELOG says what shipped",
+    ),
+    (
+        "docs/TOKEN-SAVING.md",
+        "The main Kvistcode repo has no CLAUDE.md or AGENTS.md",
+        "the repo has AGENTS.md and a CLAUDE.md that points to it",
+    ),
+    (
+        "docs/TOKEN-SAVING.md",
+        "Record the model per turn in Usage | enables better advice | high | Follow-up",
+        "Usage splits spend by model, per day",
+    ),
+    (
+        "docs/TODO.md",
+        "# Kvistcode — Future Roadmap & Todo",
+        "every checked item shipped; the file is a historical record",
+    ),
+    (
+        "docs/PLAN.md",
+        "three built-in themes: Gunmetal, Carbon, Titanium",
+        "there are nine themes; PLAN.md is historical",
+    ),
+    (
+        "SECURITY.md",
+        "macOS Gatekeeper",
+        "there is no macOS build",
+    ),
+    (
         "crates/kvistcode-server/src/main.rs",
         "voice or preview panes: those belong to the desktop shell",
         "voice and preview panes work in the browser",
