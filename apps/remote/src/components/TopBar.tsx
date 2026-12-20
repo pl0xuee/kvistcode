@@ -94,7 +94,7 @@ export function ConnectionBanner() {
         ) : (
           <Spinner size={14} className="shrink-0" />
         )}
-        <span className="min-w-0 flex-1 leading-snug">
+        <span className="min-w-0 flex-1 leading-[18px]">
           {offline
             ? "You're offline. Showing the last known state."
             : limited

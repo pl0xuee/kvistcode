@@ -38,7 +38,7 @@ function ToastCard({ toast }: { toast: Toast }) {
         className={cn("flex min-w-0 flex-1 items-start gap-3 py-3 pl-3.5 text-left", actionable && "press-row")}
       >
         <span
-          className="mt-px inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"
+          className="mt-px inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
           style={{ color: tone.color, background: `color-mix(in srgb, ${tone.color} 14%, transparent)` }}
         >
           <Icon name={tone.icon} size={17} />

@@ -55,7 +55,7 @@ function Snippet({ text }: { text: string }) {
     <>
       {splitSnippet(text).map((p, i) =>
         p.hit ? (
-          <mark key={i} className="rounded-[3px] bg-accent/25 px-px text-fg">
+          <mark key={i} className="rounded-sm bg-accent/25 px-px text-fg">
             {p.text}
           </mark>
         ) : (

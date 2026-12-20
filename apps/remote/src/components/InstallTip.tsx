@@ -28,7 +28,7 @@ export function InstallTip({ dismissible = true }: { dismissible?: boolean }) {
       className="rounded-2xl border border-accent/30 bg-accent/[0.06] p-3.5"
     >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-accent/15 text-accent">
+        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
           <Icon name="phone" size={17} />
         </span>
         <div className="min-w-0 flex-1">

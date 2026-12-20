@@ -118,7 +118,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
   } else if (list.length === 0) {
     body = (
       <EmptyState
-        icon="sparkle"
+        icon="bot"
         tone="accent"
         title="No agents yet"
         body={hw("Start one from here with New agent, or in Kvistcode on your computer.")}
@@ -265,7 +265,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               "press pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full pr-5 pl-4 text-page font-semibold",
               offline
                 ? "border border-line-strong bg-raised text-steel"
-                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_var(--pop-shadow)]",
+                : "animate-enter bg-fg text-(--bg-0) shadow-[0_10px_28px_-10px_var(--pop-shadow)]",
             )}
           >
             <Icon name="plus" size={22} strokeWidth={2.4} />
@@ -350,7 +350,7 @@ function SectionBlock({
         >
           <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-caption leading-[16px] font-semibold tracking-eyebrow text-muted uppercase">{section.name}</span>
+            <span className="eyebrow block truncate text-muted">{section.name}</span>
             <span className="block truncate text-caption leading-[16px] text-steel">{sectionSummary(projects)}</span>
           </span>
           {!open && needs > 0 && (
@@ -434,7 +434,7 @@ const AgentRow = memo(function AgentRow({ agent, now, reason }: { agent: Agent; 
   const shown = statusWith(agent, useBackground(agent));
   // One definition of "needs you" (lib/triage), the same as the badge and the queue.
   const needs = reason !== null && reason !== "done";
-  const pendingIcon = pendingKind === "question" ? "sparkle" : "shield";
+  const pendingIcon = pendingKind === "question" ? "circleHelp" : "shield";
   // Open on the right, in the wide layout.
   const route = useRoute();
   const selected = (route.name === "agent" || route.name === "review") && route.agentId === agent.id;

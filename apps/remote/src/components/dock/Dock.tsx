@@ -118,7 +118,7 @@ function CardHeader({
   sub,
   aside,
 }: {
-  icon: "shield" | "bookText" | "sparkle" | "gauge" | "alertCircle" | "play";
+  icon: "shield" | "bookText" | "circleHelp" | "gauge" | "alertCircle" | "play";
   label: string;
   title?: string;
   mono?: boolean;
@@ -163,7 +163,7 @@ function NeedCard({
     const item = need.item as QuestionItem;
     return (
       <section aria-label="Question waiting for your answer" aria-live="polite" className={CARD}>
-        <CardHeader icon="sparkle" label={`Question${more}`} title={questionHeadline(item)} />
+        <CardHeader icon="circleHelp" label={`Question${more}`} title={questionHeadline(item)} />
         <div className="px-3.5 pb-3">
           <QuickAnswer item={item} onOpenForm={() => onSheet("question")} />
         </div>
@@ -297,9 +297,9 @@ function DeskPermissionNeed({
     "shift+a": always ? () => void respond(always) : null,
     d: reject ? () => void respond(reject) : null,
   });
-  const btn = "inline-flex h-8 shrink-0 items-center rounded-lg border px-3 text-caption font-medium transition-colors disabled:opacity-40";
+  const btn = "inline-flex h-8 shrink-0 items-center rounded-lg border px-3 text-caption font-medium disabled:opacity-40";
   return (
-    <section aria-label="Approval needed" aria-live="polite" className={cn(CARD, "rounded-[14px]")}>
+    <section aria-label="Approval needed" aria-live="polite" className={cn(CARD, "rounded-2xl")}>
       <div className="flex items-start gap-3 px-4 pt-3 pb-2.5">
         <span className="mt-px inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/15 text-warn">
           <Icon name="shield" size={15} />
@@ -362,8 +362,8 @@ function DeskPermissionNeed({
 }
 
 function PlanNeed({ agent, item, label, onSheet }: { agent: Agent; item: PermissionItem; label: string; onSheet: (s: Sheets) => void }) {
-  const { approve, keepPlanning } = planChoices(item);
-  const first = approve[0];
+  // The desktop's first choice too: approve and review each edit, which switches no mode for you.
+  const { primary: first, keepPlanning } = planChoices(item);
   return (
     <section aria-label="Plan waiting for your approval" aria-live="polite" className={cn(CARD, "short:flex short:items-center")}>
       <CardHeader

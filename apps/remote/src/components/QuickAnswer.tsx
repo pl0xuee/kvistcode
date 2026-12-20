@@ -79,7 +79,7 @@ export const QuickAnswer = memo(function QuickAnswer({
                 </span>
               )}
               <span className="min-w-0 flex-1">
-                <span className={cn("block leading-snug break-words text-fg", !bool && "text-page font-medium")}>{c.label}</span>
+                <span className={cn("block leading-[20px] break-words text-fg", !bool && "text-page font-medium")}>{c.label}</span>
                 {c.description && <span className="mt-0.5 block text-body break-words text-muted">{c.description}</span>}
               </span>
             </button>

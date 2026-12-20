@@ -82,7 +82,7 @@ export const SettingsChips = memo(function SettingsChips({
         {options.map((o) => {
           const saving = !!busy[`config:${agent.id}:${o.id}`];
           const toggle = onOff(o);
-          const cls = "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-caption text-muted transition-colors hover:bg-raised hover:text-fg";
+          const cls = "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-caption text-muted hover:bg-raised hover:text-fg";
           if (toggle) {
             const on = o.currentValue === toggle.on;
             return (

@@ -131,7 +131,7 @@ function DeskIcon({ icon, label, onClick, active, badge }: { icon: IconName; lab
       title={label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+        "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
         active ? "desk-raised text-fg" : "text-steel hover:bg-raised hover:text-fg",
       )}
     >
@@ -372,7 +372,7 @@ const DeskAgentRow = memo(function DeskAgentRow({
       type="button"
       onClick={() => navigate({ name: "agent", agentId: agent.id })}
       aria-current={selected ? "page" : undefined}
-      className={cn("relative block w-full rounded-lg px-2.5 py-2 text-left transition-colors", selected ? "desk-raised" : "hover:bg-card")}
+      className={cn("relative block w-full rounded-lg px-2.5 py-2 text-left", selected ? "desk-raised" : "hover:bg-card")}
     >
       {selected && <span className="absolute inset-y-2 -left-1 w-[3px] rounded-full bg-accent" aria-hidden />}
       <span className="flex items-center gap-1.5 text-micro leading-4">

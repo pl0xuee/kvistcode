@@ -6,7 +6,7 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "ok" 
 export type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-fg text-base font-semibold",
+  primary: "bg-fg text-(--bg-0) font-semibold",
   secondary: "bg-raised text-fg border border-line-strong edge",
   ghost: "text-muted active:bg-raised",
   danger: "bg-err/12 text-err border border-err/35",
@@ -16,9 +16,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "hit h-9 px-3 text-body rounded-[10px] gap-1.5",
+  sm: "hit h-9 px-3 text-body rounded-xl gap-1.5",
   md: "h-11 px-4 text-copy rounded-xl gap-2",
-  lg: "h-[52px] px-5 text-page rounded-[14px] gap-2",
+  lg: "h-[52px] px-5 text-page rounded-2xl gap-2",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

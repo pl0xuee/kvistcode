@@ -33,7 +33,7 @@ function Frame({ children }: { children: ReactNode }) {
 
 function Mark() {
   return (
-    <span className="mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[14px] border border-line-strong bg-raised">
+    <span className="mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-2xl border border-line-strong bg-raised">
       <AppMark size={38} />
     </span>
   );
@@ -407,7 +407,7 @@ export function Blocked() {
     <Frame>
       <span
         className={cn(
-          "mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-[14px] border edge-strong",
+          "mx-auto inline-flex h-[72px] w-[72px] items-center justify-center rounded-2xl border edge-strong",
           rate
             ? "border-warn/30 bg-warn/10 text-warn"
             : unreachable

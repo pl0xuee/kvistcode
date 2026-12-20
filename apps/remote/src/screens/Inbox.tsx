@@ -280,7 +280,7 @@ function QuestionInboxCard({ agent, item, now, onForm }: { agent: Agent; item: Q
         <div className="space-y-3 p-4">
           <div className="flex items-start gap-2.5">
             <span className="mt-px inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn/12 text-warn">
-              <Icon name="sparkle" size={16} />
+              <Icon name="circleHelp" size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
               <h2 className="text-page font-semibold break-words text-fg">{message}</h2>
@@ -300,9 +300,9 @@ function QuestionInboxCard({ agent, item, now, onForm }: { agent: Agent; item: Q
   );
 }
 
-/** A plan: approve it here with the adapter's preferred choice, or open the agent to read it first. */
+/** A plan: approve it here with the desktop's first choice (review each edit), or open the agent to read it first. */
 function PlanInboxCard({ agent, item, now }: { agent: Agent; item: PermissionItem; now: number }) {
-  const first = planChoices(item).approve[0];
+  const first = planChoices(item).primary;
   return (
     <div className="animate-enter">
       <article
@@ -621,7 +621,7 @@ function InboxSkeleton({ count }: { count: number }) {
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="overflow-hidden rounded-2xl border border-line bg-card">
           <div className="flex items-center gap-3 border-b border-line/70 px-4 py-3">
-            <div className="skeleton h-[34px] w-[34px] rounded-[10px]" />
+            <div className="skeleton h-[34px] w-[34px] rounded-xl" />
             <div className="flex-1 space-y-1.5">
               <div className="skeleton h-3.5 w-[50%]" />
               <div className="skeleton h-3 w-[30%]" />
@@ -631,8 +631,8 @@ function InboxSkeleton({ count }: { count: number }) {
             <div className="skeleton h-4 w-[70%]" />
             <div className="skeleton h-11 w-full rounded-xl" />
             <div className="grid grid-cols-2 gap-2">
-              <div className="skeleton h-[52px] rounded-[14px]" />
-              <div className="skeleton h-[52px] rounded-[14px]" />
+              <div className="skeleton h-[52px] rounded-2xl" />
+              <div className="skeleton h-[52px] rounded-2xl" />
             </div>
           </div>
         </div>
