@@ -70,7 +70,7 @@ export function ToolPickRow({
       <ProviderGlyph provider={info.provider} size="lg" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2">
-          <label htmlFor={state === "idle" ? id : undefined} className="text-[14px] font-semibold tracking-tight">
+          <label htmlFor={state === "idle" ? id : undefined} className="text-copy font-semibold tracking-tight">
             {info.displayName}
           </label>
           <span className="text-caption text-steel">
@@ -79,7 +79,7 @@ export function ToolPickRow({
         </div>
         <p
           className={cn(
-            "mt-0.5 text-caption leading-snug",
+            "mt-0.5 text-caption leading-[16px]",
             state === "failed" ? "text-err" : state === "ready" ? "text-ok" : "text-muted",
           )}
           aria-live="polite"

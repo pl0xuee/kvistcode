@@ -135,7 +135,7 @@ export function ProjectWorktrees({ project }: { project: string }) {
   return (
     <div className="space-y-4">
       <NeedsFullAccessNote what="worktree setup" className="mb-0" />
-      <p className="text-caption leading-relaxed text-muted">
+      <p className="text-caption leading-[20px] text-muted">
         Run automatically when Kvistcode creates or deletes a git worktree for this project. Environment variables{" "}
         <code className="font-mono text-fg">KVISTCODE_WORKTREE_PATH</code>,{" "}
         <code className="font-mono text-fg">KVISTCODE_PROJECT_PATH</code>,{" "}
@@ -227,7 +227,7 @@ export function ProjectWorktrees({ project }: { project: string }) {
         </header>
 
         {!repo ? (
-          <p className="px-4 py-3 text-small leading-relaxed text-steel">
+          <p className="px-4 py-3 text-small leading-[21px] text-steel">
             No repo config found. Add a <code className="font-mono text-muted">.kvistcode.json</code> file at the
             project root (or <code className="font-mono text-muted">.cursor/worktrees.json</code> /{" "}
             <code className="font-mono text-muted">conductor.json</code>). Repo commands always ask once before running.

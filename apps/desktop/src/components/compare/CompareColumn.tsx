@@ -90,7 +90,7 @@ export function CompareColumn({
         <div className="relative flex items-center gap-2.5">
           <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="lg" />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[14px] font-semibold tracking-tight">
+            <div className="truncate text-copy font-semibold tracking-tight">
               {identity.name}
               {badge && <span className="ml-1.5 font-medium text-steel">{badge}</span>}
             </div>

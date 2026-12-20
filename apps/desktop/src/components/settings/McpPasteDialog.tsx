@@ -129,7 +129,7 @@ function PasteBody({ existing, scope, onDone }: { existing: McpServer[]; scope: 
             aria-invalid={!!parsed.error}
             aria-describedby="mcp-paste-help"
             className={cn(
-              "min-h-[150px] font-mono text-caption leading-relaxed",
+              "min-h-[150px] font-mono text-caption leading-[20px]",
               parsed.error && "border-err/60 focus:border-err/70 focus:ring-err/15",
             )}
           />
@@ -148,7 +148,7 @@ function PasteBody({ existing, scope, onDone }: { existing: McpServer[]; scope: 
 
         {rows.length > 0 && (
           <div>
-            <span className="mb-1.5 block text-xs font-medium text-muted">
+            <span className="mb-1.5 block text-caption leading-[16px] font-medium text-muted">
               {rows.length} server{rows.length === 1 ? "" : "s"} found
             </span>
             <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">

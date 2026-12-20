@@ -114,7 +114,7 @@ function DeviceLoginBody({ onClose }: { onClose: () => void }) {
               <p className="text-small text-muted">1. Copy this code</p>
               <div className="flex items-center gap-2">
                 <code
-                  className="selectable flex-1 rounded-lg border border-line bg-code px-3 py-2 text-center font-mono text-xl font-semibold tracking-[0.2em] text-fg"
+                  className="selectable flex-1 rounded-lg border border-line bg-code px-3 py-2 text-center font-mono text-heading font-semibold tracking-[0.2em] text-fg"
                   aria-label="Your one-time code"
                 >
                   {code}

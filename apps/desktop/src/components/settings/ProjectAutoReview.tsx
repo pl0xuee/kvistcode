@@ -154,7 +154,7 @@ export function ProjectAutoReview({ project }: { project: string }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-caption leading-relaxed text-muted">
+      <p className="text-caption leading-[20px] text-muted">
         When an agent finishes a turn with code changes, another provider checks them, read-only, before you look at
         the diff. Findings appear in Review and on Mission Control cards.
       </p>

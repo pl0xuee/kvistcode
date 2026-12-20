@@ -55,7 +55,7 @@ export function IssuesMenuItems({ agentId, projectPath }: { agentId: string; pro
   return (
     <DropdownMenuItem onSelect={() => useUi.getState().openIssues(projectPath, agentId)}>
       <CircleDot /> GitHub issues…
-      {count && <span className="ml-auto pl-3 text-xs text-steel tabular">{issueCountLabel(count)} open</span>}
+      {count && <span className="ml-auto pl-3 text-caption text-steel tabular">{issueCountLabel(count)} open</span>}
     </DropdownMenuItem>
   );
 }

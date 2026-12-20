@@ -165,7 +165,7 @@ function PickerBody({
                     </span>
                   )}
                 </span>
-                <span className="line-clamp-2 text-meta leading-snug text-muted">{t.body}</span>
+                <span className="line-clamp-2 text-meta leading-[16px] text-muted">{t.body}</span>
               </button>
             </li>
           );
@@ -250,7 +250,7 @@ function FillForm({
             />
           </div>
         ))}
-        <div className="max-h-28 overflow-y-auto rounded-lg border border-line bg-base/50 px-2.5 py-2 text-meta leading-relaxed text-muted">
+        <div className="max-h-28 overflow-y-auto rounded-lg border border-line bg-base/50 px-2.5 py-2 text-meta leading-[20px] text-muted">
           {preview.split(/(\{\{[^{}]+\}\})/g).map((part, i) =>
             /^\{\{/.test(part) ? (
               <span key={i} className="rounded bg-accent/10 px-0.5 text-accent">

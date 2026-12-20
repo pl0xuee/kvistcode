@@ -893,10 +893,10 @@
     border-width: 0 2px 2px 0;
     transform: rotate(45deg);
   }
-  /* Inline code: a faint tint without a border, never changing the line's height. */
+  /* Inline code: a faint tint without a border. Its 16px line fits inside the text's, so the line's height never changes. */
   .prose-chat :not(pre) > code {
     font-size: 0.86em;
-    line-height: 1;
+    line-height: 16px;
     padding: 0.16em 0.38em;
     border-radius: 4px;
     border: 0;

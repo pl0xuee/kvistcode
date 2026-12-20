@@ -505,7 +505,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
         {/* Provider / account */}
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <span className="flex items-center gap-2 text-xs font-medium text-muted">
+            <span className="flex items-center gap-2 text-caption leading-[16px] font-medium text-muted">
               {compare ? "Run on" : "Provider"}
               {!compare && (
                 <span className="hidden items-center gap-0.5 font-normal text-steel sm:flex">

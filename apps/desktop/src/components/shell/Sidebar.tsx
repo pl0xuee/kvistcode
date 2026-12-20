@@ -57,7 +57,7 @@ function ScreenNav() {
               aria-current={active ? "page" : undefined}
               onClick={() => (item.view === "agents" ? goHome() : setView(item.view))}
               className={cn(
-                "relative flex h-8 w-9 items-center justify-center rounded-[10px] transition-[color,background-color,transform] duration-150 active:scale-95",
+                "relative flex h-8 w-9 items-center justify-center rounded-xl transition-[color,background-color,transform] duration-150 active:scale-95",
                 active ? "text-fg" : "text-steel hover:bg-raised/60 hover:text-fg",
               )}
             >
@@ -66,7 +66,7 @@ function ScreenNav() {
                 <m.span
                   layoutId="screen-nav-active"
                   transition={{ type: "spring", stiffness: 520, damping: 40 }}
-                  className="absolute inset-0 rounded-[10px] m-raised-flat"
+                  className="absolute inset-0 rounded-xl m-raised-flat"
                 />
               )}
               <Icon className="relative h-[17px] w-[17px]" />

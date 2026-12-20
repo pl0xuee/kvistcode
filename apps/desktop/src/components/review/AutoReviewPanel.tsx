@@ -161,7 +161,7 @@ export function AutoReviewPanel({
       </header>
 
       <div className="px-3.5 py-2.5 text-small">
-        <p className={cn("leading-relaxed", state.status === "failed" ? "text-err" : "text-muted")}>
+        <p className={cn("leading-[21px]", state.status === "failed" ? "text-err" : "text-muted")}>
           {state.error || state.summary}
         </p>
 
@@ -228,7 +228,7 @@ export function AutoReviewPanel({
                     </div>
                   </div>
                   {f.body && f.body !== f.title && (
-                    <p className="selectable mt-1.5 whitespace-pre-wrap text-caption leading-relaxed text-muted">
+                    <p className="selectable mt-1.5 whitespace-pre-wrap text-caption leading-[20px] text-muted">
                       {f.body}
                     </p>
                   )}
@@ -278,7 +278,7 @@ export function InlineFindingCard({
         </div>
       </div>
       {finding.body && finding.body !== finding.title && (
-        <p className="mt-1 whitespace-pre-wrap text-caption leading-relaxed text-muted">{finding.body}</p>
+        <p className="mt-1 whitespace-pre-wrap text-caption leading-[20px] text-muted">{finding.body}</p>
       )}
     </div>
   );

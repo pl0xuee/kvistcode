@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ExternalLink, FileText, Sparkles, X } from "lucide-react";
+import { ArrowDownToLine, CircleArrowUp, ExternalLink, FileText, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { attempt } from "@/lib/actions";
 import { useGuardedInstall } from "./settings/useGuardedInstall";
@@ -79,7 +79,7 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <CircleArrowUp className="h-3.5 w-3.5" />
                   {!compact && <span>Update {update.version}</span>}
                 </>
               )}
@@ -89,7 +89,7 @@ export function UpdatePill({ compact = false }: { compact?: boolean }) {
         <PopoverContent align="end" className="w-80 p-0">
           <div className="flex items-start gap-3 p-3.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
-              <Sparkles className="h-4 w-4" />
+              <CircleArrowUp className="h-4 w-4" />
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-body font-semibold">Kvistcode {update.version} is available</div>

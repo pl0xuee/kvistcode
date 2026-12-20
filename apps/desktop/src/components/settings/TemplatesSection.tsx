@@ -151,7 +151,7 @@ export function TemplatesSection({ templates }: { templates: PromptTemplate[] })
                       <FieldChip key={f} name={f} />
                     ))}
                   </span>
-                  <span className="mt-1 line-clamp-2 text-caption leading-relaxed text-muted">
+                  <span className="mt-1 line-clamp-2 text-caption leading-[20px] text-muted">
                     <HighlightedBody body={t.body} />
                   </span>
                 </button>
@@ -348,12 +348,12 @@ function TemplateDialog({
                   }
                 }}
                 className={cn(
-                  "min-h-[168px] font-mono text-small leading-relaxed",
+                  "min-h-[168px] font-mono text-small leading-[21px]",
                   touched.body && bodyError && "border-err/60 focus:border-err/70 focus:ring-err/15",
                 )}
               />
               {touched.body && bodyError && <FieldError>{bodyError}</FieldError>}
-              <p id="tpl-body-hint" className="mt-1.5 text-caption leading-relaxed text-steel">
+              <p id="tpl-body-hint" className="mt-1.5 text-caption leading-[20px] text-steel">
                 Wrap a word in double braces, like <code className="font-mono text-muted">{"{{file}}"}</code>, to make
                 it a field you fill in when inserting.
               </p>

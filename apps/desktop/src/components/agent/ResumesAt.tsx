@@ -29,7 +29,7 @@ export function ResumeLine({ agent, className }: { agent: Agent; className?: str
   if (!line && !note) return null;
   if (!line) return <div className={cn("text-meta text-steel", className)}>{note}</div>;
   return (
-    <div className={cn("text-caption font-medium leading-snug text-fg/90", className)} data-testid="resume-line">
+    <div className={cn("text-caption font-medium leading-[16px] text-fg/90", className)} data-testid="resume-line">
       <Timer className="mr-1 inline h-3 w-3 -translate-y-px text-warn" aria-hidden />
       {line.text}
       {line.countdown && <span className="whitespace-nowrap font-normal text-muted"> · {line.countdown}</span>}

@@ -89,7 +89,7 @@ export const ScheduleRow = memo(function ScheduleRow({
               <button
                 type="button"
                 onClick={onEdit}
-                className="min-w-0 truncate text-left text-[13.5px] font-medium text-fg hover:underline hover:decoration-line-strong hover:underline-offset-4"
+                className="min-w-0 truncate text-left text-copy font-medium text-fg hover:underline hover:decoration-line-strong hover:underline-offset-4"
               >
                 {schedule.name}
               </button>

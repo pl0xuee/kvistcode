@@ -100,7 +100,7 @@ export function SyncChip({ agent }: { agent: Agent }) {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
         <div className="flex items-center gap-2 text-body font-semibold">{view.label}</div>
-        <p className="mt-1 text-caption leading-relaxed text-muted">
+        <p className="mt-1 text-caption leading-[20px] text-muted">
           {sync.state === "inSync" &&
             `This helper and ${ctx.name} have each other's changes${sync.files > 0 ? ` (${sync.files} file${sync.files === 1 ? "" : "s"} merged)` : ""}.`}
           {sync.state === "pendingToMain" &&

@@ -52,7 +52,7 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
             <div className="text-body font-semibold text-fg">
               {setup.setupCommand || setup.teardownCommand ? "Approve worktree commands?" : "Approve copying files?"}
             </div>
-            <div className="text-caption leading-snug text-muted">
+            <div className="text-caption leading-[16px] text-muted">
               <code className="font-mono text-fg">{setup.sourcePath ?? "This repository"}</code>{" "}
               {setup.setupCommand || setup.teardownCommand
                 ? "defines shell commands to run for new worktrees"
@@ -170,7 +170,7 @@ export function WorktreeSetupRow({ agent }: { agent: Agent }) {
         </div>
       </div>
       {showOutput && setup.output && (
-        <pre className="selectable ml-11 max-h-40 overflow-auto rounded-lg border border-err/25 bg-base/70 px-2.5 py-2 font-mono text-micro leading-relaxed text-muted">
+        <pre className="selectable ml-11 max-h-40 overflow-auto rounded-lg border border-err/25 bg-base/70 px-2.5 py-2 font-mono text-micro leading-[18px] text-muted">
           {setup.output}
         </pre>
       )}

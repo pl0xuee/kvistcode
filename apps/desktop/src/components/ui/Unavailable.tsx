@@ -83,7 +83,7 @@ export function NeedsFullAccessNote({ what, className }: { what: string; classNa
     <p
       role="note"
       className={cn(
-        "mb-3 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-caption leading-relaxed text-muted",
+        "mb-3 rounded-lg border border-warn/30 bg-warn/[0.06] px-3 py-2 text-caption leading-[20px] text-muted",
         className,
       )}
     >
@@ -125,7 +125,7 @@ export function Unavailable({
 function ReasonText({ reason }: { reason: string }) {
   if (!reason.endsWith(PAIR_FULL_COMMAND)) return <>{reason}</>;
   return (
-    <span className="max-w-[300px] leading-relaxed">
+    <span className="max-w-[300px] leading-[20px]">
       {reason.slice(0, -PAIR_FULL_COMMAND.length).trimEnd()}
       <span className="mt-1 flex items-center gap-1">
         <code className="rounded bg-base px-1.5 py-0.5 font-mono text-fg">{PAIR_FULL_COMMAND}</code>

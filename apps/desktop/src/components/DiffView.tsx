@@ -230,7 +230,7 @@ export const FileDiffView = memo(function FileDiffView({
               <span
                 aria-hidden
                 className={cn(
-                  "flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60",
+                  "flex h-3.5 w-3.5 items-center justify-center rounded-sm border peer-focus-visible:ring-2 peer-focus-visible:ring-accent/60",
                   viewed ? "border-ok bg-ok text-base" : "border-line-strong",
                 )}
               >
@@ -245,11 +245,11 @@ export const FileDiffView = memo(function FileDiffView({
       {open && (
         <div className="selectable overflow-auto" style={maxHeight ? { maxHeight } : undefined}>
           {file.binary ? (
-            <div className="px-4 py-3 text-xs text-steel">Binary file changed</div>
+            <div className="px-4 py-3 text-caption leading-[16px] text-steel">Binary file changed</div>
           ) : file.hunks.length === 0 ? (
-            <div className="px-4 py-3 text-xs text-steel">No textual changes</div>
+            <div className="px-4 py-3 text-caption leading-[16px] text-steel">No textual changes</div>
           ) : (
-            <table className="w-full border-collapse font-mono text-caption leading-[1.55]">
+            <table className="w-full border-collapse font-mono text-caption leading-[19px]">
               {commenting ? (
                 <CommentableBody file={file} commenting={commenting} review={review} tokens={hunkTokens} />
               ) : (
@@ -552,7 +552,7 @@ const LazyChunk = memo(function LazyChunk({
                     aria-label={`Comment on ${lineLabel}`}
                     onClick={() => commenting.onLineComment(anchor)}
                     className={cn(
-                      "absolute left-0.5 top-[3px] flex h-[15px] w-[15px] items-center justify-center rounded-[4px] bg-accent text-accent-fg opacity-0 shadow-sm transition-opacity",
+                      "absolute left-0.5 top-[3px] flex h-[15px] w-[15px] items-center justify-center rounded-sm bg-accent text-accent-fg opacity-0 shadow-sm transition-opacity",
                       "group-hover/line:opacity-100 group-focus-visible/line:opacity-100",
                       has && "bg-warn-solid text-warn-solid-fg opacity-100",
                     )}

@@ -15,10 +15,10 @@ const VARIANTS = {
 } as const;
 
 const SIZES = {
-  xs: "h-6 px-2 text-xs gap-1 rounded-md",
+  xs: "h-6 px-2 text-caption gap-1 rounded-md",
   sm: "h-7 px-2.5 text-small gap-1.5 rounded-lg",
   md: "h-8 px-3 text-body gap-2 rounded-lg",
-  lg: "h-10 px-4 text-sm gap-2 rounded-xl",
+  lg: "h-10 px-4 text-copy gap-2 rounded-xl",
   icon: "h-8 w-8 rounded-lg",
   "icon-sm": "h-7 w-7 rounded-md",
   "icon-xs": "h-6 w-6 rounded-md",

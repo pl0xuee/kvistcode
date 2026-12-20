@@ -38,7 +38,7 @@ export const WorkedLine = memo(function WorkedLine({
   const available = useCheckpoints((s) => (agentId ? (s.byAgent[agentId]?.available ?? false) : false));
   const { text, steps, failed } = useMemo(() => summarizeFold(items), [items]);
   return (
-    <div className="tl-worked group/worked flex h-[34px] w-full items-center gap-1.5 text-[13.5px] leading-5 text-steel">
+    <div className="tl-worked group/worked flex h-[34px] w-full items-center gap-1.5 text-body leading-5 text-steel">
       <button
         type="button"
         onClick={() => onToggle(foldId)}

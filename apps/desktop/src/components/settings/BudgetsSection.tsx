@@ -236,7 +236,7 @@ export function BudgetsSection({ settings }: { settings: Settings }) {
           />
         </SettingRow>
       </SettingGroup>
-      <div className="space-y-1.5 text-caption leading-relaxed text-muted">
+      <div className="space-y-1.5 text-caption leading-[20px] text-muted">
         <p>
           {off
             ? "No limit is set, so nothing is watched. "

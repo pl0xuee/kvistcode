@@ -81,7 +81,7 @@ export function DriftChip({
           onKeyDown={(e) => e.stopPropagation()}
           className={cn(
             "inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border transition-colors",
-            tile ? "h-5 px-1.5 text-micro" : "h-7 px-2 text-xs",
+            tile ? "h-5 px-1.5 text-micro" : "h-7 px-2 text-caption",
             conflicts
               ? "border-warn/35 bg-warn/10 text-warn hover:bg-warn/15"
               : "border-line bg-card/60 text-muted hover:border-line-strong hover:text-fg",

@@ -11,7 +11,7 @@ export function CertificateNote({ fingerprint, className }: { fingerprint: strin
       <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
       <div className="min-w-0 flex-1">
         <div className="text-body font-medium">Encrypted with the server's own certificate</div>
-        <p className="mt-0.5 text-small leading-relaxed text-muted">
+        <p className="mt-0.5 text-small leading-[21px] text-muted">
           Browsers warn about it once, because no authority signed it. Check that the fingerprint your browser shows
           matches this one and the one the server printed when it started:
         </p>

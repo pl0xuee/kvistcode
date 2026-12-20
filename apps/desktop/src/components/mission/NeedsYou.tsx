@@ -376,8 +376,8 @@ function AllClear({ hasAgents }: { hasAgents: boolean }) {
           </svg>
         </span>
       </div>
-      <h2 className="text-[17px] font-semibold tracking-tight">All clear</h2>
-      <p className="mt-1.5 max-w-sm text-body leading-relaxed text-muted">
+      <h2 className="text-title leading-[20px] font-semibold tracking-tight">All clear</h2>
+      <p className="mt-1.5 max-w-sm text-body leading-[21px] text-muted">
         No approvals, errors or unread results. Agents that need you will line up here, most urgent first.
       </p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">

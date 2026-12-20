@@ -128,7 +128,7 @@ function ShareBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium">Remote access is off</p>
-                <p className="mt-0.5 text-small leading-relaxed text-muted">
+                <p className="mt-0.5 text-small leading-[21px] text-muted">
                   Share links are served by Kvistcode's built-in remote server. Choose who can reach it:
                 </p>
                 <div role="radiogroup" aria-label="Who can open the link" className="mt-3 space-y-2">
@@ -249,7 +249,7 @@ function ShareBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
             )}
           </div>
         )}
-        <p className="flex items-start gap-2 text-meta leading-relaxed text-steel">
+        <p className="flex items-start gap-2 text-meta leading-[20px] text-steel">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           Viewers see this agent's messages (secrets hidden) and a short outline of the tools it ran. They can't see
           command output, file contents, diffs, approval requests or local paths, and can't change anything. The link
@@ -330,7 +330,7 @@ function ScopeOption({
       </span>
       <span className="min-w-0">
         <span className="block text-small font-medium text-fg">{title}</span>
-        <span className="block text-meta leading-snug text-muted">{hint}</span>
+        <span className="block text-meta leading-[16px] text-muted">{hint}</span>
       </span>
     </label>
   );

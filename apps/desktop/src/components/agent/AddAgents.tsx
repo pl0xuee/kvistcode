@@ -135,19 +135,19 @@ export function AddAgents({ agent, showLabel }: { agent: Agent; showLabel: boole
             className="min-h-[72px]"
           />
           <AgentCount value={count} onChange={setWanted} max={room} disabled={busy} className="w-full" />
-          <p className="text-caption leading-snug text-steel">
+          <p className="text-caption leading-[16px] text-steel">
             Same agent as this one ({via}). Each starts in{" "}
             <span className="font-mono">{prettyPath(agent.projectPath)}</span> in its own worktree.
           </p>
           {isGit === false && (
-            <p className="flex items-start gap-1.5 text-caption leading-snug text-warn">
+            <p className="flex items-start gap-1.5 text-caption leading-[16px] text-warn">
               <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
               This folder isn't a git repository with a commit, so worktrees can't be made and the agents will share it
               and can overwrite each other's files.
             </p>
           )}
           {failures.length > 0 && (
-            <ul role="alert" className="space-y-0.5 text-caption leading-snug text-err">
+            <ul role="alert" className="space-y-0.5 text-caption leading-[16px] text-err">
               {failures.map((f) => (
                 <li key={f} className="selectable break-words">
                   {f}

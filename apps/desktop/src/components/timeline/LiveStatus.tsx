@@ -161,7 +161,7 @@ export function LiveStatus({
       <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden>
         <span className="h-1.5 w-1.5 rounded-full bg-accent m-glow-soft" />
       </span>
-      <span className="flex min-w-0 items-baseline gap-1.5 text-small minimal:text-[13.5px]" title={label}>
+      <span className="flex min-w-0 items-baseline gap-1.5 text-small minimal:text-body" title={label}>
         {text}
         <ElapsedText since={clockStart} />
       </span>

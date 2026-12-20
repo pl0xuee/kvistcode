@@ -78,7 +78,7 @@ export function Tooltip({
           align={align}
           sideOffset={6}
           className={cn(
-            "z-[80] flex items-center gap-2 rounded-lg border border-line-strong bg-raised px-2 py-1 text-xs text-fg shadow-xl shadow-black/40 edge",
+            "z-[80] flex items-center gap-2 rounded-lg border border-line-strong bg-raised px-2 py-1 text-caption leading-[16px] text-fg shadow-xl shadow-black/40 edge",
             "anim-pop",
             instant && "data-[state=closed]:!animate-none",
             className,

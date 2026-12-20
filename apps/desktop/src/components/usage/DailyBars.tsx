@@ -58,9 +58,9 @@ export function DailyBars({ days, metric }: { days: DayTotal[]; metric: "cost" |
                   </div>
                 }
               >
-                <div className="group/day flex min-w-0 flex-1 items-end rounded-t-[4px] hover:bg-raised/40">
+                <div className="group/day flex min-w-0 flex-1 items-end rounded-t-sm hover:bg-raised/40">
                   <div
-                    className="w-full rounded-t-[4px] bg-accent/80 transition-colors group-hover/day:bg-accent"
+                    className="w-full rounded-t-sm bg-accent/80 transition-colors group-hover/day:bg-accent"
                     style={{ height: v > 0 ? `max(2px, ${(v / max) * 100}%)` : 0 }}
                   />
                 </div>

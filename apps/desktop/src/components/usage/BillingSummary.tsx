@@ -77,7 +77,7 @@ function DailyBudget({ signal }: { signal: number }) {
           <span className="font-medium tabular text-fg">{formatCost(b.spentUsd)}</span>
         </div>
       )}
-      <p className="mt-1.5 leading-snug text-steel">
+      <p className="mt-1.5 leading-[16px] text-steel">
         Counts every agent at API prices, subscription work included, so it can be far more than you are billed.
         {b.budgetUsd === null && (
           <>
@@ -191,7 +191,7 @@ export function AssistantBilling({ className }: { className?: string }) {
         </button>
       </div>
       {open && (
-        <p className="mt-1.5 text-meta leading-snug text-steel">
+        <p className="mt-1.5 text-meta leading-[16px] text-steel">
           Billed per token on your OpenAI key
           {month ? `, ${month.sessions} ${month.sessions === 1 ? "session" : "sessions"} so far` : ""}. The amount is an
           estimate. Your OpenAI balance can&rsquo;t be read with an API key; check it at platform.openai.com.

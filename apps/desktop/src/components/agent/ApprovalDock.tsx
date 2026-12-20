@@ -207,7 +207,7 @@ export function ApprovalSection({
           </div>
           <div
             className={cn(
-              "truncate text-[13.5px] font-medium text-fg",
+              "truncate text-copy font-medium text-fg",
               !plan && item.toolKind === "execute" && "font-mono text-small",
             )}
             title={plan ? planTitle(item.plan ?? "") : (item.command ?? item.title)}

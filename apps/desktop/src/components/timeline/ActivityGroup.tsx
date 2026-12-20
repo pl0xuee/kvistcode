@@ -1,11 +1,11 @@
-import { Brain, Check, ChevronRight, CircleX, Wrench } from "lucide-react";
+import { Check, ChevronRight, CircleX, Wrench } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
 import { memo, useId } from "react";
 import type { Agent, TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Spinner } from "../ui/misc";
-import { AgentMessage, ThoughtBlock, ToolCallCard, TOOL_ICON } from "./items";
+import { AgentMessage, ThoughtBlock, ThoughtDot, ToolCallCard, TOOL_ICON } from "./items";
 
 type ToolItem = Extract<TimelineItem, { kind: "tool_call" }>;
 
@@ -106,7 +106,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const { text, failed } = summarizeActivity(items);
   // What kind of work it was on the left, how it went on the right (like a single step).
   const first = items.find((it) => it.kind === "tool_call") as ToolItem | undefined;
-  const KindIcon = first ? (TOOL_ICON[first.toolKind] ?? Wrench) : Brain;
+  const KindIcon = first ? (TOOL_ICON[first.toolKind] ?? Wrench) : ThoughtDot;
   const status = live ? (
     <Spinner className="h-3.5 w-3.5" />
   ) : failed > 0 ? (

@@ -218,8 +218,8 @@ function StepHeader({ title, description }: { title: ReactNode; description: Rea
   return (
     <div className="mb-6">
       <span aria-hidden className="mb-3 block h-[3px] w-8 rounded-full bg-accent" />
-      <h1 className="text-balance text-[24px] font-semibold tracking-[-0.025em]">{title}</h1>
-      <p className="mt-1.5 max-w-[520px] text-pretty text-[13.5px] leading-relaxed text-muted">{description}</p>
+      <h1 className="text-balance text-display leading-[28px] font-semibold tracking-[-0.025em]">{title}</h1>
+      <p className="mt-1.5 max-w-[520px] text-pretty text-copy leading-[22px] text-muted">{description}</p>
     </div>
   );
 }
@@ -236,13 +236,13 @@ function Welcome({ onNext }: { onNext: () => void }) {
       </div>
       <h1
         style={{ animationDelay: "40ms" }}
-        className="ob-rise text-balance text-[34px] font-semibold leading-tight tracking-[-0.035em]"
+        className="ob-rise text-balance text-[34px] font-semibold leading-[42px] tracking-[-0.035em]"
       >
         Many agents, <span className="text-muted">you in control</span>.
       </h1>
       <p
         style={{ animationDelay: "90ms" }}
-        className="ob-rise mt-3 max-w-[460px] text-pretty text-[14px] leading-relaxed text-muted"
+        className="ob-rise mt-3 max-w-[460px] text-pretty text-copy leading-[23px] text-muted"
       >
         Run several AI coding agents at once, and stay in control. Use Claude, Codex, Grok and Gemini side by side, on all your
         accounts. Approve, review and ship from one place.
@@ -352,7 +352,7 @@ function ProvidersStep() {
           [0, 1, 2].map((i) => <div key={i} className="skeleton h-[70px] rounded-xl" />)
         ) : (
           <div className="flex flex-col items-center rounded-xl border border-line bg-card px-4 py-8 text-center edge">
-            <p className="text-[13.5px] font-medium">No tools found yet</p>
+            <p className="text-copy font-medium">No tools found yet</p>
             <p className="mt-1 text-small text-muted">Kvistcode couldn't look for Claude, Codex, Grok or Gemini.</p>
             <NeedsCommand command="detect_providers">
               <Button className="mt-4" variant="primary" onClick={detect}>
@@ -397,7 +397,7 @@ function InstallLog({ text }: { text: string }) {
   return (
     <pre
       ref={box}
-      className="selectable mt-1 max-h-[200px] overflow-auto rounded-lg border border-line bg-code p-3 font-mono text-meta leading-relaxed text-muted"
+      className="selectable mt-1 max-h-[200px] overflow-auto rounded-lg border border-line bg-code p-3 font-mono text-meta leading-[20px] text-muted"
     >
       {text}
     </pre>
@@ -443,7 +443,7 @@ function ProvidersNext({ onNext }: { onNext: () => void }) {
   );
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {action.reason && <p className="min-w-0 text-right text-caption leading-snug text-muted">{action.reason}</p>}
+      {action.reason && <p className="min-w-0 text-right text-caption leading-[16px] text-muted">{action.reason}</p>}
       {(moveOn || cantInstall) && (
         <Button variant="ghost" onClick={onNext}>
           {moveOn?.label ?? "Skip for now"}
@@ -504,7 +504,7 @@ function AccountsStep() {
             <div key={a.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
               <ProviderGlyph provider={a.provider} size="lg" />
               <div className="min-w-[180px] flex-1">
-                <div className="text-[13.5px] font-medium">{PROVIDERS[a.provider].name} is installed</div>
+                <div className="text-copy font-medium">{PROVIDERS[a.provider].name} is installed</div>
                 <div className="text-caption text-muted">
                   Sign in to use it. A window opens, and then your browser for the login.
                 </div>
@@ -541,7 +541,7 @@ function AccountsStep() {
           ))}
           {accounts.length === 0 && (
             <div className="flex flex-col items-center px-4 py-8 text-center">
-              <p className="text-[13.5px] font-medium">No accounts yet</p>
+              <p className="text-copy font-medium">No accounts yet</p>
               <p className="mt-1 text-small text-muted">Nothing is signed in {HERE} so far.</p>
               <NeedsCommand command="create_account">
                 <Button variant="primary" className="mt-4" onClick={() => setAdding(true)}>
@@ -598,7 +598,7 @@ function AgentsStep() {
               {mode === m.value && <span className="h-2 w-2 rounded-full bg-accent" />}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[13.5px] font-medium">{PERMISSION_LABEL[m.value]}</span>
+              <span className="block text-copy font-medium">{PERMISSION_LABEL[m.value]}</span>
               <span className="block text-caption text-muted">{m.description}</span>
             </span>
           </label>
@@ -735,7 +735,7 @@ function PrefCard({
           {icon}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-medium">{title}</div>
+          <div className="text-copy font-medium">{title}</div>
           <div className="text-caption text-muted">{description}</div>
         </div>
         {control}
@@ -765,8 +765,8 @@ function DoneStep({
           <Check className="h-9 w-9" strokeWidth={2.6} />
         </div>
       </div>
-      <h1 className="text-[28px] font-semibold tracking-[-0.03em]">You're ready to launch</h1>
-      <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-[13.5px] leading-relaxed text-muted">
+      <h1 className="text-display font-semibold tracking-[-0.03em]">You're ready to launch</h1>
+      <p className="mt-2.5 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-copy leading-[22px] text-muted">
         Press
         <span className="inline-flex gap-0.5">
           <Kbd>{modKey}</Kbd>
@@ -785,7 +785,7 @@ function DoneStep({
       </div>
       {signedIn === 0 && (
         <div className="mt-4 flex w-full max-w-[420px] items-center gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3 text-left">
-          <p className="min-w-0 flex-1 text-small leading-snug text-warn">
+          <p className="min-w-0 flex-1 text-small leading-[18px] text-warn">
             No account is signed in yet. Claude, Codex, Grok and Gemini agents need one to start.
           </p>
           <Button size="sm" variant="secondary" onClick={onAddAccount}>
@@ -811,7 +811,7 @@ function DoneStep({
 function Stat({ value, label }: { value: string; label: string }) {
   return (
     <div className="rounded-xl border border-line bg-card px-4 py-3 edge">
-      <div className="text-[20px] font-semibold tracking-tight tabular">{value}</div>
+      <div className="text-heading leading-[20px] font-semibold tracking-tight tabular">{value}</div>
       <div className="text-meta text-muted">{label}</div>
     </div>
   );

@@ -99,7 +99,7 @@ export function AccountRow({ account, compact }: { account: Account; compact?: b
         <AccountAvatar account={account} size={compact ? 30 : 36} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-[13.5px] font-medium text-fg">{account.name}</span>
+            <span className="truncate text-copy font-medium text-fg">{account.name}</span>
             {local ? (
               <Badge>{serverLabel(account.local)}</Badge>
             ) : account.isSystem ? (

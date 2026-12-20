@@ -48,20 +48,20 @@ export function BudgetHoldPanel({ agent }: { agent: Agent }) {
           <CirclePause className="h-4 w-4" />
         </span>
         <div className="min-w-0">
-          <p className="text-[13.5px] font-semibold">
+          <p className="text-copy font-semibold">
             Paused at {hold.metric === "cost" ? "a spending" : hold.metric === "tokens" ? "a token" : "a turn"} limit
           </p>
-          <p className="selectable mt-0.5 break-words text-small leading-relaxed text-muted">
+          <p className="selectable mt-0.5 break-words text-small leading-[21px] text-muted">
             {holdText(hold, equivalent)} It finished its turn first, so nothing was cut off.
             {agent.queuedPrompts > 0 &&
               ` ${agent.queuedPrompts} queued ${agent.queuedPrompts === 1 ? "message is" : "messages are"} waiting.`}
           </p>
           {hold.metric === "cost" && equivalent && (
-            <p className="mt-1 text-caption leading-relaxed text-steel">
+            <p className="mt-1 text-caption leading-[20px] text-steel">
               Subscriptions aren&rsquo;t billed per token, so a turn or token limit may fit this account better.
             </p>
           )}
-          {where && <p className="mt-1 text-caption leading-relaxed text-steel">{where}</p>}
+          {where && <p className="mt-1 text-caption leading-[20px] text-steel">{where}</p>}
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2 pl-[38px]">

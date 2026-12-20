@@ -77,15 +77,15 @@ export function Rail() {
               className="absolute -left-1 top-[10px] h-5 w-[3px] rounded-r-full bg-accent"
             />
           )}
-          <span className="relative flex h-8 w-11 items-center justify-center rounded-[10px]">
+          <span className="relative flex h-8 w-11 items-center justify-center rounded-xl">
             {active && (
               <m.span
                 layoutId="rail-active"
                 transition={{ type: "spring", stiffness: 520, damping: 40 }}
-                className="absolute inset-0 rounded-[10px] border border-line-strong bg-gunmetal/80 edge"
+                className="absolute inset-0 rounded-xl border border-line-strong bg-gunmetal/80 edge"
               />
             )}
-            <span className="absolute inset-0 rounded-[10px] bg-raised opacity-0 transition-opacity group-hover:opacity-60" />
+            <span className="absolute inset-0 rounded-xl bg-raised opacity-0 transition-opacity group-hover:opacity-60" />
             <Icon className="relative z-10 h-[18px] w-[18px]" />
             {badge > 0 && (
               <span aria-hidden className="absolute -right-1.5 -top-1.5 z-20">

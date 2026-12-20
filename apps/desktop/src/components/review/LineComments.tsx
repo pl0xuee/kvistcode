@@ -56,7 +56,7 @@ export function LineCommentEditor({
           }
         }}
         rows={3}
-        className="block w-full resize-y rounded-lg border border-line-strong bg-base px-3 py-2 text-body leading-relaxed text-fg placeholder:text-steel focus:border-accent/60 focus:outline-none focus:ring-3 focus:ring-accent/15"
+        className="block w-full resize-y rounded-lg border border-line-strong bg-base px-3 py-2 text-body leading-[21px] text-fg placeholder:text-steel focus:border-accent/60 focus:outline-none focus:ring-3 focus:ring-accent/15"
       />
       <div className="flex items-center gap-2">
         <span className="mr-auto hidden items-center gap-1 text-micro text-steel sm:flex">
@@ -112,7 +112,7 @@ export function LineCommentCard({
             </span>
           )}
         </div>
-        <p className="selectable mt-0.5 whitespace-pre-wrap break-words text-body leading-relaxed text-fg">
+        <p className="selectable mt-0.5 whitespace-pre-wrap break-words text-body leading-[21px] text-fg">
           {comment.text}
         </p>
       </div>

@@ -43,11 +43,11 @@ export function BarList({
               {d.sub && <span className="truncate text-meta text-steel">{d.sub}</span>}
             </div>
             <span className="text-right text-small font-medium text-fg tabular">{d.display}</span>
-            <div className="col-span-2 h-2 overflow-hidden rounded-[4px] bg-raised/70">
+            <div className="col-span-2 h-2 overflow-hidden rounded-sm bg-raised/70">
               <div
-                className="h-full origin-left rounded-[4px] transition-[width] duration-300 ease-out"
+                className="h-full w-full rounded-sm transition-transform duration-300 ease-out"
                 style={{
-                  width: `${Math.max(pct, d.value > 0 ? 1.5 : 0)}%`,
+                  transform: `translateX(${Math.max(pct, d.value > 0 ? 1.5 : 0) - 100}%)`,
                   background: d.color,
                   boxShadow: `0 0 10px -2px color-mix(in srgb, ${d.color} 55%, transparent)`,
                 }}
@@ -81,14 +81,14 @@ export function ShareBar({ segments }: { segments: ShareSegment[] }) {
   const visible = segments.filter((s) => s.value > 0);
   return (
     <div>
-      <div className="flex h-2.5 gap-[2px] overflow-hidden rounded-[4px]">
+      <div className="flex h-2.5 gap-[2px] overflow-hidden rounded-sm">
         {total === 0 ? (
           <div className="h-full w-full bg-raised" />
         ) : (
           visible.map((s) => (
             <Tooltip key={s.key} content={`${s.label}: ${s.display} · ${Math.round((s.value / total) * 100)}%`}>
               <div
-                className="h-full first:rounded-l-[4px] last:rounded-r-[4px] transition-[flex-grow] duration-300"
+                className="h-full first:rounded-l-sm last:rounded-r-sm transition-[flex-grow] duration-300"
                 style={{ flexGrow: s.value, flexBasis: 0, background: s.color }}
               />
             </Tooltip>

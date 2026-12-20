@@ -205,7 +205,7 @@ export function ProjectPermissions({
           </Button>
         )}
       </div>
-      <p className="-mt-1 text-caption leading-relaxed text-muted">
+      <p className="-mt-1 text-caption leading-[20px] text-muted">
         {scope === "shared"
           ? "Shared rules live in .claude/settings.json, which projects normally commit so the whole team gets them."
           : "Local rules live in .claude/settings.local.json, which Claude Code keeps out of git. They're yours alone."}{" "}

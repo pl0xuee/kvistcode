@@ -71,7 +71,7 @@
   flex: none;
   width: 14px;
   font-size: 10px;
-  line-height: 1;
+  line-height: 10px;
   color: var(--ok);
 }
 [data-chat="terminal"] .tl-step[data-state="failed"] > button::before,

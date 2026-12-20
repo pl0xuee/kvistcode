@@ -1,9 +1,9 @@
 import { Command } from "cmdk";
 import {
+  CircleHelp,
   FilePen,
   History,
   ListChecks,
-  MessageCircleQuestion,
   MessagesSquare,
   ShieldQuestion,
   SquareTerminal,
@@ -31,7 +31,7 @@ const KIND_ICON: Partial<Record<TimelineKind, ReactNode>> = {
   agent_message: <MessagesSquare />,
   tool_call: <SquareTerminal />,
   permission: <ShieldQuestion />,
-  question: <MessageCircleQuestion />,
+  question: <CircleHelp />,
   plan: <ListChecks />,
   turn_summary: <FilePen />,
 };

@@ -6,7 +6,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const baseClass =
-  "anim-pop z-[70] min-w-[200px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-raised/95 p-1 text-body text-fg shadow-[0_16px_48px_-8px_rgba(0,0,0,0.55)] backdrop-blur-xl edge";
+  "anim-pop z-[70] min-w-[200px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-raised/95 p-1 text-body text-fg shadow-lg backdrop-blur-xl edge";
 // Each menu kind sets its own variable for the room left in the window: a menu taller than that scrolls.
 const contentClass = `${baseClass} max-h-[calc(var(--radix-dropdown-menu-content-available-height)-8px)]`;
 const contextClass = `${baseClass} max-h-[calc(var(--radix-context-menu-content-available-height)-8px)]`;
@@ -171,7 +171,7 @@ export function DropdownMenuRadioRow({
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onFocusChoice?.(null);
       }}
-      className="mx-1 flex gap-0.5 rounded-[10px] border border-line bg-base/70 p-0.5"
+      className="mx-1 flex gap-0.5 rounded-xl border border-line bg-base/70 p-0.5"
     >
       {choices.map((c) => (
         <DM.RadioItem

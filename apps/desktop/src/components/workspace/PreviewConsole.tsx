@@ -97,7 +97,7 @@ export function PreviewConsole({
                     <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="line-clamp-3 break-words font-mono text-meta leading-snug text-fg">{e.message}</p>
+                    <p className="line-clamp-3 break-words font-mono text-meta leading-[16px] text-fg">{e.message}</p>
                     {e.stack && (
                       <p className="mt-0.5 truncate font-mono text-micro text-steel" title={e.stack}>
                         {e.stack.split("\n")[0]}

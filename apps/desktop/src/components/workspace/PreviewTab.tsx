@@ -792,7 +792,7 @@ function Empty({
         {icon}
       </div>
       <p className="text-body font-medium text-fg">{title}</p>
-      <p className="max-w-[300px] text-small leading-relaxed text-steel">{body}</p>
+      <p className="max-w-[300px] text-small leading-[21px] text-steel">{body}</p>
       {children && <div className="mt-1.5 flex items-center gap-2">{children}</div>}
     </div>
   );

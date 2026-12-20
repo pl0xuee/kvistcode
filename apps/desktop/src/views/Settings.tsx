@@ -23,7 +23,8 @@ import {
   ExternalLink,
   Heart,
   Download,
-  Sparkles,
+  CircleArrowUp,
+  Compass,
   X,
 } from "lucide-react";
 import { m } from "motion/react";
@@ -1217,7 +1218,7 @@ function HotkeyRow({ settings }: { settings: Settings }) {
             />
           </div>
           {hotkeyError && (
-            <p id="b-hotkey-error" role="alert" className="mt-1.5 text-meta leading-snug text-err">
+            <p id="b-hotkey-error" role="alert" className="mt-1.5 text-meta leading-[16px] text-err">
               {hotkeyError}
             </p>
           )}
@@ -1508,7 +1509,7 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
         {update && updater.available && (
           <div className="flex items-center gap-3 bg-accent/[0.06] px-4 py-3.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent">
-              <Sparkles className="h-4 w-4" />
+              <CircleArrowUp className="h-4 w-4" />
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-body font-medium text-fg">Kvistcode {update.version} is available</p>
@@ -1519,8 +1520,8 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
                       <div className="shimmer-bar h-full w-full" />
                     ) : (
                       <div
-                        className="h-full rounded-full bg-accent transition-[width] duration-200"
-                        style={{ width: `${pct}%` }}
+                        className="h-full w-full rounded-full bg-accent transition-transform duration-200"
+                        style={{ transform: `translateX(${pct - 100}%)` }}
                       />
                     )}
                   </div>
@@ -1601,7 +1602,7 @@ function About({ settings }: { settings: Settings }) {
             <AppMark size={52} className="relative" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-[22px] font-semibold tracking-[-0.025em]">Kvistcode</h2>
+            <h2 className="text-heading leading-[20px] font-semibold tracking-[-0.025em]">Kvistcode</h2>
             <p className="text-body text-muted">Every coding agent, one calm place.</p>
             <p className="mt-1 text-caption text-steel tabular">
               Version {version || "dev"} ·{" "}
@@ -1670,13 +1671,13 @@ function About({ settings }: { settings: Settings }) {
             description="A short look at agent grids, the pinned dock, search and spending limits."
           >
             <Button size="sm" variant="secondary" onClick={openTour}>
-              <Sparkles /> Show the tour
+              <Compass /> Show the tour
             </Button>
           </SettingRow>
         </SettingGroup>
       </Spot>
 
-      <p className="mt-6 text-caption leading-relaxed text-steel">
+      <p className="mt-6 text-caption leading-[20px] text-steel">
         No telemetry. Your keys stay in {secretStoreLabel()}, and every agent runs through its vendor's official CLI.
       </p>
     </>

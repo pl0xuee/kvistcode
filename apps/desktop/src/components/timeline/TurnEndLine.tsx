@@ -41,7 +41,7 @@ export function TurnEndLine({ end, lastActivityAt }: { end: TurnEnd; lastActivit
       </span>
       <span
         className={cn(
-          "flex items-baseline gap-1.5 text-small font-medium minimal:text-[13.5px] minimal:font-normal",
+          "flex items-baseline gap-1.5 text-small font-medium minimal:text-body minimal:font-normal",
           tone.text,
           fresh && "animate-think-in",
         )}

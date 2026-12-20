@@ -428,7 +428,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
 
         {state && (
           <div className="rounded-lg border border-line bg-base/50 px-2.5 py-2">
-            <p className="text-micro leading-relaxed text-muted">{state.error || state.summary}</p>
+            <p className="text-micro leading-[18px] text-muted">{state.error || state.summary}</p>
             {state.findings.length > 0 && (
               <Button
                 size="xs"
@@ -643,7 +643,7 @@ function CompactRow({ agent }: { agent: Agent }) {
       )}
     >
       {suggest && (
-        <p className="mb-1.5 text-meta leading-snug text-muted">
+        <p className="mb-1.5 text-meta leading-[16px] text-muted">
           Context is {Math.round(ratio * 100)}% full. Compacting summarizes the conversation so the agent keeps room to
           work.
         </p>

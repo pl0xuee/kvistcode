@@ -604,7 +604,7 @@ export function AgentList({
               </Button>
             </Tooltip>
           )}
-          <h2 className={cn("font-semibold tracking-tight", variant === "full" ? "text-[18px]" : "text-body")}>
+          <h2 className={cn("font-semibold tracking-tight", variant === "full" ? "text-title" : "text-body")}>
             {flat ? "Agents" : "Projects"}
           </h2>
           <span className="text-meta font-medium text-steel tabular">
