@@ -14,8 +14,9 @@ import { SettingGroup } from "./SettingRow";
 export function ServerCard({ className }: { className?: string }) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const now = useNow();
+  // A failed first load hides the card (the desktop app, an older server); a failed refresh keeps what it showed.
   const load = useCallback(() => {
-    serverStatus().then(setStatus, () => setStatus(null));
+    serverStatus().then(setStatus, () => {});
   }, []);
   useEffect(() => {
     if (isServerHost()) load();

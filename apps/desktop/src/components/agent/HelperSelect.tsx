@@ -88,7 +88,7 @@ function HelperItems({ agent }: { agent: Agent }) {
         </DropdownMenuCheckItem>
       ))}
       <p className="border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
-        Sub-agents are what Claude starts for side tasks. A change applies to the next one this agent starts.
+        Claude starts sub-agents for side tasks. A change applies to the next one this agent starts.
       </p>
     </>
   );

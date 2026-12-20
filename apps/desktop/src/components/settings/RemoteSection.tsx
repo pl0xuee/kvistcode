@@ -30,6 +30,7 @@ import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
 import { isServerHost } from "@/lib/host";
+import { reachCommands, type Reach } from "@/lib/server/reach";
 import { forgetThisBrowser, reloadPage, unpairAllAndPairAgain, type BrowserRemoteStatus } from "@/lib/server/repair";
 import { relativeTimeLong } from "@/lib/format";
 import type {
@@ -61,8 +62,6 @@ const SECURITY_POINTS = [
   "Pairing codes work once and expire in 5 minutes. You can remove any paired device below.",
   "Share links are read-only, for one agent, and expire.",
 ];
-
-type Reach = "local" | "tailscale" | "lan";
 
 const REACH_HELP: Record<Reach, string> = {
   local: isServerHost()
@@ -225,11 +224,7 @@ export function RemoteSection({ settings }: { settings: Settings }) {
           <SettingGroup>
             <SettingRow
               title="Remote access"
-              description={
-                isServerHost()
-                  ? "kvistcode-server always serves the web app, the mobile companion and share links."
-                  : "Runs a small web server inside Kvistcode for the mobile companion and share links."
-              }
+              description="Runs a small web server inside Kvistcode for the mobile companion and share links."
               htmlFor="remote-enabled"
             >
               {applying && (
@@ -258,7 +253,7 @@ export function RemoteSection({ settings }: { settings: Settings }) {
                     else void apply({ lan: false, tailscale: v === "tailscale" });
                   }}
                   options={[
-                    { value: "local", label: isServerHost() ? "Server only" : "This computer", disabled: applying },
+                    { value: "local", label: "This computer", disabled: applying },
                     { value: "tailscale", label: "Tailscale", disabled: applying },
                     { value: "lan", label: "Local network", disabled: applying },
                   ]}
@@ -267,12 +262,7 @@ export function RemoteSection({ settings }: { settings: Settings }) {
             </SettingRow>
             <SettingRow
               title="Port"
-              description={
-                portError ??
-                (isServerHost()
-                  ? "Set with kvistcode-server --port. Change it if something else on the server's computer already uses it."
-                  : "Change it if something else on this computer already uses it.")
-              }
+              description={portError ?? "Change it if something else on this computer already uses it."}
               htmlFor="remote-port"
             >
               <DesktopOnly capability="remoteAccessSettings">
@@ -905,10 +895,13 @@ function DeviceRow({
   const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
+  // Esc unmounts the field, and a field removed while focused can still fire its blur: don't save then.
+  const cancelled = useRef(false);
 
   const rename = async () => {
     const next = name?.trim() ?? "";
     setName(null);
+    if (cancelled.current) return;
     if (!next || next === d.name) return;
     setBusy(true);
     try {
@@ -948,7 +941,10 @@ function DeviceRow({
               onBlur={() => void rename()}
               onKeyDown={(e) => {
                 if (e.key === "Enter") e.currentTarget.blur();
-                if (e.key === "Escape") setName(null);
+                if (e.key === "Escape") {
+                  cancelled.current = true;
+                  setName(null);
+                }
               }}
               className="h-7 w-[220px] text-body"
             />
@@ -978,7 +974,10 @@ function DeviceRow({
             aria-label={`Rename ${d.name}`}
             title="Rename"
             disabled={busy || name !== null}
-            onClick={() => setName(d.name)}
+            onClick={() => {
+              cancelled.current = false;
+              setName(d.name);
+            }}
           >
             <Pencil />
           </Button>
@@ -1024,21 +1023,11 @@ function DeviceRow({
   );
 }
 
-/** What `kvistcode-server` starts with for each way in (its flags aren't remembered between starts). */
-const REACH_COMMAND: Record<Reach, string> = {
-  local: "kvistcode-server",
-  tailscale: "kvistcode-server --tailscale",
-  lan: "kvistcode-server --lan --https",
-};
-
-const REACH_LABEL: Record<Reach, string> = { local: "Server only", tailscale: "Tailscale", lan: "Local network" };
-
 /**
  * On kvistcode-server, how it is reached is set by the flags it starts with, so the page says how
  * it is reached now and how to start it for each other way in.
  */
 function ServerReach({ reach, port, https }: { reach: Reach; port: number; https: boolean }) {
-  const others = (Object.keys(REACH_COMMAND) as Reach[]).filter((r) => r !== reach);
   return (
     <SettingGroup>
       <SettingRow
@@ -1049,23 +1038,27 @@ function ServerReach({ reach, port, https }: { reach: Reach; port: number; https
               ? "Reached through Tailscale"
               : `Reached through the local network (${https ? "HTTPS" : "plain HTTP"})`
         }
-        description={REACH_HELP[reach]}
+        description={
+          reach === "lan" && https
+            ? "Phones and computers on this network, encrypted with the server's own certificate."
+            : REACH_HELP[reach]
+        }
       >
         <span className="text-caption text-muted tabular">Port {port}</span>
       </SettingRow>
       <SettingRow
         stack
         title="Change it"
-        description="Restart kvistcode-server with other flags (in its service file, if it runs as one):"
+        description="Restart kvistcode-server with one of these, keeping any other flags it uses (like --data-dir). If it runs as a service, change its service file."
       >
         <div className="w-full space-y-1.5">
-          {others.map((r) => (
-            <div key={r} className="flex flex-wrap items-center gap-2">
-              <span className="w-[110px] shrink-0 text-caption text-muted">{REACH_LABEL[r]}</span>
+          {reachCommands(reach, https).map((c) => (
+            <div key={c.reach} className="flex flex-wrap items-center gap-2">
+              <span className="w-[110px] shrink-0 text-caption text-muted">{c.label}</span>
               <code className="rounded-md border border-line bg-base px-2 py-1 font-mono text-caption text-fg">
-                {REACH_COMMAND[r]}
+                {c.command}
               </code>
-              <CopyButton text={REACH_COMMAND[r]} label="" ariaLabel={`Copy the command for ${REACH_LABEL[r]}`} />
+              <CopyButton text={c.command} label="" ariaLabel={`Copy the command for ${c.label}`} />
             </div>
           ))}
         </div>
