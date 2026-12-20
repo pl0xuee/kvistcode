@@ -128,7 +128,7 @@ type AgentLike = Pick<Agent, "status" | "rateLimited" | "costUsd" | "helperSync"
  * - the turn failed (retry);
  * - a spending limit paused the agent (raise it);
  * - a helper's merge is stuck (sync / ask the main agent).
- * A shut-down or interrupted agent shows the Resume banner instead of the composer, so nothing here.
+ * A shut-down or interrupted agent shows the Resume banner above the composer, so nothing here.
  */
 export function blockers(
   agent: AgentLike,

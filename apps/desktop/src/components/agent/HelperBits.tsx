@@ -31,8 +31,8 @@ async function syncNow(agent: Agent) {
   if (updated) useApp.getState().upsertAgent(updated);
 }
 
-async function askMain(agent: Agent, mainName: string) {
-  await attempt(`Couldn't ask ${mainName} to merge`, () => api.askMainToMerge(agent.id));
+async function askMain(agent: Agent) {
+  await attempt("Couldn't ask the main agent to merge", () => api.askMainToMerge(agent.id));
 }
 
 /** "Helper of <main>" line under a helper's title; opens the main agent. */
@@ -117,8 +117,8 @@ export function SyncChip({ agent }: { agent: Agent }) {
             <RefreshCw className="!h-3 !w-3" /> Sync now
           </Button>
           {sync.state === "conflict" && (
-            <Button size="xs" variant="primary" onClick={() => void askMain(agent, ctx.name)}>
-              Ask {ctx.name} to merge
+            <Button size="xs" variant="primary" onClick={() => void askMain(agent)}>
+              Ask the main agent to merge
             </Button>
           )}
         </div>
@@ -127,7 +127,10 @@ export function SyncChip({ agent }: { agent: Agent }) {
   );
 }
 
-/** Shown while a helper's merge is stuck (`embedded`: a row of the pinned dock, no banner chrome). */
+/**
+ * Shown while a helper's merge is stuck (`embedded`: a row of the pinned dock, no banner chrome).
+ * In a narrow tile the buttons take their own line under the message.
+ */
 export function ConflictBanner({ agent, embedded = false }: { agent: Agent; embedded?: boolean }) {
   const ctx = useMain(agent);
   if (!ctx || agent.helperSync?.state !== "conflict") return null;
@@ -135,21 +138,25 @@ export function ConflictBanner({ agent, embedded = false }: { agent: Agent; embe
     <div
       role="status"
       className={cn(
-        "flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 px-4 py-2 text-caption",
+        "@container/conflict shrink-0 px-4 py-2 text-caption",
         !embedded && "border-b border-warn/25 bg-warn/[0.07]",
       )}
     >
-      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />
-      <span className="min-w-[120px] flex-1 truncate text-fg" title={agent.helperSync.detail ?? undefined}>
-        <span className="font-medium">Merge conflict</span>
-        {agent.helperSync.detail && <span className="text-muted"> · {agent.helperSync.detail}</span>}
-      </span>
-      <Button size="xs" variant="secondary" onClick={() => void syncNow(agent)}>
-        Sync now
-      </Button>
-      <Button size="xs" variant="primary" onClick={() => void askMain(agent, ctx.name)}>
-        Ask {ctx.name} to merge
-      </Button>
+      <div className="flex items-center gap-x-2.5 gap-y-1.5 @max-[420px]/conflict:flex-wrap">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warn" />
+        <span className="min-w-0 flex-1 truncate text-fg" title={agent.helperSync.detail ?? undefined}>
+          <span className="font-medium">Merge conflict</span>
+          {agent.helperSync.detail && <span className="text-muted"> · {agent.helperSync.detail}</span>}
+        </span>
+        <div className="flex shrink-0 items-center gap-2 @max-[420px]/conflict:w-full @max-[420px]/conflict:justify-end">
+          <Button size="xs" variant="secondary" onClick={() => void syncNow(agent)}>
+            Retry merge
+          </Button>
+          <Button size="xs" variant="primary" onClick={() => void askMain(agent)}>
+            Ask the main agent to merge
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

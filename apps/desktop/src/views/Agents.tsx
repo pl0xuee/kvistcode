@@ -238,12 +238,57 @@ const Tile = memo(function Tile({
   );
 });
 
+/** Room the conversation needs, with the details beside it, before they dock as a column (details are 320px). */
+const DETAILS_DOCK_MIN = 1120;
+
+/**
+ * The floating details card closes like a popover: Escape, a click outside it, or opening another agent.
+ * Escape that something else used (a menu, a dialog, the message box stopping a turn) is left alone.
+ */
+function useDismissDetails(floating: boolean) {
+  useEffect(() => {
+    if (!floating) return;
+    const close = () => useUi.getState().setInspectorOverlay(false);
+    // Watched on the store: the pane remounts for another agent, so its props can't tell.
+    const offSwitch = useUi.subscribe((st, prev) => {
+      if (st.selectedAgentId !== prev.selectedAgentId) close();
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (
+        document.querySelector(
+          '[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return;
+      close();
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      // The card itself, its toggle, and menus or dialogs opened from it.
+      if (
+        !t ||
+        t.closest('[aria-label="Details"], [data-radix-popper-content-wrapper], [role="dialog"], [role="alertdialog"]')
+      )
+        return;
+      close();
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => {
+      offSwitch();
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [floating]);
+}
+
 function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }) {
   // Tiles that actually fit side by side (a narrow window shows one even when the group has several).
   const [shown, setShown] = useState(tileIds?.length ?? 1);
   const tiled = shown > 1;
   const agent = useApp((s) => s.agents[agentId]);
-  // The details card sits over the conversation, opened from the header.
+  // The details card, opened from the header: over the conversation, or a column beside it when there is room.
   const inspectorOpen = useUi((s) => s.inspectorOverlay);
   const workspaceOpen = useUi((s) => s.workspaceOpen);
   // Preview pane: right of the conversation. Detection runs whenever this agent is on screen so the
@@ -260,6 +305,8 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
   const dragStart = useRef({ x: 0, w: 0 });
   const clampW = useCallback((w: number) => clampPreviewWidth(w, rootW), [rootW]);
   const shownW = drag ?? lay?.width ?? PREVIEW_DEFAULT_WIDTH;
+  const docked = !tiled && rootW - (lay && !full ? shownW : 0) >= DETAILS_DOCK_MIN;
+  useDismissDetails(inspectorOpen && !docked);
   // The panel only takes what the conversation and composer can spare (tiling WMs go down to 600px tall).
   // Measures the header and composer (incl. queue) so the conversation always keeps its minimum.
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -411,9 +458,13 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
       <AnimatePresence initial={false}>
         {inspectorOpen && (
           <InspectorPane
-            key="inspector"
+            key={docked ? "docked" : "floating"}
             agent={agent}
-            className="absolute right-3 top-[52px] z-20 max-h-[calc(100%-64px)] m-float"
+            className={
+              docked
+                ? "shrink-0 border-l border-line bg-base"
+                : "absolute right-3 top-[52px] z-20 max-h-[calc(100%-64px)] m-float"
+            }
           />
         )}
       </AnimatePresence>

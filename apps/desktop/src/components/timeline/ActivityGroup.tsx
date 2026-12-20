@@ -66,6 +66,7 @@ export function summarizeActivity(items: TimelineItem[]): { text: string; failed
  * A run of consecutive activity (tool calls, thoughts, interim messages) collapsed into one line.
  * Always its static summary (a spinner marks an unfinished one); what is happening right now is said
  * by the live status line under the conversation, never here. Expanded, it lists every step.
+ * `bare`: just the steps, already open (inside a fold whose own line says the same summary).
  */
 export const ActivityGroup = memo(function ActivityGroup({
   items,
@@ -75,6 +76,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   open,
   onToggle,
   groupId,
+  bare = false,
 }: {
   items: TimelineItem[];
   agent: Agent;
@@ -84,8 +86,23 @@ export const ActivityGroup = memo(function ActivityGroup({
   open: boolean;
   onToggle: (groupId: string) => void;
   groupId: string;
+  bare?: boolean;
 }) {
   const bodyId = useId();
+  const steps = items.map((it, i) => {
+    const tail = live && i === items.length - 1;
+    switch (it.kind) {
+      case "tool_call":
+        return <ToolCallCard key={it.id} item={it as ToolItem} agentId={agent.id} agentLive={agentLive} nested />;
+      case "thought":
+        return <ThoughtBlock key={it.id} item={it} live={tail} agentId={agent.id} />;
+      case "agent_message":
+        return <AgentMessage key={it.id} item={it} agent={agent} role="narration" streaming={tail} />;
+      default:
+        return null;
+    }
+  });
+  if (bare) return <div className="space-y-1">{steps}</div>;
   const { text, failed } = summarizeActivity(items);
   // What kind of work it was on the left, how it went on the right (like a single step).
   const first = items.find((it) => it.kind === "tool_call") as ToolItem | undefined;
@@ -141,23 +158,7 @@ export const ActivityGroup = memo(function ActivityGroup({
             transition={{ duration: 0.12 }}
             className="pb-1 pt-1"
           >
-            <div className="ml-[7px] space-y-1 border-l border-line pl-3 terminal:border-l-0">
-              {items.map((it, i) => {
-                const tail = live && i === items.length - 1;
-                switch (it.kind) {
-                  case "tool_call":
-                    return (
-                      <ToolCallCard key={it.id} item={it as ToolItem} agentId={agent.id} agentLive={agentLive} nested />
-                    );
-                  case "thought":
-                    return <ThoughtBlock key={it.id} item={it} live={tail} agentId={agent.id} />;
-                  case "agent_message":
-                    return <AgentMessage key={it.id} item={it} agent={agent} role="narration" streaming={tail} />;
-                  default:
-                    return null;
-                }
-              })}
-            </div>
+            <div className="ml-[7px] space-y-1 border-l border-line pl-3 terminal:border-l-0">{steps}</div>
           </m.div>
         )}
       </AnimatePresence>

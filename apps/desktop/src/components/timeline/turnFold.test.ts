@@ -82,11 +82,11 @@ describe("isStep", () => {
 });
 
 describe("turnFolds", () => {
-  it("folds a turn's steps up to its answer, with the turn's duration", () => {
+  it("folds a turn's steps up to its answer", () => {
     const items = [user(), thought(), tool(), tool(), msg(), summary(242_000)];
     const f = folds(items, [4]);
     expect(f).toHaveLength(1);
-    expect(f[0]).toMatchObject({ first: 1, rows: [1, 2, 3], latest: true, durationMs: 242_000 });
+    expect(f[0]).toEqual({ first: 1, rows: [1, 2, 3], latest: true });
   });
 
   it("marks only the latest turn as latest", () => {
@@ -105,24 +105,19 @@ describe("turnFolds", () => {
     expect(f[0].rows).toEqual([1]);
   });
 
-  it("splits on what stays in view, and gives the time to the turn's first fold only", () => {
+  it("splits on what stays in view, and no fold claims the turn's time", () => {
     const items = [user(), tool(), pic(), tool(), tool(), msg(), summary(9000)];
     const f = folds(items, [5]);
     expect(f.map((x) => x.rows)).toEqual([[1], [3, 4]]);
-    expect(f.map((x) => x.durationMs)).toEqual([9000, null]);
+    // The turn's time is on its summary footer: a first fold of two reads must not say "Worked for 9s".
+    expect(f.every((x) => !("durationMs" in x))).toBe(true);
   });
 
   it("splits but does not end a turn on a message sent into it", () => {
     const items = [user(), tool(), user(true), tool(), msg(), summary(5000)];
     const f = folds(items, [4]);
     expect(f.map((x) => x.rows)).toEqual([[1], [3]]);
-    expect(f[0].durationMs).toBe(5000);
     expect(f.every((x) => x.latest)).toBe(true);
-  });
-
-  it("has no time to give when the turn has no summary", () => {
-    const items = [user(), tool(), msg()];
-    expect(folds(items, [2])[0].durationMs).toBeNull();
   });
 
   it("folds nothing in a turn without steps", () => {
@@ -198,8 +193,6 @@ describe("turnFolds keeps what the agent says in view", () => {
     const f = folds(items, [5]);
     expect(f.map((x) => x.rows)).toEqual([[1, 2], [4]]);
     expect(f.flatMap((x) => x.rows)).not.toContain(3);
-    // The turn's time sits on its first line only.
-    expect(f.map((x) => x.durationMs)).toEqual([60_000, null]);
   });
 });
 

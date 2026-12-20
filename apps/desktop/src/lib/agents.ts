@@ -458,7 +458,7 @@ export function childrenByParent(items: TimelineItem[]): Map<string, ToolItem[]>
   return m;
 }
 
-/** Files changed so far (edits/diffs), for the header "Review diff" pill. */
+/** Files changed so far (edits/diffs), for the header "All changes" button. */
 export function changedFiles(items: TimelineItem[] | undefined): string[] {
   return items
     ? filesTouched(items)

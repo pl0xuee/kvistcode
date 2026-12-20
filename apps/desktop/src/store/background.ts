@@ -47,7 +47,7 @@ export const useBackgroundStore = create<{
   byAgent: Record<string, BackgroundWork>;
   /** Agents with background work, a new set only when membership changes. */
   active: ReadonlySet<string>;
-  /** When all of an agent's background work ended after its turn did ("Everything finished"). */
+  /** When all of an agent's background work ended after its turn did ("· background work finished"). */
   finishedAt: Record<string, number>;
 }>(() => ({ byAgent: {}, active: new Set(), finishedAt: {} }));
 
@@ -289,7 +289,7 @@ export function installBackgroundTracker(): () => void {
         setBackgroundWork(id, backgroundActive(next));
       }
     }
-    // A new turn (the agent is busy again) clears the "Everything finished" note.
+    // A new turn (the agent is busy again) clears the "background work finished" note.
     if (agent && isBusy(agent) && st.finishedAt[id] !== undefined) {
       const finishedAt = { ...st.finishedAt };
       delete finishedAt[id];

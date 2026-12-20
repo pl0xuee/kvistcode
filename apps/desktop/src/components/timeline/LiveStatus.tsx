@@ -1,6 +1,6 @@
 import { Bot, ChevronRight } from "lucide-react";
 import { m, AnimatePresence } from "motion/react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { Agent, TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -15,16 +15,15 @@ import { useRunningSubagentCount, useSubagentRuns } from "../agent/useSubagents"
 import {
   formatElapsed,
   helperInfo,
+  idleLabel,
   inheritedOf,
   liveStep,
+  QUIET_AFTER_MS,
   stepText,
   subagentChips,
-  THINKING_VERBS,
   waitingLabel,
   type SubagentChip,
 } from "./thinking";
-
-const VERB_MS = 3000;
 
 /** Time since `since`, ticking on its own so the once-a-second render stays inside this one text node. */
 function useElapsed(since: number): number {
@@ -42,6 +41,16 @@ function ElapsedText({ since }: { since: number }) {
 
 function Elapsed({ since }: { since: number }) {
   return <>{formatElapsed(useElapsed(since))}</>;
+}
+
+/** True once `items` has not changed for `QUIET_AFTER_MS` (one timer per change, no ticking). */
+function useQuiet(items: readonly TimelineItem[]): boolean {
+  const [quiet, setQuiet] = useState<readonly TimelineItem[] | null>(null);
+  useEffect(() => {
+    const id = setTimeout(() => setQuiet(items), QUIET_AFTER_MS);
+    return () => clearTimeout(id);
+  }, [items]);
+  return quiet === items;
 }
 
 /** Model / effort chips, muted when they are only inherited from the main agent. */
@@ -69,7 +78,7 @@ export function SubagentChips({ chips, className }: { chips: SubagentChip[]; cla
 /**
  * The one place that says what a busy agent is doing right now, in the agent's voice. Sits at the
  * bottom-left under the last message: a small indicator plus a single fixed-height, truncated line
- * (the current step, "Waiting on N sub-agents", or cycling verbs). While sub-agents run it expands
+ * (the current step, "Waiting on N sub-agents", or a steady "Thinking…"). While sub-agents run it expands
  * into a compact list of them.
  */
 export function LiveStatus({
@@ -102,14 +111,10 @@ export function LiveStatus({
     [agent.configOptions, agent.provider, agent.model, helperModel, helperEffort],
   );
   const starting = agent.status === "starting";
-  const [verb, setVerb] = useState(0);
-  const offset = useRef(Math.floor(Math.random() * THINKING_VERBS.length));
+  const quiet = useQuiet(items);
   const listId = useId();
 
-  useVisibleInterval(() => setVerb((v) => v + 1), VERB_MS);
-
   const step = starting || subagents > 0 || tasksLabel ? null : liveStep(items, messageSettled);
-  const cycling = !starting && subagents === 0 && !tasksLabel && !step;
   const label = starting
     ? `Starting ${name}`
     : tasksLabel
@@ -118,7 +123,7 @@ export function LiveStatus({
         ? waitingLabel(subagents)
       : step
         ? stepText(step)
-        : THINKING_VERBS[(verb + offset.current) % THINKING_VERBS.length];
+        : idleLabel(name, quiet);
   const expandable = subagents > 0 && running.length > 0;
   // While waiting on sub-agents, time them the way the strip above the composer does (from the
   // earliest one still running), not from the turn start: two different clocks for the same wait
@@ -158,14 +163,6 @@ export function LiveStatus({
       </span>
       <span className="flex min-w-0 items-baseline gap-1.5 text-small minimal:text-[13.5px]" title={label}>
         {text}
-        {cycling && (
-          // One layer breathing as a group (three staggered dots are three layers per tile).
-          <span className="flex animate-breathe gap-[3px] self-center" aria-hidden>
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="h-[3px] w-[3px] rounded-full bg-steel" />
-            ))}
-          </span>
-        )}
         <ElapsedText since={clockStart} />
       </span>
       {expandable && (

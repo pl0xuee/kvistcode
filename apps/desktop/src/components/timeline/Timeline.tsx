@@ -51,10 +51,10 @@ import { LiveStatus } from "./LiveStatus";
 import { isBackgroundLaunch, isBusy } from "@/lib/agents";
 import { backgroundActive, backgroundShort, tasksRunning } from "@/lib/background";
 import { useBackground, useBackgroundStore } from "@/store/background";
-import { shouldShowThinking, turnEndOf, turnStart, waitingStatus } from "./thinking";
-import { EverythingFinishedLine, TurnEndLine } from "./TurnEndLine";
+import { shouldShowThinking, turnEndOf, turnStart, waitingStatus, withBackground } from "./thinking";
+import { TurnEndLine } from "./TurnEndLine";
 import { TurnSummaryCard, TurnSummaryLine } from "./TurnSummaryCard";
-import { latestTurnPromptId, turnPromptByItemId } from "./turnCheckpoint";
+import { turnPromptByItemId } from "./turnCheckpoint";
 import { applyFolds, foldHolding, turnFolds, type FoldedRows, type TurnFold } from "./turnFold";
 import { WorkedLine } from "./WorkedLine";
 import { QuestionCard, questionCardSelector } from "./QuestionCard";
@@ -158,16 +158,21 @@ export function Timeline({
   // Keyed on structure on purpose: it reads the current list, but deltas never change the structure.
   const view = useMemo(() => buildView(list, unattributed), [structureKey]);
   const turnPrompts = useMemo(() => turnPromptByItemId(list), [structureKey]);
-  const latestPromptId = useMemo(() => latestTurnPromptId(list), [structureKey]);
-  // A turn split into several "Worked" lines (by notes or pictures) offers its turn diff on the first only.
+  // A turn split into several "Worked" lines (by notes or pictures) offers its turn diff on the first only,
+  // and not at all when the turn ends in a summary: that card or line offers it.
   const turnDiffFolds = useMemo(() => {
+    const summarized = new Set<string>();
+    for (const it of list) {
+      const p = it.kind === "turn_summary" ? turnPrompts.get(it.id) : undefined;
+      if (p) summarized.add(p);
+    }
     const out = new Set<string>();
     let prompt: string | null | undefined;
     for (const f of view.folds) {
       const id = list[f.first]?.id;
       if (!id) continue;
       const p = turnPrompts.get(id) ?? null;
-      if (p !== prompt) out.add(id);
+      if (p !== prompt && !(p && summarized.has(p))) out.add(id);
       prompt = p;
     }
     return out;
@@ -192,7 +197,7 @@ export function Timeline({
     });
   }, []);
 
-  // A finished turn's steps fold into one "Worked for 4m 02s" line (see turnFold.ts).
+  // A finished turn's steps fold into "Worked · 6 steps" lines (see turnFold.ts).
   // The folds the reader opened are kept here, keyed by the fold's first item, like the groups above.
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => setOpenFolds(new Set()), [agent.id]);
@@ -331,7 +336,8 @@ export function Timeline({
       const fold = folded.heads.has(rows[i]) ? WORKED_LINE_PX : 0;
       if (fold && !folded.steps.has(rows[i])) return fold;
       const g = it && groupItems.get(it.id);
-      if (g) return fold + (openGroups.has(it.id) ? 60 + g.length * 32 : 32);
+      const lone = fold > 0 && folded.heads.get(rows[i])?.rows.length === 1;
+      if (g) return fold + (lone ? g.length * 32 : openGroups.has(it.id) ? 60 + g.length * 32 : 32);
       const run = it && runItems.get(it.id);
       if (run && it?.kind === "agent_message") return fold + estimateSize(it, runLength(run));
       return fold + estimateSize(it, undefined);
@@ -872,13 +878,15 @@ export function Timeline({
     MESSAGE_SETTLE_MS,
   );
   const showThinking = !(loading && !items) && (waiting || shouldShowThinking(agent.status, lastRowItem));
+  // The turn is over and the live row is the one saying what still runs.
+  const liveBackground = showThinking && waiting && agent.status === "idle";
   const ended = !loading && !showThinking ? turnEndOf(agent.status, list, lastRowItem, agent.lastActivityAt) : null;
   // "Done" would overstate it while background work runs.
   const bgNote = backgroundActive(bg) ? backgroundShort(bg) : null;
-  const turnEnd = ended && bgNote && ended.tone === "done" ? { ...ended, label: "Turn finished", note: bgNote } : ended;
-  // All of it ended after the turn did (this session): a calm closing line, until the next turn.
+  // All of it ended after the turn did (this session): the same line says so, until the next turn.
   const everythingAt = useBackgroundStore((s) => s.finishedAt[agent.id]);
   const everything = !bgNote && agent.status === "idle" && everythingAt !== undefined;
+  const turnEnd = withBackground(ended, bgNote, everything);
   const fallbackStart = useRef(Date.now());
   useLayoutEffect(() => {
     if (!showThinking) fallbackStart.current = Date.now();
@@ -957,7 +965,7 @@ export function Timeline({
                   const group = groupItems.get(it.id);
                   const run = runItems.get(it.id);
                   const tailId = run ? run[run.length - 1].id : it.id;
-                  // The first step of a finished turn carries its "Worked for…" line; closed, it is only that line.
+                  // The first step of a finished turn carries its "Worked…" line; closed, it is only that line.
                   const fold = folded.heads.get(rows[v.index]);
                   const step = folded.steps.has(rows[v.index]);
                   const spacing = spacingFor(
@@ -967,6 +975,8 @@ export function Timeline({
                     !!prev && groupItems.has(prev.id),
                     view.finalIds.has(it.id),
                   );
+                  // A fold that is just this one group opens straight to its steps: its line already sums them up.
+                  const lone = !!fold && step && fold.rows.length === 1;
                   const content = group ? (
                     <ActivityGroup
                       groupId={it.id}
@@ -974,8 +984,9 @@ export function Timeline({
                       agent={stableAgent}
                       live={live && !waiting && group[group.length - 1].id === lastId}
                       agentLive={stableAgent.running && stableAgent.status !== "interrupted"}
-                      open={openGroups.has(it.id)}
+                      open={lone || openGroups.has(it.id)}
                       onToggle={toggleGroup}
+                      bare={lone}
                     />
                   ) : (
                     renderItem(it, {
@@ -993,6 +1004,7 @@ export function Timeline({
                       reasonFor,
                       reasonHandler,
                       turnPromptId: turnPrompts.get(it.id) ?? null,
+                      background: liveBackground ? "live" : everything ? "finished" : null,
                     })
                   );
                   return (
@@ -1014,7 +1026,6 @@ export function Timeline({
                           <WorkedLine
                             foldId={it.id}
                             items={foldItems.get(it.id) ?? NO_ITEMS}
-                            durationMs={fold.durationMs}
                             open={step}
                             onToggle={toggleFold}
                             agentId={stableAgent.id}
@@ -1046,15 +1057,7 @@ export function Timeline({
               onToggle={toggleSubagents}
             />
           )}
-          {turnEnd && (
-            <TurnEndLine
-              end={turnEnd}
-              lastActivityAt={agent.lastActivityAt}
-              agentId={stableAgent.id}
-              turnPromptId={latestPromptId}
-            />
-          )}
-          {everything && !showThinking && <EverythingFinishedLine />}
+          {turnEnd && <TurnEndLine end={turnEnd} lastActivityAt={agent.lastActivityAt} />}
           {footer}
         </div>
         {/* Room for an anchored prompt to sit near the top while its reply is short (see anchor.ts). */}
@@ -1213,7 +1216,7 @@ interface TimelineView {
 }
 
 const NO_ITEMS: TimelineItem[] = [];
-/** Height of a fold's "Worked for…" line with the gap under it (see WorkedLine). */
+/** Height of a fold's "Worked…" line with the gap under it (see WorkedLine). */
 const WORKED_LINE_PX = 44;
 
 function runLength(run: TimelineItem[]): number {
@@ -1445,6 +1448,8 @@ function renderItem(
     reasonFor: string | null;
     reasonHandler: (requestId: string) => (open: boolean) => void;
     turnPromptId: string | null;
+    /** After the latest turn: the live row shows background work, or that work has since ended. */
+    background: "live" | "finished" | null;
   },
 ) {
   const { agent, liveTail, view } = ctx;
@@ -1520,7 +1525,7 @@ function renderItem(
       return <NoticeBanner item={it} agent={agent} lastPrompt={ctx.lastPrompt} isLatest={it.id === view.lastErrorId} />;
     case "turn_summary":
       return it.id === view.lastSummaryId ? (
-        <TurnSummaryCard item={it} agent={agent} turnPromptId={ctx.turnPromptId} />
+        <TurnSummaryCard item={it} agent={agent} turnPromptId={ctx.turnPromptId} background={ctx.background} />
       ) : (
         <TurnSummaryLine item={it} agent={agent} turnPromptId={ctx.turnPromptId} />
       );

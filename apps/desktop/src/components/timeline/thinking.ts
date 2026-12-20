@@ -1,18 +1,15 @@
 import type { AgentStatus, ConfigOption, TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { startsTurn } from "@/lib/agents";
+import { BACKGROUND_FINISHED } from "@/lib/background";
 
-/** Friendly status verbs the indicator cycles through while the agent is busy. */
-export const THINKING_VERBS = [
-  "Thinking",
-  "Pondering",
-  "Working on it",
-  "Reading the code",
-  "Connecting the dots",
-  "Mulling it over",
-  "Figuring it out",
-  "Planning next steps",
-] as const;
+/** With no new event for this long, the line says it is waiting for the agent instead of "Thinking…". */
+export const QUIET_AFTER_MS = 20_000;
+
+/** The line's text when no step is known: a steady "Thinking…", or "Waiting for Claude" after a silence. */
+export function idleLabel(name: string, quiet: boolean): string {
+  return quiet ? `Waiting for ${name}` : "Thinking…";
+}
 
 /**
  * Whether to show the live status line below the conversation: the one place that says what a busy
@@ -97,7 +94,7 @@ function stepOf(calls: ToolItem[]): LiveStep {
 
 /**
  * The current step from the newest unfinished item at the end of the timeline, or null when nothing
- * names one (the line then cycles friendly verbs). Sub-agents and their calls are not steps: the line
+ * names one (the line then says "Thinking…"). Sub-agents and their calls are not steps: the line
  * says "Waiting on N sub-agents" for those. `messageSettled`: the last agent message stopped growing.
  */
 export function liveStep(items: readonly TimelineItem[], messageSettled = false): LiveStep | null {
@@ -136,7 +133,7 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
-/** Indicator label while the agent waits on running sub-agents instead of cycling verbs. */
+/** Indicator label while the agent waits on running sub-agents. */
 export function waitingLabel(subagents: number): string {
   return `Waiting on ${subagents} sub-agent${subagents === 1 ? "" : "s"}`;
 }
@@ -149,6 +146,18 @@ export interface TurnEnd {
   elapsedMs: number | null;
   /** What is still going after the turn ("Workflow still running"), when anything is. */
   note?: string | null;
+  /** What has quietly ended since ("background work finished"). */
+  after?: string | null;
+}
+
+/**
+ * The end line once background work is counted: "Turn finished · Workflow running" while it runs
+ * ("Done" would overstate it), then "Done · 48s · background work finished" once it has ended too.
+ */
+export function withBackground(end: TurnEnd | null, running: string | null, finished: boolean): TurnEnd | null {
+  if (end?.tone !== "done") return end;
+  if (running) return { ...end, label: "Turn finished", note: running };
+  return finished ? { ...end, after: BACKGROUND_FINISHED } : end;
 }
 
 /** How the latest turn (after the last prompt) ended: a user cancel leaves a "Turn cancelled" notice. */
