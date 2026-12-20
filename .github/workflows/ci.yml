@@ -58,6 +58,10 @@ jobs:
       - name: Unix-only tests are gated
         run: python3 scripts/check_unix_tests.py
 
+      # Doc sentences the app has outgrown (HEADLESS.md) must not come back.
+      - name: No stale claims in the docs
+        run: python3 scripts/check_docs.py
+
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update
