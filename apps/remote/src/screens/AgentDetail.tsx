@@ -217,7 +217,7 @@ function ViewerBar() {
       <Icon name="eye" size={15} />
       Live view · read-only
       {shared && (
-        <button type="button" onClick={unpair} className="press hit relative ml-2 h-9 rounded-lg px-2 font-semibold text-fg underline-offset-2">
+        <button type="button" onClick={() => void unpair()} className="press hit relative ml-2 h-9 rounded-lg px-2 font-semibold text-fg underline-offset-2">
           Back to my agents
         </button>
       )}
@@ -720,7 +720,7 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
           className="w-full"
           onClick={() => {
             onDone();
-            unpair();
+            void unpair();
           }}
         >
           Leave shared view
@@ -735,7 +735,7 @@ function ViewerAccess({ onDone }: { onDone: () => void }) {
         <Button variant="secondary" onClick={() => setConfirm(false)}>
           Cancel
         </Button>
-        <Button variant="danger" icon="unlink" onClick={unpair}>
+        <Button variant="danger" icon="unlink" onClick={() => void unpair()}>
           Unpair
         </Button>
       </div>

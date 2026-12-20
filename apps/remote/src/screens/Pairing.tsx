@@ -506,7 +506,7 @@ export function Blocked() {
               confirmLabel: "Forget pairing",
               destructive: true,
             });
-            if (ok) unpair();
+            if (ok) void unpair();
           }}
         >
           {hw("Pair a different computer")}

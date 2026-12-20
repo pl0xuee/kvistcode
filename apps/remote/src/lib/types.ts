@@ -152,6 +152,10 @@ export interface Session {
   version: string;
   /** Talking to the windowless `kvistcode-server` rather than the desktop app (absent on older servers). */
   headless?: boolean;
+  /** What this device may do with the server's commands (null for share links; absent on older servers). */
+  level?: "phone" | "full" | null;
+  /** The computer's name, e.g. "studio" (owners only; absent on older servers). */
+  machine?: string | null;
   /** SHA-256 fingerprint of the server's own HTTPS certificate (`kvistcode-server --lan --https`). */
   tlsFingerprint?: string | null;
 }

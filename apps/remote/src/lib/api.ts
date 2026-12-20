@@ -253,6 +253,8 @@ export interface ShipResult {
 
 export const api = {
   session: (b: Backend) => b.request("GET", "/api/session") as Promise<Session>,
+  /** This device signs itself out: the server revokes the token that sent it (no other). Older servers: 404. */
+  unpairSelf: (b: Backend) => b.request("POST", "/api/session/unpair", undefined, { timeoutMs: UNPAIR_TIMEOUT_MS }) as Promise<unknown>,
   state: (b: Backend) =>
     b.request("GET", "/api/state") as Promise<StateSnapshot>,
   /** The last `limit` items with seq < `beforeSeq` (oldest first). */
@@ -358,7 +360,7 @@ export const api = {
   /** PR and CI status of the agent's branch. GitHub is asked through `gh`, so allow it some time. */
   pr: (b: Backend, agentId: string) =>
     b.request("GET", agentPath(agentId, "/pr"), undefined, { timeoutMs: PR_TIMEOUT_MS }) as Promise<PrSnapshot>,
-  /** The desktop commands this device may run (`/api/invoke`, headless server only; the desktop app answers 404). */
+  /** The desktop commands this device may run (`/api/invoke`; the desktop app lists only the phone's, older ones answer 404). */
   invokable: (b: Backend) => b.request("GET", "/api/invoke") as Promise<{ level?: string; commands?: Record<string, string> }>,
   /** Runs one of those commands with the arguments the desktop window would pass (camelCase keys). */
   invoke: <T = unknown>(b: Backend, command: string, args: Record<string, unknown>, opts?: RequestOptions) =>
@@ -444,6 +446,8 @@ const ACCOUNT_CHECK_TIMEOUT_MS = 50_000;
 const GIT_TIMEOUT_MS = 180_000;
 /** Just under the server's 150 s upload deadline, so the client reports it first. */
 const UPLOAD_TIMEOUT_MS = 140_000;
+/** Unpairing waits this long for the server before this device forgets the pairing anyway. */
+const UNPAIR_TIMEOUT_MS = 4_000;
 /** How long to wait for the event stream's response headers. */
 const STREAM_HEADERS_TIMEOUT_MS = 12_000;
 

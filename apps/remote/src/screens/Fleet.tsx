@@ -29,6 +29,8 @@ import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
 import { ServerUpdateRow } from "@/components/ServerUpdateRow";
 import { CertificateRow } from "@/components/CertificateRow";
+import { DevicesSection } from "@/components/DevicesSection";
+import { useCan } from "@/lib/commands";
 import { EmptyState, ErrorState } from "./States";
 import { hw, isHeadless, WEB_UI_KEY } from "@/lib/host";
 
@@ -551,7 +553,10 @@ function StopAll({ onDone }: { onDone: () => void }) {
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useStore((s) => s.session);
+  const unpairing = useStore((s) => !!s.busy.unpair);
+  const canRevoke = useCan("remote_revoke_device");
   const [confirm, setConfirm] = useState(false);
+  const owner = session?.scope === "owner";
   return (
     <Sheet
       open={open}
@@ -560,7 +565,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         onClose();
       }}
       title="This device"
-      description="Kvistcode Remote"
+      description={session?.machine ? `Paired with ${session.machine}` : hw("Paired with Kvistcode on your computer")}
     >
       <dl className="divide-y divide-line/70">
         <Row label="Connected to">
@@ -569,9 +574,9 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         <Row label="Status">
           <ConnectionPill />
         </Row>
-        <Row label="Access">{session?.scope === "owner" ? "Full control" : "Read-only"}</Row>
-        {session?.version && !(isHeadless() && session.scope === "owner") && <Row label="Kvistcode version">{session.version}</Row>}
-        {isHeadless() && session?.scope === "owner" && (
+        <Row label="Access">{!owner ? "Read-only" : session?.level === "full" ? "Full access" : "Phone access"}</Row>
+        {session?.version && !(isHeadless() && owner) && <Row label="Kvistcode version">{session.version}</Row>}
+        {isHeadless() && owner && (
           <Row label="Layout">
             <Button size="sm" variant="secondary" onClick={openDesktopView}>
               Desktop view
@@ -584,20 +589,22 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           <CertificateRow fingerprint={session.tlsFingerprint} />
         </div>
       )}
-      {isHeadless() && session?.scope === "owner" && (
+      {isHeadless() && owner && (
         <div className="border-t border-line/70">
           <ServerUpdateRow />
         </div>
       )}
-      {session?.scope === "owner" && <ResponseStyleRow />}
+      {owner && <DevicesSection />}
+      {owner && <ResponseStyleRow />}
       {installTipApplies() && (
         <div className="mt-4">
           <InstallTip dismissible={false} />
         </div>
       )}
-      {session?.scope === "owner" && <StopAll onDone={onClose} />}
-      <p className="mt-4 text-[13px] leading-relaxed text-muted">
-        {hw("Anyone with this device can approve requests and send prompts. You can revoke access from Settings → Phone & remote on your computer.")}
+      {owner && <StopAll onDone={onClose} />}
+      <p className="mt-4 text-body text-muted">
+        Anyone with this device can approve requests and send prompts.{" "}
+        {!isHeadless() ? "You can sign devices out in Settings → Phone & remote on your computer." : !canRevoke ? "A browser with full access can sign devices out." : null}
       </p>
       {confirm ? (
         <div className="mt-4 rounded-2xl border border-err/30 bg-err/[0.06] p-3">
@@ -606,7 +613,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             <Button variant="secondary" onClick={() => setConfirm(false)}>
               Cancel
             </Button>
-            <Button variant="danger" icon="unlink" onClick={unpair}>
+            <Button variant="danger" icon="unlink" loading={unpairing} onClick={() => void unpair()}>
               Unpair
             </Button>
           </div>

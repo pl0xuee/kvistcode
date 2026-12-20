@@ -1,7 +1,7 @@
 /**
  * Desktop commands the phone runs over `/api/invoke`: pushing, the pull request actions, renaming an
- * agent and sharing a live view. Only the headless server serves them (the desktop app answers 404),
- * so every control that needs one checks `useCan` first and stays hidden where it can't work.
+ * agent and sharing a live view. The headless server serves them all, the desktop app the phone's own few
+ * (older ones none), so every control that needs one checks `useCan` first and stays hidden where it can't work.
  */
 import { api, type BaseBranchStatus } from "./api";
 import { activeBackend, handleAuthError, pushToast, sendPrompt, toastError } from "./controller";
@@ -9,6 +9,7 @@ import { loadPr } from "./phoneActions";
 import { getState, setState, useStore } from "./store";
 import type { Agent } from "./types";
 import { isBusy } from "./meta";
+import { parseDeviceList, type DeviceList } from "./devices";
 
 /** Git and GitHub work (pushing, merging, gh) can take a while. */
 const SLOW_MS = 120_000;
@@ -202,4 +203,22 @@ export async function revokeShareLink(id: string): Promise<boolean> {
   if (!r) return false;
   ok("Link turned off", "Anyone who has it can't watch any more.");
   return true;
+}
+
+/** The paired devices (`remote_status`), read quietly: null when it can't (the section then stays as it was). */
+export async function loadDevices(): Promise<DeviceList | null> {
+  const b = activeBackend();
+  if (!b) return null;
+  try {
+    return parseDeviceList(await api.invoke(b, "remote_status", {}));
+  } catch (e) {
+    handleAuthError(e);
+    return null;
+  }
+}
+
+/** Signs one other device out at once (`remote_revoke_device`, full access only). Returns the list after, or null when it failed (a toast says why). */
+export async function revokeDevice(id: string): Promise<DeviceList | null> {
+  const r = await runCommand<unknown>("remote_revoke_device", { id }, { busyKey: `revoke:${id}`, failTitle: "Couldn't sign the device out" });
+  return r ? parseDeviceList(r.value) : null;
 }
