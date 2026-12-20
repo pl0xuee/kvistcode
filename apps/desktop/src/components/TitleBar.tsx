@@ -39,7 +39,8 @@ const VIEW_LABEL: Record<View, string> = {
   settings: "Settings",
 };
 
-export function TitleBar({ minimal = false }: { minimal?: boolean }) {
+/** `bare`: the mark and the window controls only (while the app boots and during setup). */
+export function TitleBar({ bare = false }: { bare?: boolean }) {
   const platform = useApp((s) => s.platform);
   const accounts = useApp((s) => s.accounts);
   const view = useUi((s) => s.view);
@@ -75,12 +76,12 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
             {...drag}
             className={cn(
               "text-body font-semibold tracking-[-0.01em] text-fg",
-              !minimal && (crowded ? "max-[640px]:hidden" : "max-[600px]:hidden"),
+              !bare && (crowded ? "max-[640px]:hidden" : "max-[600px]:hidden"),
             )}
           >
             Kvistcode
           </span>
-          {!minimal && (
+          {!bare && (
             <>
               <span {...drag} className={cn("text-line-strong max-[1199px]:hidden", crowded && "max-[1319px]:hidden")}>
                 /
@@ -98,7 +99,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
         </div>
 
         <div {...drag} className={cn("@container flex min-w-0 justify-center", compact ? "px-2" : "px-4")}>
-          {!minimal && compact ? (
+          {!bare && compact ? (
             <Tooltip content="Search and commands" shortcut={[modKey, "K"]} side="bottom">
               <button
                 type="button"
@@ -110,7 +111,7 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
               </button>
             </Tooltip>
           ) : (
-            !minimal && (
+            !bare && (
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
@@ -130,11 +131,11 @@ export function TitleBar({ minimal = false }: { minimal?: boolean }) {
         </div>
 
         <div {...drag} className={cn("flex h-full items-center justify-end", compact ? "gap-2" : "gap-3")}>
-          {!minimal && <VoiceAssistantButton compact={narrow} />}
-          {!minimal && <SubagentsIndicator compact={narrow} />}
-          {!minimal && <UpdatePill compact={compact} />}
-          {!minimal && <SupportMenu compact={!supportLabel || crowded} />}
-          {!minimal && accounts.length > 0 && <AccountsPopover accounts={accounts} stacked={compact} />}
+          {!bare && <VoiceAssistantButton compact={narrow} />}
+          {!bare && <SubagentsIndicator compact={narrow} />}
+          {!bare && <UpdatePill compact={compact} />}
+          {!bare && <SupportMenu compact={!supportLabel || crowded} />}
+          {!bare && accounts.length > 0 && <AccountsPopover accounts={accounts} stacked={compact} />}
           {!mac && windowed && <WindowControls />}
         </div>
       </header>

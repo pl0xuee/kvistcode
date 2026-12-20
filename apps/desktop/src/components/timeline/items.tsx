@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUp,
-  CircleCheck,
   CirclePause,
   CircleX,
   CornerDownRight,
@@ -57,7 +56,7 @@ import { stripOutputFence } from "@/lib/terminalOutput";
 import { ImageLightbox } from "../ImageLightbox";
 import { LocationThumb } from "../LocalImage";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal, useTerminal } from "@/hooks/useLook";
+import { useTerminal } from "@/hooks/useLook";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
 import { PICTURE_FRAME } from "@/lib/pictureSize";
 import { AttachmentImg } from "../AttachmentImg";
@@ -73,7 +72,6 @@ import { answerCanFold, foldedAwayLines, foldedHeightPx, isAnswerFolded, setAnsw
 import { runText } from "./messageFlow";
 import { useFindTarget } from "./findInConversation";
 import { CodeText } from "../CodeText";
-import { ProviderGlyph } from "../ProviderGlyph";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
 
@@ -196,18 +194,6 @@ function MessageAction({
 }
 
 // ---------------------------------------------------------------- agent message
-
-/** Start of an agent turn: avatar and name; the time shows beside it. Rendered once per turn. */
-export const TurnHeader = memo(function TurnHeader({ agent, ts }: { agent: Agent; ts: number }) {
-  const identity = useIdentity(agent.provider, agent.customAgentId);
-  return (
-    <div className="group/turn mb-2 flex h-6 items-center gap-2">
-      <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="xs" />
-      <span className="text-small font-semibold text-fg/90">{identity.short}</span>
-      <RelTime ts={ts} long className="text-micro text-steel/80" />
-    </div>
-  );
-});
 
 /** The text selected inside `root`, or "" when nothing (or something elsewhere) is selected. */
 function selectedWithin(root: HTMLElement | null): string {
@@ -488,20 +474,11 @@ export const TOOL_ICON: Record<ToolKind, ComponentType<{ className?: string }>> 
   other: Wrench,
 };
 
-function ToolStatusIcon({
-  status,
-  stalled,
-  minimal,
-}: {
-  status: Item<"tool_call">["status"];
-  stalled: boolean;
-  minimal: boolean;
-}) {
+function ToolStatusIcon({ status, stalled }: { status: Item<"tool_call">["status"]; stalled: boolean }) {
   if (stalled) return <CirclePause className="h-3.5 w-3.5 text-violet" aria-label="Paused" />;
   if (status === "in_progress" || status === "pending") return <Spinner className="h-3.5 w-3.5" />;
   if (status === "failed") return <CircleX className="h-3.5 w-3.5 text-err" aria-label="Failed" />;
-  if (minimal) return <Check className="h-3.5 w-3.5 text-ok/70" aria-label="Completed" />;
-  return <CircleCheck className="h-3.5 w-3.5 text-ok/60" aria-label="Completed" />;
+  return <Check className="h-3.5 w-3.5 text-ok/70" aria-label="Completed" />;
 }
 
 /** Only the tail of very long output is rendered (and processed). */
@@ -654,24 +631,7 @@ function exitCodeOf(output: string): string | null {
 const PATH_TITLE_RE = /^(Read|Edit|Write|Create|Update|Delete|Remove|Move|Rename|View|Open)\s+(\S+)$/i;
 const RUN_TITLE_RE = /^(?:run(?:ning)?|ran|bash|execute)\s+/i;
 
-/** "Read src/a/b.ts": the file as a tidy chip (folder muted, file name emphasised); other titles stay plain text. */
-const ToolTitle = memo(function ToolTitle({ title, kind }: { title: string; kind: ToolKind }) {
-  const m = kind === "execute" ? null : PATH_TITLE_RE.exec(title);
-  if (!m || !/[./\\]/.test(m[2])) return <>{title}</>;
-  const path = m[2];
-  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
-  return (
-    <>
-      {m[1]}{" "}
-      <span className="rounded-md bg-raised/60 px-1.5 py-px font-mono text-meta text-steel">
-        {path.slice(0, cut)}
-        <span className="font-medium text-fg/85">{path.slice(cut)}</span>
-      </span>
-    </>
-  );
-});
-
-/** Minimal look: what was done in words, what it was done to in mono ("Read package.json", "Ran npm test"). */
+/** What was done in words, what it was done to in mono ("Read package.json", "Ran npm test"). */
 const StepTitle = memo(function StepTitle({
   title,
   kind,
@@ -738,7 +698,6 @@ export const ToolCallCard = memo(function ToolCallCard({
   const isCmd = item.toolKind === "execute";
   const failed = item.status === "failed";
   const exit = isCmd && failed ? exitCodeOf(item.output) : null;
-  const minimal = useMinimal();
   const terminal = useTerminal();
 
   return (
@@ -767,16 +726,13 @@ export const ToolCallCard = memo(function ToolCallCard({
         <span
           className={cn(
             "min-w-0 flex-1 truncate text-small",
-            isCmd && !minimal && "font-mono text-caption",
             running ? "text-muted" : failed ? "text-err/90" : "",
           )}
         >
           {terminal ? (
             <TermTitle title={item.title} kind={item.toolKind} />
-          ) : minimal ? (
-            <StepTitle title={item.title} kind={item.toolKind} running={running} />
           ) : (
-            <ToolTitle title={item.title} kind={item.toolKind} />
+            <StepTitle title={item.title} kind={item.toolKind} running={running} />
           )}
         </span>
         {hasDiffs && <DiffStat additions={stats.additions} deletions={stats.deletions} />}
@@ -785,7 +741,7 @@ export const ToolCallCard = memo(function ToolCallCard({
             exit {exit}
           </span>
         )}
-        <ToolStatusIcon status={item.status} stalled={stalled} minimal={minimal} />
+        <ToolStatusIcon status={item.status} stalled={stalled} />
         {hasBody && (
           <ChevronRight
             className={cn(

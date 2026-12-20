@@ -5,13 +5,11 @@ import {
   lingerStarts,
   planPhase,
   planProgress,
-  planStartsOpen,
   type PlanPhase,
   type PlanProgress,
 } from "@/lib/pinned";
 import type { TimelineItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { useMinimal } from "@/hooks/useLook";
 import { useApp } from "@/store/app";
 import { usePinnedUi } from "@/store/pinnedUi";
 import { useUi } from "@/store/ui";
@@ -81,9 +79,8 @@ export function PlanSection({ agentId, pin, compact }: { agentId: string; pin: P
   const { plan, progress, phase } = pin;
   const saved = usePinnedUi((s) => s.planOpen[agentId]);
   const done = phase === "done";
-  // Minimal: one line (the step being worked on beside the count) until you open it.
-  const minimal = useMinimal();
-  const open = !done && !compact && (minimal ? saved === true : planStartsOpen(progress.total, saved));
+  // One line (the step being worked on beside the count) until you open it.
+  const open = !done && !compact && saved === true;
   const reveal = () => useUi.getState().revealItem(agentId, plan.id);
   const toggle = () => usePinnedUi.getState().setPlanOpen(agentId, !open);
   const fill = progress.total ? progress.done / progress.total : 0;
@@ -139,7 +136,7 @@ export function PlanSection({ agentId, pin, compact }: { agentId: string; pin: P
   }
 
   return (
-    <section aria-label="Plan" className={cn("px-3.5 py-2.5", minimal && (open ? "px-3 pb-2.5 pt-0" : "px-3 py-0"))}>
+    <section aria-label="Plan" className={cn("px-3", open ? "pb-2.5 pt-0" : "py-0")}>
       <div className="flex items-center gap-2 minimal:h-[30px]">
         <button
           type="button"
@@ -155,7 +152,7 @@ export function PlanSection({ agentId, pin, compact }: { agentId: string; pin: P
           <span className="text-small font-semibold">{label}</span>
           {count}
         </button>
-        {minimal && !done && !open && currentText && (
+        {!done && !open && currentText && (
           <span className="min-w-0 truncate text-small text-muted" title={currentText}>
             {currentText}
           </span>
@@ -176,19 +173,6 @@ export function PlanSection({ agentId, pin, compact }: { agentId: string; pin: P
           )}
         </div>
       </div>
-      {!minimal && !done && !open && currentText && (
-        <div className="mt-1.5 flex items-start gap-2 pl-[1.375rem] text-small leading-snug">
-          <span
-            aria-hidden
-            className="mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border border-accent/60"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-          </span>
-          <span className="min-w-0 truncate font-medium text-fg" title={currentText}>
-            {currentText}
-          </span>
-        </div>
-      )}
       {open && (
         <div className="mt-2 max-h-44 overflow-y-auto pl-0.5 pr-1 minimal:mt-1">
           <PlanChecklist entries={plan.entries} dense still />

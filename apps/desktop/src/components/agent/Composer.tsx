@@ -13,7 +13,6 @@ import { cn, errorMessage, modKey } from "@/lib/utils";
 import { useDebounced } from "@/hooks/useDebounced";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { useAttachments } from "@/hooks/useAttachments";
 import { latestPendingQuestion } from "@/lib/question";
 import { latestPending } from "../timeline/usePermissionKeys";
@@ -140,7 +139,6 @@ function ComposerImpl({
   // `width` stays the content width at the roomy padding (2 × 24px), so the breakpoints below hold.
   const [wrapRef, outerWidth] = useElementWidth<HTMLDivElement>("border");
   const width = outerWidth > 0 ? Math.max(1, outerWidth - 48) : 0;
-  const minimal = useMinimal();
   // The shortcut hints need about 520px; in a narrow tile they would be cut off mid-word.
   const roomForHints = width === 0 || width >= 520;
   // The ⏎ / ⇧⏎ hint shows while you type, not on an empty composer.
@@ -571,11 +569,11 @@ function ComposerImpl({
   );
   const helpersInline = helpers && fold.inline > configOptions.length;
   const inlineOptions = configOptions.slice(0, fold.inline);
-  // Minimal: how it may act stays on the left; model, effort and the rest sit by the send button.
-  const leftOptions = minimal ? inlineOptions.filter((o) => o.category === "mode") : inlineOptions;
-  const rightOptions = minimal ? inlineOptions.filter((o) => o.category !== "mode") : [];
-  /** Minimal, while working with nothing typed: the round accent button stops the turn. */
-  const stopIsMain = minimal && !canSend && !blocked;
+  // How it may act stays on the left; model, effort and the rest sit by the send button.
+  const leftOptions = inlineOptions.filter((o) => o.category === "mode");
+  const rightOptions = inlineOptions.filter((o) => o.category !== "mode");
+  /** While working with nothing typed: the round accent button stops the turn. */
+  const stopIsMain = !canSend && !blocked;
   /** Whether the split-button dropdown has at least one alternative action to offer. */
   const hasBusyAlternatives = primary !== "queue" || canDeliver || helperAllowed;
 
@@ -754,10 +752,10 @@ function ComposerImpl({
             ? `Message ${name}…  / for commands, @ for files`
             : `Message ${name}…  @ to mention files`;
 
-  // The message text and the hint laid over it share one box. Minimal's single pane reads a size larger.
+  // The message text and the hint laid over it share one box. A single pane reads a size larger.
   const textBox = cn(
     "px-4 pb-1 pt-3.5 text-[13.5px] leading-[22px]",
-    minimal && !compact && !tight && "px-[18px] pt-4 text-[15px] leading-6",
+    !compact && !tight && "px-[18px] pt-4 text-[15px] leading-6",
   );
   // Icons only: the session options are what you read here; these explain themselves on hover.
   const tools = (
@@ -809,14 +807,7 @@ function ComposerImpl({
         ) : (
           <div
             {...attach.dropHandlers}
-            className={
-              minimal
-                ? "m-composer group relative"
-                : cn(
-                    "group relative rounded-2xl border bg-card shadow-[0_10px_40px_-16px_rgba(0,0,0,0.7)] transition-[border-color,box-shadow] duration-150 edge-strong",
-                    "border-line-strong focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_12%,transparent),0_10px_40px_-16px_rgba(0,0,0,0.7)]",
-                  )
-            }
+            className="m-composer group relative"
           >
             {attach.dragging && <DropOverlay />}
             {escArmed && (
@@ -936,7 +927,7 @@ function ComposerImpl({
             </div>
             <div ref={toolbarRef} className="flex items-center gap-2 px-2.5 pb-2.5 pt-1 minimal:pt-1.5">
               <div className="flex min-w-0 shrink-0 items-center gap-0.5">
-                {minimal && tools}
+                {tools}
                 {leftOptions.map((opt) => (
                   <ConfigSelect
                     key={opt.id}
@@ -946,7 +937,6 @@ function ComposerImpl({
                     compact={!roomy}
                   />
                 ))}
-                {helpersInline && !minimal && <HelperSelect agent={agent} compact={!roomy} />}
                 <ConfigOverflowMenu
                   agent={agent}
                   options={configOptions.slice(fold.inline)}
@@ -954,7 +944,6 @@ function ComposerImpl({
                   effort={effort}
                   extra={helpers && !helpersInline ? <HelperSubmenu agent={agent} /> : undefined}
                 />
-                {!minimal && tools}
                 <span className={cn("mx-1.5 h-4 w-px bg-line", (!busy || fold.bare) && "hidden")} aria-hidden />
               </div>
               {/* Never narrower than the dot: a squeeze shows up as overflow and folds the toolbar instead of halving it. */}
@@ -988,7 +977,7 @@ function ComposerImpl({
                 )}
               </div>
               <div ref={actionsRef} className="ml-auto flex shrink-0 items-center gap-1.5">
-                {rightOptions.length + (helpersInline && minimal ? 1 : 0) > 0 && (
+                {rightOptions.length + (helpersInline ? 1 : 0) > 0 && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     {rightOptions.map((opt) => (
                       <ConfigSelect
@@ -1010,16 +999,15 @@ function ComposerImpl({
                       variant={blocked ? "ghost" : "secondary"}
                       onClick={() => void cancelTurn(agent)}
                       aria-label="Stop this turn"
-                      className={cn("gap-1.5", minimal && (stopIsMain ? "m-send" : "m-round"))}
+                      className={cn("gap-1.5", stopIsMain ? "m-send" : "m-round")}
                     >
                       <Square className="!h-3 !w-3 fill-current" />
-                      {!fold.iconButtons && !minimal && "Stop"}
                     </Button>
                   </Tooltip>
                 )}
-                {/* Minimal: nothing to send yet, so the split button waits (its menu would only say "type first"). */}
-                {(busy && docked && !canSend) || (busy && minimal && !canSend) ? null : busy ? (
-                  <div className={cn("flex items-center", minimal && "m-send-split")}>
+                {/* Nothing to send yet, so the split button waits (its menu would only say "type first"). */}
+                {busy && !canSend ? null : busy ? (
+                  <div className="flex items-center m-send-split">
                     <Tooltip
                       content={
                         primary === "deliver"
@@ -1107,7 +1095,7 @@ function ComposerImpl({
                       disabled={!canSend}
                       onClick={() => void send()}
                       aria-label={agent.queuePaused && agent.queue.length > 0 ? "Send and resume queue" : "Send"}
-                      className={cn("rounded-lg", minimal && "m-send")}
+                      className="rounded-lg m-send"
                     >
                       <ArrowUp className="!h-4 !w-4" strokeWidth={2.5} />
                     </Button>

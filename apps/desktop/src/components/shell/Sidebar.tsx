@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { useUi } from "@/store/ui";
 
 /**
- * Minimal look: what sits left of the sheet on every screen. The agents (by activity or by project) with the
+ * What sits left of the sheet on every screen. The agents (by activity or by project) with the
  * other screens as icons under them; the icon rail instead while the list is hidden or the window is narrow.
  */
 export function SideNav() {

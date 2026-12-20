@@ -3,20 +3,19 @@
 Goal: a calmer Kvistcode whose agent view reads like Claude Code, Codex and T3 Code, with every
 current feature kept. Dark first. Approved 2026-11-12 (fourth mockup: T3-inspired, dark gunmetal).
 
-## Two looks
-The redesign ships beside today's UI, not instead of it. Settings > General > Layout switches:
-- **Classic**: the icon rail, project tree, header bar and side inspector. Unchanged, pixel for pixel.
-- **Minimal**: one sidebar by activity, the screen on one raised sheet, details as a floating card.
+## History: from two layouts to one
+This redesign first shipped beside the original UI ("Classic": the icon rail, project tree, header bar
+and side inspector), switched in Settings. Minimal then became the only layout, offered as two looks that
+differ only in how the conversation is drawn: **Clean** and **Terminal**. Classic was then removed;
+a saved "classic" or "minimal" opens as Clean.
 
-How it is built:
-- `lib/look.ts` holds the choice (localStorage `kvistcode.look`), `store/ui.ts` exposes `look`, and
-  `<html data-look>` carries it for CSS (`public/theme-init.js` paints it before the app loads).
-- Styling differences use the `minimal:` Tailwind variant and the `m-*` surfaces at the foot of
-  `styles/globals.css` (`m-sheet`, `m-raised`, `m-float`, `m-composer`, `m-glow`); area styles live in
+How it is built today:
+- `lib/look.ts` holds the look (localStorage `kvistcode.look`), `store/ui.ts` exposes `look`, and
+  `<html data-chat>` carries it for CSS. `<html data-look>` is always `minimal`
+  (`public/theme-init.js` paints both before the app loads).
+- The `minimal:` Tailwind variant and the `m-*` surfaces at the foot of `styles/globals.css`
+  (`m-sheet`, `m-raised`, `m-float`, `m-composer`, `m-glow`) style the one layout; area styles live in
   `styles/minimal-*.css`, every rule scoped to `[data-look="minimal"]`.
-- Structural differences read `useMinimal()` (`hooks/useLook.ts`). Nothing in Classic's code path changes.
-- Themes are shared. Only the default theme is a shade deeper and grayer in Minimal.
-- A Classic screenshot must match the released app exactly; compare before merging UI work.
 
 The sections below describe Minimal. Where the "Direction" section differs from sections 2 to 5, it wins.
 

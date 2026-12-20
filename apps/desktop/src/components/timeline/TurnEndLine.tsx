@@ -1,6 +1,5 @@
 import { Check, GitCompare, OctagonX, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useMinimal } from "@/hooks/useLook";
 import { cn } from "@/lib/utils";
 import { ensureCheckpoints, useCheckpoints } from "@/store/checkpoints";
 import { useUi } from "@/store/ui";
@@ -37,8 +36,7 @@ export function TurnEndLine({
   // Animate only when it appears live, not when an old conversation is opened.
   const [fresh] = useState(() => Date.now() - lastActivityAt < 10_000);
   const tone = TONE[end.tone];
-  // Minimal: a plain mark, no ring, and no glow that animates.
-  const minimal = useMinimal();
+  // A plain mark, no ring, and no glow that animates.
   return (
     <div role="status" data-tone={end.tone} className="tl-end flex items-center gap-2.5 pb-2 pt-1 minimal:min-h-9 minimal:gap-2">
       <span
@@ -47,11 +45,6 @@ export function TurnEndLine({
           "tl-icon inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border minimal:h-3.5 minimal:w-3.5 minimal:border-0 minimal:bg-transparent",
           tone.ring,
         )}
-        style={
-          fresh && end.tone === "done" && !minimal
-            ? { animation: "var(--animate-done-pop)" }
-            : undefined
-        }
       >
         {end.tone === "done" ? (
           <Check

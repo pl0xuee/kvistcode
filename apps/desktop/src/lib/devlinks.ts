@@ -1,7 +1,7 @@
 // Dev-only deep links for reviewing screens in the browser mock, e.g.
 //   ?view=mission&tab=needs   ?agent=a-token   ?dialog=new-agent|compare|palette|review|handoff|delete
 //   ?tiles=8 (the first eight agents side by side)   ?sections (sidebar folders in the mock)
-//   ?onboarding&step=2   ?section=providers   ?theme=titanium|paper|midnight…   ?look=minimal|classic
+//   ?onboarding&step=2   ?section=providers   ?theme=titanium|paper|midnight…   ?look=clean|terminal
 // Never active inside Tauri or in production builds.
 import { applyLook, isLook } from "@/lib/look";
 import { isThemeId } from "@/lib/themes";

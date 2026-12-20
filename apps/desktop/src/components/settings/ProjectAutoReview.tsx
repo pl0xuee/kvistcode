@@ -173,7 +173,7 @@ export function ProjectAutoReview({ project }: { project: string }) {
                 Review changes automatically
               </Label>
               <p className="mt-0.5 text-micro text-steel">
-                Runs once per new diff after a turn completes. Individual agents can override this in their Inspector.
+                Runs once per new diff after a turn completes. Individual agents can override this in their details.
               </p>
             </div>
             <Switch

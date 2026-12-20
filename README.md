@@ -80,7 +80,7 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 - **One Mission Control**, with two tabs. **Needs you** is the queue of every pending approval, question, error, spending hold and finished task, with keyboard triage (J / K / E). **All agents** shows the whole fleet live, with a grid or list view and filters. The rail badge, tab count, window title and tray all show the same number.
 - **What needs you stays pinned** above the message box wherever you have scrolled: approvals, questions with one-tap answers, blockers (usage limit, error, spending limit, merge conflict), live plan progress, and sub-agents with a timer.
 - **Sub-agents you can see.** When Claude or Codex hands work to a sub-agent it appears as its own card with its tool calls nested inside, and the title bar counts running sub-agents across the fleet.
-- **Usage.** The agent header shows your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters and a Usage page.
+- **Usage.** An agent's details show your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters and a Usage page.
 - **Notifications** the moment an agent needs you: sounds and custom sound packs, Approve / Deny in the notification on Linux (plain notifications on macOS and Windows), a phone push via ntfy, and re-pings when an approval goes stale. Alerts can also go to Slack, Discord or any webhook (see below).
 
 <img width="100%" src="docs/screenshots/agent-grid.png" alt="A project's agents tiled in a grid: the same task run on Grok, Codex and Claude side by side, plus agents waiting for an approval, an answer and a plan review" />
@@ -88,7 +88,7 @@ Each agent has a workspace panel (`` Ctrl/Cmd+` ``) in its own folder:
 ### Search and spending limits
 
 - **Search every conversation.** Press `Ctrl/Cmd+Shift+F`, or type `?` in the command palette. It finds messages, commands, file paths and summaries, including archived agents, and jumps to the exact spot. Search runs on your computer only.
-- **Spending limits.** Set a limit per agent, per project or per day, in dollars or tokens. When one is reached the agent finishes its turn (nothing is cut off), then waits in Needs you: raise the limit, continue once, or stop. A meter in the agent header shows whenever a limit applies.
+- **Spending limits.** Set a limit per agent, per project or per day, in dollars or tokens. When one is reached the agent finishes its turn (nothing is cut off), then waits in Needs you: raise the limit, continue once, or stop. The agent header warns when a limit is close or reached, and the agent's details show the full meter whenever a limit applies.
 - **Alerts to Slack, Discord or any webhook**, next to ntfy, with a switch for each kind of event and a Send test button. The addresses are kept in your OS keychain.
 
 <img width="100%" src="docs/screenshots/search.png" alt="Conversation search in the command palette: the query 'retry' with matches grouped by agent, each showing the highlighted message, command or plan text and how long ago it happened" />

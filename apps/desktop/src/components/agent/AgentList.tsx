@@ -74,7 +74,6 @@ import { useBackgroundIds, useStatusView } from "@/store/background";
 import type { Account, Agent, ProjectLayout } from "@/lib/types";
 import { basename, cn, errorMessage, modKey } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { sidebarGroupOf } from "@/lib/look";
 import { Segmented } from "@/components/ui/segmented";
 import { toggleAgentList } from "@/hooks/useAgentListLayout";
@@ -143,7 +142,7 @@ function readDensity(): Density {
 }
 
 const NO_PROJECTS: never[] = [];
-/** Fold state of "Settled" (Minimal, by activity), kept with the projects' fold states. */
+/** Fold state of "Settled" (by activity), kept with the projects' fold states. */
 const SETTLED_KEY = "kvistcode:settled";
 
 export type AgentListVariant = "docked" | "drawer" | "full";
@@ -182,15 +181,13 @@ export function AgentList({
     () => groupByProject(nesting ? nesting.roots : agents, query, background),
     [nesting, agents, query, background],
   );
-  // Minimal lists agents by what is happening unless "By project" is chosen; Classic always lists by project.
-  const minimal = useMinimal();
-  // Not chosen yet: by project.
+  // Agents by project, or by what is happening when "Activity" is chosen. Not chosen yet: by project.
   const sectionCount = useApp((s) => s.settings?.projectLayout?.sections.length ?? 0);
   const sidebarGroup = sidebarGroupOf(
     useUi((s) => s.sidebarGroup),
     sectionCount,
   );
-  const flat = minimal && sidebarGroup === "activity";
+  const flat = sidebarGroup === "activity";
   const activity = useMemo(
     () => (flat ? groupByActivity(nesting ? nesting.roots : agents, query, background, nesting?.children) : null),
     [flat, nesting, agents, query, background],
@@ -576,7 +573,7 @@ export function AgentList({
       aria-label={flat ? "Agents" : "Projects"}
       className={cn(
         "flex h-full flex-col bg-panel",
-        // Minimal: the docked list is the app's sidebar, flat on the page.
+        // The docked list is the app's sidebar, flat on the page.
         variant === "docked" && "m-flat w-[clamp(272px,24vw,304px)] shrink-0 border-r border-line minimal:w-full",
         variant === "drawer" && "w-[min(320px,calc(100vw-72px))] border-r border-line-strong",
         variant === "full" && "min-w-0 flex-1",
@@ -674,21 +671,19 @@ export function AgentList({
             </Tooltip>
           )}
         </div>
-        {minimal && (
-          <div className="px-3 pb-2">
-            <Segmented
-              size="sm"
-              aria-label="Show agents"
-              className="flex w-full"
-              value={sidebarGroup}
-              onChange={(g) => useUi.getState().setSidebarGroup(g)}
-              options={[
-                { value: "project", label: "Projects" },
-                { value: "activity", label: "Activity" },
-              ]}
-            />
-          </div>
-        )}
+        <div className="px-3 pb-2">
+          <Segmented
+            size="sm"
+            aria-label="Show agents"
+            className="flex w-full"
+            value={sidebarGroup}
+            onChange={(g) => useUi.getState().setSidebarGroup(g)}
+            options={[
+              { value: "project", label: "Projects" },
+              { value: "activity", label: "Activity" },
+            ]}
+          />
+        </div>
         <div className="px-3 pb-2">
           <div className="group relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel" />
@@ -1087,7 +1082,6 @@ const AgentRow = memo(function AgentRow({
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const resumable = agent.status === "interrupted" || agent.status === "stopped";
   const compact = density === "compact";
-  const minimal = useMinimal();
 
   const inputRef = useRef<HTMLInputElement>(null);
   /** Always start from the current title (it may have changed since the row mounted). */
@@ -1269,7 +1263,7 @@ const AgentRow = memo(function AgentRow({
             }}
             className={cn(
               "group relative rounded-lg transition-colors duration-100 minimal:rounded-xl",
-              // Minimal: the open agent's row lifts off the sidebar.
+              // The open agent's row lifts off the sidebar.
               selected
                 ? "bg-accent/[0.11] minimal:bg-raised minimal:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_7%,transparent)]"
                 : "hover:bg-raised/60",
@@ -1295,121 +1289,64 @@ const AgentRow = memo(function AgentRow({
                 if (e.key === "F2") startRename();
               }}
               className={cn(
-                "flex gap-2.5 rounded-lg px-2 outline-none minimal:px-2.5",
+                "flex gap-2.5 rounded-lg px-2.5 outline-none",
                 // The Resume button below takes the bottom padding of a row that has one.
                 resumable ? (compact ? "pt-1.5" : "pt-2") : compact ? "py-1.5" : "py-2",
               )}
             >
-              {minimal ? (
-                // Three lines: where and what state, the title, then the branch and who runs it.
-                <div className="min-w-0 flex-1">
-                  <div className="flex h-4 min-w-0 items-center gap-1.5 whitespace-nowrap text-micro text-steel">
-                    {showProject && (
-                      <span className="max-w-[45%] shrink-0 truncate font-medium text-muted">
-                        {basename(agent.projectPath)}
+              {/* Three lines: where and what state, the title, then the branch and who runs it. */}
+              <div className="min-w-0 flex-1">
+                <div className="flex h-4 min-w-0 items-center gap-1.5 whitespace-nowrap text-micro text-steel">
+                  {showProject && (
+                    <span className="max-w-[45%] shrink-0 truncate font-medium text-muted">
+                      {basename(agent.projectPath)}
+                    </span>
+                  )}
+                  <StatusDot status={view.dot} size={6} done={done} limited={view.limited} />
+                  <span
+                    className="min-w-0 truncate"
+                    title={view.detail ?? undefined}
+                    style={{
+                      color:
+                        !done && !view.background && (agent.status === "idle" || agent.status === "stopped")
+                          ? undefined
+                          : status.colorVar,
+                    }}
+                  >
+                    {status.label}
+                  </span>
+                  <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
+                    {hintsEl}
+                    {timeEl}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  {titleEl}
+                  {marksEl}
+                </div>
+                {/* Compact rows stop at the title. */}
+                {!compact && (
+                  <div className="mt-1 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-micro text-steel">
+                    <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="xs" />
+                    {!nested && agent.branch && (
+                      <span className="flex min-w-0 items-center gap-1">
+                        <GitBranch className="h-3 w-3 shrink-0" />
+                        <span className="truncate font-mono">{agent.branch}</span>
                       </span>
                     )}
-                    <StatusDot status={view.dot} size={6} done={done} limited={view.limited} />
-                    <span
-                      className="min-w-0 truncate"
-                      title={view.detail ?? undefined}
-                      style={{
-                        color:
-                          !done && !view.background && (agent.status === "idle" || agent.status === "stopped")
-                            ? undefined
-                            : status.colorVar,
-                      }}
-                    >
-                      {status.label}
-                    </span>
-                    <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
-                      {hintsEl}
-                      {timeEl}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5">
-                    {titleEl}
-                    {marksEl}
-                  </div>
-                  {/* Compact rows stop at the title. */}
-                  {!compact && (
-                    <div className="mt-1 flex h-4 min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-micro text-steel">
-                      <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="xs" />
-                      {!nested && agent.branch && (
-                        <span className="flex min-w-0 items-center gap-1">
-                          <GitBranch className="h-3 w-3 shrink-0" />
-                          <span className="truncate font-mono">{agent.branch}</span>
-                        </span>
-                      )}
-                      {indicatorsEl}
-                      {showAccount && (
-                        <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">
-                          {agent.provider === "custom" ? identity.name : (account?.name ?? "—")}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <>
-                  <div className="relative mt-0.5 self-start">
-                    <ProviderGlyph
-                      provider={agent.provider}
-                      customAgentId={agent.customAgentId}
-                      size={nested ? "sm" : "md"}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      {titleEl}
-                      {marksEl}
-                      <span className="flex shrink-0 items-center gap-1.5 text-micro text-steel">
-                        {hintsEl}
-                        {timeEl}
+                    {indicatorsEl}
+                    {showAccount && (
+                      <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">
+                        {agent.provider === "custom" ? identity.name : (account?.name ?? "—")}
                       </span>
-                    </div>
-                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-meta text-steel">
-                      <StatusDot status={view.dot} size={6} done={done} limited={view.limited} />
-                      {/* May shrink (and end in …) when the label is long, e.g. "1 background agent may be running". */}
-                      <span
-                        className="min-w-0 truncate"
-                        title={view.detail ?? undefined}
-                        style={{
-                          color:
-                            !done && !view.background && (agent.status === "idle" || agent.status === "stopped")
-                              ? undefined
-                              : status.colorVar,
-                        }}
-                      >
-                        {status.label}
-                      </span>
-                      {indicatorsEl}
-                      {(showAccount || showProject) && (
-                        <>
-                          <span className="text-line-strong">·</span>
-                          <span className="truncate">
-                            {showAccount && (agent.provider === "custom" ? identity.name : (account?.name ?? "—"))}
-                            {showAccount && showProject && " · "}
-                            {showProject && basename(agent.projectPath)}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    {agent.lastMessage &&
-                      !nested &&
-                      density === "comfortable" &&
-                      (selected || agent.status === "needs_permission") && (
-                        <p className="mt-1 line-clamp-1 text-caption leading-snug text-muted">{agent.lastMessage}</p>
-                      )}
+                    )}
                   </div>
-                </>
-              )}
+                )}
+              </div>
             </div>
             {resumable && (
-              // Lined up with the text above (row padding + glyph + gap).
-              <div
-                className={cn("pt-1.5 minimal:pl-2.5", compact ? "pb-1.5" : "pb-2", nested ? "pl-[38px]" : "pl-[44px]")}
-              >
+              // Lined up with the text above (the row's padding).
+              <div className={cn("pl-2.5 pt-1.5", compact ? "pb-1.5" : "pb-2")}>
                 <button
                   type="button"
                   onClick={(e) => {

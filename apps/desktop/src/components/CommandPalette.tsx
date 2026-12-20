@@ -87,7 +87,6 @@ import { usePr } from "@/store/pr";
 import { useDebounced } from "@/hooks/useDebounced";
 import { useApp, usePendingPermissions, usePendingQuestions } from "@/store/app";
 import { useUi, type SettingsSection } from "@/store/ui";
-import { toggleInspector } from "@/hooks/useInspectorDocked";
 import { showOrHideAgentList } from "@/hooks/useAgentListLayout";
 import { DEFAULT_SCALE, stepInterfaceScale } from "@/lib/zoom";
 import { isServerHost } from "@/lib/host";
@@ -792,9 +791,9 @@ function Palette({
               )}
               <PaletteAction
                 icon={<PanelRight />}
-                label={ui.look !== "classic" ? "Toggle details" : "Toggle inspector"}
+                label="Toggle details"
                 keywords={["inspector", "details", "side panel"]}
-                onSelect={() => run(toggleInspector)}
+                onSelect={() => run(() => ui.setInspectorOverlay(!useUi.getState().inspectorOverlay))}
               />
               <PaletteAction
                 icon={<PanelLeft />}

@@ -9,7 +9,7 @@ import { formatElapsed } from "./thinking";
 import { summarizeFold } from "./turnFold";
 
 /**
- * Minimal look: the one line a finished turn's steps fold into ("Worked for 4m 02s"), with what they
+ * The one line a finished turn's steps fold into ("Worked for 4m 02s"), with what they
  * were on the right. Opens to show the steps as they are (the timeline renders them as the next rows).
  */
 export const WorkedLine = memo(function WorkedLine({

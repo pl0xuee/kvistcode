@@ -1,13 +1,8 @@
 import {
   Check,
   CircleCheckBig,
-  FileCode2,
-  GitCommitHorizontal,
   GitCompare,
   GitFork,
-  GitMerge,
-  GitPullRequest,
-  MessageSquarePlus,
   Undo2,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -24,7 +19,6 @@ import { useBackground } from "@/store/background";
 import { backgroundActive, backgroundChip, backgroundDetail } from "@/lib/background";
 import { ensureCheckpoints, useCheckpoints } from "@/store/checkpoints";
 import { useUi } from "@/store/ui";
-import { useMinimal } from "@/hooks/useLook";
 import { PushBaseNotice } from "../git/PushBaseNotice";
 import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
@@ -179,8 +173,6 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
     else expandedFiles.delete(item.id);
     setAllFiles(on);
   };
-  // Animate only when the card appears live, not when an old conversation is opened.
-  const [fresh] = useState(() => Date.now() - item.ts < 10_000);
   const busyReason = gitBusyReason(agent);
   const agentBusy = busyReason !== null;
   // A newer prompt means a new turn started: this summary no longer describes the latest state.
@@ -239,334 +231,154 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
   };
 
   const metrics = `${pluralize(item.toolCalls, "tool call")} · ${pluralize(item.commands, "command")} · ${formatCost(item.costUsd)} · ${formatTokens(item.tokens)} tokens`;
-  const minimal = useMinimal();
   // Lines added and removed per file, from the turn's own edits. The turn is over, so they are read again
   // only when older history loads (the oldest loaded item changes), not on every streamed word.
-  const oldestId = useApp((s) => (minimal ? s.items[agent.id]?.[0]?.id : undefined));
+  const oldestId = useApp((s) => s.items[agent.id]?.[0]?.id);
   const stats = useMemo(
-    () => (minimal ? turnFileStats(useApp.getState().items[agent.id] ?? [], item.id, ownFiles) : null),
+    () => turnFileStats(useApp.getState().items[agent.id] ?? [], item.id, ownFiles),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- oldestId stands for the loaded history
-    [minimal, agent.id, item.id, ownFiles, oldestId],
+    [agent.id, item.id, ownFiles, oldestId],
   );
-  if (minimal && stats) {
-    let additions = 0;
-    let deletions = 0;
-    for (const s of stats.values()) {
-      additions += s.additions;
-      deletions += s.deletions;
-    }
-    const state = shipped ? "Merged locally" : shipState?.kind === "not_merged" ? "Committed, not merged" : null;
-    const chips = (
-      <>
-        {stale && !shipped && (
-          <span className="shrink-0 rounded-md border border-line-strong px-1.5 text-micro font-medium text-muted">
-            Earlier turn
-          </span>
-        )}
-        {bgRunning && (
-          <Tooltip content={backgroundDetail(bg)}>
-            <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent">
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
-              {backgroundChip(bg)}
-            </span>
-          </Tooltip>
-        )}
-      </>
-    );
-    const title = (text: string) => (
-      <Tooltip content={`Done in ${formatElapsed(item.durationMs)} · ${metrics}`}>
-        <span
-          tabIndex={0}
-          aria-label={`Turn finished. ${metrics}`}
-          className="min-w-0 truncate rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-        >
-          {text}
+  let additions = 0;
+  let deletions = 0;
+  for (const s of stats.values()) {
+    additions += s.additions;
+    deletions += s.deletions;
+  }
+  const state = shipped ? "Merged locally" : shipState?.kind === "not_merged" ? "Committed, not merged" : null;
+  const chips = (
+    <>
+      {stale && !shipped && (
+        <span className="shrink-0 rounded-md border border-line-strong px-1.5 text-micro font-medium text-muted">
+          Earlier turn
         </span>
-      </Tooltip>
-    );
-    const quiet = "text-steel hover:text-fg text-caption";
-    const footMetrics = `${formatElapsed(item.durationMs)} · ${pluralize(item.toolCalls, "call")} · ${formatCost(item.costUsd)}`;
-    return (
-      <section aria-label="Turn finished">
-        {hasFiles ? (
-          <div className="tl-well overflow-hidden rounded-[11px] border border-line">
-            <header className="flex h-10 items-center gap-2 pl-3.5 pr-2 text-small font-medium text-fg/90">
-              {title(state ?? pluralize(ownFiles.length, "changed file"))}
-              {stats.size > 0 && (
-                <span className="shrink-0 font-mono text-caption font-normal tabular-nums">
-                  <span className="text-ok">+{additions}</span> <span className="text-err">−{deletions}</span>
-                </span>
-              )}
-              {chips}
-              {ckAvailable && turnCheckpoint && (
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  className={cn("ml-auto", quiet)}
-                  onClick={() =>
-                    useUi.getState().setTurnDiff({
-                      agentId: agent.id,
-                      checkpointId: turnCheckpoint.id,
-                      label: `checkpoint #${turnCheckpoint.seq}`,
-                    })
-                  }
-                >
-                  <GitCompare /> Turn diff
-                </Button>
-              )}
-              <Button
-                size="xs"
-                variant="secondary"
-                className={ckAvailable && turnCheckpoint ? undefined : "ml-auto"}
-                onClick={() => setReviewAgent(agent.id)}
-              >
-                <GitCompare /> Open diff
-              </Button>
-            </header>
-            <ul aria-label="Files changed">
-              {files.map((f) => {
-                const s = stats.get(f);
-                const cut = f.lastIndexOf("/") + 1;
-                return (
-                  <li key={f} className="group/file flex h-[30px] items-center border-t border-line">
-                    <Tooltip content={`Open diff · ${f}`}>
-                      <button
-                        type="button"
-                        onClick={() => setReviewAgent(agent.id, f)}
-                        className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3.5 pr-2 text-left font-mono text-caption text-steel transition-colors hover:bg-raised/40 focus-visible:outline-offset-[-2px]"
-                      >
-                        <span className="min-w-0 truncate">
-                          {f.slice(0, cut)}
-                          <span className="text-fg/85">{f.slice(cut)}</span>
-                        </span>
-                        {s && (
-                          <span className="ml-auto shrink-0 tabular-nums">
-                            <span className="text-ok">+{s.additions}</span>{" "}
-                            <span className="text-err">−{s.deletions}</span>
-                          </span>
-                        )}
-                      </button>
-                    </Tooltip>
-                    {!shipped && (
-                      <Tooltip content={`Revert changes to ${basename(f)}…`}>
-                        <button
-                          type="button"
-                          onClick={() => setRevertFile(f)}
-                          disabled={agentBusy}
-                          title={busyReason ?? undefined}
-                          aria-label={`Revert changes to ${f}`}
-                          className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-steel opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-err/12 hover:text-err focus-visible:opacity-100 focus-visible:outline-offset-[-2px] disabled:opacity-0 group-hover/file:opacity-100 group-hover/file:disabled:opacity-45"
-                        >
-                          <Undo2 className="h-3 w-3" />
-                        </button>
-                      </Tooltip>
-                    )}
-                  </li>
-                );
-              })}
-              {(hiddenFiles > 0 || (allFiles && ownFiles.length > FILES_SHOWN)) && (
-                <li className="flex h-[30px] items-center border-t border-line">
-                  <button
-                    type="button"
-                    onClick={() => showAllFiles(!allFiles)}
-                    aria-expanded={allFiles}
-                    aria-label={allFiles ? "Show fewer files" : `Show ${pluralize(hiddenFiles, "more file")}`}
-                    className="flex h-full w-full items-center pl-3.5 text-left text-caption text-steel transition-colors hover:bg-raised/40 hover:text-fg focus-visible:outline-offset-[-2px]"
-                  >
-                    {allFiles ? "Show fewer" : `+${hiddenFiles} more`}
-                  </button>
-                </li>
-              )}
-            </ul>
-          </div>
-        ) : (
-          <div className="flex h-7 items-center gap-2 text-small text-steel">
-            <Check className="h-3.5 w-3.5 shrink-0 text-ok/70" aria-hidden />
-            {title(state ?? `Done in ${formatElapsed(item.durationMs)}`)}
+      )}
+      {bgRunning && (
+        <Tooltip content={backgroundDetail(bg)}>
+          <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
+            {backgroundChip(bg)}
+          </span>
+        </Tooltip>
+      )}
+    </>
+  );
+  const title = (text: string) => (
+    <Tooltip content={`Done in ${formatElapsed(item.durationMs)} · ${metrics}`}>
+      <span
+        tabIndex={0}
+        aria-label={`Turn finished. ${metrics}`}
+        className="min-w-0 truncate rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
+        {text}
+      </span>
+    </Tooltip>
+  );
+  const quiet = "text-steel hover:text-fg text-caption";
+  const footMetrics = `${formatElapsed(item.durationMs)} · ${pluralize(item.toolCalls, "call")} · ${formatCost(item.costUsd)}`;
+  return (
+    <section aria-label="Turn finished">
+      {hasFiles ? (
+        <div className="tl-well overflow-hidden rounded-[11px] border border-line">
+          <header className="flex h-10 items-center gap-2 pl-3.5 pr-2 text-small font-medium text-fg/90">
+            {title(state ?? pluralize(ownFiles.length, "changed file"))}
+            {stats.size > 0 && (
+              <span className="shrink-0 font-mono text-caption font-normal tabular-nums">
+                <span className="text-ok">+{additions}</span> <span className="text-err">−{deletions}</span>
+              </span>
+            )}
             {chips}
-            <Button size="xs" variant="ghost" className={cn("-mr-2 ml-auto", quiet)} onClick={focusComposer}>
-              Continue
-            </Button>
-          </div>
-        )}
-
-        {shipState?.kind === "shipped" && (
-          <div className="mt-2.5">
-            <PushBaseNotice agentId={agent.id} initial={shipState.baseStatus} />
-          </div>
-        )}
-        {shipState?.kind === "not_merged" && (
-          <div
-            role="status"
-            className="mt-2.5 flex flex-wrap items-center gap-2 rounded-[11px] border border-warn/20 bg-warn/[0.07] px-3 py-2 text-caption"
-          >
-            <span className="min-w-0 flex-1 break-words text-muted">{shipState.error}</span>
-            {shipState.conflict && (
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() =>
-                  void attempt("Couldn't send the request", () =>
-                    api.sendPrompt(agent.id, conflictPrompt(agent, shipState.error)),
-                  ).then((r) => r !== null && toast.success("Asked the agent to resolve the conflicts"))
-                }
-              >
-                Ask the agent to resolve conflicts
-              </Button>
-            )}
-          </div>
-        )}
-        {outsideNote}
-        {hasFiles && (
-          <footer className="mt-2 flex flex-wrap items-center gap-0.5 text-caption">
-            {/* One quiet line: what the turn cost, then everything you can do with it. */}
-            <span className="mr-auto pr-3 tabular text-steel">{footMetrics}</span>
-            <MessagePopover
-              trigger={
-                <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                  {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : null}
-                  Commit
-                </Button>
-              }
-              title="Commit changes"
-              hint={agent.branch ? `On ${agent.branch}` : "In the agent's working tree"}
-              confirm="Commit"
-              defaultMessage={agent.title}
-              onConfirm={(m) => run("commit", m)}
-            />
-            {agent.worktree ? (
-              <MessagePopover
-                trigger={
-                  <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
-                    {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : null}
-                    Commit & merge
-                  </Button>
-                }
-                title="Commit & merge"
-                hint={`Commits anything uncommitted, then merges ${agent.branch ?? "this branch"} into ${agent.baseBranch ?? "main"}.`}
-                confirm={`Merge into ${agent.baseBranch ?? "main"}`}
-                defaultMessage={agent.title}
-                onConfirm={(m) => run("ship", m)}
-              />
-            ) : null}
-            {agent.branch && (
-              <Button size="xs" variant="ghost" className={quiet} onClick={() => setReviewAgent(agent.id, null, "pr")}>
-                Open PR
-              </Button>
-            )}
-            {ckAvailable && (
+            {ckAvailable && turnCheckpoint && (
               <Button
                 size="xs"
                 variant="ghost"
-                className={quiet}
+                className={cn("ml-auto", quiet)}
                 onClick={() =>
-                  useUi.getState().setForkTarget({
-                    agent,
-                    checkpointId: forkCheckpointId,
-                    label: turnCheckpoint && forkCheckpointId ? `after turn #${turnCheckpoint.seq}` : "current state",
+                  useUi.getState().setTurnDiff({
+                    agentId: agent.id,
+                    checkpointId: turnCheckpoint.id,
+                    label: `checkpoint #${turnCheckpoint.seq}`,
                   })
                 }
               >
-                Fork
+                <GitCompare /> Turn diff
               </Button>
             )}
-            <Button size="xs" variant="ghost" className={cn("-mr-2", quiet)} onClick={focusComposer}>
-              Continue
-            </Button>
-          </footer>
-        )}
-        <RevertFileDialog agent={agent} path={revertFile} onClose={() => setRevertFile(null)} />
-      </section>
-    );
-  }
-  return (
-    <section aria-label="Turn finished" className="border-t border-line/60 pt-3">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Tooltip content={metrics}>
-          <span
-            tabIndex={0}
-            aria-label={`Turn finished. ${metrics}`}
-            className="flex items-center gap-2 rounded-md text-body font-medium text-fg/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-          >
-            <span
-              className="flex h-5 w-5 items-center justify-center rounded-full bg-ok/15 text-ok"
-              style={fresh ? { animation: "var(--animate-done-pop)" } : undefined}
+            <Button
+              size="xs"
+              variant="secondary"
+              className={ckAvailable && turnCheckpoint ? undefined : "ml-auto"}
+              onClick={() => setReviewAgent(agent.id)}
             >
-              <Check className="h-3 w-3" strokeWidth={3} />
-            </span>
-            {shipped
-              ? "Merged locally"
-              : shipState?.kind === "not_merged"
-                ? "Committed, not merged"
-                : !shipState
-                  ? `Done in ${formatDuration(item.durationMs)}`
-                  : "Done"}
-            {hasFiles && !shipped && (
-              <span className="font-normal text-steel">· {pluralize(ownFiles.length, "file")} changed</span>
-            )}
-          </span>
-        </Tooltip>
-        {stale && !shipped && (
-          <span className="rounded-md border border-line-strong px-1.5 text-micro font-medium text-muted">
-            Earlier turn
-          </span>
-        )}
-        {bgRunning && (
-          <Tooltip content={backgroundDetail(bg)}>
-            <span className="inline-flex h-5 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 text-micro font-medium text-accent">
-              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent animate-breathe" />
-              {backgroundChip(bg)}
-            </span>
-          </Tooltip>
-        )}
-      </header>
-
-      {hasFiles && (
-        <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Files changed">
-          {files.map((f) => (
-            <li key={f} className="inline-flex items-center overflow-hidden rounded-md border border-line bg-card/40">
-              <Tooltip content={`Open diff · ${f}`}>
+              <GitCompare /> Open diff
+            </Button>
+          </header>
+          <ul aria-label="Files changed">
+            {files.map((f) => {
+              const s = stats.get(f);
+              const cut = f.lastIndexOf("/") + 1;
+              return (
+                <li key={f} className="group/file flex h-[30px] items-center border-t border-line">
+                  <Tooltip content={`Open diff · ${f}`}>
+                    <button
+                      type="button"
+                      onClick={() => setReviewAgent(agent.id, f)}
+                      className="flex h-full min-w-0 flex-1 items-center gap-2 pl-3.5 pr-2 text-left font-mono text-caption text-steel transition-colors hover:bg-raised/40 focus-visible:outline-offset-[-2px]"
+                    >
+                      <span className="min-w-0 truncate">
+                        {f.slice(0, cut)}
+                        <span className="text-fg/85">{f.slice(cut)}</span>
+                      </span>
+                      {s && (
+                        <span className="ml-auto shrink-0 tabular-nums">
+                          <span className="text-ok">+{s.additions}</span>{" "}
+                          <span className="text-err">−{s.deletions}</span>
+                        </span>
+                      )}
+                    </button>
+                  </Tooltip>
+                  {!shipped && (
+                    <Tooltip content={`Revert changes to ${basename(f)}…`}>
+                      <button
+                        type="button"
+                        onClick={() => setRevertFile(f)}
+                        disabled={agentBusy}
+                        title={busyReason ?? undefined}
+                        aria-label={`Revert changes to ${f}`}
+                        className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-steel opacity-0 transition-[opacity,color,background-color] duration-150 hover:bg-err/12 hover:text-err focus-visible:opacity-100 focus-visible:outline-offset-[-2px] disabled:opacity-0 group-hover/file:opacity-100 group-hover/file:disabled:opacity-45"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                      </button>
+                    </Tooltip>
+                  )}
+                </li>
+              );
+            })}
+            {(hiddenFiles > 0 || (allFiles && ownFiles.length > FILES_SHOWN)) && (
+              <li className="flex h-[30px] items-center border-t border-line">
                 <button
                   type="button"
-                  onClick={() => setReviewAgent(agent.id, f)}
-                  className="inline-flex h-6 max-w-[240px] items-center gap-1.5 px-2 font-mono text-meta text-fg transition-colors hover:bg-raised focus-visible:outline-offset-[-2px]"
+                  onClick={() => showAllFiles(!allFiles)}
+                  aria-expanded={allFiles}
+                  aria-label={allFiles ? "Show fewer files" : `Show ${pluralize(hiddenFiles, "more file")}`}
+                  className="flex h-full w-full items-center pl-3.5 text-left text-caption text-steel transition-colors hover:bg-raised/40 hover:text-fg focus-visible:outline-offset-[-2px]"
                 >
-                  <FileCode2 className="h-3 w-3 shrink-0 text-steel" />
-                  <span className="truncate">{basename(f)}</span>
+                  {allFiles ? "Show fewer" : `+${hiddenFiles} more`}
                 </button>
-              </Tooltip>
-              {!shipped && (
-                <Tooltip content={`Revert changes to ${basename(f)}…`}>
-                  <button
-                    type="button"
-                    onClick={() => setRevertFile(f)}
-                    disabled={agentBusy}
-                    title={busyReason ?? undefined}
-                    aria-label={`Revert changes to ${f}`}
-                    className="flex h-6 w-6 items-center justify-center border-l border-line text-steel transition-colors hover:bg-err/12 hover:text-err focus-visible:outline-offset-[-2px] disabled:opacity-45"
-                  >
-                    <Undo2 className="h-3 w-3" />
-                  </button>
-                </Tooltip>
-              )}
-            </li>
-          ))}
-          {(hiddenFiles > 0 || (allFiles && ownFiles.length > FILES_SHOWN)) && (
-            <li className="inline-flex">
-              <button
-                type="button"
-                onClick={() => showAllFiles(!allFiles)}
-                aria-expanded={allFiles}
-                aria-label={allFiles ? "Show fewer files" : `Show ${pluralize(hiddenFiles, "more file")}`}
-                className="inline-flex h-6 items-center rounded-md px-2 text-meta font-medium text-muted transition-colors hover:bg-raised hover:text-fg"
-              >
-                {allFiles ? "Show fewer" : `+${hiddenFiles} more`}
-              </button>
-            </li>
-          )}
-        </ul>
+              </li>
+            )}
+          </ul>
+        </div>
+      ) : (
+        <div className="flex h-7 items-center gap-2 text-small text-steel">
+          <Check className="h-3.5 w-3.5 shrink-0 text-ok/70" aria-hidden />
+          {title(state ?? `Done in ${formatElapsed(item.durationMs)}`)}
+          {chips}
+          <Button size="xs" variant="ghost" className={cn("-mr-2 ml-auto", quiet)} onClick={focusComposer}>
+            Continue
+          </Button>
+        </div>
       )}
-      {outsideNote}
 
       {shipState?.kind === "shipped" && (
         <div className="mt-2.5">
@@ -576,7 +388,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
       {shipState?.kind === "not_merged" && (
         <div
           role="status"
-          className="mt-2.5 flex flex-wrap items-center gap-2 rounded-xl border border-warn/25 bg-warn/[0.07] px-3 py-2 text-caption"
+          className="mt-2.5 flex flex-wrap items-center gap-2 rounded-[11px] border border-warn/20 bg-warn/[0.07] px-3 py-2 text-caption"
         >
           <span className="min-w-0 flex-1 break-words text-muted">{shipState.error}</span>
           {shipState.conflict && (
@@ -594,32 +406,15 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
           )}
         </div>
       )}
-      <footer className="mt-3 flex flex-wrap items-center gap-1.5">
-        {hasFiles && (
-          <Button size="sm" variant="primary" onClick={() => setReviewAgent(agent.id)}>
-            <GitCompare /> Review diff
-          </Button>
-        )}
-        {ckAvailable && turnCheckpoint && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              useUi.getState().setTurnDiff({
-                agentId: agent.id,
-                checkpointId: turnCheckpoint.id,
-                label: `checkpoint #${turnCheckpoint.seq}`,
-              })
-            }
-          >
-            <GitCompare /> Turn diff
-          </Button>
-        )}
-        {hasFiles && (
+      {outsideNote}
+      {hasFiles && (
+        <footer className="mt-2 flex flex-wrap items-center gap-0.5 text-caption">
+          {/* One quiet line: what the turn cost, then everything you can do with it. */}
+          <span className="mr-auto pr-3 tabular text-steel">{footMetrics}</span>
           <MessagePopover
             trigger={
-              <Button size="sm" variant="secondary" disabled={gitDisabled} title={gitReason}>
-                {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : <GitCommitHorizontal />}
+              <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
+                {busy === "commit" ? <Spinner className="h-3.5 w-3.5" /> : null}
                 Commit
               </Button>
             }
@@ -629,13 +424,11 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
             defaultMessage={agent.title}
             onConfirm={(m) => run("commit", m)}
           />
-        )}
-        {hasFiles &&
-          (agent.worktree ? (
+          {agent.worktree ? (
             <MessagePopover
               trigger={
-                <Button size="sm" variant="secondary" disabled={gitDisabled} title={gitReason}>
-                  {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : <GitMerge />}
+                <Button size="xs" variant="ghost" className={quiet} disabled={gitDisabled} title={gitReason}>
+                  {busy === "ship" ? <Spinner className="h-3.5 w-3.5" /> : null}
                   Commit & merge
                 </Button>
               }
@@ -645,31 +438,33 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({
               defaultMessage={agent.title}
               onConfirm={(m) => run("ship", m)}
             />
-          ) : null)}
-        {hasFiles && agent.branch && (
-          <Button size="sm" variant="ghost" onClick={() => setReviewAgent(agent.id, null, "pr")}>
-            <GitPullRequest /> Open PR
+          ) : null}
+          {agent.branch && (
+            <Button size="xs" variant="ghost" className={quiet} onClick={() => setReviewAgent(agent.id, null, "pr")}>
+              Open PR
+            </Button>
+          )}
+          {ckAvailable && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className={quiet}
+              onClick={() =>
+                useUi.getState().setForkTarget({
+                  agent,
+                  checkpointId: forkCheckpointId,
+                  label: turnCheckpoint && forkCheckpointId ? `after turn #${turnCheckpoint.seq}` : "current state",
+                })
+              }
+            >
+              Fork
+            </Button>
+          )}
+          <Button size="xs" variant="ghost" className={cn("-mr-2", quiet)} onClick={focusComposer}>
+            Continue
           </Button>
-        )}
-        {ckAvailable && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              useUi.getState().setForkTarget({
-                agent,
-                checkpointId: forkCheckpointId,
-                label: turnCheckpoint && forkCheckpointId ? `after turn #${turnCheckpoint.seq}` : "current state",
-              })
-            }
-          >
-            <GitFork /> Fork
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={focusComposer}>
-          <MessageSquarePlus /> Continue
-        </Button>
-      </footer>
+        </footer>
+      )}
       <RevertFileDialog agent={agent} path={revertFile} onClose={() => setRevertFile(null)} />
     </section>
   );

@@ -48,8 +48,6 @@ import type { Agent, CustomAgent, Provider } from "@/lib/types";
 import { basename, cn, modKey } from "@/lib/utils";
 import { useAgentListLayout } from "@/hooks/useAgentListLayout";
 import { useElementWidth } from "@/hooks/useElementWidth";
-import { useInspectorDocked } from "@/hooks/useInspectorDocked";
-import { useMinimal } from "@/hooks/useLook";
 import { MAX_TILES, tileIdsFor } from "@/lib/helpers";
 import { headerTier } from "@/lib/layout";
 import { selectFromAgents } from "@/lib/memoSelector";
@@ -59,15 +57,13 @@ import { openToolkit } from "@/store/toolkit";
 import { openPathInEditor, useEditors } from "@/store/editors";
 import { useUi } from "@/store/ui";
 import { ProviderGlyph } from "../ProviderGlyph";
-import { StatusDot, StatusPill } from "../StatusDot";
-import { AccountSwitcher } from "./AccountSwitcher";
+import { StatusDot } from "../StatusDot";
 import { AddAgents } from "./AddAgents";
 import { BudgetChip } from "./BudgetChip";
 import { STATUS } from "@/lib/providers";
 import { useStatusView, type StatusView } from "@/store/background";
 import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Spinner } from "../ui/misc";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,8 +81,9 @@ import { PERMISSION_DESCRIPTION } from "../home/PermissionModeChip";
 import { isFullAccess } from "./composerModes";
 import { PrChip } from "./PrChip";
 import { ResumesAt } from "./ResumesAt";
-import { ForkedFromLine, HelperOfLine, HelpersChip, SyncChip, TileToggle } from "./HelperBits";
+import { HelperOfLine, SyncChip } from "./HelperBits";
 import { AutoReviewBadge } from "../review/AutoReviewPanel";
+import { reviewNeedsSaying } from "@/lib/autoReview";
 
 const EMPTY_CUSTOM: CustomAgent[] = [];
 
@@ -139,13 +136,10 @@ export interface HeaderTile {
 }
 
 function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
-  const account = useApp((s) => s.accounts.find((a) => a.id === agent.accountId));
   const { editors, preferred: preferredEditor } = useEditors();
   const view = useStatusView(agent);
   const { done } = view;
-  // Minimal: one quiet line. Review and the panel toggles stay beside ⋯; every other action lives in it.
-  const minimal = useMinimal();
-  const docked = useInspectorDocked();
+  // One quiet line. Review and the panel toggles stay beside ⋯; every other action lives in it.
   const list = useAgentListLayout();
   // Measured outside the padding the tier picks (see Composer): `width` is the content width at px-5.
   const [ref, outerWidth] = useElementWidth<HTMLElement>("border");
@@ -164,18 +158,13 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
       [agentId, isHelper],
     ),
   );
-  const inGroup = helperCount > 0 || !!agent.parentId;
-  const inspectorPref = useUi((s) => s.inspectorOpen);
-  const overlay = useUi((s) => s.inspectorOverlay);
-  const inspectorOpen = docked ? inspectorPref : overlay;
+  const inspectorOpen = useUi((s) => s.inspectorOverlay);
   const workspaceOpen = useUi((s) => s.workspaceOpen);
   // Only when Kvistcode knows the provider's own session id.
   const resumeCommand = terminalResumeCommand(agent);
   const workspaceRoom = useUi((s) => s.workspaceRoom);
-  const toggleInspector = () =>
-    docked ? useUi.getState().setInspectorOpen(!inspectorPref) : useUi.getState().setInspectorOverlay(!overlay);
-  // Minimal calls it Details: a card over the conversation, not a panel at the side.
-  const panel = minimal ? "details" : "side panel";
+  // Details: a card over the conversation.
+  const toggleInspector = () => useUi.getState().setInspectorOverlay(!inspectorOpen);
   const setReviewAgent = useUi((s) => s.setReviewAgent);
   const setHandoffAgent = useUi((s) => s.setHandoffAgent);
   const setDeleteAgent = useUi((s) => s.setDeleteAgent);
@@ -194,18 +183,17 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   const tileHelpers = useUi((s) => s.tileHelpers);
   const shownCount = useApp((s) => tileIdsFor(s.agents, agent.id, tileGroup, tileHelpers).length);
   const addRoom = MAX_TILES - Math.max(1, shownCount);
-  // Narrow headers (a tile in a 2-up grid is about 400px) drop the budget chip, then the account chip, and fold
-  // every secondary button into ⋯, so the title always keeps room.
+  // Narrow headers (a tile in a 2-up grid is about 400px) drop the budget chip, then fold every secondary
+  // button into ⋯, so the title always keeps room.
   const { noBudget, tight } = headerFold(width);
-  /** Minimal: room for "project /" before the title. */
+  /** Room for "project /" before the title. */
   const crumb = width === 0 || width >= 720;
   const ownsPanels = !tile || tile.focused;
   const preview = usePreviewStatus(agent.id);
   const iconSize = tier === "compact" ? "icon-sm" : "icon";
-  // Whether the ⋯ menu leads with the folded buttons (Review, Preview, side panel, tiled helpers).
+  // Whether the ⋯ menu leads with the folded buttons (Resume, Review, Preview, details, tiled helpers).
   const folded =
-    (tight && (!!agent.worktree || ownsPanels || helperCount > 0 || isHelper)) ||
-    (minimal && ((resumable && !busy) || helperCount > 0 || isHelper));
+    (tight && (!!agent.worktree || ownsPanels)) || (resumable && !busy) || helperCount > 0 || isHelper;
   const newServer = tight && ownsPanels && preview.fresh;
   const moreLabel = newServer ? "More actions (new server detected)" : "More actions";
 
@@ -226,7 +214,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
     <header
       ref={ref}
       className={cn(
-        "relative shrink-0 border-b border-line bg-panel/40 minimal:border-line/50 minimal:bg-transparent",
+        "relative shrink-0 border-b border-line/50 bg-transparent",
         tier === "compact" ? "px-3" : "px-5",
       )}
     >
@@ -234,8 +222,8 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
           Nothing wraps, so switching agents or states never moves the conversation. */}
       <div
         className={cn(
-          "flex h-[58px] min-w-0 items-center",
-          tile ? "minimal:h-11" : "minimal:h-[52px]",
+          "flex min-w-0 items-center",
+          tile ? "h-11" : "h-[52px]",
           tight ? "gap-2" : "gap-2.5",
         )}
       >
@@ -254,59 +242,19 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             {tile.index}
           </span>
         )}
-        <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size={minimal ? "sm" : "md"} />
-        {minimal ? (
-          // One line: "project / title". The title takes the room only while it is being renamed.
-          <div className={cn("flex min-w-[104px] items-center gap-2", renaming && "flex-1")}>
-            {/* The project is the first thing to go when the line gets short: the title matters more. */}
-            {crumb && <Crumb agent={agent} />}
-            <EditableTitle agent={agent} editing={renaming} setEditing={setRenaming} />
-          </div>
-        ) : (
-          <div className="min-w-[104px] flex-1">
-            <EditableTitle agent={agent} editing={renaming} setEditing={setRenaming} />
-            <div className="flex h-4 min-w-0 items-center gap-1.5 text-xs leading-none text-steel">
-              {agent.parentId ? (
-                <>
-                  <HelperOfLine agent={agent} />
-                  <SyncChip agent={agent} />
-                </>
-              ) : agent.forkedFrom ? (
-                <ForkedFromLine agent={agent} />
-              ) : tail ? (
-                <>
-                  <Spinner className="h-3 w-3 shrink-0" />
-                  <Tooltip content={tail} side="bottom" align="start">
-                    <span className="min-w-0 truncate text-muted" aria-live="off">
-                      {tail}
-                    </span>
-                  </Tooltip>
-                </>
-              ) : (
-                <span className="min-w-0 truncate">
-                  {basename(agent.projectPath)}
-                  {agent.branch && (
-                    <>
-                      <span className="mx-1.5 text-line-strong">·</span>
-                      <span className="font-mono text-xs">{agent.branch}</span>
-                      {agent.baseBranch && <span className="font-mono text-xs"> → {agent.baseBranch}</span>}
-                    </>
-                  )}
-                  {account && agent.provider !== "custom" && tile && !tile.focused && (
-                    <>
-                      <span className="mx-1.5 text-line-strong">·</span>
-                      {account.name}
-                    </>
-                  )}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
+        <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="sm" />
+        {/* One line: "project / title". The title takes the room only while it is being renamed. */}
+        <div className={cn("flex min-w-[104px] items-center gap-2", renaming && "flex-1")}>
+          {/* The project is the first thing to go when the line gets short: the title matters more. */}
+          {crumb && <Crumb agent={agent} />}
+          <EditableTitle agent={agent} editing={renaming} setEditing={setRenaming} />
+        </div>
+
         <div className="flex shrink-0 items-center gap-1.5">
-          {minimal && !tile && !tight ? (
+          {!tile && !tight ? (
             <QuietStatus view={view} tail={tail} />
-          ) : tile || tight || (tier === "compact" && inGroup) ? (
+          ) : (
+            // A tile or a tight header: the status as a dot, its words in the tooltip.
             <Tooltip content={view.detail ? `${view.pill}. ${view.detail}` : view.meta.label}>
               <span
                 className="flex h-6 w-5 items-center justify-center"
@@ -316,17 +264,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 <StatusDot status={view.dot} size={8} done={done} limited={view.limited} />
               </span>
             </Tooltip>
-          ) : view.background ? (
-            <Tooltip content={view.detail}>
-              <span className="inline-flex min-w-0 max-w-[280px]">
-                <StatusPill status="working" label={view.pill} className="h-7 text-xs" />
-              </span>
-            </Tooltip>
-          ) : view.limited ? null : (
-            // A usage limit is said once, by the amber limit chip beside it (not also as a red "Error").
-            <StatusPill status={agent.status} done={done} className="h-7 text-xs" />
           )}
-          {helperCount > 0 && !tight && !minimal && <HelpersChip count={helperCount} label={tier !== "compact"} />}
           {agent.sandboxActive &&
             (tight ? (
               <Tooltip
@@ -346,7 +284,6 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               >
                 <Chip className="border-ok/35 bg-ok/10 text-ok">
                   <ShieldCheck className="h-3 w-3 shrink-0" />
-                  {tier === "full" && !minimal && <span>Sandboxed</span>}
                 </Chip>
               </Tooltip>
             ))}
@@ -374,50 +311,31 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 <ResumesAt agent={agent} fallback={tier === "full" ? "Rate limited" : "Limit"} />
               </Chip>
             ))}
-          {minimal && isHelper && !tight && <SyncChip agent={agent} />}
-          {/* Minimal: the account and the budget are in the details card. */}
-          {agent.provider !== "custom" && (!tile || tile.focused) && !tight && !minimal && (
-            <AccountSwitcher agent={agent} showName={tier === "full"} />
-          )}
-          {!noBudget && !minimal && <BudgetChip agent={agent} compact={tier !== "full"} always />}
-          {!tile && (minimal ? !tight : tier !== "compact") && (
-            <PrChip agent={agent} compact={minimal || tier !== "full"} />
-          )}
-          {agent.autoReviewState && !tight && !minimal && (
+          {isHelper && !tight && <SyncChip agent={agent} />}
+          {/* The account and the full budget meter are in the details card; the header warns near a limit. */}
+          {!noBudget && <BudgetChip agent={agent} compact always nearOnly />}
+          {!tile && !tight && <PrChip agent={agent} compact />}
+          {/* A review is said here while it runs or when it found something critical; the rest is in details. */}
+          {agent.autoReviewState && !tight && reviewNeedsSaying(agent.autoReviewState) && (
             <button
               type="button"
               onClick={() => setReviewAgent(agent.id)}
               className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-accent"
               title="Open cross-provider review findings"
             >
-              <AutoReviewBadge state={agent.autoReviewState} compact={tier !== "full"} />
+              <AutoReviewBadge state={agent.autoReviewState} compact />
             </button>
           )}
         </div>
-        <div className="relative flex shrink-0 items-center gap-1 minimal:ml-auto">
-          {resumable && !busy && !minimal ? (
-            <ActionButton
-              tier={tier === "full" || tier === "icons" ? "full" : "compact"}
-              label="Resume"
-              tooltip="Resume this agent"
-              onClick={() => void resumeAgent(agent)}
-            >
-              <Play className="!h-3.5 !w-3.5" />
-            </ActionButton>
-          ) : null}
-          {agent.worktree &&
-            !tight &&
-            (minimal ? (
-              <ReviewButton agentId={agent.id} count={changed} onClick={() => setReviewAgent(agent.id)} />
-            ) : (
-              <ReviewPill tier={tier} count={changed} onClick={() => setReviewAgent(agent.id)} />
-            ))}
-          {ownsPanels && !tight && <PreviewChip agentId={agent.id} showLabel={tier === "full" && !minimal} />}
-          {agent.parentId && !tight && !minimal && <TileToggle />}
+        <div className="relative ml-auto flex shrink-0 items-center gap-1">
+          {agent.worktree && !tight && (
+            <ReviewButton agentId={agent.id} count={changed} onClick={() => setReviewAgent(agent.id)} />
+          )}
+          {ownsPanels && !tight && <PreviewChip agentId={agent.id} showLabel={false} />}
           {!tile && !tight && !isHelper && (
             <IssuesButton agentId={agent.id} projectPath={agent.projectPath} size={iconSize} />
           )}
-          {minimal && !tile && !tight && (
+          {!tile && !tight && (
             <Tooltip
               content={`${workspaceOpen ? "Hide" : "Show"} the terminal panel${workspaceRoom === 0 ? " (window is small)" : ""}`}
               shortcut={[modKey, "`"]}
@@ -435,16 +353,16 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
             </Tooltip>
           )}
           {ownsPanels && !tight && (
-            <Tooltip content={inspectorOpen ? `Hide the ${panel}` : `Show the ${panel}`}>
+            <Tooltip content={inspectorOpen ? "Hide the details" : "Show the details"}>
               <Button
                 size={iconSize}
                 variant="ghost"
-                aria-label={minimal ? "Details" : inspectorOpen ? "Hide side panel" : "Show side panel"}
+                aria-label="Details"
                 aria-pressed={inspectorOpen}
                 onClick={toggleInspector}
-                className={cn(minimal && inspectorOpen && "bg-raised text-fg")}
+                className={cn(inspectorOpen && "bg-raised text-fg")}
               >
-                {minimal ? <PanelRight /> : inspectorOpen ? <PanelRightClose /> : <PanelRightOpen />}
+                <PanelRight />
               </Button>
             </Tooltip>
           )}
@@ -470,8 +388,8 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                 keepFocus.current = true;
               }}
             >
-              {/* Narrow header (and Minimal): what the buttons would have shown lives here, so the title keeps the room. */}
-              {minimal && resumable && !busy && (
+              {/* What the buttons would have shown lives here, so the title keeps the room. */}
+              {resumable && !busy && (
                 <DropdownMenuItem onSelect={() => void resumeAgent(agent)}>
                   <Play /> Resume
                 </DropdownMenuItem>
@@ -489,15 +407,15 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               {tight && ownsPanels && (
                 <DropdownMenuItem onSelect={toggleInspector}>
                   {inspectorOpen ? <PanelRightClose /> : <PanelRightOpen />}
-                  {inspectorOpen ? `Hide ${panel}` : `Show ${panel}`}
+                  {inspectorOpen ? "Hide details" : "Show details"}
                 </DropdownMenuItem>
               )}
-              {minimal && !crumb && agent.parentId && (
+              {!crumb && agent.parentId && (
                 <DropdownMenuItem onSelect={() => useUi.getState().openAgent(agent.parentId!)}>
                   <GitFork /> Open the main agent
                 </DropdownMenuItem>
               )}
-              {(tight || minimal) && (helperCount > 0 || isHelper) && (
+              {(helperCount > 0 || isHelper) && (
                 <DropdownMenuItem onSelect={() => useUi.getState().setTileHelpers(!tileHelpers)}>
                   <Columns2 />
                   {tileHelpers
@@ -551,7 +469,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
                   <SquareTerminal /> Open in terminal
                 </DropdownMenuItem>
               )}
-              {!tile && !(minimal && !tight) && (
+              {!tile && tight && (
                 <DropdownMenuItem
                   shortcut={`${modKey}+\``}
                   onSelect={() => useUi.getState().setWorkspaceOpen(!workspaceOpen)}
@@ -669,42 +587,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   );
 }
 
-/** Header "Review" button: says what it is and how many files changed; icon + count badge when narrow. */
-function ReviewPill({
-  tier,
-  count,
-  onClick,
-}: {
-  tier: "full" | "icons" | "compact";
-  count: number;
-  onClick: () => void;
-}) {
-  const files = `${count} file${count === 1 ? "" : "s"}`;
-  const label = count > 0 ? `Review ${files}` : "Review changes";
-  const tip = count > 0 ? `Review the ${files} this agent changed` : "Review changes (none yet)";
-  const full = tier === "full";
-  return (
-    <Tooltip content={tip}>
-      <Button
-        size={full ? "md" : tier === "icons" ? "icon" : "icon-sm"}
-        variant="secondary"
-        onClick={onClick}
-        aria-label={label}
-        className={cn("relative", full && "gap-1.5 px-2.5")}
-      >
-        <GitCompare />
-        {full && <span>{label}</span>}
-        {!full && count > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-micro font-bold leading-none text-accent-fg tabular">
-            {count}
-          </span>
-        )}
-      </Button>
-    </Tooltip>
-  );
-}
-
-/** Minimal: the header's one labelled button, with the lines the agent's edits added and removed. */
+/** The header's one labelled button, with the lines the agent's edits added and removed. */
 function ReviewButton({ agentId, count, onClick }: { agentId: string; count: number; onClick: () => void }) {
   // Cached on the tool calls (see editStats): the same object until they change, so streamed text re-renders nothing.
   const { additions: added, deletions: removed } = useApp((s) =>
@@ -732,7 +615,7 @@ function ReviewButton({ agentId, count, onClick }: { agentId: string; count: num
   );
 }
 
-/** Minimal: the status as plain coloured words beside the title. A plain idle agent says nothing. */
+/** The status as plain coloured words beside the title. A plain idle agent says nothing. */
 function QuietStatus({ view, tail }: { view: StatusView; tail: string | null }) {
   if (view.dot === "idle" && !view.done) return null;
   const tip = view.detail ?? tail;
@@ -748,7 +631,7 @@ function QuietStatus({ view, tail }: { view: StatusView; tail: string | null }) 
   return tip ? <Tooltip content={tip}>{status}</Tooltip> : status;
 }
 
-/** Minimal: what comes before the title. The project (its branch on hover), or for a helper its main agent. */
+/** What comes before the title. The project (its branch on hover), or for a helper its main agent. */
 function Crumb({ agent }: { agent: Agent }) {
   const branch = agent.branch ? ` · ${agent.branch}${agent.baseBranch ? ` → ${agent.baseBranch}` : ""}` : "";
   return (
@@ -925,38 +808,6 @@ function HandoffSub({ agent, onCustom }: { agent: Agent; onCustom: () => void })
         </DropdownMenuItem>
       </DropdownMenuSubContent>
     </DropdownMenuSub>
-  );
-}
-
-function ActionButton({
-  tier,
-  label,
-  tooltip,
-  shortcut,
-  onClick,
-  children,
-}: {
-  tier: "full" | "icons" | "compact";
-  label: string;
-  tooltip: string;
-  shortcut?: string[];
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tooltip content={tooltip} shortcut={shortcut}>
-      {tier === "full" ? (
-        // The visible label is the accessible name (the tooltip adds detail).
-        <Button size="sm" variant="secondary" onClick={onClick}>
-          {children}
-          {label}
-        </Button>
-      ) : (
-        <Button size="icon-sm" variant="secondary" aria-label={tooltip} onClick={onClick}>
-          {children}
-        </Button>
-      )}
-    </Tooltip>
   );
 }
 

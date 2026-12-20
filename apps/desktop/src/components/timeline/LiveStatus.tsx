@@ -6,13 +6,11 @@ import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useHeld, WAITING_HOLD_MS } from "@/hooks/useHeld";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { useVisibleInterval } from "@/hooks/useVisibleInterval";
 import { agentHelpers } from "@/lib/agentHelpers";
 import { backgroundShort, recentTaskLaunches, tasksRunning } from "@/lib/background";
 import { useBackground } from "@/store/background";
 import { useApp } from "@/store/app";
-import { ProviderGlyph } from "../ProviderGlyph";
 import { useRunningSubagentCount, useSubagentRuns } from "../agent/useSubagents";
 import {
   formatElapsed,
@@ -107,7 +105,6 @@ export function LiveStatus({
   const [verb, setVerb] = useState(0);
   const offset = useRef(Math.floor(Math.random() * THINKING_VERBS.length));
   const listId = useId();
-  const minimal = useMinimal();
 
   useVisibleInterval(() => setVerb((v) => v + 1), VERB_MS);
 
@@ -155,23 +152,10 @@ export function LiveStatus({
 
   const line = (
     <>
-      {minimal ? (
-        // The working dot: a still accent glow (nothing here animates; the words beside it do the moving).
-        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden>
-          <span className="h-1.5 w-1.5 rounded-full bg-accent m-glow-soft" />
-        </span>
-      ) : (
-        <span className="relative inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden>
-          <span className="absolute inset-0 animate-spin-slow rounded-full border border-transparent border-t-accent/70" />
-          {/* The ring around it spins: one moving thing is enough to say "working". */}
-          <ProviderGlyph
-            provider={agent.provider}
-            customAgentId={agent.customAgentId}
-            size="xs"
-            className="opacity-80"
-          />
-        </span>
-      )}
+      {/* The working dot: a still accent glow (nothing here animates; the words beside it do the moving). */}
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden>
+        <span className="h-1.5 w-1.5 rounded-full bg-accent m-glow-soft" />
+      </span>
       <span className="flex min-w-0 items-baseline gap-1.5 text-small minimal:text-[13.5px]" title={label}>
         {text}
         {cycling && (

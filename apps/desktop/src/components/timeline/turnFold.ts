@@ -4,7 +4,7 @@ import type { TimelineItem } from "@/lib/types";
 import { replyThoughts } from "./activityGroups";
 
 /**
- * Minimal look: a finished turn folds its steps (tool calls, thoughts, answered approvals, plan updates)
+ * A finished turn folds its steps (tool calls, thoughts, answered approvals, plan updates)
  * into "Worked for 4m 02s" lines, which open to show them as they are. What you asked, what the agent told
  * you along the way and answered (a thought that answers you too, see `replyThoughts`), questions and notices
  * always stay in view: nothing you may be reading folds away when the turn ends.

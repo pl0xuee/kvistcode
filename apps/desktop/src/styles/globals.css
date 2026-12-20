@@ -8,7 +8,7 @@
 /* Terminal look's conversation (all rules are scoped to [data-chat="terminal"]). */
 @import "./terminal-transcript.css";
 
-/* The Minimal layout (see lib/look.ts). `minimal:` styles apply only in it, so Classic renders as before. */
+/* The app's one layout (see lib/look.ts): <html data-look="minimal"> is always set, so `minimal:` styles always apply. */
 @custom-variant minimal (&:where([data-look="minimal"], [data-look="minimal"] *));
 /* The Terminal look (the conversation drawn like a terminal): `terminal:` styles apply only in it. */
 @custom-variant terminal (&:where([data-chat="terminal"], [data-chat="terminal"] *));
@@ -1363,8 +1363,7 @@ html[data-window="blurred"] ::after {
  * Minimal look surfaces. Theme-agnostic: built from the theme's own tokens.
  * Shadows are static (never animated), so they cost nothing while agents stream.
  * ---------------------------------------------------------------------- */
-/* The one sheet the main area sits on: the theme's page colour (as Classic's main area), framed by the
- * panel colour around it (as Classic's sidebar and title bar), so both looks use the same colours. */
+/* The one sheet the main area sits on: the theme's page colour, framed by the panel colour around it. */
 @utility m-sheet {
   /* What sits on the sheet and must match it (a table's pinned first column) reads this. */
   --sheet-bg: var(--bg-0);
@@ -1403,7 +1402,7 @@ html[data-window="blurred"] ::after {
   box-shadow: none;
 }
 
-/* Bars that are flat in Minimal (title bar, rail, sidebar): the page shows through. No effect in Classic. */
+/* Flat bars (title bar, rail, sidebar): the page shows through. */
 [data-look="minimal"] .m-flat {
   background: transparent;
   background-image: none;

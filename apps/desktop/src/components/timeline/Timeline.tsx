@@ -5,7 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Agent, TimelineItem } from "@/lib/types";
 import { cn, isEditableTarget, isMac } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
@@ -19,7 +18,6 @@ import {
   PlanCard,
   ThoughtBlock,
   ToolCallCard,
-  TurnHeader,
   UserBubble,
 } from "./items";
 import { ActivityGroup } from "./ActivityGroup";
@@ -72,19 +70,13 @@ const STICK_THRESHOLD = 24;
 /** Page older items in when scrolled this close to the top. */
 const LOAD_OLDER_PX = 600;
 
-/** Rough height by kind, refined by measurement once a row renders. `minimal`: the Minimal look's row sizes. */
-function estimateSize(it: TimelineItem | undefined, messageChars?: number, minimal = false): number {
+/** Rough height by kind, refined by measurement once a row renders. */
+function estimateSize(it: TimelineItem | undefined, messageChars?: number): number {
   if (!it) return 60;
-  if (minimal) {
-    // Airier around your message, one 28px line per step, and a file list instead of chips.
-    if (it.kind === "user_message") return 81 + Math.min(240, Math.floor(it.text.length / 90) * 23);
-    if (it.kind === "tool_call" && !it.subagent && !it.images?.length) return 32;
-    if (it.kind === "turn_summary") return 64 + Math.min(it.files.length, 5) * 30;
-  }
+  // Airier around your message, one 28px line per step, and a file list instead of chips.
   switch (it.kind) {
     case "user_message":
-      // Attached pictures: one row of 88px thumbnails.
-      return 72 + Math.min(240, Math.floor(it.text.length / 90) * 22) + (it.attachments?.length ? 94 : 0);
+      return 81 + Math.min(240, Math.floor(it.text.length / 90) * 23);
     case "agent_message":
       // Pictures: a row up to 420px tall, and each markdown picture up to 320px in its frame (see items.tsx).
       return (
@@ -95,7 +87,7 @@ function estimateSize(it: TimelineItem | undefined, messageChars?: number, minim
     case "thought":
       return 34;
     case "tool_call":
-      return it.subagent ? 150 : it.images?.length ? 70 + picturesHeight(it.images, 320) : 48;
+      return it.subagent ? 150 : it.images?.length ? 70 + picturesHeight(it.images, 320) : 32;
     case "permission":
       return it.resolution === null ? (it.plan ? 520 : 220) : 48;
     case "question":
@@ -105,7 +97,7 @@ function estimateSize(it: TimelineItem | undefined, messageChars?: number, minim
     case "notice":
       return 46;
     case "turn_summary":
-      return 190;
+      return 64 + Math.min(it.files.length, 5) * 30;
     default:
       return 60;
   }
@@ -200,9 +192,8 @@ export function Timeline({
     });
   }, []);
 
-  // Minimal look: a finished turn's steps fold into one "Worked for 4m 02s" line (see turnFold.ts).
+  // A finished turn's steps fold into one "Worked for 4m 02s" line (see turnFold.ts).
   // The folds the reader opened are kept here, keyed by the fold's first item, like the groups above.
-  const minimal = useMinimal();
   const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => setOpenFolds(new Set()), [agent.id]);
   // The latest turn shows its steps live. A "working" status that lands before the next prompt's own
@@ -216,17 +207,16 @@ export function Timeline({
   const [wasRunning, setWasRunning] = useState(latestRunning);
   if (wasRunning !== latestRunning) {
     setWasRunning(latestRunning);
-    const ended = latestRunning || !minimal || stick.current ? [] : view.folds.filter((f) => f.latest);
+    const ended = latestRunning || stick.current ? [] : view.folds.filter((f) => f.latest);
     if (ended.length) setOpenFolds((s) => new Set([...s, ...ended.map((f) => list[f.first].id)]));
   }
-  const folded = useMemo<FoldedRows | null>(
-    () =>
-      minimal ? applyFolds(view.top, view.folds, (first) => openFolds.has(list[first]?.id ?? ""), latestRunning) : null,
+  const folded = useMemo<FoldedRows>(
+    () => applyFolds(view.top, view.folds, (first) => openFolds.has(list[first]?.id ?? ""), latestRunning),
     // Like the view, it reads the current list but only depends on its structure.
-    [view, minimal, openFolds, latestRunning],
+    [view, openFolds, latestRunning],
   );
-  const rows = folded ? folded.rows : view.top;
-  const foldItems = useResolvedLists(minimal ? view.foldMembers : NO_LISTS, list);
+  const rows = folded.rows;
+  const foldItems = useResolvedLists(view.foldMembers, list);
   const foldOpenedAt = useRef(-Infinity);
   const toggleFold = useCallback(
     (id: string) => {
@@ -338,13 +328,13 @@ export function Timeline({
     estimateSize: (i) => {
       const it = list[rows[i]];
       // A closed fold is its one line, whatever its first step is; an open one adds that line.
-      const fold = folded?.heads.has(rows[i]) ? WORKED_LINE_PX : 0;
-      if (fold && !folded?.steps.has(rows[i])) return fold;
+      const fold = folded.heads.has(rows[i]) ? WORKED_LINE_PX : 0;
+      if (fold && !folded.steps.has(rows[i])) return fold;
       const g = it && groupItems.get(it.id);
-      if (g) return fold + (openGroups.has(it.id) ? 60 + g.length * (minimal ? 32 : 48) : minimal ? 32 : 48);
+      if (g) return fold + (openGroups.has(it.id) ? 60 + g.length * 32 : 32);
       const run = it && runItems.get(it.id);
-      if (run && it?.kind === "agent_message") return fold + estimateSize(it, runLength(run), minimal);
-      return fold + estimateSize(it, undefined, minimal);
+      if (run && it?.kind === "agent_message") return fold + estimateSize(it, runLength(run));
+      return fold + estimateSize(it, undefined);
     },
     getItemKey: (i) => list[rows[i]]?.id ?? i,
     overscan: 6,
@@ -442,7 +432,7 @@ export function Timeline({
     return () => window.removeEventListener(PROMPT_SENT_EVENT, onSent);
   }, [agent.id, scrollToBottom]);
 
-  // Counted before folding (the same rows in Classic): opening a fold is not new activity.
+  // Counted before folding: opening a fold is not new activity.
   const rowCount = view.top.length;
   const newestRow = view.top.length ? list[view.top[view.top.length - 1]] : undefined;
   useLayoutEffect(() => {
@@ -508,7 +498,7 @@ export function Timeline({
       }
     }
     // Folded away with its finished turn: open the fold, then come back for the row.
-    const fold = head === undefined || !folded ? null : foldHolding(folded, head);
+    const fold = head === undefined ? null : foldHolding(folded, head);
     if (fold !== null) {
       setOpenFolds((s) => new Set(s).add(list[fold].id));
       return;
@@ -873,7 +863,7 @@ export function Timeline({
   const virtualRows = virtualizer.getVirtualItems();
 
   // Live status line: the one place that says what a busy agent is doing right now.
-  // The timeline's last row, folded away or not (the same row in Classic).
+  // The timeline's last row, folded away or not.
   const lastRow = view.top.length ? list[view.top[view.top.length - 1]] : undefined;
   const lastRowRun = lastRow && runItems.get(lastRow.id);
   const lastRowItem = lastRowRun ? lastRowRun[lastRowRun.length - 1] : lastRow;
@@ -965,12 +955,11 @@ export function Timeline({
                   if (!it) return null;
                   const prev = v.index > 0 ? list[rows[v.index - 1]] : undefined;
                   const group = groupItems.get(it.id);
-                  const turnStart = startsAgentTurn(it, prev, hasOlder);
                   const run = runItems.get(it.id);
                   const tailId = run ? run[run.length - 1].id : it.id;
-                  // Minimal: the first step of a finished turn carries its "Worked for…" line; closed, it is only that line.
-                  const fold = folded?.heads.get(rows[v.index]);
-                  const step = !!folded?.steps.has(rows[v.index]);
+                  // The first step of a finished turn carries its "Worked for…" line; closed, it is only that line.
+                  const fold = folded.heads.get(rows[v.index]);
+                  const step = folded.steps.has(rows[v.index]);
                   const spacing = spacingFor(
                     it,
                     prev,
@@ -1021,7 +1010,6 @@ export function Timeline({
                       style={{ transform: `translateY(${v.start}px)` }}
                     >
                       <ErrorBoundary resetKey={group ?? it} fallback={() => <RowFailed />}>
-                        {turnStart && !minimal && <TurnHeader agent={stableAgent} ts={it.ts} />}
                         {fold && (
                           <WorkedLine
                             foldId={it.id}
@@ -1178,7 +1166,7 @@ function spacingFor(
   isAnswer = false,
 ): string {
   const trace = isTrace(it, isGroup);
-  // Minimal: your message gets more air (26px above, 20px below).
+  // Your message gets more air (26px above, 20px below).
   const base = trace ? "pb-1" : it.kind === "user_message" ? "pb-3 minimal:pb-5" : "pb-3";
   if (!prev) return base;
   if (it.kind === "user_message") return cn(base, "pt-3 minimal:pt-3.5");
@@ -1188,12 +1176,6 @@ function spacingFor(
   // After a trace row (always 4px below it), a non-trace row needs the rest of 12px.
   if (!trace && isTrace(prev, prevIsGroup)) return cn(base, "pt-2");
   return base;
-}
-
-/** First visible row of an agent turn (right after the user's message): carries the avatar + name header. */
-function startsAgentTurn(it: TimelineItem, prev: TimelineItem | undefined, hasOlder: boolean): boolean {
-  if (it.kind === "user_message" || it.kind === "notice" || it.kind === "turn_summary") return false;
-  return prev ? prev.kind === "user_message" : !hasOlder;
 }
 
 type ToolItem = Extract<TimelineItem, { kind: "tool_call" }>;
@@ -1222,14 +1204,13 @@ interface TimelineView {
   lastSummaryId: string | null;
   lastErrorId: string | null;
   lastPromptIdx: number | null;
-  /** Runs of steps a finished turn folds in the Minimal look (see turnFold.ts). */
+  /** Runs of steps a finished turn folds (see turnFold.ts). */
   folds: TurnFold[];
   /** Each fold's steps (group members included): indices keyed by the first item's id. */
   foldMembers: Map<string, number[]>;
 }
 
 const NO_ITEMS: TimelineItem[] = [];
-const NO_LISTS = new Map<string, number[]>();
 /** Height of a fold's "Worked for…" line with the gap under it (see WorkedLine). */
 const WORKED_LINE_PX = 44;
 

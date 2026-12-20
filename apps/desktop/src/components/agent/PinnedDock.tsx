@@ -1,7 +1,6 @@
 import { ChevronsDownUp, CircleX, RotateCcw, Wallet } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useIdentity } from "@/hooks/useIdentity";
-import { useMinimal } from "@/hooks/useLook";
 import { useScrollFade } from "@/hooks/useScrollFade";
 import { retryLastPrompt } from "@/lib/actions";
 import { isBusy } from "@/lib/agents";
@@ -102,7 +101,6 @@ export const PinnedDock = memo(function PinnedDock({
   const worktreeFailed = block.worktreeSetup && agent.worktreeSetup?.status === "failed";
   const urgent = kind !== null || worktreeUrgent;
   const stuck = block.rateLimit || block.error || block.budget || block.conflict || worktreeFailed;
-  const minimal = useMinimal();
 
   const anchor = useRef<HTMLDivElement>(null);
   const maxHeight = usePaneShare(anchor);
@@ -123,37 +121,16 @@ export const PinnedDock = memo(function PinnedDock({
         {announcement}
       </div>
       <Fold open={any}>
-        {/* Minimal: a slim tray joined to the top of the message box; a card of its own while something waits for you. */}
-        <div className={minimal && !urgent ? undefined : "pb-2"}>
+        {/* A slim tray joined to the top of the message box; a card of its own while something waits for you. */}
+        <div className={urgent ? "pb-2" : undefined}>
           <section
             role="region"
             // The title tells the docks of side-by-side agents apart.
             aria-label={`Pinned for ${agent.title}: what needs you, and progress`}
             data-tone={
-              !minimal
-                ? undefined
-                : urgent
-                  ? "urgent"
-                  : block.error || block.budget || worktreeFailed
-                    ? "error"
-                    : stuck
-                      ? "stuck"
-                      : undefined
+              urgent ? "urgent" : block.error || block.budget || worktreeFailed ? "error" : stuck ? "stuck" : undefined
             }
-            className={
-              minimal
-                ? cn("m-dock overflow-hidden", urgent ? "m-raised rounded-[18px]" : "m-tray")
-                : cn(
-                    "overflow-hidden rounded-xl border bg-card/90 transition-colors duration-200 edge",
-                    urgent
-                      ? "border-warn/40"
-                      : block.error || block.budget || worktreeFailed
-                        ? "border-err/30"
-                        : stuck
-                          ? "border-warn/30"
-                          : "border-line-strong",
-                  )
-            }
+            className={cn("m-dock overflow-hidden", urgent ? "m-raised rounded-[18px]" : "m-tray")}
           >
             <div>
               {/* What needs you is never scrolled out of view, even in a small tile; the rest shares what's left. */}
