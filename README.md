@@ -15,7 +15,7 @@ across all your accounts, with every project isolated in its own git worktree.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey)
 [![Support](https://img.shields.io/badge/Support-the%20project-4FC3F7?logo=githubsponsors&logoColor=white)](https://kvistcode.com/support/)
 
-<img width="100%" src="docs/screenshots/mission-control.png" alt="Kvistcode's Mission Control: a grid of agents from several providers, some working, some waiting for an approval or an answer, with Allow, Deny and Answer buttons on the cards" />
+<img width="100%" src="docs/screenshots/mission-control.png" alt="Kvistcode's Mission Control: a grid of Claude, Codex and Grok agents, some working, some rate limited and some waiting for an approval, an answer or a plan review, with Allow once, Deny, Answer, Review plan, Switch account and Resume buttons on the cards" />
 
 </div>
 
@@ -39,7 +39,7 @@ Coding agents are most useful when you can run several at once, but each vendor 
 - **Side questions.** `/btw <question>` asks something about the agent's work without interrupting it. The answer comes from a separate read-only run and shows above the message box; the agent's turn goes on.
 - **Import terminal sessions.** Continue a Claude Code or Codex session you started in a terminal: **Terminal sessions** in the New agent dialog lists the ones for that project (Kvistcode only reads them). The other way works too: **Open in terminal** in a Claude or Codex agent's ⋯ menu continues it in that CLI, signed in as the agent's account.
 
-<img width="100%" src="docs/screenshots/compare.png" alt="Compare mode showing one prompt answered by Claude, ChatGPT (Codex) and Grok in three columns, each with a Keep this one button" />
+<img width="100%" src="docs/screenshots/compare.png" alt="Compare mode showing one prompt answered by Claude, ChatGPT (Codex) and Grok in three columns, each with its cost, tokens and file changes and a Keep this one button" />
 
 ### A calmer conversation
 
@@ -48,9 +48,9 @@ Coding agents are most useful when you can run several at once, but each vendor 
 - **Two looks and nine themes.** Clean reads like a chat app; Terminal reads like Claude Code in a terminal. Six dark themes and three light ones, or follow the system. Code blocks, diffs and commands are highlighted to match.
 - **Images inline.** Screenshots that agents take or view appear as pictures, not file paths.
 
-<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code and the end-of-turn card: the changed files, the turn's time and cost, and a Commit and merge button with the other actions in a menu. The header shows the project, the pull request and a Review button" />
+<img width="100%" src="docs/screenshots/agent-conversation.png" alt="An agent conversation with syntax-highlighted code and the end-of-turn card: the changed files, the turn's time and cost, and a Commit & merge button with the other actions in a menu. The header shows the project, the pull request and an All changes button" />
 
-<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation: the prompt, its tool calls folded into one summary line, and a screenshot of the checkout page the agent captured" />
+<img width="100%" src="docs/screenshots/agent-activity.png" alt="The top of a conversation: the prompt, its tool calls folded into one Worked · 4 steps line, and a screenshot of the checkout page the agent captured" />
 
 ### Workspace: terminals, scripts, preview
 
@@ -62,7 +62,7 @@ Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 - **Live preview.** When an agent or one of your terminals starts a dev server it appears in the Preview tab beside the conversation, with device widths and reload. Only servers on your own computer are shown.
 - **Run from the chat.** Shell code blocks in replies have a Run button that opens a terminal in the workspace and runs them. Risky commands (such as `rm -rf` or `sudo`) ask first, and "Paste without running" puts the commands in the terminal and leaves pressing Enter to you.
 
-<img width="100%" src="docs/screenshots/workspace-panel.png" alt="The workspace panel under a conversation, showing the Scripts tab with detected npm and cargo scripts, each with a Run button" />
+<img width="100%" src="docs/screenshots/workspace-panel.png" alt="The workspace panel under a conversation, with Terminal, Files and Scripts tabs, showing the npm and cargo scripts found in the agent's folder, each with a Run button" />
 
 ### Review and git
 
@@ -74,7 +74,7 @@ Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 - **Work from GitHub issues.** Browse a project's open issues and start an agent on one, in its own worktree with a branch named after the issue.
 - **Checkpoints.** Every message you send snapshots the agent's files first. "Restore to here" puts them back (with a preview, and restores can be undone) and "Restore and edit prompt" lets you try again. Your branch, commits and staged changes are never touched.
 
-<img width="100%" src="docs/screenshots/review-diff.png" alt="The review sheet showing a syntax-highlighted diff of a new test file, with a commit message box and Commit, Commit and merge and More buttons" />
+<img width="100%" src="docs/screenshots/review-diff.png" alt="The review sheet showing a syntax-highlighted diff of a new test file, with a commit message box and Commit, Commit & merge and More buttons" />
 
 <img width="100%" src="docs/screenshots/pr-merge.png" alt="The pull request panel opened from an agent's header: PR #91 into main, approved, ready to merge with three passing CI checks, and Address comments and Merge buttons" />
 
@@ -86,7 +86,7 @@ Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 - **Usage.** An agent's details show your plan and your 5-hour and weekly usage (where the provider reports them), with per-account meters. The Usage page shows spend for today, 7 days, 30 days or all time, by provider, account, project or model, and keeps counting agents you've deleted.
 - **Notifications** the moment an agent needs you: sounds and custom sound packs, Approve / Deny in the notification on Linux (plain notifications on Windows), a phone push via ntfy, and re-pings when an approval goes stale. Alerts can also go to Slack, Discord or any webhook (see below).
 
-<img width="100%" src="docs/screenshots/agent-grid.png" alt="A project's agents tiled in a grid: the same task run on Grok, Codex and Claude side by side, plus agents waiting for an approval, an answer and a plan review" />
+<img width="100%" src="docs/screenshots/agent-grid.png" alt="A project's agents tiled in a grid: the same task run on Grok, Codex and Claude side by side, a finished agent with its changed files, and agents waiting for an approval, an answer and a plan review" />
 
 ### Search and spending limits
 
@@ -112,7 +112,7 @@ Say "mute", "pause listening", "stop listening" or "go to sleep" (or press the M
 
 Pair your phone with a QR code and run the fleet from it, from anywhere over Tailscale or on the same Wi-Fi as your computer: start agents in any project, send prompts with photos, approve or deny requests, switch mode, model and account, stop, resume or remove agents, manage queued messages, review diffs and Commit & merge, and follow sub-agents and turn summaries live. The pinned dock is there too, so what needs you stays in reach. **Read-only share links** let a teammate follow one agent live.
 
-<img width="100%" src="docs/screenshots/phone-companion.png" alt="Three phone screens of the companion app: the agent list with a Needs you banner, an agent working with two sub-agents and queued messages, and a finished agent with a Done summary" />
+<img width="100%" src="docs/screenshots/phone-companion.png" alt="Three phone screens of the companion app: the agent list with a 5 agents need you banner, an agent working with sub-agents, a running command and two queued messages, and a finished agent with a Done summary and a Review & commit button" />
 
 > **Remote-control safety.** Choose **Tailscale** in Settings → Phone & remote: Kvistcode stays on this computer only and Tailscale Serve shares it with your own devices over HTTPS, with nothing opened on your network. Local network access is plain HTTP, for networks you trust. Don't expose the port to the internet.
 
@@ -134,7 +134,7 @@ Pair your phone with a QR code and run the fleet from it, from anywhere over Tai
 
 ### Accounts
 
-<img width="100%" src="docs/screenshots/accounts-local.png" alt="The Accounts page listing ChatGPT and Grok accounts with usage meters and sign-in state, and a Local model section with an on-device Ollama account marked Free" />
+<img width="100%" src="docs/screenshots/accounts-local.png" alt="The Accounts page listing Gemini, OpenCode and Cursor (not installed yet), and a Local model section with an Ollama server marked Free · on-device" />
 
 ### Privacy and security
 
@@ -197,7 +197,7 @@ Notes: a GPU with enough memory for the model makes a big difference, and small 
 
 Kvistcode also has light themes (here, Titanium):
 
-<img width="100%" src="docs/screenshots/light-theme.png" alt="Mission Control in the light Titanium theme" />
+<img width="100%" src="docs/screenshots/light-theme.png" alt="Mission Control's agent grid in the light Titanium theme" />
 
 ## Keyboard shortcuts
 

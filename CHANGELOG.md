@@ -5,6 +5,74 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+A big polish release: every screen of the desktop and phone apps was reviewed, cleaned up and made consistent.
+
+### New
+
+- Put agents side by side: Ctrl/Cmd+click an agent in the list, or choose "Show beside current", to add it to the grid (up to 8). Ctrl/Cmd+1-8 jump to its tiles. Eight agents now fit on a 1600x1000 screen and on smaller ones.
+- Usage shows spend for today, 7 days, 30 days or all time, split by model and account, with a bar for each day, on desktop and on the phone. Spending by agents you delete still counts toward their project's budget.
+- New agents can start from the current branch, the default branch (fetched first) or a named branch. Schedules and triggers can start from the current or the default branch.
+- When main moves ahead of an agent's branch, the agent header shows "main +3". Click it to update the branch; Kvistcode tells you first if the update would conflict (needs git 2.38 or later).
+- Compare puts agents side by side; pick one with "Keep this one".
+- Schedules is now Automations, with Schedules and Triggers on their own tabs. Both list their recent runs and share one "Run without asking" control. Schedules can pick a model and effort, repeat every few hours, and skip a run while the last one is still working.
+- Triggers can react to every event or only to the event types you choose. Triggers you already have keep firing on every event. Linear and Sentry webhooks give the agent a short summary (title, link, description or the key stack frames) instead of the raw payload, and new Linear and Sentry triggers start an agent only for new issues and alerts.
+- New "Archive settled agents" on a project's menu. It skips working agents and agents with unmerged work, and one Undo puts them all back.
+- "Open in terminal" resumes the agent's session in a terminal as the agent's account.
+- The command palette finds any setting and jumps to it, and can start a new schedule, trigger, template or account, or pair a phone.
+- Home opens with a live summary: what is working, what needs you, and today's spend against your daily cap, which turns amber at 80% and red at the cap.
+- New "Tools & MCP" settings page for MCP servers and skills, for all projects or one.
+- Keyboard settings: click a shortcut to change it or clear it. New shortcuts can open Projects, Board, Compare, Schedules, Usage and Accounts.
+- The voice assistant can start local-model and custom agents.
+
+### Phone
+
+- The phone app has a light theme. It follows your phone's setting, or pick Dark or Light under Appearance.
+- See a pull request's status and checks, mark it ready, merge it, ask the agent to fix CI, create a pull request and push branches, right from the agent screen. Merging warns when the pull request conflicts with its base branch.
+- PR, review, rename and share actions now also work when the phone is paired with the desktop app, not only with kvistcode-server.
+- Settings show which computer the phone is paired with and every paired device. From a browser with full access you can sign a device out or show a QR code to pair another one. Unpairing a phone signs it out on your computer too.
+- When an agent hits a usage limit, the phone shows when it continues ("Continues 9:25 PM") and lets you switch account or choose not to resume.
+- Auto-review findings show on the agent and can be sent to the agent or dismissed. Long-press a diff line to quote it in your message.
+- Rename an agent and create or revoke share links from the agent menu.
+- Sending needs a short hold and stopping a turn needs two taps, so a stray tap does nothing.
+- Approving a plan offers the same first choice as the desktop app. "Approve" is now "Allow" and "With feedback…" is now "Give feedback…", as on the desktop.
+- The inbox lists critical items first, and the connection pill only shows when you are not connected. The working line says what the agent is waiting for when it has been quiet for a while.
+- Opening the Permissions setting on an agent no longer freezes the app.
+- Buttons such as "Commit & merge", "Raise by 10 turns" and "Continue once" are no longer cut off on narrow phones, small buttons are easier to tap, and a long file path in an approval wraps at a folder.
+- Text sizes follow the desktop's scale, headings are no longer in capitals, borders and secondary text are easier to see, and the status bar matches the app.
+
+### Server
+
+- If an update fails to start twice, kvistcode-server goes back to the previous version by itself, resumes the agents the update cut off, and tells you. `kvistcode-server --rollback` does it by hand.
+- New `kvistcode-server --status` shows the version, address, uptime, why the server last started, update state, paired devices and busy agents. Diagnostics include the same block.
+- After an automatic update, agents that were waiting for your approval are resumed, and a notice says how many came back. New installs resume interrupted work after a restart by default.
+- A browser with full access can rename paired devices and choose phone or full access for each one. Unpairing from a browser or phone signs out only that device.
+- Phone & remote shows how the server is reached and the command to change it. About has a Server card with uptime, updates, devices and agents. Settings say your keys are kept in a private file on the server.
+- With full push detail and remote access on, tapping a push opens that agent, or the inbox for grouped alerts.
+
+### Changed
+
+- The old Classic layout is gone. If you had picked Classic, Kvistcode now opens in Clean.
+- Approvals use the same words everywhere: Allow once, Always allow, Deny, Deny with a note. When you approve a plan, the highlighted button is the one the A key presses. A plan waiting for you shows in full under its own title, in the conversation and in Mission Control, and its card shrinks to one line while the approval waits above the message box.
+- Finished turns are quieter: every fold says "Worked · N steps", the turn's time appears once, and background work is mentioned once. The working line stays still ("Thinking…" with a timer).
+- Changes have one set of names: "This turn" and "All changes". The changed-files card shows one likely next step (Commit & merge or Open PR) and puts the rest under "…".
+- Error cards always offer Retry when there is something to retry; "Switch account" and "Open settings" appear only when they help. A stopped agent keeps its message box, and sending a message resumes it.
+- Board: finished agents no longer sit under Working. Agents with unmerged changes go to Needs review, the rest to a folded Done column, and Merged shows the last 14 days.
+- Settings: one card per provider with one button to install or update, one Setup choice for models (Recommended, Save tokens or Custom), rate-limit failover only on the Accounts page, shorter text with details under "More". Claude's own sub-agents are "Sub-agents"; the AI review of a turn is "Second opinion".
+- Setup asks how much agents may do on their own and only ticks tools you already have a sign-in for.
+- The agent menu is grouped into Agent, Open and Share, the header warns when a spending limit is close, and tiles say when an agent needs you, hit an error or is rate limited.
+- Text sizes, spacing, corners, shadows and icons follow one scale across the app, status colours are distinct in every theme, light themes are easier to read, and progress bars animate more smoothly.
+- The README and the server guide cover the features above and no longer mention macOS, which has no build.
+
+### Fixed
+
+- A Codex approval answered with "Deny and stop" reads "Denied and stopped", not "Always denied".
+- The rate limit is no longer shown twice in an agent's header, and its reset time no longer splits across lines in narrow tiles.
+- Mission Control no longer shows "today: $0.00" before anything is spent.
+- "Pair a phone…" opens Phone & remote at the pairing code.
+- The details panel closes with Escape or a click outside, and its header lines up with the agent header.
+
 ## v1.1.5 — 2026-12-17
 
 - Phone app: the conversation no longer hops up and down while an agent works. New text and steps stay in place under the "Working…" line, and the end of a turn no longer jerks the page.
