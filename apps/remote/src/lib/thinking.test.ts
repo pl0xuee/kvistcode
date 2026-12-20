@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatElapsed, THINKING_VERBS, turnStart, waitingLabel, waitingStatus, workingLabel } from "./thinking";
+import { formatElapsed, QUIET_AFTER_MS, turnStart, waitingLabel, waitingStatus, workingLabel } from "./thinking";
 import type { TimelineItem } from "./types";
 
 const it_ = (kind: string, ts: number) => ({ id: `${kind}${ts}`, agentId: "a", seq: ts, ts, kind }) as unknown as TimelineItem;
@@ -13,9 +13,13 @@ describe("working indicator wording", () => {
   it("says what it waits on", () => {
     expect(waitingLabel(1)).toBe("Waiting on 1 sub-agent");
     expect(waitingLabel(3)).toBe("Waiting on 3 sub-agents");
-    expect(workingLabel({ starting: false, name: "Claude", subagents: 2, verb: 0, offset: 0 })).toBe("Waiting on 2 sub-agents");
-    expect(workingLabel({ starting: true, name: "Claude", subagents: 2, verb: 0, offset: 0 })).toBe("Starting Claude");
-    expect(workingLabel({ starting: false, name: "Claude", subagents: 0, verb: 9, offset: 0 })).toBe(THINKING_VERBS[1]);
+    expect(workingLabel({ starting: false, name: "Claude", subagents: 2, quietMs: 0 })).toBe("Waiting on 2 sub-agents");
+    expect(workingLabel({ starting: true, name: "Claude", subagents: 2, quietMs: 0 })).toBe("Starting Claude");
+  });
+  it("says a steady Thinking, then who it waits for after a long silence", () => {
+    expect(workingLabel({ starting: false, name: "Claude", subagents: 0, quietMs: 0 })).toBe("Thinking…");
+    expect(workingLabel({ starting: false, name: "Claude", subagents: 0, quietMs: QUIET_AFTER_MS - 1 })).toBe("Thinking…");
+    expect(workingLabel({ starting: false, name: "Codex", subagents: 0, quietMs: QUIET_AFTER_MS })).toBe("Waiting for Codex");
   });
   it("shows the waiting line while idle too", () => {
     expect(waitingStatus("idle")).toBe(true);

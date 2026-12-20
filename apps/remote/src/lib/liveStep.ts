@@ -9,7 +9,7 @@ import { workingLabel } from "./thinking";
 import type { TimelineItem, ToolCallItem } from "./types";
 
 export interface LiveStep {
-  kind: "starting" | "subagents" | "command" | "file" | "search" | "fetch" | "tool" | "thought" | "writing" | "verb";
+  kind: "starting" | "subagents" | "command" | "file" | "search" | "fetch" | "tool" | "thought" | "writing" | "idle";
   /** The sentence; for a command the lead-in ("Running"), the command itself being `code`. */
   text: string;
   /** Shown in mono after `text` (a shell command). */
@@ -20,9 +20,8 @@ export interface LiveStepOpts {
   starting: boolean;
   name: string;
   subagents: number;
-  /** Which cycling verb to show when nothing more specific is known. */
-  verb: number;
-  offset: number;
+  /** How long since the timeline last changed, for "Waiting for Claude" when nothing is known. */
+  quietMs: number;
 }
 
 const MAX_CODE = 240;
@@ -103,7 +102,7 @@ function unfinishedCalls(items: readonly TimelineItem[]): ToolCallItem[] {
 /**
  * What to say while the agent is busy. In order: starting, waiting on sub-agents, then the newest
  * item of the turn (a streaming thought or message), then the newest unfinished tool call, then the
- * cycling verbs.
+ * steady "Thinking…" (or "Waiting for Claude" after a long silence).
  */
 export function liveStep(items: readonly TimelineItem[], opts: LiveStepOpts): LiveStep {
   if (opts.starting) return { kind: "starting", text: workingLabel(opts) };
@@ -113,7 +112,7 @@ export function liveStep(items: readonly TimelineItem[], opts: LiveStepOpts): Li
   if (last?.kind === "agent_message" && !isPictureOnly(last)) return { kind: "writing", text: "Writing…" };
   const calls = unfinishedCalls(items);
   if (calls.length) return describeTools(calls);
-  return { kind: "verb", text: workingLabel({ ...opts, starting: false, subagents: 0 }) };
+  return { kind: "idle", text: workingLabel({ ...opts, starting: false, subagents: 0 }) };
 }
 
 /** `step` as plain text (aria labels, tests). */

@@ -4,7 +4,7 @@ import { plural } from "@/lib/format";
 import { liveStep } from "@/lib/liveStep";
 import { noteUserLayoutChange } from "@/lib/scroll";
 import { inheritedConfig, subagentChips, type InheritedConfig, type RunningSubagent } from "@/lib/subagents";
-import { ELAPSED_AFTER_MS, formatElapsed, VERB_MS } from "@/lib/thinking";
+import { ELAPSED_AFTER_MS, formatElapsed } from "@/lib/thinking";
 import type { Agent, TimelineItem } from "@/lib/types";
 import { Icon } from "../Icon";
 import { SubagentChips } from "./SubagentChips";
@@ -47,7 +47,9 @@ export const LiveStatus = memo(function LiveStatus({
 }) {
   const [tick, setTick] = useState(0);
   const mounted = useRef(Date.now());
-  const offset = useRef(Math.floor(Math.random() * 8));
+  // When the timeline last changed (this phone's clock, so a skewed server clock can't make it look quiet).
+  const changed = useRef({ items, at: Date.now() });
+  if (changed.current.items !== items) changed.current = { items, at: Date.now() };
   useEffect(() => {
     // A hidden page redraws nothing: it catches up as soon as it is visible again.
     const bump = () => {
@@ -65,7 +67,7 @@ export const LiveStatus = memo(function LiveStatus({
   const step =
     backgroundLabel && subagents === 0 && agent.status === "idle"
       ? { kind: "subagents" as const, text: backgroundLabel }
-      : liveStep(items, { starting: agent.status === "starting", name, subagents, verb: Math.floor((now - mounted.current) / VERB_MS), offset: offset.current });
+      : liveStep(items, { starting: agent.status === "starting", name, subagents, quietMs: now - changed.current.at });
   // Without a prompt in view (older messages not loaded) count from when the line appeared.
   const elapsed = now - (since || mounted.current);
   const expandable = subagents > 0 && running.length > 0;

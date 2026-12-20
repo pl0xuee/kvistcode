@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composerPlaceholders, filterCommands, insertCommand, pickPlaceholder, reconcilePending, showResumeQueue, slashQuery } from "./composerLogic";
+import { composerPlaceholders, filterCommands, insertCommand, pickPlaceholder, reconcilePending, SEND_HOLD_MS, showResumeQueue, slashQuery, STOP_ARM_MS, stopTap, submitButton } from "./composerLogic";
 import type { PendingPrompt } from "./store";
 import type { Agent, TimelineItem } from "./types";
 
@@ -140,5 +140,24 @@ describe("Resume queue", () => {
     expect(showResumeQueue({ queuePaused: true })).toBe(true);
     expect(showResumeQueue({ queuePaused: false, budgetHold: null })).toBe(false);
     expect(showResumeQueue({ queuePaused: true, budgetHold: hold })).toBe(false);
+  });
+});
+
+describe("submitButton and stopTap", () => {
+  it("keeps Send under the finger right after a send, then offers Stop", () => {
+    expect(submitButton(true, false, 1_000, 1_050)).toBe("send");
+    expect(submitButton(true, false, 1_000, 1_000 + SEND_HOLD_MS - 1)).toBe("send");
+    expect(submitButton(true, false, 1_000, 1_000 + SEND_HOLD_MS)).toBe("stop");
+    expect(submitButton(true, false, null, 5)).toBe("stop");
+  });
+  it("is Send while idle or while there is something to send", () => {
+    expect(submitButton(false, false, null, 0)).toBe("send");
+    expect(submitButton(true, true, null, 0)).toBe("send");
+  });
+  it("stops only on a second, deliberate tap while armed", () => {
+    expect(stopTap(null, 10_000)).toBe("arm");
+    expect(stopTap(10_000, 10_100)).toBe("ignore");
+    expect(stopTap(10_000, 10_800)).toBe("stop");
+    expect(stopTap(10_000, 10_000 + STOP_ARM_MS)).toBe("arm");
   });
 });

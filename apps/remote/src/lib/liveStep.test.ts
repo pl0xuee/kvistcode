@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { liveStep, stepText } from "./liveStep";
-import { THINKING_VERBS } from "./thinking";
+import { QUIET_AFTER_MS } from "./thinking";
 import type { TimelineItem } from "./types";
 
 let n = 0;
@@ -12,7 +12,7 @@ const msg = (text = "ok", images?: object[]) => ({ ...base(), kind: "agent_messa
 const thought = () => ({ ...base(), kind: "thought", text: "hm" }) as unknown as TimelineItem;
 const summary = () => ({ ...base(), kind: "turn_summary" }) as unknown as TimelineItem;
 
-const opts = { starting: false, name: "Claude", subagents: 0, verb: 0, offset: 0 };
+const opts = { starting: false, name: "Claude", subagents: 0, quietMs: 0 };
 const step = (items: TimelineItem[], o: Partial<typeof opts> = {}) => liveStep(items, { ...opts, ...o });
 
 describe("liveStep", () => {
@@ -36,7 +36,7 @@ describe("liveStep", () => {
   it("ignores finished calls and describes the newest unfinished one", () => {
     const items = [user(), tool({ toolKind: "read", locations: ["a.ts"] }), tool({ toolKind: "edit", locations: ["b.ts"] }), tool({ toolKind: "read", locations: ["c.ts"], status: "completed" })];
     expect(step(items).text).toBe("Editing b.ts");
-    expect(step([tool({ toolKind: "edit", locations: ["b.ts"], status: "completed" })]).kind).toBe("verb");
+    expect(step([tool({ toolKind: "edit", locations: ["b.ts"], status: "completed" })]).kind).toBe("idle");
   });
   it("names searches and fetches", () => {
     expect(step([tool({ toolKind: "search", title: 'Grep "foo bar"' })]).text).toBe("Searching for “foo bar”");
@@ -50,18 +50,21 @@ describe("liveStep", () => {
     expect(step([user(), msg("")]).kind).toBe("writing");
   });
   it("does not treat a picture-only reply as text being written", () => {
-    expect(step([user(), msg("", [{ name: "i.png" }])]).kind).toBe("verb");
+    expect(step([user(), msg("", [{ name: "i.png" }])]).kind).toBe("idle");
   });
   it("skips a sub-agent's own calls and calls of earlier turns", () => {
-    expect(step([tool({ toolKind: "execute", command: "old" }), summary(), user()]).kind).toBe("verb");
-    expect(step([user(), tool({ toolKind: "execute", command: "child", parentToolCallId: "p" })]).kind).toBe("verb");
+    expect(step([tool({ toolKind: "execute", command: "old" }), summary(), user()]).kind).toBe("idle");
+    expect(step([user(), tool({ toolKind: "execute", command: "child", parentToolCallId: "p" })]).kind).toBe("idle");
   });
   it("waits on sub-agents and starts up before anything else", () => {
     expect(step([tool({ toolKind: "execute", command: "x" })], { subagents: 2 })).toEqual({ kind: "subagents", text: "Waiting on 2 sub-agents" });
     expect(step([thought()], { starting: true, subagents: 2 })).toEqual({ kind: "starting", text: "Starting Claude" });
   });
-  it("falls back to the cycling verbs", () => {
-    expect(step([]).text).toBe(THINKING_VERBS[0]);
-    expect(step([user()], { verb: 9 }).text).toBe(THINKING_VERBS[1]);
+  it("falls back to a steady Thinking, and says who it waits for after a long silence", () => {
+    expect(step([]).text).toBe("Thinking…");
+    expect(step([user()], { quietMs: 5_000 }).text).toBe("Thinking…");
+    expect(step([user()], { quietMs: QUIET_AFTER_MS })).toEqual({ kind: "idle", text: "Waiting for Claude" });
+    // A running command says what it runs however long it takes.
+    expect(step([user(), tool({ toolKind: "execute", command: "npm test" })], { quietMs: QUIET_AFTER_MS * 3 }).text).toBe("Running");
   });
 });

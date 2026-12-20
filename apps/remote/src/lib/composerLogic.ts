@@ -124,3 +124,26 @@ export function pickPlaceholder(candidates: string[], fits: (text: string) => bo
 export function showResumeQueue(agent: Pick<Agent, "queuePaused" | "budgetHold">): boolean {
   return agent.queuePaused === true && !agent.budgetHold;
 }
+
+/** How long Send stays in place (disabled) after a send, so a second tap can't land on Stop. */
+export const SEND_HOLD_MS = 1000;
+/** Stop takes two taps: the first arms it for this long. */
+export const STOP_ARM_MS = 3000;
+/** A second tap sooner than this after arming is the same press bouncing, not a confirmation. */
+const STOP_CONFIRM_MIN_MS = 350;
+
+/**
+ * The round button beside the box: Send, or Stop while the agent works and the box is empty.
+ * Right after a send it stays Send (disabled) for `SEND_HOLD_MS`: the agent turns busy within
+ * milliseconds, and a quick second tap would otherwise stop the turn it just started.
+ */
+export function submitButton(busy: boolean, canSend: boolean, sentAt: number | null, now: number): "send" | "stop" {
+  if (!busy || canSend) return "send";
+  return sentAt !== null && now - sentAt < SEND_HOLD_MS ? "send" : "stop";
+}
+
+/** What a tap on Stop does: the first arms it, a second one while armed stops the turn. */
+export function stopTap(armedAt: number | null, now: number): "arm" | "ignore" | "stop" {
+  if (armedAt === null || now - armedAt >= STOP_ARM_MS) return "arm";
+  return now - armedAt < STOP_CONFIRM_MIN_MS ? "ignore" : "stop";
+}

@@ -2,20 +2,8 @@
 import { startsTurn } from "./rows";
 import type { AgentStatus, TimelineItem } from "./types";
 
-/** Friendly status verbs the indicator cycles through while the agent is busy. */
-export const THINKING_VERBS = [
-  "Thinking",
-  "Pondering",
-  "Working on it",
-  "Reading the code",
-  "Connecting the dots",
-  "Mulling it over",
-  "Figuring it out",
-  "Planning next steps",
-] as const;
-
-/** How often the verb changes. */
-export const VERB_MS = 3000;
+/** With no new event for this long, the line says it is waiting for the agent instead of "Thinking…". */
+export const QUIET_AFTER_MS = 20_000;
 /** Elapsed time shows once the turn is this old. */
 export const ELAPSED_AFTER_MS = 3000;
 
@@ -39,7 +27,7 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 }
 
-/** Indicator label while the agent waits on running sub-agents instead of cycling verbs. */
+/** Indicator label while the agent waits on running sub-agents. */
 export function waitingLabel(subagents: number): string {
   return `Waiting on ${subagents} sub-agent${subagents === 1 ? "" : "s"}`;
 }
@@ -49,9 +37,12 @@ export function waitingStatus(status: AgentStatus): boolean {
   return status === "working" || status === "starting" || status === "idle";
 }
 
-/** The indicator's text: starting, waiting on sub-agents, or a cycling verb. */
-export function workingLabel(opts: { starting: boolean; name: string; subagents: number; verb: number; offset: number }): string {
+/**
+ * The indicator's text when nothing more specific is known: starting, waiting on sub-agents, a
+ * steady "Thinking…", or "Waiting for Claude" once nothing has arrived for `QUIET_AFTER_MS`.
+ */
+export function workingLabel(opts: { starting: boolean; name: string; subagents: number; quietMs: number }): string {
   if (opts.starting) return `Starting ${opts.name}`;
   if (opts.subagents > 0) return waitingLabel(opts.subagents);
-  return THINKING_VERBS[(opts.verb + opts.offset) % THINKING_VERBS.length];
+  return opts.quietMs >= QUIET_AFTER_MS ? `Waiting for ${opts.name}` : "Thinking…";
 }
