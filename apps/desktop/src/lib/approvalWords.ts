@@ -42,6 +42,20 @@ export function optionLabel(o: PermissionOption, options: readonly PermissionOpt
   return clash ? o.name : label;
 }
 
+/** What a settled approval reads: "Allowed once", "Denied". Codex's "Deny and stop" also ends the turn. */
+export function resolvedLabel(o: PermissionOption): string {
+  switch (o.kind) {
+    case "allow_once":
+      return "Allowed once";
+    case "allow_always":
+      return /\bsession\b/i.test(o.name) ? "Allowed this session" : "Always allowed";
+    case "reject_once":
+      return "Denied";
+    case "reject_always":
+      return /\bstop\b/i.test(o.name) ? "Denied and stopped" : "Always denied";
+  }
+}
+
 /** The provider's own wording, as a tooltip, when the label says it differently. */
 export function optionTooltip(o: PermissionOption, options: readonly PermissionOption[]): string | undefined {
   return optionLabel(o, options) === o.name ? undefined : o.name;

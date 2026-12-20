@@ -29,7 +29,7 @@ import { CONTINUE_PROMPT, attempt, findOption, respondPermission, resumeAgent } 
 import { api } from "@/lib/api";
 import { parseFileDiff } from "@/lib/diff";
 import { optionLabel, optionTooltip, sameAsCommand } from "@/lib/approvalWords";
-import { isPlanApproval, planChoices } from "@/lib/planApproval";
+import { isPlanApproval, planBody, planChoices, planTitle } from "@/lib/planApproval";
 import { agentCostText, formatCost, formatTokens, pluralize } from "@/lib/format";
 import type { NeedsReason } from "@/lib/agents";
 import type { PermissionOption, TimelineItem } from "@/lib/types";
@@ -277,6 +277,8 @@ function PermissionPanel({
 }) {
   const parsed = useMemo(() => item.diffs.flatMap(parseFileDiff), [item.diffs]);
   const always = findOption(item, ["allow_always"]);
+  // A plan is headed by its own title, as on the tiles and the plan card, not "Ready to code?".
+  const plan = isPlanApproval(item) ? item.plan : null;
   return (
     <div className="space-y-3">
       <div className="flex items-start gap-2.5">
@@ -284,11 +286,16 @@ function PermissionPanel({
           <ShieldAlert className="h-3.5 w-3.5" />
         </span>
         <div className="min-w-0">
-          <p className="eyebrow text-warn">{provider} wants to</p>
+          <p className="eyebrow text-warn">
+            {plan !== null ? `${provider} has a plan for your approval` : `${provider} wants to`}
+          </p>
           <p
-            className={cn("break-words text-[14px] font-medium", item.toolKind === "execute" && "font-mono text-body")}
+            className={cn(
+              "break-words text-[14px] font-medium",
+              plan === null && item.toolKind === "execute" && "font-mono text-body",
+            )}
           >
-            {item.title}
+            {plan !== null ? planTitle(plan) : item.title}
           </p>
         </div>
       </div>
@@ -301,9 +308,9 @@ function PermissionPanel({
       {parsed.map((f, i) => (
         <FileDiffView key={i} file={f} defaultOpen={false} maxHeight={220} />
       ))}
-      {isPlanApproval(item) && (
+      {plan !== null && (
         <section aria-label="Plan" className="selectable rounded-xl border border-line bg-card px-4 py-3 text-small">
-          <Markdown text={item.plan} />
+          <Markdown text={planBody(plan)} />
         </section>
       )}
       {alwaysArmed && always && (
@@ -579,7 +586,7 @@ function DonePanel({
               variant="secondary"
               onClick={() => useUi.getState().setReviewAgent(agentId)}
             >
-              <GitCompare className="!h-3.5 !w-3.5" /> Review changes
+              <GitCompare className="!h-3.5 !w-3.5" /> All changes
             </Button>
             {review.findings.length > 0 && (
               <Button size="xs" variant="primary" disabled={sending} onClick={() => void sendAllFindings()}>
