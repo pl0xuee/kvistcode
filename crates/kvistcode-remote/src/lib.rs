@@ -43,6 +43,7 @@ pub mod log_writer;
 pub mod ops;
 mod phone;
 pub mod pr_status;
+pub mod server_status;
 mod tailscale;
 pub mod tls;
 pub mod triggers;
@@ -597,6 +598,8 @@ pub struct Remote {
     headless: std::sync::atomic::AtomicBool,
     /// The headless server's self-update, offered to the web app (`None` in the desktop app).
     updater: Mutex<Option<Arc<dyn ServerUpdate>>>,
+    /// The headless server's start and why it started (`None` in the desktop app).
+    server_run: Mutex<Option<server_status::ServerRun>>,
     /// The headless server's local MCP server, for its settings and status commands (`None`
     /// in the desktop app, whose shell owns its own).
     local_mcp: Mutex<Option<Arc<local_mcp_server::LocalMcpServer>>>,
@@ -981,6 +984,7 @@ impl Remote {
             apply_lock: tokio::sync::Mutex::new(()),
             headless: std::sync::atomic::AtomicBool::new(false),
             updater: Mutex::new(None),
+            server_run: Mutex::new(None),
             local_mcp: Mutex::new(None),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             error: Mutex::new(None),

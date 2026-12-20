@@ -286,6 +286,7 @@ pub(crate) const SERVED: Served = &[
     ("list_external_sessions", Phone),
     ("import_external_session", Phone),
     ("diagnostics", Phone),
+    ("server_status", Phone),
     ("storage_report", Full),
     ("clean_build_files", Full),
     ("remove_leftover_worktree", Full),
@@ -482,8 +483,31 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "diagnostics" => {
             let remote = call.remote;
             let providers = remote.providers.get().await;
-            let host = "Runs as: kvistcode-server (headless, no window)".to_string();
-            to_json(diagnostics::report(&core, providers, &remote.version, host).await?)
+            let headless = remote.headless.load(Ordering::SeqCst);
+            let mut host = "Runs as: kvistcode-server (headless, no window)".to_string();
+            if headless {
+                let status = blocking({
+                    let remote = remote.clone();
+                    move || Ok(remote.server_status())
+                })
+                .await?;
+                host.push('\n');
+                host.push_str(status.render(false, kvistcode_core::now_ms()).trim_end());
+            }
+            to_json(
+                diagnostics::report_for(&core, providers, &remote.version, host, headless).await?,
+            )
+        }
+        "server_status" => {
+            let remote = call.remote;
+            if !remote.headless.load(Ordering::SeqCst) {
+                return Err(crate::ApiError(
+                    StatusCode::NOT_FOUND,
+                    "Only kvistcode-server has a server status.".into(),
+                ));
+            }
+            let remote = remote.clone();
+            to_json(blocking(move || Ok(remote.server_status())).await?)
         }
         _ => Err(not_served()),
     }
@@ -971,6 +995,39 @@ mod tests {
         .await
         .unwrap();
         assert!(got.starts_with("HTTP/1.1 404"), "{got:?}");
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_server_status_counts_devices_and_stays_out_of_the_desktop_app() {
+        let s = Running::start().await;
+        let phone = s.device(DeviceLevel::Phone);
+        let _full = s.device(DeviceLevel::Full);
+        s.remote.set_server_run(crate::server_status::ServerRun {
+            started_at: kvistcode_core::now_ms() - 90_000,
+            last_restart: "Update from 1.0.0".into(),
+        });
+        let (code, status) = s.invoke("server_status", &phone, json!({})).await;
+        assert_eq!(code, 200, "{status}");
+        assert_eq!(status["fullDevices"], 1);
+        assert_eq!(status["phoneDevices"], 1);
+        assert_eq!(status["lastRestart"], "Update from 1.0.0");
+        assert!(status["uptimeSecs"].as_u64().unwrap() >= 90);
+        // No updater (as with --no-tool-updates): updates read as off.
+        assert!(status["autoUpdate"].is_null());
+        // Diagnostics carry the same block, without the address.
+        let (_, report) = s.invoke("diagnostics", &phone, json!({})).await;
+        let report = report.as_str().unwrap();
+        assert!(
+            report.contains("Last start:   Update from 1.0.0"),
+            "{report}"
+        );
+        assert!(!report.contains("Address:"), "{report}");
+        let (code, _) = s.invoke("server_status", &s.share(), json!({})).await;
+        assert_eq!(code, 403, "not for a read-only link");
+        s.remote.set_headless(false);
+        let (code, _) = s.invoke("server_status", &phone, json!({})).await;
+        assert_eq!(code, 404, "the desktop app has no server status");
         s.stop().await;
     }
 }

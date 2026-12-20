@@ -18,7 +18,8 @@ update_board_card	F	served	phone
 delete_board_card	F	served	phone
 list_external_sessions	F	served	phone
 import_external_session	F	served	phone
-diagnostics	F	served	phone	redacted report
+diagnostics	F	served	phone	redacted report; the server status block without its address
+server_status	F	web-only	phone	the server at a glance (About card, `kvistcode-server --status`)
 storage_report	F	served	full	paths of the server's folders
 clean_build_files	F	served	full	deletes build folders
 remove_leftover_worktree	F	served	full	deletes a folder

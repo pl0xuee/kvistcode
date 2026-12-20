@@ -1305,10 +1305,15 @@ mod engine_tests {
             "a1",
             "Resumed 3 agents after your rate limit reset",
         );
+        // Each push is sent on its own, so the two may arrive in either order.
         let (agent, grouped, rx) = tokio::task::spawn_blocking(move || {
-            let agent = rx.next_to("/secret-topic").expect("a push");
-            let grouped = rx.next_to("/secret-topic").expect("a push");
-            (agent, grouped, rx)
+            let first = rx.next_to("/secret-topic").expect("a push");
+            let second = rx.next_to("/secret-topic").expect("a push");
+            if first.head.contains("#/inbox") {
+                (second, first, rx)
+            } else {
+                (first, second, rx)
+            }
         })
         .await
         .unwrap();
