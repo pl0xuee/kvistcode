@@ -236,8 +236,8 @@ try {
   // ---- settings sections (each one loads its own backend data) -----------------------
   await goRail("Settings");
   const sections = [
-    "General", "Keyboard", "Alerts & sounds", "New agents", "Models & spending", "Providers", "Projects", "Templates",
-    "Phone & remote", "Voice", "About",
+    "General", "Keyboard", "Alerts & sounds", "New agents", "Models & spending", "Providers", "Tools & MCP",
+    "Project rules", "Templates", "Storage", "Phone & remote", "Voice", "About",
   ];
   for (const name of sections) {
     log(`settings: ${name}`);
@@ -251,19 +251,22 @@ try {
       // The model list only renders once voice_status resolves.
       await waitText(/\((English|multilingual)\)/, "dictation model list (voice_status result)");
       check(!/Couldn.t read the dictation models/i.test(await text()), "Voice: dictation status failed to load");
-    } else if (name === "Projects") {
-      // CLAUDE.md / AGENTS.md, MCP servers, skills, permissions and hooks: walk the page's tabs
-      // (the project ones are disabled with no project yet, which a fresh e2e profile has).
-      await waitText(/What your agents know, can use and may do/, "the Projects page");
+    } else if (name === "Tools & MCP") {
+      // MCP servers and skills, for all projects: walk the page's tabs.
+      await waitText(/MCP servers and skills your agents can use/, "the Tools & MCP page");
       for (const tab of ["MCP", "Skills"]) {
         const radio = await browser.$(
-          `//*[@role="radiogroup"][@aria-label="Project settings"]//*[@role="radio"][contains(normalize-space(.),"${tab}")]`,
+          `//*[@role="radiogroup"][@aria-label="Tools"]//*[@role="radio"][contains(normalize-space(.),"${tab}")]`,
         );
-        await radio.waitForExist({ timeout: 10_000, timeoutMsg: `Projects tab "${tab}" missing` });
+        await radio.waitForExist({ timeout: 10_000, timeoutMsg: `Tools & MCP tab "${tab}" missing` });
         await radio.click();
         await sleep(500);
-        await assertHealthy(`settings/Projects/${tab}`);
+        await assertHealthy(`settings/Tools & MCP/${tab}`);
       }
+    } else if (name === "Project rules") {
+      // CLAUDE.md / AGENTS.md, permissions and hooks (the tabs are disabled with no project yet,
+      // which a fresh e2e profile has).
+      await waitText(/What your agents know and may do in each project/, "the Project rules page");
     } else {
       await sleep(400);
     }

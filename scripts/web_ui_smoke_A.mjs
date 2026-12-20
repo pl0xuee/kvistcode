@@ -215,6 +215,9 @@ async function main() {
   await waitFor("the accounts step", "document.body.innerText.includes('Sign in once')");
   step(`accounts step, greyed: ${JSON.stringify(await greyed())}`);
   await clickLabel("Continue", footer);
+  await waitFor("the agents step", "document.body.innerText.includes('How much can agents do on their own?')");
+  step(`agents step, greyed: ${JSON.stringify(await greyed())}`);
+  await clickLabel("Continue", footer);
   await waitFor("the alerts step", "document.body.innerText.includes('Attention, not babysitting')");
   step(`alerts step, greyed: ${JSON.stringify(await greyed())}`);
   await clickLabel("Continue", footer);

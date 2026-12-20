@@ -60,7 +60,7 @@ async function waitFor(what, expr, ms = 20000) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
     if (Date.now() > end) {
-      const seen = await js("[...document.querySelectorAll('[data-sonner-toast], [role=dialog]')].map(e => e.innerText.replace(/\\s+/g, ' ').slice(0, 400)).join(' | ')").catch(() => "");
+      const seen = await js("[...document.querySelectorAll('[data-sonner-toast], [role=dialog]')].map(e => e.innerText.replace(/\\s+/g, ' ').slice(0, 400)).join(' | ') || location.pathname + ': ' + document.body.innerText.replace(/\\s+/g, ' ').slice(0, 600)").catch(() => "");
       throw new Error(`timed out waiting for ${what}; on screen: ${seen}\n${problems.join("\n")}`);
     }
     await sleep(250);
@@ -182,7 +182,8 @@ step("imported agent shows in the sidebar");
 
 // ---- Automations: Schedules ----
 step("Schedules: new schedule");
-await openView("Automations", "document.body.innerText.includes('Automations') && !document.querySelector('[aria-label=\"Loading schedules\"]')");
+// Wait for the page's own Schedules/Triggers switch: the rail button's tooltip also says "Automations".
+await openView("Automations", "!!document.querySelector('[role=radiogroup][aria-label=Automations]') && !document.querySelector('[aria-label=\"Loading schedules\"]')");
 await clickLabel("New schedule");
 await waitFor("the schedule dialog", dialogOpen);
 await typeInto("#sch-name", "Nightly dependency audit");
@@ -289,7 +290,7 @@ await js(`localStorage.clear(); localStorage.setItem('kvistcode.tour.v1', '1');
 await send("Page.navigate", { url: `${origin}/desktop/` });
 await waitFor("the desktop UI (phone level)", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await bodyHas("Quick tour")) await clickLabel("Skip tour");
-await openView("Automations", "document.body.innerText.includes('Nightly dependency audit')");
+await openView("Automations", "!!document.querySelector('[role=radiogroup][aria-label=Automations]') && document.body.innerText.includes('Nightly dependency audit')");
 await clickLabel("Triggers");
 await waitFor("the Triggers tab", "!!document.querySelector('[aria-label=\"Incoming webhooks\"]')");
 const listenerGreyed = await js("!!document.querySelector('[aria-label=\"Incoming webhooks\"]')?.closest('[aria-disabled=true]')");

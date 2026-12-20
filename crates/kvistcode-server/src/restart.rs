@@ -12,6 +12,7 @@
 //!   itself.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
