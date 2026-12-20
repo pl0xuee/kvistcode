@@ -34,7 +34,7 @@ export function TokenInsights({ agents }: { agents: Agent[] }) {
         openAgent(action.agentId);
         break;
       case "open-settings":
-        openSettings("toolkit");
+        openSettings("mcp");
         break;
       case "helper-model": {
         const current = useApp.getState().settings?.tokenSaver;
@@ -42,7 +42,7 @@ export function TokenInsights({ agents }: { agents: Agent[] }) {
         const saved = await saveSettingsPatch({ tokenSaver: { ...current, subagentModel: action.model } }, (message) =>
           toast.error("Couldn't save settings", { description: message }),
         );
-        if (saved) toast.success("Helpers run on Sonnet", { description: "Claude agents pick this up as they start." });
+        if (saved) toast.success("Sub-agents run on Sonnet", { description: "Claude agents pick this up as they start." });
         break;
       }
       case "lower-effort": {

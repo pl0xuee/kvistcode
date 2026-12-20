@@ -131,7 +131,7 @@ describe("the helper-model insight", () => {
     const i = tokenInsights({ agents: heavy, accounts: [account(null)], settings: saver(null), now: NOW }).find(
       (x) => x.id === "helper-model",
     )!;
-    expect(i.action).toEqual({ kind: "helper-model", model: "sonnet", label: "Use Sonnet for helpers" });
+    expect(i.action).toEqual({ kind: "helper-model", model: "sonnet", label: "Use Sonnet for sub-agents" });
   });
 
   it("is quiet once helpers have a model, or for light use", () => {

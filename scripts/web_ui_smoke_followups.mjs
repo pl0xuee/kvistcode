@@ -161,13 +161,13 @@ const agentState = async () => (await invoke("get_state")).body.agents.find((a) 
 
 // ---- the helper model menu, on a Claude agent ---------------------------------------------------
 step("the helper model menu (Claude)");
-await waitFor("the Helpers chip", `!!${visible("button", "Helpers: ")}`);
-await mouseAt(visible("button", "Helpers: "));
+await waitFor("the Sub-agents chip", `!!${visible("button", "Sub-agents: ")}`);
+await mouseAt(visible("button", "Sub-agents: "));
 await waitFor("the helper menu", `!!${visible("[role=menuitem]", "Haiku")}`);
 const items = await js(`[...document.querySelectorAll('[role=menu] [role=menuitem]')].map(e => e.innerText.split('\\n')[0].trim())`);
 step(`helper menu: ${items.join(" | ")}`);
 await mouseAt(visible("[role=menuitem]", "Haiku"));
-await waitFor("the chip to say Haiku", `(${visible("button", "Helpers: ")}?.getAttribute('aria-label') || '').includes('Haiku')`);
+await waitFor("the chip to say Haiku", `(${visible("button", "Sub-agents: ")}?.getAttribute('aria-label') || '').includes('Haiku')`);
 check((await agentState())?.subagentModel === "haiku", "picking Haiku saves it on the agent (set_agent_subagents)");
 
 // ---- an HTML artifact from the agent ------------------------------------------------------------

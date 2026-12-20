@@ -575,7 +575,7 @@ pub fn apply_preset(settings: &mut Settings) -> Vec<String> {
     }
     if o.subagent_model.is_none() {
         o.subagent_model = Some(PRESET_SUBAGENT_MODEL.to_string());
-        changed.push("Claude's helper agents run on Sonnet".to_string());
+        changed.push("Claude's sub-agents run on Sonnet".to_string());
     }
     let claude = settings.config_defaults.entry("claude".into()).or_default();
     if !matches!(

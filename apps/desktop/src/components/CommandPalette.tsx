@@ -171,10 +171,11 @@ const SETTINGS_SECTIONS: { id: SettingsSection; label: string; keywords: string[
   { id: "models", label: "Models & spending", keywords: ["opus", "sonnet", "save tokens", "failover", "budgets"] },
   { id: "providers", label: "Providers", keywords: ["install", "cli", "claude", "codex", "grok", "gemini", "opencode", "cursor"] },
   { id: "agents", label: "Custom agents", keywords: ["acp", "gemini", "goose"] },
+  { id: "mcp", label: "Tools & MCP", keywords: ["mcp", "servers", "skills", "connectors"] },
   {
     id: "projects",
-    label: "Projects",
-    keywords: ["mcp", "servers", "skills", "claude.md", "agents.md", "instructions", "permissions", "hooks"],
+    label: "Project rules",
+    keywords: ["claude.md", "agents.md", "instructions", "permissions", "hooks", "sandbox", "worktrees"],
   },
   { id: "templates", label: "Templates", keywords: ["prompts", "snippets"] },
   { id: "remote", label: "Phone & remote", keywords: ["phone", "share", "pairing", "lan", "ntfy", "push"] },

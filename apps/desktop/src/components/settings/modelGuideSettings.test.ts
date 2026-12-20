@@ -113,14 +113,14 @@ describe("switching agents also sets helpers", () => {
   it("puts helpers on Sonnet when none is chosen", async () => {
     await switchAgentsToRecommended([sonnetAgent]);
     expect(patchSettings).toHaveBeenCalledWith({ tokenSaver: { subagentModel: "sonnet" } });
-    expect(vi.mocked(toast.success).mock.calls[0][1]?.description).toContain("Helpers run on Sonnet");
+    expect(vi.mocked(toast.success).mock.calls[0][1]?.description).toContain("Sub-agents run on Sonnet");
   });
 
   it("keeps a helper model you already chose", async () => {
     tokenSaver = { subagentModel: "haiku" };
     await switchAgentsToRecommended([sonnetAgent]);
     expect(patchSettings).not.toHaveBeenCalled();
-    expect(vi.mocked(toast.success).mock.calls[0][1]?.description).toContain("Helpers run on Haiku");
+    expect(vi.mocked(toast.success).mock.calls[0][1]?.description).toContain("Sub-agents run on Haiku");
   });
 
   it("switches nothing when the helper setting can't be saved", async () => {

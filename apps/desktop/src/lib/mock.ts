@@ -2155,10 +2155,10 @@ export const mockApi: KvistcodeApi = {
 
   async setAgentSubagents(agentId, model, effort) {
     const a = getAgent(agentId);
-    if (a.provider !== "claude") throw new Error("Only Claude agents let Kvistcode choose their helpers' model");
-    if (model && !["same", "sonnet", "haiku"].includes(model)) throw new Error("Helpers can run on Sonnet or Haiku");
+    if (a.provider !== "claude") throw new Error("Only Claude agents let Kvistcode choose their sub-agents' model");
+    if (model && !["same", "sonnet", "haiku"].includes(model)) throw new Error("Sub-agents can run on Sonnet or Haiku");
     if (effort && !["auto", "low", "medium", "high", "xhigh", "max"].includes(effort))
-      throw new Error("Helpers run at low to max effort");
+      throw new Error("Sub-agents run at low to max effort");
     patchAgent(agentId, { subagentModel: model, subagentEffort: effort });
     return delay(clone(getAgent(agentId)), 60);
   },

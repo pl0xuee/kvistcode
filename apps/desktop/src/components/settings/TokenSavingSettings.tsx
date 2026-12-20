@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
@@ -8,7 +7,7 @@ import { formatTokens } from "@/lib/format";
 import { HELPER_EFFORTS, HELPER_MODELS } from "@/lib/modelSetup";
 import type { OutputFilterStats, Settings, TokenSaverOptions } from "@/lib/types";
 import { useApp } from "@/store/app";
-import { MoreRows } from "./Disclosure";
+import { LearnMore, MoreRows } from "./Disclosure";
 import { SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
 
@@ -23,7 +22,7 @@ export async function applyTokenSaver(): Promise<boolean> {
     await useApp.getState().setSettings(saved);
     toast.success("Saving tokens", {
       description:
-        "Claude agents summarize at 250k tokens, tidy noisy command output, keep long output in a file, run their helpers on Sonnet and answer concisely; new Claude agents start at medium effort. Running agents pick this up when they next restart.",
+        "Claude agents summarize at 250k tokens, tidy noisy command output, keep long output in a file, run their sub-agents on Sonnet and answer concisely; new Claude agents start at medium effort. Running agents pick this up when they next restart.",
     });
     return true;
   } catch (e) {
@@ -35,7 +34,7 @@ export async function applyTokenSaver(): Promise<boolean> {
 /** About 3.5 characters per token. */
 const tokensOf = (chars: number) => Math.round(chars / 3.5);
 
-/** "Save tokens" group on the General page. */
+/** "Save tokens" group on the Models & spending page: the settings the Setup presets choose between. */
 export function TokenSavingSettings({ settings }: { settings: Settings }) {
   const value = settings.autoCompactWindow;
   const opts = settings.tokenSaver;
@@ -74,16 +73,17 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
   return (
     <SettingGroup title="Save tokens">
       <SettingRow
-        title="Save tokens preset"
-        description="One click: summarize at 250k tokens, helpers on Sonnet, tidy command output, a 12k output limit, concise replies, and new Claude agents start at medium effort. It never changes the model you chose for an agent, or your budgets."
-      >
-        <Button size="sm" variant="secondary" onClick={() => void applyTokenSaver()}>
-          Apply preset
-        </Button>
-      </SettingRow>
-      <SettingRow
         title="Summarize conversations at"
-        description="Claude agents only: Claude Code summarizes mid-turn at a fixed size. Every step an agent takes re-reads its whole conversation, so a shorter one uses far fewer tokens. Claude agents on 1M-token models otherwise grow to several hundred thousand before they summarize. Applies to Claude agents as they start."
+        description={
+          <>
+            Claude agents summarize their conversation once it reaches this size.
+            <LearnMore>
+              Every step an agent takes re-reads its whole conversation, so a shorter one uses far fewer tokens. On
+              1M-token models a conversation otherwise grows to several hundred thousand tokens first. Applies to Claude
+              agents as they start.
+            </LearnMore>
+          </>
+        }
       >
         <Select
           aria-label="Summarize conversations at"
@@ -99,7 +99,15 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
       </SettingRow>
       <SettingRow
         title="Compact when the context is full"
-        description="Between turns, once an agent's context reaches this share of its window, Kvistcode compacts it for you (the same as typing /compact) and leaves a note in the conversation. Works for every agent that can compact, and only once until usage drops again. Off by default."
+        description={
+          <>
+            Between turns, Kvistcode compacts an agent whose context is this full, as if you typed /compact.
+            <LearnMore>
+              It leaves a note in the conversation, works for every agent that can compact, and runs once until usage
+              drops again.
+            </LearnMore>
+          </>
+        }
       >
         <Select
           aria-label="Compact when the context is full"
@@ -126,11 +134,21 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
         />
       </SettingRow>
       <SettingRow
-        title="Helper agents use"
-        description="Claude splits work into helper agents, each with its own conversation and its own usage. In one measured install, four in five tool calls came from helpers. Running them on a smaller model saves usage and rarely changes the result. This applies even when an agent asks for another model for a helper. Running Claude agents get it for their next helper. To choose for one agent, use Helpers in its message box."
+        title="Sub-agent model"
+        description={
+          <>
+            The model Claude's own sub-agents run on. Kvistcode's helper agents are set under New agents.
+            <LearnMore>
+              Claude splits work into sub-agents, each with its own conversation and usage; in one measured install,
+              four in five tool calls came from them. A smaller model saves usage and rarely changes the result. This
+              holds even when an agent asks for another model, and running agents get it for their next sub-agent. To
+              choose for one agent, use Sub-agents in its message box.
+            </LearnMore>
+          </>
+        }
       >
         <Select
-          aria-label="Helper agents use"
+          aria-label="Sub-agent model"
           className="h-8 w-[210px]"
           value={opts.subagentModel ?? "same"}
           onValueChange={(v) => patch({ subagentModel: v === "same" ? null : v })}
@@ -138,11 +156,19 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
         />
       </SettingRow>
       <SettingRow
-        title="Helper effort"
-        description="How hard helper agents think. Lower is faster and uses less of your limits; most helper work (searching, reading, small edits) does fine at Low or Medium. Like the model, this applies even when an agent asks for another effort for a helper."
+        title="Sub-agent effort"
+        description={
+          <>
+            How hard Claude's sub-agents think; lower is faster and uses less of your limits.
+            <LearnMore>
+              Most sub-agent work (searching, reading, small edits) does fine at Low or Medium. Like the model, this
+              holds even when an agent asks for another effort.
+            </LearnMore>
+          </>
+        }
       >
         <Select
-          aria-label="Helper effort"
+          aria-label="Sub-agent effort"
           className="h-8 w-[210px]"
           value={opts.subagentEffort ?? "auto"}
           onValueChange={(v) => patch({ subagentEffort: v === "auto" ? null : v })}
@@ -153,9 +179,14 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
         <SettingRow
           title="Tidy build and test output"
           description={
-            saved > 0
-              ? `Removes colors, progress spam and long runs of passing-test or "Compiling" lines before an agent reads them. Errors, warnings and failures always stay. So far about ${formatTokens(saved)} tokens saved over ${stats?.calls} commands. Never touches file contents or search results.`
-              : 'Removes colors, progress spam and long runs of passing-test or "Compiling" lines before an agent reads them. Errors, warnings and failures always stay. Never touches file contents or search results. Helps most in build- and test-heavy projects.'
+            <>
+              Strips colors, progress bars and runs of passing tests from command output; errors always stay.
+              {saved > 0 && ` About ${formatTokens(saved)} tokens saved so far, over ${stats?.calls} commands.`}
+              <LearnMore>
+                It also drops long runs of &quot;Compiling&quot; lines, and never touches file contents or search results.
+                It helps most in build- and test-heavy projects.
+              </LearnMore>
+            </>
           }
         >
           <Switch
@@ -166,7 +197,15 @@ export function TokenSavingSettings({ settings }: { settings: Settings }) {
         </SettingRow>
         <SettingRow
           title="Longest command output an agent reads"
-          description="Longer output is kept in a file with a short preview, and the agent reads the parts it needs. Everything an agent reads is re-read on every later step, so a 30k-character dump costs far more than its size. Applies to Claude agents as they start."
+          description={
+            <>
+              Longer output goes to a file with a short preview, and the agent reads the parts it needs.
+              <LearnMore>
+                Everything an agent reads is re-read on every later step, so a 30k-character dump costs far more than its
+                size. Applies to Claude agents as they start.
+              </LearnMore>
+            </>
+          }
         >
           <Select
             aria-label="Longest command output an agent reads"

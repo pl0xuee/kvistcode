@@ -10,6 +10,7 @@ export type SettingsPage =
   | "behavior"
   | "models"
   | "providers"
+  | "mcp"
   | "projects"
   | "templates"
   | "remote"
@@ -24,7 +25,8 @@ export const PAGE_LABEL: Record<SettingsPage, string> = {
   behavior: "New agents",
   models: "Models & spending",
   providers: "Providers",
-  projects: "Projects",
+  mcp: "Tools & MCP",
+  projects: "Project rules",
   templates: "Templates",
   remote: "Phone & remote",
   voice: "Voice",
@@ -35,7 +37,7 @@ export const PAGE_LABEL: Record<SettingsPage, string> = {
 /** Sidebar groups. A group without a title sits apart at the bottom. */
 export const NAV_GROUPS: { title: string | null; pages: SettingsPage[] }[] = [
   { title: "App", pages: ["appearance", "keyboard", "notifications"] },
-  { title: "Agents", pages: ["behavior", "models", "providers"] },
+  { title: "Agents", pages: ["behavior", "models", "providers", "mcp"] },
   { title: "Workspace", pages: ["projects", "templates", "storage"] },
   { title: "Phone & voice", pages: ["remote", "voice"] },
   { title: null, pages: ["about"] },
@@ -56,6 +58,7 @@ export const PAGE_OF: Record<SettingsSection, SettingsPage> = {
   providers: "providers",
   tools: "providers",
   agents: "providers",
+  mcp: "mcp",
   projects: "projects",
   toolkit: "projects",
   templates: "templates",
@@ -87,8 +90,8 @@ const WORDS: Record<string, SettingsSection> = {
   "save-tokens": "models",
   tokens: "models",
   usage: "budgets",
-  mcp: "toolkit",
-  skills: "toolkit",
+  skills: "mcp",
+  "project-rules": "projects",
   instructions: "toolkit",
   "voice-assistant": "assistant",
   "custom-agents": "agents",
@@ -115,7 +118,7 @@ export interface SettingsEntry {
   page: SettingsPage;
   /** A `data-settings-anchor` on that page to scroll to. */
   anchor?: string;
-  /** The Projects tab it is on. */
+  /** The tab it is on (Tools & MCP, or Project rules). */
   tab?: ToolkitTab;
   keywords?: string[];
   /** Only the desktop app shows it (in a browser tab the browser does this). */
@@ -160,8 +163,8 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
     page: "behavior",
     keywords: ["editor", "vscode", "cursor", "zed", "jetbrains", "neovim", "open in"],
   },
-  { label: "How agents reply", page: "behavior", anchor: "replies", keywords: ["report", "style", "language"] },
-  { label: "Helper agents", page: "behavior", anchor: "helpers", keywords: ["busy", "queue", "side agent"] },
+  { label: "How agents reply", page: "behavior", anchor: "replies", keywords: ["style", "language", "concise"] },
+  { label: "Helper agents", page: "behavior", anchor: "helpers", keywords: ["busy", "queue", "side agent", "parallel"] },
   {
     label: "Recommended models",
     page: "models",
@@ -174,10 +177,10 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
     keywords: ["compact", "summarize", "context", "output"],
   },
   {
-    label: "Helper agents use",
+    label: "Sub-agent model",
     page: "models",
     anchor: "save-tokens",
-    keywords: ["helper model", "subagent", "sub-agent", "sonnet", "haiku"],
+    keywords: ["subagent", "sub-agents", "effort", "sonnet", "haiku"],
   },
   { label: "Rate limits", page: "models", anchor: "rate-limits", keywords: ["failover", "limit", "resume"] },
   { label: "Budgets", page: "models", anchor: "budgets", keywords: ["spending limit", "cost", "money", "cap"] },
@@ -189,15 +192,15 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   { label: "Agent tools", page: "providers", anchor: "tools", keywords: ["updates", "claude code", "codex"] },
   { label: "Custom agents", page: "providers", anchor: "agents", keywords: ["acp", "gemini", "goose"] },
   { label: "Project instructions", page: "projects", tab: "instructions", keywords: ["claude.md", "agents.md"] },
-  { label: "MCP servers", page: "projects", tab: "mcp", keywords: ["mcp", "connectors", "tools"] },
+  { label: "MCP servers", page: "mcp", tab: "mcp", keywords: ["mcp", "connectors", "tools"] },
   {
     label: "Local MCP server",
-    page: "projects",
+    page: "mcp",
     tab: "mcp",
     anchor: "local-mcp",
     keywords: ["local mcp", "loopback", "fleet", "delegate", "spawn_agent", "bearer", "token"],
   },
-  { label: "Skills", page: "projects", tab: "skills", keywords: ["skill.md"] },
+  { label: "Skills", page: "mcp", tab: "skills", keywords: ["skill.md"] },
   { label: "Permission rules", page: "projects", tab: "permissions", keywords: ["allow", "deny", "ask"] },
   { label: "Hooks and slash commands", page: "projects", tab: "automation", keywords: ["hooks", "commands"] },
   {
@@ -235,6 +238,12 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   { label: "Clean up build files automatically", page: "storage", keywords: ["auto clean", "idle", "days"] },
   { label: "Low disk warning", page: "storage", keywords: ["disk full", "space", "warning"] },
   { label: "Copy diagnostics", page: "about", anchor: "diagnostics", keywords: ["bug", "logs", "report"] },
+  {
+    label: "Agents can report Kvistcode problems",
+    page: "about",
+    anchor: "diagnostics",
+    keywords: ["issue", "github", "bug", "report"],
+  },
   { label: "Show the tour again", page: "about", anchor: "tour", keywords: ["welcome", "tour", "onboarding"] },
   { label: "About Kvistcode", page: "about", keywords: ["version", "github", "sponsor", "license"] },
 ];

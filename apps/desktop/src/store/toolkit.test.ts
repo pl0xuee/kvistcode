@@ -5,17 +5,25 @@ import { useUi } from "./ui";
 
 describe("openToolkit", () => {
   beforeEach(() => {
-    useToolkit.setState({ tab: "instructions" });
+    useToolkit.setState({ tab: "instructions", scope: null });
     useProjectSettings.setState({ project: null });
     useUi.setState({ view: "agents" });
   });
 
-  it("opens Settings on the toolkit section, tab and project", () => {
-    openToolkit("skills", "/work/app");
+  it("opens Project rules on a rules tab and project", () => {
+    openToolkit("auto_review", "/work/app");
     expect(useUi.getState().view).toBe("settings");
     expect(useUi.getState().settingsSection).toBe("toolkit");
-    expect(useToolkit.getState().tab).toBe("skills");
+    expect(useToolkit.getState().tab).toBe("auto_review");
     expect(useProjectSettings.getState().project).toBe("/work/app");
+  });
+
+  it("opens Tools & MCP for MCP and skills, scoped to the project given", () => {
+    openToolkit("skills", "/work/app");
+    expect(useUi.getState().settingsSection).toBe("mcp");
+    expect(useToolkit.getState().tab).toBe("skills");
+    expect(useToolkit.getState().scope).toBe("/work/app");
+    expect(useProjectSettings.getState().project).toBeNull();
   });
 
   it("keeps the current tab and project when none is given", () => {

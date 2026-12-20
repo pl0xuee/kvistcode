@@ -27,6 +27,7 @@ export type SettingsSection =
   | "projects"
   | "toolkit"
   | "providers"
+  | "mcp"
   | "tools"
   | "agents"
   | "remote"

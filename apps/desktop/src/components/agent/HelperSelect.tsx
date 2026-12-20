@@ -37,7 +37,7 @@ function useSetting() {
 }
 
 function save(agent: Agent, model: string | null, effort: string | null) {
-  void attempt("Couldn't change the helpers", () => api.setAgentSubagents(agent.id, model, effort));
+  void attempt("Couldn't change the sub-agents", () => api.setAgentSubagents(agent.id, model, effort));
 }
 
 /** Only Claude agents let Kvistcode choose what their helpers run on. */
@@ -52,7 +52,7 @@ function HelperItems({ agent }: { agent: Agent }) {
   const fromSettings = agentHelpers(undefined, setting);
   return (
     <>
-      <DropdownMenuLabel>Helper model</DropdownMenuLabel>
+      <DropdownMenuLabel>Sub-agent model</DropdownMenuLabel>
       <DropdownMenuCheckItem
         checked={!own.model}
         description={`From Settings: ${modelName(fromSettings.model).toLowerCase()}`}
@@ -70,7 +70,7 @@ function HelperItems({ agent }: { agent: Agent }) {
         </DropdownMenuCheckItem>
       ))}
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>Helper effort</DropdownMenuLabel>
+      <DropdownMenuLabel>Sub-agent effort</DropdownMenuLabel>
       <DropdownMenuCheckItem
         checked={!own.effort}
         description={`From Settings: ${fromSettings.effort ? effortName(fromSettings.effort).toLowerCase() : "Claude decides"}`}
@@ -88,7 +88,7 @@ function HelperItems({ agent }: { agent: Agent }) {
         </DropdownMenuCheckItem>
       ))}
       <p className="border-t border-line-strong px-2.5 pb-1 pt-2 text-micro leading-snug text-steel">
-        Helpers are the sub-agents Claude starts for side tasks. A change applies to the next one this agent starts.
+        Sub-agents are what Claude starts for side tasks. A change applies to the next one this agent starts.
       </p>
     </>
   );
@@ -100,15 +100,15 @@ export function HelperSelect({ agent, compact }: { agent: Agent; compact?: boole
   const summary = helperSummary(agent, setting);
   return (
     <DropdownMenu>
-      <Tooltip content="Helpers: the model and effort for the sub-agents this agent starts">
+      <Tooltip content="The model and effort for the sub-agents this agent starts">
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label={`Helpers: ${summary}`}
+            aria-label={`Sub-agents: ${summary}`}
             className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-meta text-muted transition-colors hover:bg-raised hover:text-fg data-[state=open]:bg-raised data-[state=open]:text-fg minimal:h-7 minimal:rounded-lg minimal:px-2 minimal:text-small"
           >
             <span className={cn("truncate", compact ? "max-w-[110px]" : "max-w-[150px]")}>
-              <span className="text-steel">Helpers: </span>
+              <span className="text-steel">Sub-agents: </span>
               {summary}
             </span>
             {ownsHelpers(agent) && <span className="h-1 w-1 shrink-0 rounded-full bg-accent" aria-hidden />}

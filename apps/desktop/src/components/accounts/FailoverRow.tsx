@@ -6,7 +6,7 @@ import type { Settings } from "@/lib/types";
 import { useApp } from "@/store/app";
 
 export const FAILOVER: { value: Settings["failover"]; label: string; description: string }[] = [
-  { value: "off", label: "Off", description: "The agent stops with an error. You decide what to do next." },
+  { value: "off", label: "Do nothing", description: "The agent stops with an error. You decide what to do next." },
   {
     value: "ask",
     label: "Ask me",
@@ -19,7 +19,7 @@ export const FAILOVER: { value: Settings["failover"]; label: string; description
   },
 ];
 
-/** The rate-limit failover setting (same one as Settings, Behavior), one line at the top of Accounts. */
+/** The rate-limit failover setting, one line at the top of Accounts: its only home (Settings → Models & spending and the rate-limit banner link here). */
 export function FailoverRow() {
   const failover = useApp((s) => s.settings?.failover);
   if (!failover) return null;
@@ -36,7 +36,7 @@ export function FailoverRow() {
               toast.error("Couldn't save settings", { description: message }),
             )
           }
-          options={FAILOVER.map((f) => ({ value: f.value, label: f.value === "off" ? "Do nothing" : f.label }))}
+          options={FAILOVER.map((f) => ({ value: f.value, label: f.label }))}
         />
       </div>
       <p className="mt-1 text-caption text-muted">{FAILOVER.find((f) => f.value === failover)?.description}</p>

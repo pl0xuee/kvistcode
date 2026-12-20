@@ -1344,10 +1344,10 @@ impl Core {
         let clean = |v: Option<String>| v.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let (model, effort) = (clean(model), clean(effort));
         if !crate::token_saver::valid_agent_subagents(model.as_deref(), effort.as_deref()) {
-            bail!("Helpers can run on Sonnet or Haiku, at low to max effort");
+            bail!("Sub-agents can run on Sonnet or Haiku, at low to max effort");
         }
         if self.agent(agent_id)?.provider != Provider::Claude {
-            bail!("Only Claude agents let Kvistcode choose their helpers' model");
+            bail!("Only Claude agents let Kvistcode choose their sub-agents' model");
         }
         let agent = self.update_agent(agent_id, |a| {
             a.subagent_model = model;

@@ -11,6 +11,7 @@ import { Input, Label, Textarea } from "../ui/input";
 import { Badge, Spinner } from "../ui/misc";
 import { Select } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { LearnMore } from "./Disclosure";
 import { SettingRow } from "./SettingRow";
 import { NeedsFullAccessNote } from "@/components/ui/Unavailable";
 
@@ -59,7 +60,7 @@ function configForProject(
   return EMPTY_CONFIG;
 }
 
-/** Settings → Projects → Sandbox: per-project Bubblewrap / Docker isolation for unattended runs. */
+/** Settings → Project rules → Sandbox: per-project Bubblewrap / Docker isolation for unattended runs. */
 export function ProjectSandbox({ project }: { project: string }) {
   const settings = useApp((s) => s.settings);
   const agents = useApp((s) => s.agents);
@@ -250,7 +251,15 @@ export function ProjectSandbox({ project }: { project: string }) {
           <SettingRow
             title="Allow network access"
             htmlFor="sandbox-network"
-            description="Off isolates the network (--unshare-net / --network none). Turn on for cloud providers (Claude, Codex, Grok, Gemini) that call remote LLM APIs; filesystem writes stay restricted to the worktree and /tmp."
+            description={
+              <>
+                Needed by Claude, Codex, Grok and Gemini, which call their vendor&rsquo;s servers.
+                <LearnMore>
+                  Off cuts the agent off the network (--unshare-net / --network none). Either way, it can only write to
+                  its worktree and /tmp.
+                </LearnMore>
+              </>
+            }
           >
             <Switch
               id="sandbox-network"

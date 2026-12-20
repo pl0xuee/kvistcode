@@ -19,6 +19,7 @@ import {
   Wallet,
   Mic,
   HardDrive,
+  Plug,
   ExternalLink,
   Heart,
   Download,
@@ -34,7 +35,8 @@ import { GithubGlyph } from "@/components/settings/GithubGlyph";
 import { CompanionSection } from "@/components/settings/CompanionSection";
 import { InstallAllBanner } from "@/components/settings/InstallAllBanner";
 import { HelperSettings } from "@/components/settings/HelperSettings";
-import { ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
+import { LearnMore } from "@/components/settings/Disclosure";
+import { ProblemReportsRow, ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/components/home/PermissionModeChip";
 import { ModelGuideSettings } from "@/components/settings/ModelGuideSettings";
 import { TokenSavingSettings } from "@/components/settings/TokenSavingSettings";
@@ -46,7 +48,7 @@ import { BudgetsSection } from "@/components/settings/BudgetsSection";
 import { CustomSoundLine } from "@/components/settings/CustomSound";
 import { BrowserNotifyRow } from "@/components/settings/BrowserNotifyRow";
 import { ServerAutoUpdateRow } from "@/components/settings/ServerAutoUpdateRow";
-import { ToolsHub } from "@/components/toolkit/ToolsHub";
+import { ToolsAndMcp, ToolsHub } from "@/components/toolkit/ToolsHub";
 import { ProviderCard } from "@/components/settings/ProviderCard";
 import { RemoteSection } from "@/components/settings/RemoteSection";
 import { ntfyUrlValid } from "@/lib/ntfy";
@@ -100,7 +102,7 @@ import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } fr
 import { MAX_SCALE, MIN_SCALE, DEFAULT_SCALE, SCALE_PRESETS, SCALE_STEP } from "@/lib/zoom";
 import { useApp } from "@/store/app";
 import { openTour } from "@/store/tour";
-import { useToolkit } from "@/store/toolkit";
+import { openToolkit, useToolkit } from "@/store/toolkit";
 import { useUi } from "@/store/ui";
 
 const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
@@ -110,6 +112,7 @@ const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
   behavior: Bot,
   models: Wallet,
   providers: Boxes,
+  mcp: Plug,
   projects: FolderCog,
   templates: FileText,
   remote: Smartphone,
@@ -117,6 +120,9 @@ const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
   storage: HardDrive,
   about: Info,
 };
+
+/** A link-styled button inside a setting's description. */
+const LINK = "text-accent underline-offset-2 hover:underline";
 
 /** Save a patch; validation errors land inline on their field, others as a toast. */
 function save(patch: Partial<Settings>): Promise<boolean> {
@@ -196,7 +202,8 @@ export function SettingsView() {
                 </Part>
               </>
             )}
-            {page === "projects" && <ToolsHub servers={settings.mcpServers} />}
+            {page === "mcp" && <ToolsAndMcp servers={settings.mcpServers} />}
+            {page === "projects" && <ToolsHub />}
             {page === "templates" && <TemplatesSection templates={settings.templates} />}
             {page === "remote" && (
               <>
@@ -215,7 +222,7 @@ export function SettingsView() {
               </>
             )}
             {page === "storage" && <StorageSection settings={settings} />}
-            {page === "about" && <About />}
+            {page === "about" && <About settings={settings} />}
           </div>
         </div>
       </div>
@@ -1071,7 +1078,7 @@ const PERMISSION_MODES: {
 }[] = (["ask", "auto"] as const).map((value) => ({
   value,
   label: PERMISSION_LABEL[value],
-  description: `${PERMISSION_DESCRIPTION[value]} You can pick another mode when you start an agent, or change it later from the agent's Permissions menu. Full access is never a default.`,
+  description: PERMISSION_DESCRIPTION[value],
 }));
 
 /** The global hotkey: record a shortcut, or type one. The backend refuses ones it can't register. */
@@ -1207,7 +1214,15 @@ function KeyboardPage({ settings }: { settings: Settings }) {
           <HotkeyRow settings={settings} />
           <SettingRow
             title="One-letter shortcuts"
-            description="A, Y, D and N answer an approval, number keys pick an answer to a pinned question, and J, K and E step through Needs you. Turn off if a stray key press could answer by mistake."
+            description={
+              <>
+                Answer approvals and step through Needs you with single keys.
+                <LearnMore>
+                  A, Y, D and N answer an approval, number keys pick an answer to a pinned question, and J, K and E step
+                  through Needs you. Turn off if a stray key press could answer by mistake.
+                </LearnMore>
+              </>
+            }
             htmlFor="single-keys"
           >
             <Switch
@@ -1255,7 +1270,25 @@ function NewAgents({ settings }: { settings: Settings }) {
           <SettingRow
             stack
             title="Permissions for new agents"
-            description={PERMISSION_MODES.find((m) => m.value === settings.defaultPermissionMode)?.description}
+            description={
+              <>
+                {PERMISSION_MODES.find((m) => m.value === settings.defaultPermissionMode)?.description}
+                <LearnMore>
+                  You can pick another mode when you start an agent, or change it later from the agent&rsquo;s
+                  Permissions menu. Full access is never a default.
+                </LearnMore>
+                <span className="mt-1 block">
+                  For one project:{" "}
+                  <button type="button" className={LINK} onClick={() => openToolkit("permissions")}>
+                    Permission rules
+                  </button>{" "}
+                  ·{" "}
+                  <button type="button" className={LINK} onClick={() => openToolkit("sandbox")}>
+                    Sandbox
+                  </button>
+                </span>
+              </>
+            }
           >
             <Segmented
               aria-label="Permissions for new agents"
@@ -1349,18 +1382,12 @@ function ModelsPage({ settings }: { settings: Settings }) {
         <Spot id="rate-limits">
           <SettingGroup title="Rate limits">
             <SettingRow
-              stack
               title="When an account hits its rate limit"
-              description={FAILOVER.find((f) => f.value === settings.failover)?.description}
+              description={`${FAILOVER.find((f) => f.value === settings.failover)?.label}. Set it on the Accounts page.`}
             >
-              <Segmented
-                aria-label="When an account hits its rate limit"
-                value={settings.failover}
-                onChange={(v) => void save({ failover: v })}
-                className="w-full"
-                options={FAILOVER.map((f) => ({ value: f.value, label: f.label }))}
-              />
-              <FieldError field="failover" />
+              <Button size="sm" variant="secondary" onClick={() => useUi.getState().setView("accounts")}>
+                Open Accounts
+              </Button>
             </SettingRow>
             <SettingRow
               title="Resume agents automatically when a rate limit resets"
@@ -1534,7 +1561,7 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
   );
 }
 
-function About() {
+function About({ settings }: { settings: Settings }) {
   const version = useApp((s) => s.version);
   const platform = useApp((s) => s.platform);
   const certificate = isServerHost() ? serverCertificate() : null;
@@ -1605,6 +1632,7 @@ function About() {
               </Button>
             </div>
           </SettingRow>
+          <ProblemReportsRow settings={settings} />
         </SettingGroup>
       </Spot>
       <Spot id="tour">

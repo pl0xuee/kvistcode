@@ -98,9 +98,9 @@ describe("the model setup", () => {
   });
 
   it("describes a setup in plain words", () => {
-    expect(describeSetup(RECOMMENDED_SETUP)).toBe("Opus at medium effort, helpers on Sonnet");
+    expect(describeSetup(RECOMMENDED_SETUP)).toBe("Opus at medium effort, sub-agents on Sonnet");
     expect(describeSetup({ model: "haiku", effort: "low", helperModel: null, helperEffort: "low", others: {} })).toBe(
-      "Haiku at low effort, helpers on the same model at low effort",
+      "Haiku at low effort, sub-agents on the same model at low effort",
     );
   });
 });

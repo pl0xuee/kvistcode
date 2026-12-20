@@ -149,7 +149,7 @@ function Body({ newProject, onClose }: { newProject: boolean; onClose: () => voi
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium text-fg">Recommended setup</p>
                 <p className="mt-0.5 text-caption leading-snug text-muted">
-                  From Anthropic's model guide: Opus at medium effort for the main agent, and helper agents on Sonnet.
+                  From Anthropic's model guide: Opus at medium effort for the main agent, and sub-agents on Sonnet.
                 </p>
               </div>
               <Button
@@ -187,12 +187,12 @@ function Body({ newProject, onClose }: { newProject: boolean; onClose: () => voi
 
             <Section
               icon={<Workflow className="h-4 w-4" />}
-              title="Helper agents"
-              note="Claude splits work into helpers (sub-agents). A smaller model and lower effort here save a lot of usage, and they're held to this even when an agent asks for something else."
+              title="Sub-agents"
+              note="Claude splits work into sub-agents. A smaller model and lower effort here save a lot of usage, and they're held to this even when an agent asks for something else."
             >
               <Field label="Model">
                 <Select
-                  aria-label="Helper agent model"
+                  aria-label="Sub-agent model"
                   value={form.helperModel ?? "same"}
                   onValueChange={(v) => set({ helperModel: v === "same" ? null : v })}
                   options={HELPER_MODELS}
@@ -200,7 +200,7 @@ function Body({ newProject, onClose }: { newProject: boolean; onClose: () => voi
               </Field>
               <Field label="Effort">
                 <Select
-                  aria-label="Helper agent effort"
+                  aria-label="Sub-agent effort"
                   value={form.helperEffort ?? "auto"}
                   onValueChange={(v) => set({ helperEffort: v === "auto" ? null : v })}
                   options={HELPER_EFFORTS}
@@ -300,10 +300,10 @@ function OtherTab({
           <span className="text-steel">
             <Workflow className="h-4 w-4" />
           </span>
-          Helper agents
+          Sub-agents
         </div>
         <p className="mt-1.5 text-caption leading-snug text-steel">
-          {name} doesn't let Kvistcode choose its helpers' model, so they follow {name}'s own settings.
+          {name} doesn't let Kvistcode choose its sub-agents' model, so they follow {name}'s own settings.
         </p>
       </section>
     </>

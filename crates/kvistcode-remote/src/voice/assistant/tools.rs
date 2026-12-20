@@ -28,6 +28,7 @@ pub const SETTINGS_SECTIONS: &[&str] = &[
     "projects",
     "toolkit",
     "providers",
+    "mcp",
     "tools",
     "agents",
     "remote",

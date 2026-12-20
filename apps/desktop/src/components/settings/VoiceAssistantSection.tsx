@@ -19,6 +19,7 @@ import { useUi } from "@/store/ui";
 import { acceleratorCaps, sameAccelerator } from "./acceleratorLabels";
 import { HotkeyRecorder } from "./HotkeyRecorder";
 import { saveSettingsPatch } from "./settingsErrors";
+import { LearnMore } from "./Disclosure";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { WakePhraseGroup } from "./WakePhraseSettings";
@@ -268,7 +269,16 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
           </SettingRow>
           <SettingRow
             title="Run actions without asking"
-            description="When you ask the voice assistant to start an agent, send a message or rename one, it does it at once instead of showing a card for you to press Confirm. Anyone or anything that reaches the assistant, including text an agent wrote, could then trigger those actions with no check from you. Agents you start this way still ask before changing files or running commands, and the assistant can never approve those requests. Off by default."
+            description={
+              <>
+                Starting an agent, sending a message or renaming one happens at once, without a card to confirm.
+                <LearnMore>
+                  Anyone or anything that reaches the assistant, including text an agent wrote, could then trigger those
+                  actions with no check from you. Agents you start this way still ask before changing files or running
+                  commands, and the assistant can never approve those requests.
+                </LearnMore>
+              </>
+            }
             htmlFor="va-autoconfirm"
           >
             <Switch

@@ -225,9 +225,9 @@ export interface Agent {
   customAgentId: string | null;
   /** Set when provider === "local": the model the server runs for this agent. */
   model?: string | null;
-  /** Claude: this agent's helper model (`same`, `sonnet`, `haiku`); null/absent follows "Helper agents use". */
+  /** Claude: this agent's helper model (`same`, `sonnet`, `haiku`); null/absent follows the "Sub-agent model" setting. */
   subagentModel?: string | null;
-  /** Claude: this agent's helper effort (`auto`, `low` … `max`); null/absent follows "Helper effort". */
+  /** Claude: this agent's helper effort (`auto`, `low` … `max`); null/absent follows the "Sub-agent effort" setting. */
   subagentEffort?: string | null;
   /** Messages sent while a turn was running; they run in order right after it. */
   queuedPrompts: number;

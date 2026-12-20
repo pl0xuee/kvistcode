@@ -13,7 +13,7 @@ import {
 // The ids the voice assistant (Rust tool enum), the command palette and older links pass in.
 const OLD_IDS: SettingsSection[] = [
   "appearance", "sounds", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
-  "providers", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
+  "providers", "mcp", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
   "storage",
 ]; // prettier-ignore
 

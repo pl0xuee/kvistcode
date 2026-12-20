@@ -1,5 +1,5 @@
 // The models new agents start with, set in one place. For Claude: the main agent's model and effort
-// and the helper agents' model and effort. For Codex, Grok, Gemini and custom agents: the
+// and its sub-agents' model and effort. For Codex, Grok, Gemini and custom agents: the
 // model and effort their agents offer. Used by the model setup popup (shown when a project is made)
 // and Settings. The last change can be reverted.
 import { api } from "./api";
@@ -14,7 +14,7 @@ import {
   saveWorkChoice,
   WORK_TYPES,
 } from "./modelGuide";
-import type { Agent, ConfigOption, CustomAgent, ProviderInfo, TokenSaverOptions } from "./types";
+import type { Agent, ConfigOption, CustomAgent, ProviderInfo, Settings, TokenSaverOptions } from "./types";
 
 export interface ModelSetup {
   /** Claude Code's alias for the main agent's model (`opus`, `sonnet`, `haiku`, `fable`). */
@@ -28,7 +28,7 @@ export interface ModelSetup {
   others: Record<string, Record<string, string>>;
 }
 
-/** Anthropic's model guide: Opus at medium effort, helpers on Sonnet. */
+/** Anthropic's model guide: Opus at medium effort, sub-agents on Sonnet. */
 export const RECOMMENDED_SETUP: ModelSetup = {
   model: "opus",
   effort: "medium",
@@ -62,11 +62,32 @@ export const HELPER_EFFORTS = [{ value: "auto", label: "Claude decides" }, ...EF
 
 const nameOf = (list: { value: string; label: string }[], v: string) => list.find((x) => x.value === v)?.label ?? v;
 
-/** "Opus · Medium, helpers on Sonnet" */
+/** "Opus at medium effort, sub-agents on Sonnet" */
 export function describeSetup(s: ModelSetup): string {
   const helper = s.helperModel ? nameOf(HELPER_MODELS, s.helperModel).replace(" (cheapest)", "") : "the same model";
   const helperEffort = s.helperEffort ? ` at ${nameOf(EFFORTS, s.helperEffort).toLowerCase()} effort` : "";
-  return `${nameOf(MAIN_MODELS, s.model)} at ${nameOf(EFFORTS, s.effort).toLowerCase()} effort, helpers on ${helper}${helperEffort}`;
+  return `${nameOf(MAIN_MODELS, s.model)} at ${nameOf(EFFORTS, s.effort).toLowerCase()} effort, sub-agents on ${helper}${helperEffort}`;
+}
+
+/** The one "Setup" choice on Settings → Models & spending. */
+export type SetupPreset = "recommended" | "save" | "custom";
+
+/**
+ * Which setup the settings match. Recommended: new Claude agents on Everyday coding (`workChoice`, the
+ * stored kind-of-work pick) and sub-agents on a smaller model. Save tokens: what the preset sets
+ * (sub-agents on a smaller model, summarizing, concise replies, tidied command output and a cap on
+ * how much of it an agent reads), whatever the model. Anything else is Custom.
+ */
+export function setupPreset(
+  s: Pick<Settings, "autoCompactWindow" | "responseStyle" | "tokenSaver">,
+  workChoice: string | null,
+): SetupPreset {
+  const t = s.tokenSaver;
+  if (!t.subagentModel) return "custom";
+  if (t.outputFilter && t.bashOutputMaxChars != null && s.autoCompactWindow != null && s.responseStyle === "concise")
+    return "save";
+  if (!t.outputFilter && t.bashOutputMaxChars == null && workChoice === WORK_TYPES[0].id) return "recommended";
+  return "custom";
 }
 
 /** Whether two setups pick the same Claude models (other providers aside). */
