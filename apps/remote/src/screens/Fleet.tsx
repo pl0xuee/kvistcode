@@ -27,6 +27,7 @@ import { AgentRowMenu, ProjectMenu } from "@/components/AgentMenu";
 import { ConversationSearch } from "@/components/ConversationSearch";
 import { InstallTip, installTipApplies } from "@/components/InstallTip";
 import { ResponseStyleRow } from "@/components/ResponseStyleRow";
+import { AppearanceRow } from "@/components/AppearanceRow";
 import { ServerUpdateRow } from "@/components/ServerUpdateRow";
 import { CertificateRow } from "@/components/CertificateRow";
 import { DevicesSection } from "@/components/DevicesSection";
@@ -264,7 +265,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
               "press pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full pr-5 pl-4 text-[15.5px] font-semibold",
               offline
                 ? "border border-line-strong bg-raised text-steel"
-                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_rgba(0,0,0,0.8)]",
+                : "animate-enter bg-fg text-base shadow-[0_10px_28px_-10px_var(--pop-shadow)]",
             )}
           >
             <Icon name="plus" size={22} strokeWidth={2.4} />
@@ -596,6 +597,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
       )}
       {owner && <DevicesSection />}
       {owner && <ResponseStyleRow />}
+      <AppearanceRow />
       {installTipApplies() && (
         <div className="mt-4">
           <InstallTip dismissible={false} />

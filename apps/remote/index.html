@@ -19,6 +19,21 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
+    <script>
+      // Light or dark before the first paint: the Appearance setting, else the phone's (see src/lib/appearance.ts).
+      (function () {
+        var pick = null;
+        try { pick = localStorage.getItem("kvistcode.appearance"); } catch (e) {}
+        var light = pick === "light" || (pick !== "dark" && !!window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches);
+        if (!light) return;
+        document.documentElement.setAttribute("data-theme", "titanium");
+        var meta = function (name, value) { var m = document.querySelector('meta[name="' + name + '"]'); if (m) m.setAttribute("content", value); };
+        meta("theme-color", "#e8ebef");
+        meta("color-scheme", "light");
+        // An installed app reads this once at launch: dark status-bar text over the light page.
+        meta("apple-mobile-web-app-status-bar-style", "default");
+      })();
+    </script>
     <title>Kvistcode</title>
     <style>
       #static-fallback { font: 16px/1.5 -apple-system, system-ui, sans-serif; color: #e9edf1; background: #0b0d10; min-height: 100vh; padding: 48px 24px; text-align: center; }

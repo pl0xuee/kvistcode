@@ -525,7 +525,7 @@ function AgentView({
               setJump(null);
               scrollToBottom(true);
             }}
-            className={`press hit relative animate-enter pointer-events-auto mb-2 inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-[13px] font-semibold shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)] ${
+            className={`press hit relative animate-enter pointer-events-auto mb-2 inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-[13px] font-semibold shadow-[0_10px_30px_-10px_var(--pop-shadow)] ${
               jump === "new" ? "border-accent/50 bg-accent text-accent-fg" : "border-line-strong bg-raised text-fg"
             }`}
           >

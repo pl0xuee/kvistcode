@@ -55,7 +55,7 @@ export function Sheet({
   return createPortal(
     <div className="fixed inset-0 z-50" role="presentation">
       <div
-        className={cn("absolute inset-0 bg-black/60 transition-opacity duration-150", closing ? "opacity-0" : "animate-fade")}
+        className={cn("absolute inset-0 bg-[var(--scrim)] transition-opacity duration-150", closing ? "opacity-0" : "animate-fade")}
         onClick={onClose}
         aria-hidden
       />

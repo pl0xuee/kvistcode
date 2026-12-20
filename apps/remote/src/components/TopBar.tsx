@@ -82,7 +82,7 @@ export function ConnectionBanner() {
     <div
       className={cn(
         "animate-fade flex items-center gap-2.5 border-t px-safe py-2 text-[13px]",
-        offline ? "border-err/25 bg-err/10 text-[#ffb3ba]" : "border-warn/20 bg-warn/8 text-[#f8d494]",
+        offline ? "border-err/25 bg-err/10 text-[var(--err-text-soft)]" : "border-warn/20 bg-warn/8 text-[var(--warn-text-soft)]",
       )}
       role="status"
     >

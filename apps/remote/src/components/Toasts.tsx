@@ -24,7 +24,7 @@ function ToastCard({ toast }: { toast: Toast }) {
   return (
     <div
       role={toast.tone === "err" || toast.tone === "warn" ? "alert" : "status"}
-      className="animate-toast pointer-events-auto flex w-full items-stretch overflow-hidden rounded-2xl border bg-card shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)]"
+      className="animate-toast pointer-events-auto flex w-full items-stretch overflow-hidden rounded-2xl border bg-card shadow-[0_18px_40px_-12px_var(--pop-shadow)]"
       style={{ borderColor: `color-mix(in srgb, ${tone.color} 28%, var(--border))` }}
       // An Undo toast lasts exactly as long as the undo does: holding it must not keep a dead button.
       onPointerDown={() => !toast.action && holdToast(toast.id, true)}

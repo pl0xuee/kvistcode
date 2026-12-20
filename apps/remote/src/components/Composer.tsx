@@ -327,7 +327,7 @@ export const Composer = memo(function Composer({
         <div className="mx-auto w-full max-w-[860px] px-safe pt-2">
           <ul
             aria-label="Slash commands"
-            className="max-h-[232px] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-card py-1 shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.8)]"
+            className="max-h-[232px] overflow-y-auto overscroll-contain rounded-2xl border border-line-strong bg-card py-1 shadow-[0_-12px_32px_-16px_var(--pop-shadow)]"
           >
             {commands.map((c) => (
               <li key={c.name}>
@@ -547,7 +547,7 @@ function StopButton({ agentId, cancelling, compact = false }: { agentId: string;
       {armed && (
         <span
           aria-hidden
-          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-[13px] leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_rgba(0,0,0,0.8)]"
+          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-[13px] leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_var(--pop-shadow)]"
         >
           Tap again to stop
         </span>

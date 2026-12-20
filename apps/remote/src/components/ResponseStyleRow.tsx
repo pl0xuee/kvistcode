@@ -1,7 +1,7 @@
-import { cn } from "@/lib/cn";
 import { setResponseStyle } from "@/lib/phoneActions";
 import { RESPONSE_STYLES } from "@/lib/responseStyle";
 import { useStore } from "@/lib/store";
+import { Segmented } from "./Segmented";
 
 /**
  * "How agents report" in the phone's settings: concise, balanced or detailed. The same setting as on the computer;
@@ -17,23 +17,7 @@ export function ResponseStyleRow() {
       <p id="response-style-label" className="text-[14px] text-muted">
         How agents report
       </p>
-      <div role="radiogroup" aria-labelledby="response-style-label" className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel p-1">
-        {RESPONSE_STYLES.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            role="radio"
-            aria-checked={o.value === style}
-            onClick={() => void setResponseStyle(o.value)}
-            className={cn(
-              "press h-11 min-w-0 truncate rounded-lg px-2 text-[13.5px] font-medium",
-              o.value === style ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <Segmented labelId="response-style-label" options={RESPONSE_STYLES} value={style} onChange={(v) => void setResponseStyle(v)} />
       <p className="mt-2 text-[12.5px] leading-snug text-steel">{current?.description}</p>
     </div>
   );

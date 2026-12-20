@@ -274,7 +274,7 @@ function QuestionInboxCard({ agent, item, now, onForm }: { agent: Agent; item: Q
     <div className="animate-enter">
       <article
         aria-label={`${agent.title}: ${message}`}
-        className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_rgba(0,0,0,0.9)] edge-strong"
+        className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_var(--pop-shadow)] edge-strong"
       >
         <CardHeader agent={agent} ts={item.ts} now={now} />
         <div className="space-y-3 p-4">
@@ -307,7 +307,7 @@ function PlanInboxCard({ agent, item, now }: { agent: Agent; item: PermissionIte
     <div className="animate-enter">
       <article
         aria-label={`${agent.title}: plan ready for approval`}
-        className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_rgba(0,0,0,0.9)] edge-strong"
+        className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_var(--pop-shadow)] edge-strong"
       >
         <CardHeader agent={agent} ts={item.ts} now={now} />
         <div className="space-y-3 p-4">
@@ -372,7 +372,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
       >
         <article
           aria-label={`${agent.title}: ${item.title}`}
-          className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_rgba(0,0,0,0.9)] edge-strong"
+          className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_var(--pop-shadow)] edge-strong"
         >
           <CardHeader agent={agent} ts={item.ts} now={now} />
 
@@ -493,7 +493,7 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
   const color = limited ? "var(--warn)" : "var(--err)";
   return (
     <div className="animate-enter">
-      <article aria-label={`${agent.title}: ${reasonLabel(reason)}`} className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_rgba(0,0,0,0.9)] edge-strong">
+      <article aria-label={`${agent.title}: ${reasonLabel(reason)}`} className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_var(--pop-shadow)] edge-strong">
         <CardHeader agent={agent} ts={agent.lastActivityAt} now={now} />
         <div className="space-y-3 p-4">
           <div className="flex items-start gap-2.5">
@@ -540,7 +540,7 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
 function BudgetCard({ agent, hold, now }: { agent: Agent; hold: HoldLike; now: number }) {
   return (
     <div className="animate-enter">
-      <article aria-label={`${agent.title}: ${holdLabel(hold)}`} className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_rgba(0,0,0,0.9)] edge-strong">
+      <article aria-label={`${agent.title}: ${holdLabel(hold)}`} className="overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_12px_32px_-20px_var(--pop-shadow)] edge-strong">
         <CardHeader agent={agent} ts={agent.budgetHold?.since ?? agent.lastActivityAt} now={now} />
         <div className="p-4">
           <HoldBody agent={agent} hold={hold} onContinued={() => navigate({ name: "agent", agentId: agent.id })} />
