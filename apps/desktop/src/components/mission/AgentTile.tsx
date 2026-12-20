@@ -17,7 +17,7 @@ import { StatusDot } from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
 import { findOption, respondPermission } from "@/lib/actions";
 import { optionLabel } from "@/lib/approvalWords";
-import { isPlanApproval } from "@/lib/planApproval";
+import { isPlanApproval, planTitle } from "@/lib/planApproval";
 import { RelTime } from "@/components/RelTime";
 import { agentCostText, formatTokens } from "@/lib/format";
 import type { QuestionItem } from "@/lib/question";
@@ -225,7 +225,7 @@ export const AgentTile = memo(function AgentTile({
         >
           <div className="flex min-w-0 items-center gap-1.5 text-meta text-warn">
             <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate font-medium">{pending.title}</span>
+            <span className="truncate font-medium">{plan ? planTitle(pending.plan ?? "") : pending.title}</span>
           </div>
           <div className="mt-2 flex gap-1.5">
             {plan && (

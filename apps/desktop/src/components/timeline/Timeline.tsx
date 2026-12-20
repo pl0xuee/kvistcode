@@ -804,7 +804,7 @@ export function Timeline({
     [list, agent.running, agent.status],
   );
 
-  // "Deny with reason" editor for a request (opened by the card button or Shift+N).
+  // "Deny with a note" editor for a request (opened by the card button or Shift+N).
   const [reasonFor, setReasonFor] = useState<string | null>(null);
   useEffect(() => setReasonFor(null), [agent.id]);
   usePermissionKeys(agent, items, setReasonFor, focused);

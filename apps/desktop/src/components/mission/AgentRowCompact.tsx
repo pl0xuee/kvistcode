@@ -8,7 +8,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useIdentity } from "@/hooks/useIdentity";
 import { findOption, respondPermission } from "@/lib/actions";
 import { optionLabel } from "@/lib/approvalWords";
-import { isPlanApproval } from "@/lib/planApproval";
+import { isPlanApproval, planTitle } from "@/lib/planApproval";
 import { BudgetChip } from "@/components/agent/BudgetChip";
 import { agentCostText } from "@/lib/format";
 import type { QuestionItem } from "@/lib/question";
@@ -51,7 +51,9 @@ export const AgentRowCompact = memo(function AgentRowCompact({
 
   const asking = !pending && question !== null;
   const line = pending
-    ? pending.title
+    ? plan
+      ? planTitle(pending.plan ?? "")
+      : pending.title
     : question
       ? question.message
       : view.background
@@ -175,7 +177,7 @@ export const AgentRowCompact = memo(function AgentRowCompact({
               <Button
                 size="xs"
                 variant="warn"
-                aria-label={`Review plan: ${pending.title}`}
+                aria-label={`Review plan: ${line}`}
                 onClick={() => onOpen(agent.id)}
               >
                 Review plan

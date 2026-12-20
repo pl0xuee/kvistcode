@@ -909,9 +909,11 @@ export const PermissionCard = memo(function PermissionCard({
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-warn/30 bg-warn/10 text-warn">
           <ShieldAlert className="h-3.5 w-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-muted">{item.title}</span>
+        <span className="min-w-0 flex-1 truncate text-muted" title={item.title}>
+          {item.title}
+        </span>
         <span className="shrink-0 text-meta font-medium text-warn">Waiting for you</span>
-        {!compact && (item.command || item.diffs.length > 0) && (
+        {!compact && ((item.command && !sameAsCommand(item.title, item.command)) || item.diffs.length > 0) && (
           <Button size="xs" variant="ghost" className="shrink-0" onClick={() => setShown(true)}>
             Details
           </Button>

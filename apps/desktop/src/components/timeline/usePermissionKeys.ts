@@ -38,7 +38,7 @@ export const cardSelector = (requestId: string) => `[data-permission-request="${
 
 /**
  * Keyboard approvals for the visible agent's latest pending request (lib/approvalKeys.ts):
- * A/Y allow once · Shift+A twice always allow · D/N deny · Shift+D/Shift+N deny with a reason ·
+ * A/Y allow once · Shift+A twice always allow · D/N deny · Shift+D/Shift+N deny with a note ·
  * Enter allows once only while focus is on the card itself. Keys act only while the card (or the
  * ApprovalDock) is on screen, and never from inputs, buttons, menus or open dialogs.
  */
