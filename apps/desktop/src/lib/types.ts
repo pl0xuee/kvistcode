@@ -257,6 +257,8 @@ export interface Agent {
   autoReview?: AutoReviewConfig | null;
   /** Latest automatic cross-provider review result for this agent. */
   autoReviewState?: AutoReviewState | null;
+  /** When Kvistcode last merged this agent's work (its branch, or its pull request on GitHub). */
+  mergedAt?: number | null;
   /** Set while the agent waits at a spending limit for you to choose (a "Needs you" item). */
   budgetHold?: BudgetHold | null;
   /** Turns this agent has completed (counted by the backend; null = not counted yet). Turn limits measure this. */
@@ -1193,6 +1195,18 @@ export interface Schedule {
   permissionMode: "auto" | "ask" | null;
   customAgentId: string | null;
   updatedAt: number;
+  /** The model the agents start on; null = the provider's remembered default. */
+  model?: string | null;
+  /** Claude: the effort the agents start with; null = the remembered default. */
+  effort?: string | null;
+  /** Where a worktree agent starts (see `CreateAgentRequest.baseRef`). */
+  baseRef?: string | null;
+  /** Runs again every this many hours (1-23) after `time`, until midnight; null = once a day. */
+  everyHours?: number | null;
+  /** Skip a run while the previous run's agent is still working. */
+  skipIfRunning?: boolean;
+  /** When a run was last skipped because the previous one was still working. */
+  lastSkippedAt?: number | null;
 }
 
 export interface AppState {
@@ -1227,6 +1241,22 @@ export interface CreateAgentRequest {
   permissionMode?: "auto" | "ask" | "full" | null;
   /** Claude only: the model and effort to start on (a "kind of work" pick), over the remembered defaults. */
   configChoices?: Record<string, string>;
+  /**
+   * Where a worktree agent starts (ignored without a worktree): null is what the project folder has
+   * checked out, ":default" the default branch after a fetch, anything else an existing branch (local or
+   * on origin), checked out as it is rather than on a new branch.
+   */
+  baseRef?: string | null;
+}
+
+/** What a new worktree agent in a project can start from (the "Start from" picker). */
+export interface StartPoints {
+  /** What the project folder has checked out; null on a detached HEAD. */
+  current: string | null;
+  /** origin's default branch, else a local main or master. */
+  defaultBranch: string | null;
+  /** Local and origin branches by name, once each, without agents' own branches. */
+  branches: string[];
 }
 
 export interface CreateAccountRequest {
@@ -1397,6 +1427,18 @@ export interface BaseBranchStatus {
   upstream: string | null;
   ahead: number;
   behind: number;
+}
+
+/** How stale an agent's base is (`baseDrift`). */
+export interface BaseDrift {
+  base: string;
+  /** Commits on the base branch the agent's branch doesn't have. */
+  behind: number;
+  /**
+   * Files a merge into the base would conflict on ([] = merges cleanly). null = not checked: the
+   * base hasn't moved, git is older than 2.38, or the repository has its own merge driver.
+   */
+  conflicts: string[] | null;
 }
 
 /** Whether `gh` is installed and signed in, and whether git can use that sign-in. */
@@ -1685,6 +1727,13 @@ export interface Trigger {
   worktree: boolean;
   model: string | null;
   customAgentId: string | null;
+  /** Where a worktree agent starts (see `CreateAgentRequest.baseRef`); null = the current branch. */
+  baseRef?: string | null;
+  /**
+   * Webhooks: the events that start an agent, each a type ("Issue") or type and action
+   * ("Issue.create"), any case. null = the sender's defaults (`DEFAULT_EVENT_FILTER`); [] = every event.
+   */
+  eventFilter?: string[] | null;
   /** Off unless chosen here: triggered agents ask first whatever the app default is. */
   runWithoutAsking: boolean;
   keyword: string;

@@ -97,6 +97,7 @@ async fn codex_reasoning_follows_the_model_and_compact_cancels_early() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

@@ -63,6 +63,7 @@ import type {
   TurnDiff,
   ShipResult,
   BaseBranchStatus,
+  BaseDrift,
   GithubStatus,
   IssueSummary,
   RepoInfo,
@@ -1658,7 +1659,8 @@ export const mockApi: KvistcodeApi = {
       projectPath: req.projectPath,
       cwd: req.worktree ? `/home/sam/.kvistcode/worktrees/${req.projectPath.split("/").pop()}/${id}` : req.projectPath,
       worktree: req.worktree,
-      branch: req.worktree ? `kvistcode/${slug}` : null,
+      // Like the core: an existing branch is checked out as it is; ":default" and none start a new branch.
+      branch: req.worktree ? (req.baseRef && req.baseRef !== ":default" ? req.baseRef : `kvistcode/${slug}`) : null,
       baseBranch: req.worktree ? "main" : null,
       baseCommit: req.worktree ? "4f1c2e9a7b" : null,
       sessionId: null,
@@ -2323,6 +2325,9 @@ export const mockApi: KvistcodeApi = {
     if (schedule.permissionMode !== null && !["auto", "ask"].includes(schedule.permissionMode)) {
       throw new Error(`Unknown permission mode “${schedule.permissionMode}”`);
     }
+    if (schedule.everyHours != null && !(schedule.everyHours >= 1 && schedule.everyHours <= 23)) {
+      throw new Error("Repeat every 1 to 23 hours");
+    }
     const acc = db.accounts.find((x) => x.id === schedule.accountId);
     if (!acc || acc.provider !== schedule.provider) throw new Error("Choose an account for the selected provider.");
     const saved: Schedule = {
@@ -2330,6 +2335,12 @@ export const mockApi: KvistcodeApi = {
       id: schedule.id || newId("sch"),
       days: [...new Set(schedule.days)].sort(),
       updatedAt: Date.now(),
+      model: schedule.model?.trim() || null,
+      effort: schedule.effort?.trim() || null,
+      baseRef: schedule.baseRef?.trim() || null,
+      everyHours: schedule.everyHours ?? null,
+      skipIfRunning: schedule.skipIfRunning ?? false,
+      lastSkippedAt: null,
     };
     const i = db.schedules.findIndex((x) => x.id === saved.id);
     if (i >= 0) db.schedules[i] = saved;
@@ -2356,11 +2367,13 @@ export const mockApi: KvistcodeApi = {
       prompt: sch.prompt,
       title: sch.name,
       worktree: sch.worktree,
-      model: null,
+      model: sch.model ?? null,
       groupId: null,
       customAgentId: sch.customAgentId,
       attachments: [],
       permissionMode: sch.permissionMode,
+      baseRef: sch.baseRef ?? null,
+      configChoices: sch.effort ? { effort: sch.effort } : undefined,
     });
     const a = getAgent(agent.id);
     a.scheduleId = sch.id;
@@ -2586,6 +2599,7 @@ export const mockApi: KvistcodeApi = {
     });
     const base = a.baseBranch ?? "main";
     mockBase[agentId] = { branch: base, upstream: agentId === "a-e2e" ? null : `origin/${base}`, ahead: 2, behind: 0 };
+    patchAgent(agentId, { mergedAt: Date.now() });
     return { committed: "3f9a1c2", merged: "8b04de1", error: null, baseStatus: mockBase[agentId] };
   },
 
@@ -2593,6 +2607,14 @@ export const mockApi: KvistcodeApi = {
     const a = getAgent(agentId);
     const base = a.baseBranch ?? "main";
     return mockBase[agentId] ?? { branch: base, upstream: `origin/${base}`, ahead: 0, behind: 0 };
+  },
+
+  async baseDrift(agentId): Promise<BaseDrift | null> {
+    const a = getAgent(agentId);
+    if (!a.worktree || !a.baseBranch) return null;
+    // The billing agent's branch conflicts with main (as in shipAgent).
+    if (agentId === "a-billing") return delay({ base: a.baseBranch, behind: 3, conflicts: ["prisma/schema.prisma"] }, 120);
+    return delay({ base: a.baseBranch, behind: 0, conflicts: null }, 120);
   },
 
   async pushBaseBranch(agentId): Promise<BaseBranchStatus> {
@@ -2609,6 +2631,7 @@ export const mockApi: KvistcodeApi = {
     const a = getAgent(agentId);
     assertIdle(a, "merging");
     await gitLock(agentId, 700);
+    patchAgent(agentId, { mergedAt: Date.now() });
     return `Merged ${a.branch ?? "branch"} into ${a.baseBranch ?? "main"} (fast-forward).`;
   },
 
@@ -2696,6 +2719,7 @@ export const mockApi: KvistcodeApi = {
     if (s.pr.mergeable === "conflicting")
       throw new Error("GitHub can't merge this pull request right now: Pull Request is not mergeable.");
     mockMerged.add(agentId);
+    patchAgent(agentId, { mergedAt: Date.now() });
     const how = method === "squash" ? "squashed" : method === "rebase" ? "rebased" : "merged";
     return `Pull request #${s.pr.number} ${how} into ${a.baseBranch ?? "main"}`;
   },
@@ -3475,6 +3499,15 @@ export const mockApi: KvistcodeApi = {
       .replace(/^~(?=\/|$)/, "/home/sam")
       .replace(/\/+$/, "");
     return mockNewRepos.has(p) || MOCK_PROJECTS.some((r) => p === r || p.startsWith(`${r}/`));
+  },
+
+  async projectBranches(path) {
+    if (!(await this.isGitRepo(path))) return null;
+    return {
+      current: "main",
+      defaultBranch: "main",
+      branches: ["feature/search", "fix/login-timeout", "main", "release/1.4"],
+    };
   },
 
   async discoverProjects() {

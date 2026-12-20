@@ -524,12 +524,25 @@ pub async fn create_worktree(
     agent_id: &str,
     title: &str,
 ) -> anyhow::Result<Worktree> {
+    create_worktree_at(project_path, repo, data_dir, agent_id, title, None).await
+}
+
+/// `create_worktree`, or with `checkout`, a worktree on that existing branch instead of a
+/// new `kvistcode/…` branch from `repo.head_commit` (see `resolve_base`).
+pub async fn create_worktree_at(
+    project_path: &Path,
+    repo: &RepoInfo,
+    data_dir: &Path,
+    agent_id: &str,
+    title: &str,
+    checkout: Option<&Checkout>,
+) -> anyhow::Result<Worktree> {
     let short = &agent_id[..8.min(agent_id.len())];
     let slug = slugify(title);
-    let branch = if slug.is_empty() {
-        format!("kvistcode/{short}")
-    } else {
-        format!("kvistcode/{slug}-{short}")
+    let branch = match checkout {
+        Some(c) => c.branch.clone(),
+        None if slug.is_empty() => format!("kvistcode/{short}"),
+        None => format!("kvistcode/{slug}-{short}"),
     };
     let root = worktree_root(repo, data_dir, agent_id);
     std::fs::create_dir_all(root.parent().unwrap_or(data_dir))?;
@@ -537,24 +550,33 @@ pub async fn create_worktree(
     // Checkout would run the repo's (or the user's) post-checkout hook; an automatic
     // worktree must not. Filters (LFS) stay enabled.
     let hooks_arg = format!("core.hooksPath={}", empty_hooks_dir(data_dir)?.display());
-    git_with_timeout(
-        &repo.toplevel,
-        &[
-            // Deep node_modules/target paths exceed MAX_PATH on Windows otherwise.
-            "-c",
-            "core.longpaths=true",
-            "-c",
-            &hooks_arg,
-            "worktree",
-            "add",
-            "-b",
-            &branch,
-            &root_str,
-            &repo.head_commit,
-        ],
-        WORKTREE_ADD_TIMEOUT,
-    )
-    .await?;
+    let mut args = vec![
+        // Deep node_modules/target paths exceed MAX_PATH on Windows otherwise.
+        "-c",
+        "core.longpaths=true",
+        "-c",
+        &hooks_arg,
+        "worktree",
+        "add",
+    ];
+    match checkout {
+        // A branch only the remote has: a local branch of the same name that tracks it.
+        Some(Checkout {
+            remote: Some(remote),
+            ..
+        }) => args.extend(["--track", "-b", &branch, &root_str, remote]),
+        Some(_) => args.extend([&root_str, "--", &branch]),
+        None => args.extend(["-b", &branch, &root_str, &repo.head_commit]),
+    }
+    git_with_timeout(&repo.toplevel, &args, WORKTREE_ADD_TIMEOUT)
+        .await
+        .map_err(|e| match checkout {
+            Some(c) if format!("{e:#}").contains("already") => anyhow!(
+                "The branch \u{201c}{}\u{201d} is already checked out in another folder. Pick another branch, or start from the current branch.",
+                c.branch
+            ),
+            _ => e,
+        })?;
     let rel = project_path
         .canonicalize()
         .ok()
@@ -569,6 +591,219 @@ pub async fn create_worktree(
         root.join(rel)
     };
     Ok(Worktree { cwd, branch })
+}
+
+/// `CreateAgentRequest::base_ref` for "the default branch, freshly fetched".
+pub const BASE_DEFAULT_BRANCH: &str = ":default";
+
+/// An existing branch a new worktree checks out (see `create_worktree_at`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checkout {
+    pub branch: String,
+    /// `origin/<branch>` when only the remote has it.
+    pub remote: Option<String>,
+}
+
+/// Where a new worktree agent starts, resolved from `CreateAgentRequest::base_ref`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedBase {
+    /// The commit the agent's changes are measured from.
+    pub commit: String,
+    /// The branch its work goes back into ("Commit and merge", the PR's base).
+    pub base_branch: Option<String>,
+    /// Set for an existing branch: checked out as it is, not a new `kvistcode/…` branch.
+    pub checkout: Option<Checkout>,
+}
+
+/// How long fetching the start point may take before the local copy is used.
+const BASE_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Resolves `base_ref` in `repo`: None, empty or `HEAD` is what the project folder has
+/// checked out; `BASE_DEFAULT_BRANCH` is the remote's default branch after a fetch (the
+/// local copy when offline); anything else names an existing branch, local or on `origin`.
+pub async fn resolve_base(repo: &RepoInfo, base_ref: Option<&str>) -> anyhow::Result<ResolvedBase> {
+    let top = repo.toplevel.as_path();
+    let base_ref = base_ref
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && *r != "HEAD");
+    let Some(base_ref) = base_ref else {
+        return Ok(ResolvedBase {
+            commit: repo.head_commit.clone(),
+            base_branch: repo.branch.clone(),
+            checkout: None,
+        });
+    };
+    let has_origin = git(top, &["remote", "get-url", "origin"]).await.is_ok();
+    if base_ref == BASE_DEFAULT_BRANCH {
+        let name = default_branch(top, has_origin)
+            .await
+            .or_else(|| repo.branch.clone())
+            .ok_or_else(|| anyhow!("This project has no default branch to start from"))?;
+        if has_origin {
+            fetch_quietly(top, &name).await;
+        }
+        let commit = match rev(top, &format!("refs/remotes/origin/{name}")).await {
+            Some(c) if has_origin => c,
+            _ => rev(top, &format!("refs/heads/{name}"))
+                .await
+                .ok_or_else(|| {
+                    anyhow!("The default branch \u{201c}{name}\u{201d} has no commits")
+                })?,
+        };
+        return Ok(ResolvedBase {
+            commit,
+            base_branch: Some(name),
+            checkout: None,
+        });
+    }
+    // An option or a name git wouldn't allow is refused before it reaches any command.
+    if base_ref.starts_with('-')
+        || git(top, &["check-ref-format", "--branch", base_ref])
+            .await
+            .is_err()
+    {
+        bail!("\u{201c}{base_ref}\u{201d} isn't a valid branch name");
+    }
+    let base_branch = repo.branch.clone().filter(|b| b != base_ref);
+    if let Some(commit) = rev(top, &format!("refs/heads/{base_ref}")).await {
+        return Ok(ResolvedBase {
+            commit,
+            base_branch,
+            checkout: Some(Checkout {
+                branch: base_ref.to_string(),
+                remote: None,
+            }),
+        });
+    }
+    if has_origin {
+        fetch_quietly(top, base_ref).await;
+        if let Some(commit) = rev(top, &format!("refs/remotes/origin/{base_ref}")).await {
+            return Ok(ResolvedBase {
+                commit,
+                base_branch,
+                checkout: Some(Checkout {
+                    branch: base_ref.to_string(),
+                    remote: Some(format!("origin/{base_ref}")),
+                }),
+            });
+        }
+    }
+    bail!("There is no branch named \u{201c}{base_ref}\u{201d} in this project")
+}
+
+/// What a new worktree agent in a project can start from (the "Start from" picker).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartPoints {
+    /// What the project folder has checked out (None: a detached HEAD).
+    pub current: Option<String>,
+    /// The default branch (`origin/HEAD`, else a local `main` or `master`).
+    pub default_branch: Option<String>,
+    /// Local branches and `origin`'s, by name, once each; agents' own branches left out.
+    pub branches: Vec<String>,
+}
+
+/// None when `path` isn't in a git repository with commits. Reads local refs only (the
+/// remote's as of the last fetch), so it is quick enough to ask while a dialog opens.
+pub async fn start_points(path: &Path) -> Option<StartPoints> {
+    let repo = repo_info(path).await?;
+    let top = repo.toplevel.as_path();
+    let has_origin = git(top, &["remote", "get-url", "origin"]).await.is_ok();
+    let refs = git(
+        top,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/heads",
+            "refs/remotes/origin",
+        ],
+    )
+    .await
+    .unwrap_or_default();
+    let mut branches: Vec<String> = refs
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            l.strip_prefix("refs/heads/")
+                .or_else(|| l.strip_prefix("refs/remotes/origin/"))
+        })
+        .filter(|n| *n != "HEAD" && !is_agent_branch(n))
+        .map(str::to_string)
+        .collect();
+    branches.sort();
+    branches.dedup();
+    Some(StartPoints {
+        current: repo.branch,
+        default_branch: default_branch(top, has_origin).await,
+        branches,
+    })
+}
+
+/// The commit `full_ref` points at, if it exists.
+async fn rev(top: &Path, full_ref: &str) -> Option<String> {
+    git(
+        top,
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{full_ref}^{{commit}}"),
+        ],
+    )
+    .await
+    .ok()
+    .filter(|c| !c.is_empty())
+}
+
+/// The remote's default branch (`origin/HEAD`), else a local `main` or `master`.
+async fn default_branch(top: &Path, has_origin: bool) -> Option<String> {
+    if has_origin {
+        if let Ok(head) = git(
+            top,
+            &[
+                "symbolic-ref",
+                "--quiet",
+                "--short",
+                "refs/remotes/origin/HEAD",
+            ],
+        )
+        .await
+        {
+            if let Some(name) = head.strip_prefix("origin/").filter(|n| !n.is_empty()) {
+                return Some(name.to_string());
+            }
+        }
+    }
+    for name in ["main", "master"] {
+        if branch_exists(top, name).await
+            || (has_origin
+                && rev(top, &format!("refs/remotes/origin/{name}"))
+                    .await
+                    .is_some())
+        {
+            return Some(name.to_string());
+        }
+    }
+    None
+}
+
+/// Fetches `branch` from `origin`; a failure (offline, no access, a repository whose config
+/// would redirect the fetch) only means the local copy is used.
+async fn fetch_quietly(top: &Path, branch: &str) {
+    match hardening(top).await {
+        Ok(plan) if plan.fetch_blocker.is_none() => {}
+        _ => return,
+    }
+    let spec = format!("+refs/heads/{branch}:refs/remotes/origin/{branch}");
+    if let Err(e) = git_with_timeout(
+        top,
+        &["fetch", "--no-tags", "--quiet", "origin", &spec],
+        BASE_FETCH_TIMEOUT,
+    )
+    .await
+    {
+        tracing::info!("fetching {branch} to start from: {e:#}");
+    }
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {
@@ -591,6 +826,11 @@ async fn worktree_top(cwd: &Path) -> Option<PathBuf> {
 }
 
 /// Whether `branch` exists in the repo at `repo`.
+/// A branch Kvistcode made for an agent (`create_worktree`; `armada/` from before the rename).
+pub fn is_agent_branch(branch: &str) -> bool {
+    branch.starts_with("kvistcode/") || branch.starts_with("armada/")
+}
+
 async fn branch_exists(repo: &Path, branch: &str) -> bool {
     git(
         repo,
@@ -729,7 +969,9 @@ pub async fn remove_worktree(
             }
         }
     }
-    if let Some(branch) = branch {
+    // Only Kvistcode's own branches go with the worktree: an existing branch an agent
+    // checked out (`resolve_base`) stays the user's.
+    if let Some(branch) = branch.filter(|b| is_agent_branch(b)) {
         if branch_exists(project_path, branch).await {
             let flag = if force { "-D" } else { "-d" };
             if let Err(e) = git(project_path, &["branch", flag, "--", branch]).await {
@@ -1339,5 +1581,168 @@ mod tests {
         let err = hardening(&repo_dir).await.unwrap_err().to_string();
         assert!(err.contains("won't run git there"), "{err}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A repository cloned from `up` (so it has an `origin`), both on `main` with one commit.
+    fn cloned(base: &Path) -> (PathBuf, PathBuf) {
+        let up = base.join("up");
+        std::fs::create_dir_all(&up).unwrap();
+        sh_git(&up, &["init", "-q", "-b", "main"]);
+        std::fs::write(up.join("a.txt"), "a").unwrap();
+        sh_git(&up, &["add", "."]);
+        sh_git(&up, &["commit", "-q", "-m", "a"]);
+        sh_git(base, &["clone", "-q", "up", "repo"]);
+        (up, base.join("repo"))
+    }
+
+    fn head_of(dir: &Path, rev: &str) -> String {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", rev])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_new_worktree_starts_from_the_default_branch_or_an_existing_one() {
+        let base = crate::testutil::scratch("git-base");
+        let (up, repo_dir) = cloned(&base);
+        // The project folder works on a side branch; upstream main moves on.
+        sh_git(&repo_dir, &["checkout", "-q", "-b", "side"]);
+        std::fs::write(repo_dir.join("side.txt"), "s").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "side"]);
+        std::fs::write(up.join("b.txt"), "b").unwrap();
+        sh_git(&up, &["add", "."]);
+        sh_git(&up, &["commit", "-q", "-m", "b"]);
+        sh_git(&up, &["branch", "remote-only"]);
+        let repo = repo_info(&repo_dir).await.unwrap();
+
+        // No start point: what the folder has checked out.
+        for none in [None, Some(""), Some("HEAD")] {
+            let b = resolve_base(&repo, none).await.unwrap();
+            assert_eq!(b.commit, repo.head_commit);
+            assert_eq!(b.base_branch.as_deref(), Some("side"));
+            assert!(b.checkout.is_none());
+        }
+
+        // The default branch is fetched first.
+        let b = resolve_base(&repo, Some(BASE_DEFAULT_BRANCH))
+            .await
+            .unwrap();
+        assert_eq!(b.commit, head_of(&up, "main"));
+        assert_eq!(b.base_branch.as_deref(), Some("main"));
+        assert!(b.checkout.is_none());
+        let data = base.join("data");
+        let start = RepoInfo {
+            head_commit: b.commit.clone(),
+            ..repo_info(&repo_dir).await.unwrap()
+        };
+        let wt = create_worktree_at(&repo_dir, &start, &data, "aaaa0000bbbb", "fresh", None)
+            .await
+            .unwrap();
+        assert!(wt.branch.starts_with("kvistcode/"));
+        assert!(wt.cwd.join("b.txt").is_file() && !wt.cwd.join("side.txt").exists());
+
+        // An existing local branch is checked out as it is, and stays when the agent goes.
+        sh_git(&repo_dir, &["branch", "feature", "main"]);
+        let b = resolve_base(&repo, Some("feature")).await.unwrap();
+        let checkout = b.checkout.clone().unwrap();
+        assert_eq!(
+            (checkout.branch.as_str(), checkout.remote),
+            ("feature", None)
+        );
+        assert_eq!(b.base_branch.as_deref(), Some("side"));
+        let wt = create_worktree_at(
+            &repo_dir,
+            &repo,
+            &data,
+            "cccc1111dddd",
+            "x",
+            b.checkout.as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(wt.branch, "feature");
+        assert_eq!(head_of(&wt.cwd, "HEAD"), b.commit);
+        // A branch checked out elsewhere can't be checked out twice.
+        let err = create_worktree_at(
+            &repo_dir,
+            &repo,
+            &data,
+            "eeee2222ffff",
+            "x",
+            b.checkout.as_ref(),
+        )
+        .await
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(err.contains("already checked out"), "{err}");
+        remove_worktree(&data, &repo_dir, &wt.cwd, Some("feature"), true)
+            .await
+            .unwrap();
+        assert!(branch_exists(&repo_dir, "feature").await);
+
+        // A branch only upstream has becomes a local branch that tracks it.
+        let b = resolve_base(&repo, Some("remote-only")).await.unwrap();
+        let checkout = b.checkout.clone().unwrap();
+        assert_eq!(checkout.remote.as_deref(), Some("origin/remote-only"));
+        let wt = create_worktree_at(
+            &repo_dir,
+            &repo,
+            &data,
+            "1111aaaa2222",
+            "x",
+            b.checkout.as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(wt.branch, "remote-only");
+        assert_eq!(head_of(&wt.cwd, "HEAD"), head_of(&up, "main"));
+
+        for bad in ["-x", "no such branch", "a..b", "missing"] {
+            let err = resolve_base(&repo, Some(bad))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("isn't a valid branch name") || err.contains("no branch named"),
+                "{bad}: {err}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn the_default_branch_without_a_remote_is_the_local_main() {
+        let base = crate::testutil::scratch("git-base-local");
+        let repo_dir = base.join("repo");
+        std::fs::create_dir_all(&repo_dir).unwrap();
+        sh_git(&repo_dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo_dir.join("a.txt"), "a").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "a"]);
+        let main = head_of(&repo_dir, "HEAD");
+        sh_git(&repo_dir, &["checkout", "-q", "-b", "work"]);
+        std::fs::write(repo_dir.join("w.txt"), "w").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "w"]);
+        let repo = repo_info(&repo_dir).await.unwrap();
+        let b = resolve_base(&repo, Some(BASE_DEFAULT_BRANCH))
+            .await
+            .unwrap();
+        assert_eq!(b.commit, main);
+        assert_eq!(b.base_branch.as_deref(), Some("main"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_kvistcode_branches_are_agent_branches() {
+        assert!(is_agent_branch("kvistcode/fix-1234"));
+        assert!(is_agent_branch("armada/old-1234"));
+        assert!(!is_agent_branch("feature"));
+        assert!(!is_agent_branch("main"));
     }
 }

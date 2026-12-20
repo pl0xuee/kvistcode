@@ -63,11 +63,13 @@ import type {
   BudgetChoice,
   BudgetStatus,
   UsageRow,
+  StartPoints,
   OutputFilterStats,
   AlertKind,
   ShareLink,
   ShipResult,
   BaseBranchStatus,
+  BaseDrift,
   GithubStatus,
   PublishResult,
   RepoInfo,
@@ -362,6 +364,12 @@ const tauriApi = {
   shipAgent: (agentId: string, message: string, exclude?: string[]) =>
     invoke<ShipResult>("ship_agent", { agentId, message, exclude }),
   baseBranchStatus: (agentId: string) => invoke<BaseBranchStatus>("base_branch_status", { agentId }),
+  /**
+   * How far the base branch has moved on and whether the branch still merges cleanly (a dry run).
+   * Call it when the diff or PR status refreshes while the window has focus, never on a timer.
+   * null for agents without their own branch.
+   */
+  baseDrift: (agentId: string) => invoke<BaseDrift | null>("base_drift", { agentId }),
   pushBaseBranch: (agentId: string) => invoke<BaseBranchStatus>("push_base_branch", { agentId }),
   /** `base` defaults to the branch the agent started from; `draft` opens it as a draft. */
   createPr: (agentId: string, title: string, body: string, base?: string, draft?: boolean) =>
@@ -571,6 +579,8 @@ const tauriApi = {
   discoverProjects: () => invoke<string[]>("discover_projects"),
   /** True when the folder is inside a git work tree with at least one commit (~ is expanded). */
   isGitRepo: (path: string) => invoke<boolean>("is_git_repo", { path }),
+  /** The branches a new worktree agent in `path` can start from; null when it isn't a git repository. */
+  projectBranches: (path: string) => invoke<StartPoints | null>("project_branches", { path }),
 
   // worktree hooks
   /** Effective worktree hooks (user Settings + detected repo config) for a project. */

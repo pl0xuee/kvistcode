@@ -69,6 +69,7 @@ async fn start_idle(core: &Core, project: &Path, title: &str) -> String {
             permission_mode: Some("auto".into()),
             attachments: Vec::new(),
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

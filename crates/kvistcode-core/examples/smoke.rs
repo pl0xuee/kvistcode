@@ -42,6 +42,7 @@ async fn main() -> anyhow::Result<()> {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await?;
     println!(

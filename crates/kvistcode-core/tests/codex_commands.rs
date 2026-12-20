@@ -78,6 +78,7 @@ async fn codex_lists_commands_and_runs_compact_and_skills() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

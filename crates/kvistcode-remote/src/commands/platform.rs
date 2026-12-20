@@ -790,6 +790,7 @@ mod tests {
                 permission_mode: None,
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();

@@ -390,6 +390,10 @@ pub struct Agent {
     /// Latest automatic cross-provider review result for this agent.
     #[serde(default)]
     pub auto_review_state: Option<crate::auto_review::AutoReviewState>,
+    /// When Kvistcode last merged this agent's work: its branch into the base branch, or
+    /// its pull request on GitHub (unix ms). None = never merged from Kvistcode.
+    #[serde(default)]
+    pub merged_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1699,7 +1703,8 @@ pub struct ProjectRefresh {
     pub missing: Vec<String>,
 }
 
-/// Starts an agent automatically at `time` (local, "HH:MM") on the given weekdays.
+/// Starts an agent automatically at `time` (local, "HH:MM") on the given weekdays, and with
+/// `every_hours`, again every that many hours until the day ends.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Schedule {
@@ -1728,6 +1733,24 @@ pub struct Schedule {
     /// "auto" or "ask" for the agents this schedule starts (None = settings default).
     #[serde(default)]
     pub permission_mode: Option<String>,
+    /// The model the agents start on (None: the provider's remembered default).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Claude: the effort the agents start with (None: the remembered default).
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// Where a worktree agent starts (see `CreateAgentRequest::base_ref`).
+    #[serde(default)]
+    pub base_ref: Option<String>,
+    /// Runs again every this many hours after `time`, until midnight (None: once a day).
+    #[serde(default)]
+    pub every_hours: Option<u32>,
+    /// A run is skipped while the agent of the previous run is still working.
+    #[serde(default)]
+    pub skip_if_running: bool,
+    /// When a run was last skipped for that reason.
+    #[serde(default)]
+    pub last_skipped_at: Option<i64>,
 }
 
 impl Default for SoundSettings {
@@ -2223,6 +2246,11 @@ pub struct CreateAgentRequest {
     /// defaults. Only `model` and `effort` are taken; see `config_memory::requested_choices`.
     #[serde(default)]
     pub config_choices: std::collections::BTreeMap<String, String>,
+    /// Where a worktree agent starts (ignored without a worktree): None is what the project
+    /// folder has checked out, `":default"` the default branch after a fetch, anything else an
+    /// existing branch (local or on `origin`), checked out as it is. See `git::resolve_base`.
+    #[serde(default)]
+    pub base_ref: Option<String>,
 }
 
 /// Options for `Core::fork_agent`: branch a new parallel agent from a checkpoint.
@@ -2571,6 +2599,19 @@ mod voice_settings_tests {
         b.config_choices.insert("effort".into(), "high".into());
         let back: Agent = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
         assert_eq!(back.config_choices["effort"], "high");
+    }
+
+    /// Rows and requests from v1.1.5 load without the fields added after it.
+    #[test]
+    fn v115_agents_and_requests_load_without_merged_at_or_base_ref() {
+        assert_eq!(sample_agent().merged_at, None);
+        let req: CreateAgentRequest = serde_json::from_value(serde_json::json!({
+            "provider": "claude", "accountId": "x", "projectPath": "/p", "prompt": "hi",
+            "title": null, "worktree": true, "model": null, "groupId": null,
+            "customAgentId": null, "permissionMode": null, "attachments": []
+        }))
+        .unwrap();
+        assert_eq!(req.base_ref, None);
     }
 
     fn sample_agent() -> Agent {

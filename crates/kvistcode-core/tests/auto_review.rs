@@ -161,6 +161,7 @@ async fn auto_review_runs_on_turn_end_dedups_and_caps_auto_fix_at_once() {
             permission_mode: Some("auto".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -394,6 +395,7 @@ async fn auto_fix_respects_turn_budget_cap_and_relocate_moves_project_config() {
             permission_mode: Some("auto".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -510,6 +512,7 @@ async fn turn_ending_during_a_review_is_reviewed_and_stale_findings_are_not_auto
             permission_mode: Some("auto".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

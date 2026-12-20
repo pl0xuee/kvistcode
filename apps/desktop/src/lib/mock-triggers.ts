@@ -37,6 +37,8 @@ export function createTriggerMock(getApi: () => KvistcodeApi) {
         ...input,
         name,
         prompt: input.prompt.trim(),
+        baseRef: input.baseRef?.trim() || null,
+        eventFilter: input.eventFilter ? [...new Set(input.eventFilter.map((e) => e.trim()).filter(Boolean))] : null,
         id: prev?.id ?? `trg-${now.toString(36)}`,
         pathToken: prev?.pathToken ?? token(),
         createdAt: prev?.createdAt ?? now,
@@ -74,6 +76,7 @@ export function createTriggerMock(getApi: () => KvistcodeApi) {
         customAgentId: t.customAgentId,
         attachments: [],
         permissionMode: t.runWithoutAsking ? "auto" : "ask",
+        baseRef: t.baseRef ?? null,
       });
       t.lastFiredAt = Date.now();
       t.lastAgentId = agent.id;

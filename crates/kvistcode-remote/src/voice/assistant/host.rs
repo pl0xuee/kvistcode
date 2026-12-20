@@ -756,6 +756,7 @@ impl KvistcodeTools {
                     permission_mode: Some(ASSISTANT_AGENT_MODE.into()),
                     attachments: Vec::new(),
                     config_choices: Default::default(),
+                    base_ref: None,
                 };
                 match host.core.create_agent(req).await {
                     Ok(agent) => {

@@ -114,12 +114,15 @@ pub async fn ship_excluding_impl(
         Err(e) => return Err(e),
     };
     match git_review::merge(&agent).await {
-        Ok(merged) => Ok(ShipResult {
-            committed,
-            merged: Some(merged),
-            error: None,
-            base_status: git_review::base_branch_status(&agent).await.ok(),
-        }),
+        Ok(merged) => {
+            core.mark_merged(agent_id);
+            Ok(ShipResult {
+                committed,
+                merged: Some(merged),
+                error: None,
+                base_status: git_review::base_branch_status(&agent).await.ok(),
+            })
+        }
         Err(e) => match committed {
             Some(hash) => Ok(ShipResult {
                 // Git's output can echo a remote URL with a token in it.

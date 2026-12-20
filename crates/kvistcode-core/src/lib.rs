@@ -68,7 +68,10 @@ mod testutil;
 pub mod token_saver;
 
 pub use files::is_network_path;
-pub use git::{hardened_command, hardening, Hardening, PUSH_REDIRECT_ERROR};
+pub use git::{
+    hardened_command, hardening, start_points, Hardening, StartPoints, BASE_DEFAULT_BRANCH,
+    PUSH_REDIRECT_ERROR,
+};
 pub use jsonrpc::kill_all_children;
 
 /// Whether `path` is inside a git work tree with at least one commit (what

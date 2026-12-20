@@ -3289,6 +3289,7 @@ async fn create_agent(
                 permission_mode: body.permission_mode,
                 attachments: body.attachments,
                 config_choices: body.config_choices,
+                base_ref: None,
             })
             .await?;
         if let Err(e) = crate::ops::remember_project(&core, &project) {
@@ -4616,6 +4617,7 @@ mod tests {
                 permission_mode: None,
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -5708,6 +5710,7 @@ mod tests {
                 permission_mode: None,
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();

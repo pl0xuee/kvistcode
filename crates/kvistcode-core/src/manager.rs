@@ -1335,6 +1335,14 @@ impl Core {
         Ok(agent)
     }
 
+    /// Records that the agent's work was just merged (see `Agent::merged_at`).
+    pub fn mark_merged(&self, agent_id: &str) {
+        self.update_agent_if(agent_id, |a| {
+            a.merged_at = Some(now_ms());
+            true
+        });
+    }
+
     // ---- accounts ------------------------------------------------------------
 
     pub fn accounts(&self) -> Result<Vec<Account>> {
@@ -2566,17 +2574,25 @@ impl Core {
                 }
                 (None, None, None) => match git::repo_info(&project).await {
                     Some(repo) if req.worktree => {
+                        // Where it starts: an explicit start point that can't be found is an
+                        // error, never a quiet start from somewhere else.
+                        let base = git::resolve_base(&repo, req.base_ref.as_deref()).await?;
+                        let start = git::RepoInfo {
+                            head_commit: base.commit.clone(),
+                            ..repo
+                        };
                         making = Some(self.hold_folder(&git::worktree_root(
-                            &repo,
+                            &start,
                             &self.inner.data_dir,
                             &id,
                         )));
-                        match git::create_worktree(
+                        match git::create_worktree_at(
                             &project,
-                            &repo,
+                            &start,
                             &self.inner.data_dir,
                             &id,
                             &title,
+                            base.checkout.as_ref(),
                         )
                         .await
                         {
@@ -2584,17 +2600,19 @@ impl Core {
                                 wt.cwd.to_string_lossy().into_owned(),
                                 true,
                                 Some(wt.branch),
-                                repo.branch,
-                                Some(repo.head_commit),
+                                base.base_branch,
+                                Some(base.commit),
                             ),
+                            // A branch that couldn't be checked out is the request failing.
+                            Err(e) if base.checkout.is_some() => return Err(e),
                             Err(e) => {
                                 worktree_error = Some(format!("{e:#}"));
                                 (
                                     req.project_path.clone(),
                                     false,
                                     None,
-                                    repo.branch,
-                                    Some(repo.head_commit),
+                                    start.branch,
+                                    Some(start.head_commit),
                                 )
                             }
                         }
@@ -2675,6 +2693,7 @@ impl Core {
             forked_from: fork.as_ref().map(|f| f.forked_from.clone()),
             auto_review: None,
             auto_review_state: None,
+            merged_at: None,
         };
         {
             // Under the agents lock, which `delete_account` holds across its checks:
@@ -3931,6 +3950,7 @@ impl Core {
             permission_mode: None,
             attachments: Vec::new(),
             config_choices: Default::default(),
+            base_ref: None,
         };
         self.create_agent_inner(req, Some(&src), None, None, None, None)
             .await
@@ -4283,6 +4303,20 @@ impl Core {
         if schedule.days.iter().any(|d| *d > 6) {
             bail!("Days must be 0 (Sunday) to 6 (Saturday)");
         }
+        if schedule.every_hours.is_some_and(|h| !(1..=23).contains(&h)) {
+            bail!("Repeat every 1 to 23 hours");
+        }
+        for value in [
+            &mut schedule.model,
+            &mut schedule.effort,
+            &mut schedule.base_ref,
+        ] {
+            *value = value
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string);
+        }
         schedule.project_path = providers::expand_home(&schedule.project_path)
             .to_string_lossy()
             .into_owned();
@@ -4304,6 +4338,7 @@ impl Core {
         // Keeps the stored run record (a new schedule has none).
         schedule.last_run_at = None;
         schedule.last_agent_id = None;
+        schedule.last_skipped_at = None;
         self.inner.db.put_schedule_keeping_run(&mut schedule)?;
         self.emit(KvistcodeEvent::ScheduleUpdated {
             schedule: schedule.clone(),
@@ -4368,10 +4403,36 @@ impl Core {
         if !schedule_due(&schedule, Local::now()) {
             return;
         }
+        if schedule.skip_if_running && self.previous_run_working(&schedule) {
+            let at = now_ms();
+            match self.inner.db.update_schedule(schedule_id, |s| {
+                s.last_run_at = Some(at);
+                s.last_skipped_at = Some(at);
+            }) {
+                Ok(Some(current)) => {
+                    self.emit(KvistcodeEvent::ScheduleUpdated { schedule: current })
+                }
+                Ok(None) => {}
+                Err(e) => tracing::warn!("saving schedule {schedule_id}: {e:#}"),
+            }
+            tracing::info!("schedule {schedule_id} skipped: the previous run is still working");
+            return;
+        }
         match self.start_scheduled(schedule).await {
             Ok(agent) => tracing::info!("schedule {schedule_id} started agent {}", agent.id),
             Err(e) => tracing::warn!("schedule {schedule_id} failed: {e:#}"),
         }
+    }
+
+    /// Whether the agent of the schedule's last run is still in a turn.
+    fn previous_run_working(&self, schedule: &Schedule) -> bool {
+        schedule.last_agent_id.as_deref().is_some_and(|id| {
+            self.inner
+                .agents
+                .lock()
+                .get(id)
+                .is_some_and(|r| r.agent.status.is_busy())
+        })
     }
 
     /// Records the run, creates the agent, and records the outcome on the schedule
@@ -4399,12 +4460,17 @@ impl Core {
             prompt: schedule.prompt.clone(),
             title: Some(format!("{} \u{00b7} {stamp}", schedule.name)),
             worktree: schedule.worktree,
-            model: None,
+            model: schedule.model.clone(),
             group_id: None,
             custom_agent_id: schedule.custom_agent_id.clone(),
             permission_mode: schedule.permission_mode.clone(),
             attachments: Vec::new(),
-            config_choices: Default::default(),
+            config_choices: schedule
+                .effort
+                .iter()
+                .map(|e| ("effort".to_string(), e.clone()))
+                .collect(),
+            base_ref: schedule.base_ref.clone(),
         };
         let result = self
             .create_agent_inner(req, None, Some(schedule.id.clone()), None, None, None)
@@ -4465,8 +4531,8 @@ fn parse_hhmm(s: &str) -> Option<(u32, u32)> {
     (h < 24 && m < 60).then_some((h, m))
 }
 
-/// Whether `s` should run at `now`: today's occurrence has passed (within the grace
-/// window), it hasn't run since, and it wasn't created/edited after that occurrence.
+/// Whether `s` should run at `now`: one of today's occurrences has passed (within the
+/// grace window), it hasn't run since, and it wasn't created/edited after that occurrence.
 fn schedule_due(s: &Schedule, now: chrono::DateTime<Local>) -> bool {
     if !s.enabled {
         return false;
@@ -4474,13 +4540,17 @@ fn schedule_due(s: &Schedule, now: chrono::DateTime<Local>) -> bool {
     let Some((h, m)) = parse_hhmm(&s.time) else {
         return false;
     };
-    // Today's occurrence, or yesterday's if it's still inside the grace window
+    // `time`, then every `every_hours` until the day ends.
+    let step = s.every_hours.filter(|n| (1..=23).contains(n)).unwrap_or(24);
+    let hours: Vec<u32> = (h..24).step_by(step as usize).collect();
+    // Today's occurrences, or yesterday's if still inside the grace window
     // (e.g. 23:30 schedule, Kvistcode opened at 00:15).
     let today = now.date_naive();
     [Some(today), today.pred_opt()]
         .into_iter()
         .flatten()
-        .any(|day| {
+        .flat_map(|day| hours.iter().map(move |h| (day, *h)))
+        .any(|(day, h)| {
             let weekday = day.weekday().num_days_from_sunday() as u8;
             if !s.days.is_empty() && !s.days.contains(&weekday) {
                 return false;
@@ -5170,6 +5240,12 @@ mod tests {
             updated_at: 0,
             last_error: None,
             permission_mode: None,
+            model: None,
+            effort: None,
+            base_ref: None,
+            every_hours: None,
+            skip_if_running: false,
+            last_skipped_at: None,
         }
     }
 
@@ -5222,6 +5298,29 @@ mod tests {
         assert!(!schedule_due(&off, at(2026, 10, 26, 9, 5)));
         assert!(parse_hhmm("24:00").is_none());
         assert!(parse_hhmm("9:5").is_some());
+    }
+
+    #[test]
+    fn every_n_hours_runs_from_the_time_until_midnight() {
+        // 2026-10-26 is a Monday. 09:30, then every 4 hours: 13:30, 17:30, 21:30.
+        let mut s = sched("09:30", vec![1]);
+        s.every_hours = Some(4);
+        assert!(!schedule_due(&s, at(2026, 10, 26, 9, 0)));
+        assert!(schedule_due(&s, at(2026, 10, 26, 9, 30)));
+        s.last_run_at = Some(at(2026, 10, 26, 9, 31).timestamp_millis());
+        assert!(!schedule_due(&s, at(2026, 10, 26, 13, 0)));
+        assert!(schedule_due(&s, at(2026, 10, 26, 13, 30)));
+        // Kvistcode was closed through two occurrences: one catch-up run, not two.
+        s.last_run_at = Some(at(2026, 10, 26, 18, 5).timestamp_millis());
+        assert!(!schedule_due(&s, at(2026, 10, 26, 21, 0)));
+        assert!(schedule_due(&s, at(2026, 10, 26, 21, 30)));
+        // The day ends the series: nothing at 01:30 on Tuesday (not a chosen day either way).
+        s.last_run_at = Some(at(2026, 10, 26, 21, 30).timestamp_millis());
+        assert!(!schedule_due(&s, at(2026, 10, 27, 1, 30)));
+        // Without `every_hours`, once a day as before.
+        s.every_hours = None;
+        s.last_run_at = Some(at(2026, 10, 26, 9, 31).timestamp_millis());
+        assert!(!schedule_due(&s, at(2026, 10, 26, 13, 30)));
     }
 
     #[test]
@@ -5575,5 +5674,71 @@ mod delete_tests {
         assert!(!core.inner.ctxs.lock().contains_key("a1"));
         assert!(!core.inner.start_locks.lock().contains_key("a1"));
         assert!(core.items("a1").unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod schedule_skip_tests {
+    use super::*;
+
+    struct NullSink;
+    impl crate::EventSink for NullSink {
+        fn emit(&self, _: KvistcodeEvent) {}
+    }
+
+    fn agent(id: &str, status: &str) -> Agent {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "title": id, "provider": "claude", "accountId": "x",
+            "projectPath": "/p", "cwd": "/p", "worktree": false, "status": status,
+            "running": false, "branch": null, "baseBranch": null, "baseCommit": null,
+            "sessionId": null, "groupId": null, "createdAt": 0, "updatedAt": 0,
+            "lastActivityAt": 0, "costUsd": 0.0, "tokensUsed": 0, "contextUsed": null,
+            "contextSize": null, "unread": false, "archived": false, "lastMessage": null,
+            "pendingPermissions": 0
+        }))
+        .unwrap()
+    }
+
+    /// A due run is skipped while the previous run's agent works, and goes ahead (here it
+    /// fails, the account doesn't exist) once that agent is idle.
+    #[tokio::test]
+    async fn a_run_is_skipped_while_the_previous_one_works() {
+        let core = Core::open(
+            crate::testutil::scratch("schedule-skip"),
+            Arc::new(NullSink),
+        )
+        .unwrap();
+        core.inner.agents.lock().insert(
+            "prev".into(),
+            AgentRow {
+                agent: agent("prev", "working"),
+                title_custom: false,
+            },
+        );
+        let schedule: Schedule = serde_json::from_value(serde_json::json!({
+            "id": "s1", "name": "Hourly", "enabled": true, "provider": "claude",
+            "accountId": "missing", "projectPath": "/", "prompt": "go", "worktree": false,
+            "time": "00:00", "everyHours": 1, "days": [], "lastRunAt": null,
+            "lastAgentId": "prev", "skipIfRunning": true
+        }))
+        .unwrap();
+        core.inner.db.put_schedule(&schedule).unwrap();
+        // 00:00 every hour: an occurrence has always passed within the last hour.
+        core.run_due_schedule("s1").await;
+        let s = core.find_schedule("s1").unwrap().unwrap();
+        assert!(s.last_skipped_at.is_some());
+        assert_eq!(s.last_run_at, s.last_skipped_at);
+        assert_eq!(s.last_agent_id.as_deref(), Some("prev"));
+        assert!(s.last_error.is_none());
+
+        core.update_agent("prev", |a| a.status = AgentStatus::Idle)
+            .unwrap();
+        core.inner
+            .db
+            .update_schedule("s1", |s| s.last_run_at = None)
+            .unwrap();
+        core.run_due_schedule("s1").await;
+        let s = core.find_schedule("s1").unwrap().unwrap();
+        assert!(s.last_error.is_some(), "the run went ahead");
     }
 }

@@ -45,6 +45,7 @@ async fn run_auto(provider: Provider, name: &str) -> (Vec<String>, Vec<TimelineI
             permission_mode: Some("auto".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

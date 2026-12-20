@@ -140,6 +140,7 @@ async fn new_agent(core: &Core, project: &Path, title: &str) -> Agent {
         permission_mode: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     })
     .await
     .unwrap()

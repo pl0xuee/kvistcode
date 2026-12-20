@@ -20,8 +20,8 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use axum::Router;
 use kvistcode_core::triggers::{
-    self as core_triggers, Claim, HookOutcome, HookRequest, InboundEvent, Trigger, TriggerSource,
-    TriggerStore, WebhookAuth,
+    self as core_triggers, Claim, HookOutcome, HookRequest, HookSender, InboundEvent, Trigger,
+    TriggerSource, TriggerStore, WebhookAuth,
 };
 use kvistcode_core::triggers_github::{
     is_rate_limited, iso_time, mention_since, parse_ci_failures, parse_mentions, CommentKind,
@@ -417,6 +417,8 @@ pub(crate) async fn hook(
         authorization: header("authorization"),
         signatures,
         delivery_id: DELIVERY_HEADERS.iter().find_map(|n| header(n)),
+        sender: HookSender::from_headers(header),
+        resource: header("sentry-hook-resource"),
     };
     match core_triggers::handle_webhook(
         &eng.store,
@@ -433,6 +435,8 @@ pub(crate) async fn hook(
             (StatusCode::ACCEPTED, "accepted")
         }
         HookOutcome::Duplicate => (StatusCode::OK, "duplicate"),
+        // A 2xx, so the sender doesn't retry it.
+        HookOutcome::Filtered => (StatusCode::OK, "not an event this trigger is for"),
         HookOutcome::Rejected(code, why) => (
             StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST),
             why,
@@ -515,6 +519,8 @@ mod tests {
                 worktree: false,
                 model: None,
                 custom_agent_id: None,
+                base_ref: None,
+                event_filter: None,
                 run_without_asking: false,
                 keyword: String::new(),
                 allow_outsiders: false,

@@ -103,6 +103,7 @@ async fn pictures_are_stored_as_files_and_read_back() {
             permission_mode: None,
             attachments: vec![shot],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

@@ -111,6 +111,7 @@ async fn turn_diff_and_checkpoint_fork_end_to_end() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -251,6 +252,7 @@ async fn side_chat_btw_runs_without_interrupting_active_turn() {
             permission_mode: Some("ask".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

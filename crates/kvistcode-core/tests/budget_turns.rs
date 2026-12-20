@@ -123,6 +123,7 @@ fn request(env: &Env, project: &std::path::Path, prompt: &str) -> CreateAgentReq
         permission_mode: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 

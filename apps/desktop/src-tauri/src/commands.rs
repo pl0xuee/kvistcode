@@ -606,6 +606,15 @@ pub async fn base_branch_status(
         .map_err(err)
 }
 
+/// How far the agent's base branch has moved on, and whether its branch still merges cleanly.
+#[tauri::command]
+pub async fn base_drift(
+    core: State<'_, Core>,
+    agent_id: String,
+) -> CmdResult<Option<git_review::BaseDrift>> {
+    shared::git::base_drift(&core, &agent_id).await.map_err(err)
+}
+
 /// Pushes the agent's base branch to its upstream (never forced).
 #[tauri::command]
 pub async fn push_base_branch(
@@ -990,6 +999,12 @@ pub struct LoginTerminal {
 #[tauri::command]
 pub async fn is_git_repo(path: String) -> CmdResult<bool> {
     Ok(shared::projects::is_git_repo(&path).await)
+}
+
+/// The branches a new worktree agent in `path` can start from (null: not a git repository).
+#[tauri::command]
+pub async fn project_branches(path: String) -> CmdResult<Option<kvistcode_core::StartPoints>> {
+    Ok(shared::projects::project_branches(&path).await)
 }
 
 // ---- providers ---------------------------------------------------------------

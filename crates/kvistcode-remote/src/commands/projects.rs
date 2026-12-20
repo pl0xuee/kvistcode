@@ -59,6 +59,12 @@ pub async fn is_git_repo(path: &str) -> bool {
     kvistcode_core::git_work_tree(Path::new(&path)).await
 }
 
+/// The branches a new worktree agent in `path` can start from (None: not a git repository).
+pub async fn project_branches(path: &str) -> Option<kvistcode_core::StartPoints> {
+    let path = providers::expand_home(path);
+    kvistcode_core::start_points(Path::new(&path)).await
+}
+
 // ---- files and pictures ----------------------------------------------------------
 
 /// Project files for @-mentions, fuzzy-matched against `query`.
@@ -252,6 +258,7 @@ pub(crate) const SERVED: Served = &[
     ("default_projects_folder", Phone),
     ("create_project", Phone),
     ("is_git_repo", Phone),
+    ("project_branches", Phone),
     ("list_files", Phone),
     ("list_workspace_files", Phone),
     ("read_workspace_file", Phone),
@@ -521,6 +528,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "is_git_repo" => {
             let a: PathArg = args(a)?;
             to_json(is_git_repo(&a.path).await)
+        }
+        "project_branches" => {
+            let a: PathArg = args(a)?;
+            to_json(project_branches(&a.path).await)
         }
         "list_files" => {
             let a: AgentQueryArgs = args(a)?;
@@ -932,6 +943,7 @@ mod tests {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         };
         let data = s.core.data_dir().to_path_buf();
         std::fs::write(data.join("secrets.json"), r#"{"key":"sk-data-secret"}"#).unwrap();

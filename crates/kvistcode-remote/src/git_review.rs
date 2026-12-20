@@ -227,7 +227,7 @@ async fn output_capped(
                     bail!("{why}");
                 }
             }
-            "merge" => {
+            "merge" | "merge-tree" => {
                 if let Some(why) = &hardening.merge_blocker {
                     bail!("{why}");
                 }
@@ -2405,6 +2405,163 @@ pub async fn push_base_branch(agent: &Agent) -> anyhow::Result<BaseBranchStatus>
     base_branch_status(agent).await
 }
 
+/// How far the agent's base branch has moved on since the agent's branch left it, and
+/// whether the branch would still merge into it cleanly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BaseDrift {
+    pub base: String,
+    /// Commits on the base branch the agent's branch doesn't have.
+    pub behind: u32,
+    /// Files a merge into the base would conflict on (empty: it merges cleanly). None when
+    /// not checked: the base hasn't moved, git is older than 2.38, or the repository sets
+    /// its own merge driver.
+    pub conflicts: Option<Vec<String>>,
+}
+
+/// The last dry-run merge per agent checkout: (base commit, branch commit, conflicts). A
+/// refresh with the same two commits reuses it instead of merging again.
+type DriftCache = HashMap<String, (String, String, Option<Vec<String>>)>;
+static DRIFT: OnceLock<tokio::sync::Mutex<DriftCache>> = OnceLock::new();
+/// Most checkouts remembered (the cache starts over past this).
+const DRIFT_CACHE_CAP: usize = 64;
+
+/// Whether this git has `merge-tree --write-tree` (2.38 and later), asked once.
+async fn git_merges_in_memory(cwd: &Path) -> bool {
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    if let Some(yes) = ANSWER.get() {
+        return *yes;
+    }
+    let Ok(out) = output("git", cwd, &["--version"], Opts::default()).await else {
+        return false;
+    };
+    let yes = git_version_at_least(&String::from_utf8_lossy(&out.stdout), (2, 38));
+    *ANSWER.get_or_init(|| yes)
+}
+
+/// Reads "git version 2.39.2 (Apple Git-143)" and the like.
+fn git_version_at_least(text: &str, want: (u32, u32)) -> bool {
+    let Some(version) = text.split_whitespace().nth(2) else {
+        return false;
+    };
+    let mut parts = version.split('.').map(|p| {
+        p.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u32>()
+            .unwrap_or(0)
+    });
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= want
+}
+
+/// How stale the agent's base is: a commit count, then (only when the base has moved) a
+/// dry-run merge that writes no branch, index or file. Meant for when the diff or the pull
+/// request status is refreshed, never on a timer: one check runs at a time, and the same
+/// pair of commits is never merged twice. None for agents without a base branch.
+pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
+    if !agent.worktree || agent.base_branch.is_none() {
+        return Ok(None);
+    }
+    let (base, project) = base_of(agent)?;
+    let cwd = agent_cwd(agent)?;
+    let base_ref = format!("refs/heads/{base}");
+    let rev = |spec: String| async move {
+        let out = output(
+            "git",
+            cwd,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &spec,
+            ],
+            Opts::default(),
+        )
+        .await?;
+        anyhow::Ok(
+            out.status
+                .success()
+                .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()),
+        )
+    };
+    let Some(base_commit) = rev(format!("{base_ref}^{{commit}}")).await? else {
+        bail!("The base branch “{base}” no longer exists");
+    };
+    let Some(head_commit) = rev("HEAD^{commit}".into()).await? else {
+        return Ok(None);
+    };
+    let range = format!("{head_commit}..{base_commit}");
+    let behind = git(cwd, &["rev-list", "--count", &range, "--"])
+        .await?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let mut drift = BaseDrift {
+        base: base.to_string(),
+        behind,
+        conflicts: None,
+    };
+    if behind == 0
+        || !git_merges_in_memory(cwd).await
+        || kvistcode_core::hardening(project)
+            .await?
+            .merge_blocker
+            .is_some()
+    {
+        return Ok(Some(drift));
+    }
+    let mut cache = DRIFT
+        .get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
+        .lock()
+        .await;
+    let key = agent.cwd.clone();
+    if let Some((b, h, conflicts)) = cache.get(&key) {
+        if *b == base_commit && *h == head_commit {
+            drift.conflicts = conflicts.clone();
+            return Ok(Some(drift));
+        }
+    }
+    let out = output(
+        "git",
+        cwd,
+        &[
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            "--no-messages",
+            "-z",
+            &base_commit,
+            &head_commit,
+        ],
+        Opts {
+            timeout: Some(READ_TIMEOUT),
+            ..Opts::default()
+        },
+    )
+    .await?;
+    // 0: merges cleanly. 1: conflicts, listed after the tree id. Anything else: unknown.
+    drift.conflicts = match out.status.code() {
+        Some(0) => Some(Vec::new()),
+        Some(1) => {
+            let mut files: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                .split('\0')
+                .skip(1)
+                .filter(|f| !f.is_empty())
+                .map(String::from)
+                .collect();
+            files.dedup();
+            Some(files)
+        }
+        _ => None,
+    };
+    if cache.len() >= DRIFT_CACHE_CAP {
+        cache.clear();
+    }
+    cache.insert(key, (base_commit, head_commit, drift.conflicts.clone()));
+    Ok(Some(drift))
+}
+
 /// Pushes the agent's branch and opens a pull request into `base` (default: the branch the
 /// agent started from), as a draft if asked. Returns the new PR's URL, or "A pull request
 /// already exists: <url>" if the branch has one (the push has then updated it).
@@ -4290,5 +4447,74 @@ mod tests {
         std::fs::remove_file(repo.dir.join("b.txt")).unwrap();
         repo.git(&["add", "keys/.env"]);
         assert!(has_uncommitted_work(&repo.dir).await.unwrap());
+    }
+
+    #[test]
+    fn git_versions_are_read() {
+        assert!(git_version_at_least("git version 2.38.0\n", (2, 38)));
+        assert!(git_version_at_least(
+            "git version 2.39.2 (Apple Git-143)",
+            (2, 38)
+        ));
+        assert!(git_version_at_least("git version 3.0.0", (2, 38)));
+        assert!(git_version_at_least(
+            "git version 2.45.1.windows.1",
+            (2, 38)
+        ));
+        assert!(!git_version_at_least("git version 2.37.9", (2, 38)));
+        assert!(!git_version_at_least("not git", (2, 38)));
+    }
+
+    #[tokio::test]
+    async fn base_drift_counts_new_base_commits_and_finds_conflicts() {
+        let (repo, wt, base) = worktree_setup();
+        let agent = worktree_agent(&repo, &wt, "agent-x", &base);
+        let drift = |a: Agent| async move { base_drift(&a).await.unwrap().unwrap() };
+        assert_eq!(
+            drift(agent.clone()).await,
+            BaseDrift {
+                base: base.clone(),
+                behind: 0,
+                conflicts: None
+            }
+        );
+
+        // The base moves on without touching the agent's file: behind, merges cleanly.
+        std::fs::write(wt.join("a.txt"), "agent\n").unwrap();
+        commit_all(&wt, "agent edit", &[]).await.unwrap();
+        repo.write("c.txt", "c\n");
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-q", "-m", "base adds c"]);
+        let d = drift(agent.clone()).await;
+        assert_eq!(d.behind, 1);
+        assert_eq!(d.conflicts, Some(vec![]));
+
+        // Then it changes the same line: the conflict is named, and nothing was written.
+        repo.write("a.txt", "base\n");
+        repo.git(&["commit", "-q", "-am", "base edits a"]);
+        let d = drift(agent.clone()).await;
+        assert_eq!(d.behind, 2);
+        assert_eq!(d.conflicts, Some(vec!["a.txt".to_string()]));
+        assert_eq!(
+            drift(agent.clone()).await,
+            d,
+            "the same commits give the same answer"
+        );
+        assert_eq!(
+            std::fs::read_to_string(wt.join("a.txt")).unwrap(),
+            "agent\n"
+        );
+        assert!(repo.git(&["status", "--porcelain"]).trim().is_empty());
+        assert_eq!(
+            repo.lines(&["rev-list", "--count", "agent-x"]),
+            vec!["2"],
+            "the agent's branch is untouched"
+        );
+
+        // An agent in the project folder itself has no base to drift from.
+        let mut own = agent.clone();
+        own.worktree = false;
+        own.base_branch = None;
+        assert!(base_drift(&own).await.unwrap().is_none());
     }
 }

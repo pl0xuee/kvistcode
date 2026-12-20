@@ -12,8 +12,17 @@ export const SOURCE_HELP: Record<TriggerSource, string> = {
   github_mention:
     "Starts an agent when a pull request or issue comment mentions the word below. Only comments from the repository's owners, members and collaborators count unless you allow others.",
   webhook:
-    "Starts an agent when something sends a request to this trigger's private address (Linear, Sentry, Slack, a script). Needs the webhook listener below to be on.",
+    "Starts an agent when something sends a request to this trigger's private address (Linear, Sentry, a script). Needs the webhook listener below to be on.",
 };
+
+/**
+ * The events a webhook trigger fires on when its filter is unset (`eventFilter: null`), by
+ * sender; any other sender's events all count. Mirrors `default_event_filter` in the core.
+ */
+export const DEFAULT_EVENT_FILTER = {
+  linear: ["Issue.create"],
+  sentry: ["issue.created", "event_alert.triggered"],
+} as const;
 
 export function defaultAccount(accounts: Account[], provider: Provider): Account | undefined {
   const mine = accounts.filter((a) => a.provider === provider);

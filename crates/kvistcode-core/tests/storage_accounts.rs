@@ -74,6 +74,7 @@ fn request(account: &str, project: &Path, worktree: bool) -> CreateAgentRequest 
         permission_mode: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 
@@ -190,6 +191,12 @@ async fn account_deletion_guards_and_briefing_survives_restart() {
             updated_at: 0,
             last_error: None,
             permission_mode: None,
+            model: None,
+            effort: None,
+            base_ref: None,
+            every_hours: None,
+            skip_if_running: false,
+            last_skipped_at: None,
         })
         .unwrap();
     let err = core.delete_account(&spare.id).unwrap_err().to_string();
@@ -234,6 +241,12 @@ async fn failing_schedule_records_its_error() {
             updated_at: 0,
             last_error: Some("stale".into()),
             permission_mode: None,
+            model: None,
+            effort: None,
+            base_ref: None,
+            every_hours: None,
+            skip_if_running: false,
+            last_skipped_at: None,
         })
         .unwrap();
     assert!(saved.last_error.is_none(), "saving clears an old error");
