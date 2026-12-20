@@ -17,7 +17,7 @@ const BUSY_SEND: { value: BusySend; label: string; description: string }[] = [
     value: "deliver",
     label: "Deliver to the running turn",
     description:
-      "Like Claude Code: your message goes into the turn that's running and the agent reads it at its next step, nothing is stopped. Agents that can't take messages mid-turn queue it instead.",
+      "The agent reads it at its next step, without stopping; agents that can't take messages mid-turn queue it.",
   },
   {
     value: "queue",
@@ -27,7 +27,7 @@ const BUSY_SEND: { value: BusySend; label: string; description: string }[] = [
   {
     value: "helper",
     label: "Run in a parallel helper",
-    description: "A helper agent starts now, works on a copy of the agent's files in parallel, and merges back.",
+    description: "A helper agent starts now on a copy of the agent's files, and merges back when done.",
   },
 ];
 
@@ -80,7 +80,10 @@ export function HelperSettings({ settings }: { settings: Settings }) {
   if (!options.some((o) => o.value === value)) options.push({ value, label: "Unavailable account" });
 
   return (
-    <SettingGroup title="Helper agents">
+    <SettingGroup
+      title="Helper agents"
+      description="Agents Kvistcode starts beside a busy one. Claude's own sub-agents are set under Models & spending."
+    >
       <SettingRow
         stack
         title="When an agent is busy and you send a message"

@@ -8,8 +8,10 @@ import { needsKey, sendOnce, withKey } from "./idempotency";
 
 /** What a call to a command this server doesn't serve rejects with. */
 export const NOT_AVAILABLE = "Not available in the web app yet";
-export const NEEDS_FULL =
-  "This browser was paired with phone access. Pair it with `kvistcode-server --pair --full` for this.";
+/** Run on the server, it prints a link that pairs a browser with full access. */
+export const PAIR_FULL_COMMAND = "kvistcode-server --pair --full";
+/** Plain text (it also lands in toasts): the command comes last, so a tooltip can set it apart. */
+export const NEEDS_FULL = `This browser was paired with phone access. For this, pair it again with full access: ${PAIR_FULL_COMMAND}`;
 
 export interface ServerConfig {
   token: string;

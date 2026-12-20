@@ -10,7 +10,7 @@ import { InlineError } from "./ProjectNotice";
 import { ProjectPermissions } from "./ProjectPermissions";
 
 /**
- * Settings → Projects, Permissions and Hooks tabs: the permission rules, hooks and slash commands
+ * Settings → Project rules, Permissions and Hooks tabs: the permission rules, hooks and slash commands
  * Claude Code reads from a project. Skills have their own tab.
  */
 export function ProjectRules({ project, show }: { project: string; show: "permissions" | "automation" }) {

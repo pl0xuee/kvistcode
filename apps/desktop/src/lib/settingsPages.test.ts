@@ -12,8 +12,8 @@ import {
 
 // The ids the voice assistant (Rust tool enum), the command palette and older links pass in.
 const OLD_IDS: SettingsSection[] = [
-  "appearance", "sounds", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
-  "providers", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
+  "appearance", "sounds", "push", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
+  "providers", "mcp", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
   "storage",
 ]; // prettier-ignore
 
@@ -73,7 +73,7 @@ describe("the settings sidebar", () => {
 describe("settings search", () => {
   it("finds a setting by its name, page or keywords", () => {
     expect(searchSettings("quiet")[0]).toMatchObject({ label: "Quiet hours", page: "notifications" });
-    expect(searchSettings("ntfy")[0]).toMatchObject({ label: "Phone push", page: "remote", anchor: "push" });
+    expect(searchSettings("ntfy")[0]).toMatchObject({ label: "Phone push", page: "notifications", anchor: "push" });
     expect(searchSettings("claude.md")[0]).toMatchObject({ page: "projects", tab: "instructions" });
     expect(searchSettings("budget")[0]).toMatchObject({ page: "models", anchor: "budgets" });
   });

@@ -5,7 +5,6 @@ import {
   compareVersions,
   isNewerVersion,
   lastChecked,
-  toolSource,
   toolStatus,
   updateCount,
   versionParts,
@@ -48,23 +47,24 @@ describe("canRollBack", () => {
   });
 });
 
-describe("toolStatus / toolSource", () => {
+describe("toolStatus", () => {
   it("bundled and up to date", () => {
-    expect(toolSource(claude)).toBe("bundled");
     expect(toolStatus(claude)).toEqual({ kind: "uptodate", label: "Up to date" });
   });
-  it("update available names the version", () => {
-    expect(toolStatus(codex)).toEqual({ kind: "update", label: "Update available → 0.166.0" });
-    expect(toolStatus(with_(codex, { latestVersion: null })).label).toBe("Update available");
+  it("update available (the version is on the button)", () => {
+    expect(toolStatus(codex)).toEqual({ kind: "update", label: "Update available" });
   });
   it("a system install is being set up", () => {
-    expect(toolSource(grok)).toBe("system");
     expect(toolStatus(grok)).toEqual({ kind: "setup", label: "Setting up…" });
   });
   it("nothing installed", () => {
     const none = with_(grok, { installed: false, version: null, path: null });
-    expect(toolSource(none)).toBe("none");
     expect(toolStatus(none)).toEqual({ kind: "missing", label: "Not installed" });
+  });
+  it("a missing adapter is missing, not being set up", () => {
+    const bare = with_(claude, { managed: false, managedVersion: null, adapterInstalled: false });
+    expect(toolStatus(bare)).toEqual({ kind: "missing", label: "Adapter missing" });
+    expect(canInstall(bare)).toBe(true);
   });
   it("Cursor uses system install without spinning Setting up", () => {
     const cursor = with_(grok, { provider: "cursor", displayName: "Cursor", managed: false, installed: true });

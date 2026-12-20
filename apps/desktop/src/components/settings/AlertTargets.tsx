@@ -20,6 +20,7 @@ import {
   validateAlertUrl,
 } from "@/lib/alertTargets";
 import type { AlertEvents, AlertKind, AlertTarget } from "@/lib/types";
+import { secretStoreLabel } from "@/lib/secretStore";
 import { cn, errorMessage } from "@/lib/utils";
 import { FieldError } from "./FieldError";
 import { saveSettingsPatch } from "./settingsErrors";
@@ -82,8 +83,8 @@ export function AlertTargets({ targets }: { targets: AlertTarget[] }) {
         <FieldError field="alerts" />
         Messages carry only the agent&rsquo;s name, its project, what happened and a one-line summary with secrets
         scrubbed, never file contents or your prompts. A burst is combined into one message, and a target gets at most
-        40 messages an hour. Webhook URLs are secrets: they are kept in your OS keychain and shown masked here. Quiet
-        hours still apply.
+        40 messages an hour. Webhook URLs are secrets: they are kept in {secretStoreLabel()} and shown masked here.
+        Quiet hours still apply.
       </div>
     </SettingGroup>
   );

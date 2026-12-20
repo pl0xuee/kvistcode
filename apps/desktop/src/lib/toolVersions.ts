@@ -28,19 +28,6 @@ export function canRollBack(p: ProviderInfo): boolean {
   return p.managed && isNewerVersion(p.managedVersion, p.testedVersion);
 }
 
-export type ToolSource = "bundled" | "system" | "none";
-
-export function toolSource(p: ProviderInfo): ToolSource {
-  if (p.managed) return "bundled";
-  return p.installed ? "system" : "none";
-}
-
-export const SOURCE_LABEL: Record<ToolSource, string> = {
-  bundled: "Bundled with Kvistcode",
-  system: "Using system install",
-  none: "Not installed",
-};
-
 export type ToolStatusKind = "uptodate" | "update" | "setup" | "missing";
 
 export interface ToolStatus {
@@ -55,14 +42,14 @@ export function isManagedProvider(provider: ProviderInfo["provider"]): boolean {
 
 export function toolStatus(p: ProviderInfo): ToolStatus {
   if (!p.installed && !p.managed) return { kind: "missing", label: "Not installed" };
+  if (!p.managed && needsAdapter(p)) return { kind: "missing", label: "Adapter missing" };
   if (!p.managed) {
     return isManagedProvider(p.provider)
       ? { kind: "setup", label: "Setting up…" }
       : { kind: "uptodate", label: "Installed" };
   }
-  if (p.updateAvailable) {
-    return { kind: "update", label: p.latestVersion ? `Update available → ${p.latestVersion}` : "Update available" };
-  }
+  // The version itself is on the Update button and in the version line.
+  if (p.updateAvailable) return { kind: "update", label: "Update available" };
   return { kind: "uptodate", label: "Up to date" };
 }
 

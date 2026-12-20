@@ -245,16 +245,16 @@ async function main() {
       check(words > 80, `${label}: Settings → ${p} renders`);
       const notes = await js("[...document.querySelectorAll('[role=note]')].filter(e => e.offsetParent).map(e => e.innerText.slice(0, 70))");
       seen[p] = { ...(await greyed()), ...Object.fromEntries(notes.map((n) => [`note: ${n}`, 1])) };
-      if (p !== "Projects") continue;
-      // Projects has tabs of its own (MCP servers and the local MCP server, worktrees, sandbox...).
-      const tabs = await js("[...document.querySelectorAll('[role=radio]')].filter(b => b.offsetParent && !b.disabled && /^(Instructions|MCP|Skills|Permissions|Hooks|Worktrees|Sandbox|Auto-review)/.test(b.innerText.trim())).map(b => b.innerText.trim().split(/\\s/)[0])");
+      if (p !== "Tools & MCP" && p !== "Project rules") continue;
+      // Both have tabs of their own (MCP servers and the local MCP server, worktrees, sandbox...).
+      const tabs = await js("[...document.querySelectorAll('[role=radio]')].filter(b => b.offsetParent && !b.disabled && /^(Instructions|MCP|Skills|Permissions|Hooks|Worktrees|Sandbox|Second)/.test(b.innerText.trim())).map(b => b.innerText.trim().split(/\\s/)[0])");
       for (const t of tabs) {
         await js(`[...document.querySelectorAll('[role=radio]')].find(b => b.innerText.trim().startsWith(${JSON.stringify(t)})).click()`);
         await sleep(600);
         const words = await js("(document.querySelector('main') ?? document.body).innerText.length");
-        check(words > 80, `${label}: Settings → Projects → ${t} renders`);
+        check(words > 80, `${label}: Settings → ${p} → ${t} renders`);
         const notes = await js("[...document.querySelectorAll('[role=note]')].filter(e => e.offsetParent).map(e => e.innerText.slice(0, 70))");
-        seen[`Projects → ${t}`] = { ...(await greyed()), ...Object.fromEntries(notes.map((n) => [`note: ${n}`, 1])) };
+        seen[`${p} → ${t}`] = { ...(await greyed()), ...Object.fromEntries(notes.map((n) => [`note: ${n}`, 1])) };
       }
     }
     return seen;

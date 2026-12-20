@@ -50,7 +50,8 @@ export function commandStateOn(h: Host, command: string): CapabilityState {
   if (h !== "server") return AVAILABLE;
   const why = whyNot(command);
   if (why === null) return AVAILABLE;
-  const reason = DESKTOP_ONLY_REASONS[command] ?? (why.endsWith(".") ? why : `${why}.`);
+  // NEEDS_FULL ends in a command to copy, so it gets no full stop.
+  const reason = DESKTOP_ONLY_REASONS[command] ?? (why.endsWith(".") || why === NEEDS_FULL ? why : `${why}.`);
   return { available: false, reason };
 }
 

@@ -34,7 +34,7 @@ function validPort(raw: string): number | null {
   return n >= 1024 && n <= 65535 ? n : null;
 }
 
-/** Settings → Projects → MCP: opt-in loopback MCP server exposing Kvistcode's agent fleet. */
+/** Settings → Tools & MCP → MCP: opt-in loopback MCP server exposing Kvistcode's agent fleet. */
 export function LocalMcpSection() {
   const settings = useApp((s) => s.settings);
   const cfg: LocalMcpSettings = { ...DEFAULT_LOCAL_MCP, ...(settings?.localMcp ?? {}) };

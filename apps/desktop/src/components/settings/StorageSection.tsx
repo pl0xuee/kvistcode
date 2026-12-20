@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { NeedsCommand, NeedsFullAccess, NeedsFullAccessNote } from "@/components/ui/Unavailable";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
 import { useApp } from "@/store/app";
+import { LearnMore } from "./Disclosure";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
 import { useCommitOnUnmount } from "./useCommitOnUnmount";
@@ -91,7 +92,15 @@ export function StorageSection({ settings }: { settings: Settings }) {
     <div className="space-y-8">
       <SectionHeader
         title="Storage"
-        description="Agents in their own worktree build their own copy of the project. Build folders (target, node_modules, dist, .venv and the like) are removed here; your code, commits and uncommitted changes stay."
+        description={
+          <>
+            Disk used by agents&rsquo; worktrees and their build folders.
+            <LearnMore>
+              Agents in their own worktree build their own copy of the project. Build folders (target, node_modules,
+              dist, .venv and the like) are removed here; your code, commits and uncommitted changes stay.
+            </LearnMore>
+          </>
+        }
         right={
           <NeedsCommand command="storage_report">
             <Button size="sm" variant="secondary" onClick={() => void load()} disabled={loading}>

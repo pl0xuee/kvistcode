@@ -202,16 +202,16 @@ export function tokenInsights(input: {
     });
   }
 
-  // 8. Claude's helper agents run on the same (often pricier) model as the agent itself.
+  // 8. Claude's sub-agents run on the same (often pricier) model as the agent itself.
   const heavyClaude = agents.some((a) => a.provider === "claude" && a.tokensUsed >= 2_000_000);
   if (settings?.tokenSaver && !settings.tokenSaver.subagentModel && heavyClaude) {
     out.push({
       id: "helper-model",
       severity: "info",
-      title: "Claude's helper agents run on the same model as the agent",
+      title: "Claude's sub-agents run on the same model as the agent",
       detail:
-        "Helpers (exploration, searches, test runs) each carry their own conversation and use your plan separately. Running them on Sonnet keeps the agent's own model for the hard part. This changes only that; the Save tokens preset sets it too, and Settings also offers Haiku.",
-      action: { kind: "helper-model", model: "sonnet", label: "Use Sonnet for helpers" },
+        "Sub-agents (exploration, searches, test runs) each carry their own conversation and use your plan separately. Running them on Sonnet keeps the agent's own model for the hard part. This changes only that; the Save tokens preset sets it too, and Settings also offers Haiku.",
+      action: { kind: "helper-model", model: "sonnet", label: "Use Sonnet for sub-agents" },
     });
   }
 

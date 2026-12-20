@@ -329,7 +329,7 @@ function CardRule() {
   return <div className="mx-2 my-1 h-px bg-line/70" aria-hidden />;
 }
 
-/** Per-agent auto-review override toggle, manual trigger, and latest status summary. */
+/** Second opinion (auto-review): per-agent override toggle, manual trigger, and latest status summary. */
 function AutoReviewSection({ agent }: { agent: Agent }) {
   const projectAutoReview = useApp((s) => s.settings?.projectAutoReview);
   const [busy, setBusy] = useState(false);
@@ -358,7 +358,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
           model: null,
           autoFixCritical: false,
         };
-      await attempt("Couldn't update auto-review", () =>
+      await attempt("Couldn't update the second opinion", () =>
         api.setAgentAutoReview(agent.id, { ...base, enabled: nextEnabled }),
       );
     } finally {
@@ -370,7 +370,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
     if (busy) return;
     setBusy(true);
     try {
-      await attempt("Couldn't reset auto-review", () => api.setAgentAutoReview(agent.id, null));
+      await attempt("Couldn't reset the second opinion", () => api.setAgentAutoReview(agent.id, null));
     } finally {
       setBusy(false);
     }
@@ -388,7 +388,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
 
   return (
     <Section
-      title="Auto-review"
+      title="Second opinion"
       icon={<ShieldCheck />}
       right={
         state ? (
@@ -401,7 +401,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
       <div className="space-y-2.5 text-caption">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-fg">Review after turns</div>
+            <div className="text-fg">After each turn</div>
             <div className="text-micro text-steel">
               {overridden
                 ? "Overridden for this agent"
@@ -411,7 +411,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
             </div>
           </div>
           <Switch
-            aria-label="Auto-review after turns"
+            aria-label="Second opinion after each turn"
             checked={enabled}
             disabled={busy}
             onCheckedChange={(v) => void toggle(v)}
@@ -438,7 +438,7 @@ function AutoReviewSection({ agent }: { agent: Agent }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="xs" variant="secondary" disabled={busy || running} onClick={() => void runNow()}>
             <RefreshCw className={cn("!h-3 !w-3", running && "animate-spin")} />
-            {running ? "Reviewing…" : "Run review now"}
+            {running ? "Checking…" : "Get one now"}
           </Button>
           {overridden ? (
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => void resetToProject()}>

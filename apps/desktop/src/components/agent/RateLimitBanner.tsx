@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/menu";
 import { Spinner } from "../ui/misc";
+import { FAILOVER } from "../accounts/FailoverRow";
 import { Tooltip } from "../ui/tooltip";
 
 /** Plan / status line for an account, flagging API-key accounts as billed per token. */
@@ -29,8 +30,6 @@ function accountDetail(a: Account): string {
   if (a.authKind === "api_key") return "API key · billed per token";
   return a.status?.label ?? a.status?.plan ?? "Signed in";
 }
-
-const FAILOVER_LABEL = { off: "Off", ask: "Ask me", auto: "Switch automatically" } as const;
 
 /**
  * Shown above the composer when the agent's account hit its rate limit: a plain headline, one main
@@ -202,8 +201,8 @@ export function RateLimitBanner({ agent, embedded = false }: { agent: Agent; emb
               <DropdownMenuItem onSelect={() => useUi.getState().setHandoffAgent(agent)}>
                 <ArrowRightLeft /> Continue with another provider
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => useUi.getState().openSettings("models")}>
-                <Settings2 /> Automatic failover: {FAILOVER_LABEL[failover]}
+              <DropdownMenuItem onSelect={() => useUi.getState().setView("accounts")}>
+                <Settings2 /> When a limit hits: {FAILOVER.find((f) => f.value === failover)?.label}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -63,7 +63,7 @@ export function AutoReviewPanel({
     try {
       await api.runAutoReview(agent.id);
     } catch (e) {
-      toast.error("Couldn't run review", { description: errorMessage(e) });
+      toast.error("Couldn't start the second opinion", { description: errorMessage(e) });
     } finally {
       setRunning(false);
     }
@@ -94,7 +94,7 @@ export function AutoReviewPanel({
 
   return (
     <section
-      aria-label="Cross-provider review"
+      aria-label="Second opinion"
       className={cn(
         "my-3 overflow-hidden rounded-xl border bg-card edge",
         state.status === "failed"
@@ -119,10 +119,10 @@ export function AutoReviewPanel({
           <ShieldCheck className={cn("h-4 w-4", criticalCount > 0 ? "text-err" : "text-warn")} />
         )}
         <span className="text-small font-semibold text-fg">
-          Auto-review · {reviewerLabel(state)}
+          Second opinion · {reviewerLabel(state)}
         </span>
         {state.status === "passed" && <Badge tone="ok">Passed</Badge>}
-        {state.status === "running" && <Badge tone="accent">Reviewing…</Badge>}
+        {state.status === "running" && <Badge tone="accent">Checking…</Badge>}
         {state.status === "failed" && <Badge tone="err">Failed</Badge>}
         {state.status === "findings" && (
           <Badge tone={criticalCount > 0 ? "err" : "warn"}>
@@ -152,7 +152,7 @@ export function AutoReviewPanel({
             variant="ghost"
             disabled={isRunning}
             onClick={() => void rerun()}
-            title="Re-run cross-provider review"
+            title="Ask for the second opinion again"
           >
             <RefreshCw className={cn("!h-3 !w-3", isRunning && "animate-spin")} />
             Re-run
@@ -263,7 +263,7 @@ export function InlineFindingCard({
           <Icon className="h-3 w-3" />
           {meta.label}
         </Badge>
-        <span className="text-micro font-medium uppercase tracking-wide text-steel">Auto-review</span>
+        <span className="text-micro font-medium uppercase tracking-wide text-steel">Second opinion</span>
         <span className="font-medium text-fg">{finding.title}</span>
         <div className="ml-auto flex items-center gap-1">
           <Button size="xs" variant="ghost" onClick={onApply}>
@@ -297,7 +297,7 @@ export function AutoReviewBadge({
     return (
       <span className="inline-flex h-5 items-center gap-1 text-micro font-medium text-accent">
         <Spinner className="h-2.5 w-2.5 text-current" />
-        {compact ? "Reviewing" : "Reviewing…"}
+        {compact ? "Checking" : "Checking…"}
       </span>
     );
   }
@@ -308,7 +308,7 @@ export function AutoReviewBadge({
         className="inline-flex h-5 items-center gap-1 text-micro font-medium text-ok"
       >
         <CheckCircle2 className="h-3 w-3" />
-        {compact ? "Reviewed" : "Review passed"}
+        {compact ? "No issues" : "No issues found"}
       </span>
     );
   }
@@ -319,7 +319,7 @@ export function AutoReviewBadge({
         className="inline-flex h-5 items-center gap-1 text-micro font-medium text-err"
       >
         <AlertCircle className="h-3 w-3" />
-        Review failed
+        Second opinion failed
       </span>
     );
   }

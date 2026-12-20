@@ -19,6 +19,7 @@ import {
   Wallet,
   Mic,
   HardDrive,
+  Plug,
   ExternalLink,
   Heart,
   Download,
@@ -34,7 +35,9 @@ import { GithubGlyph } from "@/components/settings/GithubGlyph";
 import { CompanionSection } from "@/components/settings/CompanionSection";
 import { InstallAllBanner } from "@/components/settings/InstallAllBanner";
 import { HelperSettings } from "@/components/settings/HelperSettings";
-import { ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
+import { LearnMore } from "@/components/settings/Disclosure";
+import { ServerCard } from "@/components/settings/ServerCard";
+import { ProblemReportsRow, ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/components/home/PermissionModeChip";
 import { ModelGuideSettings } from "@/components/settings/ModelGuideSettings";
 import { TokenSavingSettings } from "@/components/settings/TokenSavingSettings";
@@ -46,14 +49,14 @@ import { BudgetsSection } from "@/components/settings/BudgetsSection";
 import { CustomSoundLine } from "@/components/settings/CustomSound";
 import { BrowserNotifyRow } from "@/components/settings/BrowserNotifyRow";
 import { ServerAutoUpdateRow } from "@/components/settings/ServerAutoUpdateRow";
-import { ToolsHub } from "@/components/toolkit/ToolsHub";
+import { ToolsAndMcp, ToolsHub } from "@/components/toolkit/ToolsHub";
 import { ProviderCard } from "@/components/settings/ProviderCard";
 import { RemoteSection } from "@/components/settings/RemoteSection";
 import { ntfyUrlValid } from "@/lib/ntfy";
 import { VoiceSection } from "@/components/settings/VoiceSection";
 import { VoiceAssistantSection } from "@/components/settings/VoiceAssistantSection";
 import { SectionHeader, SettingGroup, SettingRow } from "@/components/settings/SettingRow";
-import { ToolsSection } from "@/components/settings/ToolsSection";
+import { ToolUpdates } from "@/components/settings/ToolUpdates";
 import { TemplatesSection } from "@/components/settings/TemplatesSection";
 import { StorageSection } from "@/components/settings/StorageSection";
 import { ThemeCard } from "@/components/settings/ThemeCard";
@@ -94,14 +97,15 @@ import { useCommitOnUnmount } from "@/components/settings/useCommitOnUnmount";
 import { FieldError } from "@/components/settings/FieldError";
 import { fieldErrorId, saveSettingsPatch, useFieldError } from "@/components/settings/settingsErrors";
 import { api } from "@/lib/api";
-import { relativeTimeLong } from "@/lib/format";
 import { updateCount } from "@/lib/toolVersions";
+import { clockTime } from "@/lib/format";
+import { secretStoreLabel } from "@/lib/secretStore";
 import type { AttentionReason, Settings, SoundPack } from "@/lib/types";
 import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } from "@/lib/utils";
 import { MAX_SCALE, MIN_SCALE, DEFAULT_SCALE, SCALE_PRESETS, SCALE_STEP } from "@/lib/zoom";
 import { useApp } from "@/store/app";
 import { openTour } from "@/store/tour";
-import { useToolkit } from "@/store/toolkit";
+import { openToolkit, useToolkit } from "@/store/toolkit";
 import { useUi } from "@/store/ui";
 
 const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
@@ -111,6 +115,7 @@ const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
   behavior: Bot,
   models: Wallet,
   providers: Boxes,
+  mcp: Plug,
   projects: FolderCog,
   templates: FileText,
   remote: Smartphone,
@@ -118,6 +123,9 @@ const ICON_OF: Record<SettingsPage, ComponentType<{ className?: string }>> = {
   storage: HardDrive,
   about: Info,
 };
+
+/** A link-styled button inside a setting's description. */
+const LINK = "text-accent underline-offset-2 hover:underline";
 
 /** Save a patch; validation errors land inline on their field, others as a toast. */
 function save(patch: Partial<Settings>): Promise<boolean> {
@@ -164,11 +172,7 @@ export function SettingsView() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        title="Settings"
-        subtitle="Make Kvistcode yours: look, agents, models, phone and voice."
-        icon={<SettingsIcon />}
-      />
+      <PageHeader title="Settings" icon={<SettingsIcon />} />
       <div className="flex min-h-0 flex-1 max-[860px]:flex-col">
         <SettingsNav page={page} onSelect={select} onPick={pick} />
 
@@ -195,23 +199,19 @@ export function SettingsView() {
             )}
             {page === "providers" && (
               <>
-                <Providers />
-                <Part id="tools">
-                  <ToolsSection settings={settings} />
-                </Part>
+                <Providers settings={settings} />
                 <Part id="agents">
                   <AgentsSection agents={settings.customAgents} />
                 </Part>
               </>
             )}
-            {page === "projects" && <ToolsHub servers={settings.mcpServers} />}
+            {page === "mcp" && <ToolsAndMcp servers={settings.mcpServers} />}
+            {page === "projects" && <ToolsHub />}
             {page === "templates" && <TemplatesSection templates={settings.templates} />}
             {page === "remote" && (
               <>
                 <RemoteSection settings={settings} />
-                <Part id="push">
-                  <PhonePush settings={settings} />
-                </Part>
+                <PhonePushLink />
               </>
             )}
             {page === "voice" && (
@@ -223,7 +223,7 @@ export function SettingsView() {
               </>
             )}
             {page === "storage" && <StorageSection settings={settings} />}
-            {page === "about" && <About />}
+            {page === "about" && <About settings={settings} />}
           </div>
         </div>
       </div>
@@ -670,6 +670,13 @@ function Sounds({ settings }: { settings: Settings }) {
       />
       <div className="space-y-6">
         <SettingGroup>
+          <SettingRow title="Play sounds" description="Turns every sound below on or off." htmlFor="snd-enabled">
+            <Switch
+              id="snd-enabled"
+              checked={s.enabled}
+              onCheckedChange={(v) => void save({ sounds: { ...s, enabled: v } })}
+            />
+          </SettingRow>
           <SettingRow
             title="Sound pack"
             description={SOUND_PACKS.find((p) => p.value === s.pack)?.description}
@@ -683,13 +690,6 @@ function Sounds({ settings }: { settings: Settings }) {
               disabled={!s.enabled}
               onValueChange={(v) => void choosePack(v as SoundPack)}
               options={SOUND_PACKS}
-            />
-          </SettingRow>
-          <SettingRow title="Play sounds" description="Master switch for all audio cues." htmlFor="snd-enabled">
-            <Switch
-              id="snd-enabled"
-              checked={s.enabled}
-              onCheckedChange={(v) => void save({ sounds: { ...s, enabled: v } })}
             />
           </SettingRow>
           <SettingRow title="Volume" description="Relative to your system volume.">
@@ -751,6 +751,13 @@ function Sounds({ settings }: { settings: Settings }) {
 
 // ---------------------------------------------------------------- Notifications
 
+/** In the user's own clock format, like the time fields beside it. */
+const OVERNIGHT = `Overnight works too, like ${clockAt(22)} to ${clockAt(8)}.`;
+
+function clockAt(hour: number): string {
+  return clockTime(new Date(2000, 0, 1, hour).getTime());
+}
+
 function Notifications({ settings }: { settings: Settings }) {
   const n = settings.notifications;
   const q = settings.quietHours;
@@ -797,7 +804,7 @@ function Notifications({ settings }: { settings: Settings }) {
   return (
     <>
       <SectionHeader
-        title="Notifications"
+        title="Alerts & sounds"
         description="Get pinged when an agent needs you, and stay quiet otherwise."
         right={
           <Button
@@ -900,11 +907,11 @@ function Notifications({ settings }: { settings: Settings }) {
                   </span>
                 ) : isServerHost() ? (
                   <>
-                    Overnight windows (e.g. 22:00 to 08:00) are supported. Pushes and webhooks use the server's
-                    time zone{getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}.
+                    {OVERNIGHT} Pushes and webhooks use the server's time zone
+                    {getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}.
                   </>
                 ) : (
-                  "Overnight windows (e.g. 22:00 to 08:00) are supported."
+                  OVERNIGHT
                 )
               }
             >
@@ -936,6 +943,9 @@ function Notifications({ settings }: { settings: Settings }) {
           </SettingGroup>
         </Spot>
 
+        <Spot id="push">
+          <PhonePush settings={settings} />
+        </Spot>
         <Spot id="webhooks">
           <AlertTargets targets={settings.alertTargets} />
         </Spot>
@@ -944,7 +954,23 @@ function Notifications({ settings }: { settings: Settings }) {
   );
 }
 
-/** Settings → Phone & remote: forwards attention events to a phone with ntfy. */
+/** Settings → Phone & remote points to phone push, which sits with the other alerts. */
+function PhonePushLink() {
+  return (
+    <SettingGroup className="mt-8">
+      <SettingRow
+        title="Phone push"
+        description="Get a push from the free ntfy app when an agent needs you. No pairing needed."
+      >
+        <Button size="sm" variant="secondary" onClick={() => useUi.getState().openSettings("push")}>
+          Set up in Alerts & sounds
+        </Button>
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
+/** Settings → Alerts & sounds: forwards attention events to a phone with ntfy. */
 function PhonePush({ settings }: { settings: Settings }) {
   const keepNtfy = useRef(false);
   // The field keeps what the user typed even when the backend rejects it (so they can fix it).
@@ -986,7 +1012,7 @@ function PhonePush({ settings }: { settings: Settings }) {
   return (
     <SettingGroup
       title="Phone push"
-      description="Optional. Get a push on your phone when an agent needs you, with the free ntfy app. Works without pairing."
+      description="Get a push from the free ntfy app when an agent needs you. No pairing needed."
     >
       <SettingRow
         stack
@@ -1079,7 +1105,7 @@ const PERMISSION_MODES: {
 }[] = (["ask", "auto"] as const).map((value) => ({
   value,
   label: PERMISSION_LABEL[value],
-  description: `${PERMISSION_DESCRIPTION[value]} You can pick another mode when you start an agent, or change it later from the agent's Permissions menu. Full access is never a default.`,
+  description: PERMISSION_DESCRIPTION[value],
 }));
 
 /** The global hotkey: record a shortcut, or type one. The backend refuses ones it can't register. */
@@ -1215,7 +1241,15 @@ function KeyboardPage({ settings }: { settings: Settings }) {
           <HotkeyRow settings={settings} />
           <SettingRow
             title="One-letter shortcuts"
-            description="A, Y, D and N answer an approval, number keys pick an answer to a pinned question, and J, K and E step through Needs you. Turn off if a stray key press could answer by mistake."
+            description={
+              <>
+                Answer approvals and step through Needs you with single keys.
+                <LearnMore>
+                  A, Y, D and N answer an approval, number keys pick an answer to a pinned question, and J, K and E step
+                  through Needs you. Turn off if a stray key press could answer by mistake.
+                </LearnMore>
+              </>
+            }
             htmlFor="single-keys"
           >
             <Switch
@@ -1263,7 +1297,25 @@ function NewAgents({ settings }: { settings: Settings }) {
           <SettingRow
             stack
             title="Permissions for new agents"
-            description={PERMISSION_MODES.find((m) => m.value === settings.defaultPermissionMode)?.description}
+            description={
+              <>
+                {PERMISSION_MODES.find((m) => m.value === settings.defaultPermissionMode)?.description}
+                <LearnMore>
+                  You can pick another mode when you start an agent, or change it later from the agent&rsquo;s
+                  Permissions menu. Full access is never a default.
+                </LearnMore>
+                <span className="mt-1 block">
+                  For one project:{" "}
+                  <button type="button" className={LINK} onClick={() => openToolkit("permissions")}>
+                    Permission rules
+                  </button>{" "}
+                  ·{" "}
+                  <button type="button" className={LINK} onClick={() => openToolkit("sandbox")}>
+                    Sandbox
+                  </button>
+                </span>
+              </>
+            }
           >
             <Segmented
               aria-label="Permissions for new agents"
@@ -1357,18 +1409,12 @@ function ModelsPage({ settings }: { settings: Settings }) {
         <Spot id="rate-limits">
           <SettingGroup title="Rate limits">
             <SettingRow
-              stack
               title="When an account hits its rate limit"
-              description={FAILOVER.find((f) => f.value === settings.failover)?.description}
+              description={`${FAILOVER.find((f) => f.value === settings.failover)?.label}. Set it on the Accounts page.`}
             >
-              <Segmented
-                aria-label="When an account hits its rate limit"
-                value={settings.failover}
-                onChange={(v) => void save({ failover: v })}
-                className="w-full"
-                options={FAILOVER.map((f) => ({ value: f.value, label: f.label }))}
-              />
-              <FieldError field="failover" />
+              <Button size="sm" variant="secondary" onClick={() => useUi.getState().setView("accounts")}>
+                Open Accounts
+              </Button>
             </SettingRow>
             <SettingRow
               title="Resume agents automatically when a rate limit resets"
@@ -1390,17 +1436,15 @@ function ModelsPage({ settings }: { settings: Settings }) {
 
 // ---------------------------------------------------------------- Providers
 
-function Providers() {
+function Providers({ settings }: { settings: Settings }) {
   const providers = useApp((s) => s.providers);
   const [detecting, setDetecting] = useState(false);
-  const [detectedAt, setDetectedAt] = useState<number | null>(null);
 
   const detect = async () => {
     setDetecting(true);
     try {
       const list = await api.detectProviders();
       useApp.getState().setProviders(list);
-      setDetectedAt(Date.now());
     } catch (e) {
       toast.error("Detection failed", { description: errorMessage(e) });
     } finally {
@@ -1412,11 +1456,7 @@ function Providers() {
     <>
       <SectionHeader
         title="Providers"
-        description={
-          detectedAt
-            ? `Agent CLIs found on this machine · detected ${relativeTimeLong(detectedAt)}`
-            : "Kvistcode drives each vendor's official agent CLI."
-        }
+        description="Kvistcode runs each vendor's official agent CLI and keeps it up to date."
         right={
           <Button size="sm" variant="secondary" onClick={detect} disabled={detecting}>
             <RefreshCw className={cn(detecting && "animate-spin")} /> Re-detect
@@ -1424,11 +1464,19 @@ function Providers() {
         }
       />
       <InstallAllBanner providers={providers} className="mb-4" />
-      <div className="space-y-3">
-        {providers.map((p) => (
-          <ProviderCard key={p.provider} info={p} />
-        ))}
+      <Spot id="tools">
+        <ToolUpdates settings={settings} />
+      </Spot>
+      <div className="mt-4 space-y-3">
+        {providers
+          .filter((p) => p.provider !== "local" && p.provider !== "custom")
+          .map((p) => (
+            <ProviderCard key={p.provider} info={p} />
+          ))}
       </div>
+      <p className="mt-4 text-caption text-steel">
+        Gemini and Cursor update themselves. Tested is the version Kvistcode was tested with.
+      </p>
       <CompanionSection className="mt-10" />
     </>
   );
@@ -1540,7 +1588,7 @@ function UpdatesGroup({ settings }: { settings: Settings }) {
   );
 }
 
-function About() {
+function About({ settings }: { settings: Settings }) {
   const version = useApp((s) => s.version);
   const platform = useApp((s) => s.platform);
   const certificate = isServerHost() ? serverCertificate() : null;
@@ -1595,6 +1643,7 @@ function About() {
         </div>
       </div>
       {certificate && <CertificateNote fingerprint={certificate} className="mb-8" />}
+      <ServerCard className="mb-8" />
 
       <Spot id="diagnostics">
         <SettingGroup title="Diagnostics" className="mb-8">
@@ -1611,6 +1660,7 @@ function About() {
               </Button>
             </div>
           </SettingRow>
+          <ProblemReportsRow settings={settings} />
         </SettingGroup>
       </Spot>
       <Spot id="tour">
@@ -1627,7 +1677,7 @@ function About() {
       </Spot>
 
       <p className="mt-6 text-caption leading-relaxed text-steel">
-        No telemetry. Your keys stay in your OS keychain, and every agent runs through its vendor's official CLI.
+        No telemetry. Your keys stay in {secretStoreLabel()}, and every agent runs through its vendor's official CLI.
       </p>
     </>
   );

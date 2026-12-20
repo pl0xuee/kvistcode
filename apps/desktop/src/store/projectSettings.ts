@@ -5,7 +5,7 @@ import type { InstructionFileName } from "@/lib/projectConfig";
 export const draftKey = (project: string, file: InstructionFileName) => `${project}\u0000${file}`;
 
 interface ProjectSettingsState {
-  /** Project the Settings → Projects screen shows (null = the first one available). */
+  /** Project the Settings → Project rules screen shows (null = the first one available). */
   project: string | null;
   /** Unsaved instruction-file text. Kept here so edits survive switching project, tab or screen. */
   drafts: Record<string, string>;

@@ -20,6 +20,7 @@ export type MissionTab = "needs" | "all" | "board";
 export type SettingsSection =
   | "appearance"
   | "sounds"
+  | "push"
   | "notifications"
   | "behavior"
   | "budgets"
@@ -27,6 +28,7 @@ export type SettingsSection =
   | "projects"
   | "toolkit"
   | "providers"
+  | "mcp"
   | "tools"
   | "agents"
   | "remote"

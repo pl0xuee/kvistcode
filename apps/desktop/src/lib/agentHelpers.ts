@@ -1,5 +1,5 @@
 // The model and effort a Claude agent's helpers (Claude Code sub-agents) run on: the agent's own choice from the
-// composer's Helpers menu, else the "Helper agents use" / "Helper effort" settings. Mirrors `subagents_for` in
+// composer's Sub-agents menu, else the "Sub-agent model" / "Sub-agent effort" settings. Mirrors `subagents_for` in
 // token_saver.rs, which writes what the agent's hook reads.
 import type { Agent } from "./types";
 

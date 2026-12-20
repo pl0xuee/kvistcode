@@ -13,12 +13,14 @@ import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { api } from "@/lib/api";
 import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
 import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_CHOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
+import { secretStoreLabel } from "@/lib/secretStore";
 import { cn, errorMessage, isMac } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
 import { acceleratorCaps, sameAccelerator } from "./acceleratorLabels";
 import { HotkeyRecorder } from "./HotkeyRecorder";
 import { saveSettingsPatch } from "./settingsErrors";
+import { LearnMore } from "./Disclosure";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { WakePhraseGroup } from "./WakePhraseSettings";
@@ -198,7 +200,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
         {keyAccounts.length === 0 ? (
           <SettingRow
             title="Choose an OpenAI account"
-            description="You have no OpenAI API key account yet. Add one in Accounts (Codex, API key). The key stays in your system keychain."
+            description={`You have no OpenAI API key account yet. Add one in Accounts (Codex, API key). The key stays in ${secretStoreLabel()}.`}
             stack
           >
             <Button size="sm" variant="primary" onClick={() => setView("accounts")}>
@@ -268,7 +270,16 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
           </SettingRow>
           <SettingRow
             title="Run actions without asking"
-            description="When you ask the voice assistant to start an agent, send a message or rename one, it does it at once instead of showing a card for you to press Confirm. Anyone or anything that reaches the assistant, including text an agent wrote, could then trigger those actions with no check from you. Agents you start this way still ask before changing files or running commands, and the assistant can never approve those requests. Off by default."
+            description={
+              <>
+                Starting an agent, sending a message or renaming one happens at once, without a card to confirm.
+                <LearnMore>
+                  Anyone or anything that reaches the assistant, including text an agent wrote, could then trigger those
+                  actions with no check from you. Agents you start this way still ask before changing files or running
+                  commands, and the assistant can never approve those requests.
+                </LearnMore>
+              </>
+            }
             htmlFor="va-autoconfirm"
           >
             <Switch

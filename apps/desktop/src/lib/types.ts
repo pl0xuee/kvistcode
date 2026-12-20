@@ -225,9 +225,9 @@ export interface Agent {
   customAgentId: string | null;
   /** Set when provider === "local": the model the server runs for this agent. */
   model?: string | null;
-  /** Claude: this agent's helper model (`same`, `sonnet`, `haiku`); null/absent follows "Helper agents use". */
+  /** Claude: this agent's helper model (`same`, `sonnet`, `haiku`); null/absent follows the "Sub-agent model" setting. */
   subagentModel?: string | null;
-  /** Claude: this agent's helper effort (`auto`, `low` … `max`); null/absent follows "Helper effort". */
+  /** Claude: this agent's helper effort (`auto`, `low` … `max`); null/absent follows the "Sub-agent effort" setting. */
   subagentEffort?: string | null;
   /** Messages sent while a turn was running; they run in order right after it. */
   queuedPrompts: number;
@@ -1104,7 +1104,7 @@ export interface RemoteDevice {
   createdAt: number;
   /** Unix ms of its last request; 0 when it hasn't connected since pairing. */
   lastSeen: number;
-  /** What it may do in the server's browser app: everyday ("phone") or full access. */
+  /** What it may do in the server's browser app: phone or full access. */
   level: "phone" | "full";
 }
 

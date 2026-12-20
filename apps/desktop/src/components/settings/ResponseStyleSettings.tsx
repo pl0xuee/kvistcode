@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { openExternal } from "@/lib/external";
 import { LANGUAGES } from "@/lib/languages";
 import type { ResponseStyle, Settings } from "@/lib/types";
+import { LearnMore } from "./Disclosure";
 import { SettingGroup, SettingRow } from "./SettingRow";
 import { saveSettingsPatch } from "./settingsErrors";
 
@@ -19,19 +20,19 @@ const RESPONSE_STYLES: { value: ResponseStyle; label: string; description: strin
     value: "concise",
     label: "Concise",
     description:
-      "The outcome first, then only what you need to decide, verify or act on. Logs, diffs and long listings stay out of the reply; agents say where to look and offer to expand.",
+      "The outcome first, then only what you need to decide, verify or act on.",
   },
   {
     value: "balanced",
     label: "Balanced",
     description:
-      "The outcome first, then a short account of what changed, how it was checked and what is left, with the reasoning behind non-obvious choices.",
+      "The outcome first, then what changed, how it was checked and what is left.",
   },
   {
     value: "detailed",
     label: "Detailed",
     description:
-      "A structured, skimmable write-up: what was done and why, how it was verified, open risks and next steps.",
+      "A structured write-up: what was done and why, how it was verified, risks and next steps.",
   },
 ];
 
@@ -45,11 +46,12 @@ export function ResponseStyleSettings({ settings }: { settings: Settings }) {
         title="How agents report"
         description={
           <>
-            {RESPONSE_STYLES.find((o) => o.value === style)?.description}{" "}
-            <span className="mt-1 block">
-              This shapes how agents write their replies; it doesn&rsquo;t limit the work they do. It applies to new
-              agents, and to existing ones the next time their session resumes.
-            </span>
+            {RESPONSE_STYLES.find((o) => o.value === style)?.description}
+            <LearnMore>
+              This shapes how agents write their replies, not the work they do. Logs, diffs and long listings stay out of
+              a concise reply; agents say where to look. It applies to new agents, and to existing ones the next time
+              their session resumes.
+            </LearnMore>
           </>
         }
       >
@@ -67,7 +69,15 @@ export function ResponseStyleSettings({ settings }: { settings: Settings }) {
       </SettingRow>
       <SettingRow
         title="Reply language"
-        description="The language agents and the voice assistant reply in. “Match what I write” leaves it to them: they answer in the language you write or speak. Code, commands and file names stay as they are. Applies like the style above."
+        description={
+          <>
+            The language agents and the voice assistant reply in.
+            <LearnMore>
+              “Match what I write” answers in the language you write or speak. Code, commands and file names stay as
+              they are. It applies like the style above.
+            </LearnMore>
+          </>
+        }
         htmlFor="reply-language"
       >
         <Select
@@ -86,15 +96,22 @@ export function ResponseStyleSettings({ settings }: { settings: Settings }) {
           ]}
         />
       </SettingRow>
-      <SettingRow
-        title="Agents can report Kvistcode problems"
-        description={
-          <>
-            Off by default. When on, you can ask any agent to report a problem with Kvistcode itself as a GitHub
-            issue. It asks before reading Kvistcode&rsquo;s logs, leaves out anything private (keys, names, paths,
-            your projects and code) and shows you every word first. Nothing is posted unless you say yes, and you can
-            choose to submit it yourself on GitHub instead. Issues are public. Kvistcode never sends anything on its
-            own.{" "}
+    </SettingGroup>
+  );
+}
+
+/** "Agents can report Kvistcode problems", in Settings → About → Diagnostics. */
+export function ProblemReportsRow({ settings }: { settings: Settings }) {
+  return (
+    <SettingRow
+      title="Agents can report Kvistcode problems"
+      description={
+        <>
+          Lets you ask any agent to file a problem with Kvistcode as a public GitHub issue, after you read it.
+          <LearnMore>
+            The agent asks before reading Kvistcode&rsquo;s logs, leaves out anything private (keys, names, paths,
+            your projects and code) and shows you every word first. Nothing is posted unless you say yes, and you
+            can submit it yourself instead. Kvistcode never sends anything on its own.{" "}
             <button
               type="button"
               className="text-accent underline-offset-2 hover:underline"
@@ -102,20 +119,20 @@ export function ResponseStyleSettings({ settings }: { settings: Settings }) {
             >
               How it works
             </button>
-          </>
+          </LearnMore>
+        </>
+      }
+      htmlFor="agent-problem-reports"
+    >
+      <Switch
+        id="agent-problem-reports"
+        checked={settings.agentProblemReports ?? false}
+        onCheckedChange={(v) =>
+          void saveSettingsPatch({ agentProblemReports: v }, (message) =>
+            toast.error("Couldn't save settings", { description: message }),
+          )
         }
-        htmlFor="agent-problem-reports"
-      >
-        <Switch
-          id="agent-problem-reports"
-          checked={settings.agentProblemReports ?? false}
-          onCheckedChange={(v) =>
-            void saveSettingsPatch({ agentProblemReports: v }, (message) =>
-              toast.error("Couldn't save settings", { description: message }),
-            )
-          }
-        />
-      </SettingRow>
-    </SettingGroup>
+      />
+    </SettingRow>
   );
 }

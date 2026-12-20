@@ -26,8 +26,8 @@ export const useVa = create<VaStore>((set) => ({
 const SCREENS: ReadonlySet<string> = new Set(["usage", "schedules", "accounts", "settings", "compare"]);
 
 const SETTINGS_SECTIONS: ReadonlySet<string> = new Set([
-  "appearance", "sounds", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
-  "providers", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
+  "appearance", "sounds", "push", "notifications", "behavior", "budgets", "templates", "projects", "toolkit",
+  "providers", "mcp", "tools", "agents", "remote", "voice", "assistant", "about", "keyboard", "models",
   "storage",
 ]); // prettier-ignore
 

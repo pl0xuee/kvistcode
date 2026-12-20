@@ -348,7 +348,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               type="button"
               onClick={() => setReviewAgent(agent.id)}
               className="rounded-full transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-accent"
-              title="Open cross-provider review findings"
+              title="Open the second opinion's findings"
             >
               <AutoReviewBadge state={agent.autoReviewState} compact />
             </button>
@@ -486,10 +486,10 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               {!isHelper && (
                 <DropdownMenuItem
                   disabled={agent.autoReviewState?.status === "running"}
-                  onSelect={() => void attempt("Couldn't run review", () => api.runAutoReview(agent.id))}
+                  onSelect={() => void attempt("Couldn't start the second opinion", () => api.runAutoReview(agent.id))}
                 >
                   <ShieldCheck />
-                  {agent.autoReviewState?.status === "running" ? "Review running…" : "Run cross-provider review"}
+                  {agent.autoReviewState?.status === "running" ? "Second opinion running…" : "Get a second opinion"}
                 </DropdownMenuItem>
               )}
               {!isHelper && <IssuesMenuItems agentId={agent.id} projectPath={agent.projectPath} />}
@@ -817,7 +817,7 @@ function EditableTitle({
   );
 }
 
-/** "Hand off" submenu of the More menu: a quick second opinion from another account, or with instructions. */
+/** "Hand off" submenu of the More menu: a quick critique from another account, or with instructions. */
 function HandoffSub({ agent, onCustom }: { agent: Agent; onCustom: () => void }) {
   const accounts = useApp((s) => s.accounts);
   const openAgent = useUi((s) => s.openAgent);
@@ -839,7 +839,7 @@ function HandoffSub({ agent, onCustom }: { agent: Agent; onCustom: () => void })
         <ArrowRightLeft /> Hand off
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
-        <DropdownMenuLabel>Second opinion</DropdownMenuLabel>
+        <DropdownMenuLabel>Ask another agent</DropdownMenuLabel>
         {others.slice(0, 5).map((a) => (
           <DropdownMenuItem key={a.id} onSelect={() => void quick(a.provider, a.id, null)}>
             <ProviderGlyph provider={a.provider} size="xs" />

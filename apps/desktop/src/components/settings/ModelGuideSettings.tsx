@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api";
 import {
   agentsOffRecommended,
@@ -11,18 +12,20 @@ import {
   type SwitchTarget,
   WORK_TYPES,
 } from "@/lib/modelGuide";
-import { readUndo, rememberForRevert } from "@/lib/modelSetup";
+import { readUndo, rememberForRevert, setupPreset, type SetupPreset } from "@/lib/modelSetup";
 import { ModelSetupDialog } from "../ModelSetupDialog";
 import { revertModelSetup } from "./modelSetupActions";
 import type { Settings } from "@/lib/types";
 import { useApp } from "@/store/app";
+import { LearnMore } from "./Disclosure";
 import { SettingGroup, SettingRow } from "./SettingRow";
+import { applyTokenSaver } from "./TokenSavingSettings";
 import { saveSettingsPatch } from "./settingsErrors";
 
 /** The kind of work the recommended setup starts new Claude agents on (Opus at medium effort). */
 const RECOMMENDED = WORK_TYPES[0];
 
-/** Puts helper agents on Sonnet unless a helper model is already chosen. False if it couldn't save. */
+/** Puts sub-agents on Sonnet unless a sub-agent model is already chosen. False if it couldn't save. */
 async function helpersOnSonnet(): Promise<boolean> {
   const saver = useApp.getState().settings?.tokenSaver;
   if (!saver || saver.subagentModel) return true;
@@ -45,7 +48,7 @@ export async function applyRecommendedModels(): Promise<boolean> {
   }
   saveWorkChoice(RECOMMENDED.id);
   toast.success("Recommended models are on", {
-    description: `New Claude agents start on Opus at ${RECOMMENDED.effort} effort, and their helpers run on ${
+    description: `New Claude agents start on Opus at ${RECOMMENDED.effort} effort, and their sub-agents run on ${
       saver?.subagentModel === "haiku" ? "Haiku" : "Sonnet"
     }. Running agents keep what they have; pick another kind of work next to the prompt any time.`,
     action: { label: "Undo", onClick: () => void revertModelSetup(change.id) },
@@ -78,12 +81,18 @@ export async function switchAgentsToRecommended(targets: readonly SwitchTarget[]
   if (failed) toast.error(`Couldn't switch ${failed} of ${agentsWord(results.length)}`);
   else
     toast.success(`${agentsWord(results.length)} on Opus at ${RECOMMENDED.effort} effort`, {
-      description: `Each keeps its conversation. Helpers run on ${helper}; an agent that was already busy picks that up when Kvistcode restarts.`,
+      description: `Each keeps its conversation. Sub-agents run on ${helper}; an agent that was already busy picks that up when Kvistcode restarts.`,
     });
   return failed;
 }
 
-/** "Models" group in Settings → Models & spending: one click for the recommended starting point. */
+const SETUP_DESCRIPTION: Record<SetupPreset, string> = {
+  recommended: "New Claude agents start on Opus at medium effort, with sub-agents on Sonnet.",
+  save: "Shorter conversations, tidied command output and concise replies, with sub-agents on Sonnet.",
+  custom: "Your own mix of the settings below.",
+};
+
+/** "Models" group in Settings → Models & spending: the Setup choice, the starting models, and agents you have now. */
 export function ModelGuideSettings({ settings }: { settings: Settings }) {
   const [pick, setPick] = useState(readWorkChoice);
   const [canRevert, setCanRevert] = useState(() => readUndo() !== null);
@@ -97,7 +106,20 @@ export function ModelGuideSettings({ settings }: { settings: Settings }) {
   );
   const [choosing, setChoosing] = useState(false);
   const [reverting, setReverting] = useState(false);
-  const inUse = pick === RECOMMENDED.id && !!settings.tokenSaver.subagentModel;
+  const preset = setupPreset(settings, pick);
+  const choose = async (next: SetupPreset) => {
+    if (next === "custom") return setChoosing(true);
+    if (next === "save") return void (await applyTokenSaver());
+    // Recommended leaves command output as Claude Code has it: undo the preset's two extras first.
+    const t = useApp.getState().settings?.tokenSaver;
+    if (t && (t.outputFilter || t.bashOutputMaxChars != null)) {
+      const ok = await saveSettingsPatch({ tokenSaver: { ...t, outputFilter: false, bashOutputMaxChars: null } }, (m) =>
+        toast.error("Couldn't save settings", { description: m }),
+      );
+      if (!ok) return;
+    }
+    if (await applyRecommendedModels()) setPick(RECOMMENDED.id);
+  };
   const agents = useApp((s) => s.agents);
   const targets = useMemo(() => agentsOffRecommended(Object.values(agents)), [agents]);
   const longCount = targets.filter((t) => t.long).length;
@@ -115,9 +137,22 @@ export function ModelGuideSettings({ settings }: { settings: Settings }) {
   };
   return (
     <SettingGroup title="Models">
+      <SettingRow stack title="Setup" description={SETUP_DESCRIPTION[preset]}>
+        <Segmented
+          aria-label="Setup"
+          value={preset}
+          onChange={(v) => void choose(v)}
+          className="w-full"
+          options={[
+            { value: "recommended", label: "Recommended" },
+            { value: "save", label: "Save tokens" },
+            { value: "custom", label: "Custom" },
+          ]}
+        />
+      </SettingRow>
       <SettingRow
-        title="Recommended setup"
-        description="From Anthropic's model guide: new Claude agents start on Opus at medium effort, and helper agents run on Sonnet. Choose another kind of work, like routine tasks or a big refactor, next to the prompt when you start an agent. Running agents are not changed."
+        title="Models for new agents"
+        description="The model and effort each provider's new agents start with."
       >
         <div className="flex items-center gap-1.5">
           {canRevert && (
@@ -133,28 +168,24 @@ export function ModelGuideSettings({ settings }: { settings: Settings }) {
               Revert
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={inUse}
-            onClick={() => void applyRecommendedModels().then((ok) => ok && setPick(RECOMMENDED.id))}
-          >
-            {inUse ? "In use" : "Use recommended"}
+          <Button size="sm" variant="secondary" onClick={() => setChoosing(true)}>
+            Choose models…
           </Button>
         </div>
-      </SettingRow>
-      <SettingRow
-        title="Models for new agents"
-        description="Choose the model and effort new Claude, Codex, Grok, Gemini and custom agents start with, and for Claude, the model and effort its helper agents use. Revert puts back what you had before your last change."
-      >
-        <Button size="sm" variant="secondary" onClick={() => setChoosing(true)}>
-          Choose models…
-        </Button>
       </SettingRow>
       <ModelSetupDialog open={choosing} onOpenChange={setChoosing} />
       <SettingRow
         title="Agents you have now"
-        description="Switch your open Claude agents to Opus at medium effort, with helpers on Sonnet unless you chose another helper model. Each keeps its conversation. On a long conversation, the next message costs more once, because the new model reads it all again. An agent that is busy right now gets the helper change when Kvistcode restarts."
+        description={
+          <>
+            Switch open Claude agents to Opus at medium effort; each keeps its conversation.
+            <LearnMore>
+              On a long conversation the next message costs more once, because the new model reads it all again.
+              Sub-agents move to Sonnet unless you chose another model for them; an agent that is busy now gets that
+              when Kvistcode restarts.
+            </LearnMore>
+          </>
+        }
       >
         <Button
           size="sm"

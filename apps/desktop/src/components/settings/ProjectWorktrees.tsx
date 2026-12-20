@@ -39,7 +39,7 @@ function sameConfig(a: ProjectWorktreeConfig, b: ProjectWorktreeConfig): boolean
   );
 }
 
-/** Settings → Projects → Worktrees: per-project copy globs, setup/teardown commands, and repo config trust. */
+/** Settings → Project rules → Worktrees: per-project copy globs, setup/teardown commands, and repo config trust. */
 export function ProjectWorktrees({ project }: { project: string }) {
   const settings = useApp((s) => s.settings);
   const [resolved, setResolved] = useState<ResolvedWorktreeHooks | null>(null);

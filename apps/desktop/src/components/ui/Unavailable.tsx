@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { CopyButton } from "@/components/CopyButton";
 import { capability, commandState, fullAccessState, type Capability } from "@/lib/capabilities";
+import { PAIR_FULL_COMMAND } from "@/lib/server/transport";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "./tooltip";
 
@@ -86,7 +88,7 @@ export function NeedsFullAccessNote({ what, className }: { what: string; classNa
       )}
     >
       This browser was paired with phone access, so changing {what} needs full access: run{" "}
-      <code className="font-mono text-fg">kvistcode-server --pair --full</code> and open its link.
+      <code className="font-mono text-fg">{PAIR_FULL_COMMAND}</code> and open its link.
     </p>
   );
 }
@@ -104,7 +106,7 @@ export function Unavailable({
   side?: "top" | "right" | "bottom" | "left";
 }) {
   return (
-    <Tooltip content={reason} side={side}>
+    <Tooltip content={<ReasonText reason={reason} />} side={side}>
       <span
         tabIndex={0}
         aria-disabled="true"
@@ -116,5 +118,19 @@ export function Unavailable({
         </span>
       </span>
     </Tooltip>
+  );
+}
+
+/** A reason that ends in a command to run shows the command as code, with a copy button. */
+function ReasonText({ reason }: { reason: string }) {
+  if (!reason.endsWith(PAIR_FULL_COMMAND)) return <>{reason}</>;
+  return (
+    <span className="max-w-[300px] leading-relaxed">
+      {reason.slice(0, -PAIR_FULL_COMMAND.length).trimEnd()}
+      <span className="mt-1 flex items-center gap-1">
+        <code className="rounded bg-base px-1.5 py-0.5 font-mono text-fg">{PAIR_FULL_COMMAND}</code>
+        <CopyButton text={PAIR_FULL_COMMAND} label="" ariaLabel="Copy the command" />
+      </span>
+    </span>
   );
 }
