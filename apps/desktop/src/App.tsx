@@ -24,7 +24,7 @@ import { setSingleKeyShortcuts } from "@/lib/approvalKeys";
 import { applyDevLinks } from "@/lib/devlinks";
 import { isServerHost } from "@/lib/host";
 import { applyLook } from "@/lib/look";
-import { cacheThemeChoice, isLightTheme } from "@/lib/themes";
+import { applyTheme, cacheThemeChoice, isLightTheme } from "@/lib/themes";
 import { useResolvedTheme } from "@/lib/useResolvedTheme";
 import { installNavigationGuard } from "@/lib/external";
 import { useApp } from "@/store/app";
@@ -138,7 +138,7 @@ export function App() {
   // Theme on <html data-theme>. Until settings load, keep what index.html painted from the cache.
   const settingsLoaded = settings !== null;
   useEffect(() => {
-    if (settingsLoaded) document.documentElement.dataset.theme = theme;
+    if (settingsLoaded) applyTheme(theme);
   }, [theme, settingsLoaded]);
   // Remember the choice so the next launch paints it before settings load (see index.html).
   const singleKeys = settings?.singleKeyShortcuts !== false;

@@ -32,7 +32,7 @@ export function ThemeCard({ id, active, onSelect }: { id: ThemeId; active: boole
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className={cn("flex items-center gap-1 rounded-[4px] px-1 py-[3px]", i === 0 && "bg-card")}>
               <span
-                className={cn("h-1.5 w-1.5 rounded-full", i === 0 ? "bg-accent" : i === 1 ? "bg-warn" : "bg-steel")}
+                className={cn("h-1.5 w-1.5 rounded-full", i === 0 ? "bg-live" : i === 1 ? "bg-warn" : "bg-steel")}
               />
               <span className="h-1 flex-1 rounded-full bg-steel/45" />
             </div>

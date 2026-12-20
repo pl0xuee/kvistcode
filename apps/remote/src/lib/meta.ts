@@ -52,8 +52,9 @@ export interface StatusMeta {
 }
 
 export const STATUS: Record<AgentStatus, StatusMeta> = {
-  starting: { label: "Starting", color: "var(--accent)", live: true },
-  working: { label: "Working", color: "var(--accent)", live: true },
+  // --live is the Working colour (styles/tokens.css): the accent, unless a theme's accent is near a state's hue.
+  starting: { label: "Starting", color: "var(--live)", live: true },
+  working: { label: "Working", color: "var(--live)", live: true },
   needs_permission: { label: "Needs you", color: "var(--warn)", live: true },
   idle: { label: "Idle", color: "var(--steel)", live: false },
   error: { label: "Error", color: "var(--err)", live: false },

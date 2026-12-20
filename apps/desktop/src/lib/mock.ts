@@ -18,6 +18,7 @@ import { validateAlertUrl } from "./alertTargets";
 import { sameAccelerator } from "../components/settings/acceleratorLabels";
 import { WAKE_MODEL, wakePhraseProblem } from "./wakePhrase";
 import { isMac } from "./utils";
+import { migrateAccountColor } from "./providers";
 import { seedBoardCards } from "./mock-board";
 import { seedCompanions } from "./mock-companions";
 import { mockProjectConfig, mockSaveRules } from "./mock-project-config";
@@ -138,7 +139,8 @@ const platformParam = params?.get("platform");
 const configDefaultsDb: Record<string, Record<string, string>> = {};
 
 const db = {
-  accounts: seedAccounts(),
+  // As the backend reads them: a stored state colour shows as its account swatch (see providers.ts).
+  accounts: seedAccounts().map((a) => ({ ...a, color: migrateAccountColor(a.color) })),
   providers: seedProviders(),
   settings: seedSettings(!(params?.has("onboarding") ?? false)),
   agents: seedAgents(),

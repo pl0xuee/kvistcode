@@ -1,8 +1,12 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
-/** The type steps in styles/globals.css (@theme), so cn() lets a later size replace an earlier one. */
-export const FONT_SIZE_TOKENS = ["2xs", "micro", "meta", "caption", "small", "body"];
+/**
+ * The type steps in styles/tokens.css (@theme), so cn() lets a later size replace an earlier one. They are
+ * the only font sizes to use: scripts/check_tokens.py flags Tailwind's own (text-xs, text-sm, …) and
+ * arbitrary px sizes. `meta` and `small` are older names for caption and body.
+ */
+export const FONT_SIZE_TOKENS = ["micro", "caption", "body", "copy", "title", "heading", "display", "meta", "small"];
 
 const twMerge = extendTailwindMerge({ extend: { theme: { text: FONT_SIZE_TOKENS } } });
 

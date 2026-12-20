@@ -26,6 +26,6 @@
 
 /* ---- Light themes ---- */
 /* The same wells, a shade under the page instead of a pool of black. */
-[data-look="minimal"]:is([data-theme="titanium"], [data-theme="paper"], [data-theme="lilac"]) .tl-well {
+[data-look="minimal"][data-scheme="light"] .tl-well {
   background: rgb(0 0 0 / 0.03);
 }

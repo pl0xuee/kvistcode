@@ -2777,8 +2777,8 @@ async fn manifest() -> impl IntoResponse {
             "short_name": "Kvistcode",
             "start_url": "/",
             "display": "standalone",
-            "background_color": "#0E1114",
-            "theme_color": "#0E1114",
+            "background_color": "#0B0D10",
+            "theme_color": "#0B0D10",
             "icons": [
                 { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
                 { "src": "/icon.png", "sizes": "256x256", "type": "image/png" },

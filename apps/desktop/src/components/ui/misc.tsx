@@ -46,7 +46,7 @@ export function CountBadge({
     <span
       className={cn(
         "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-micro font-semibold tabular leading-none shadow-[0_0_0_2px_var(--bg-1)]",
-        tone === "warn" ? "bg-warn text-warn-fg" : "bg-accent text-accent-fg",
+        tone === "warn" ? "bg-warn-solid text-warn-solid-fg" : "bg-accent text-accent-fg",
         className,
       )}
     >

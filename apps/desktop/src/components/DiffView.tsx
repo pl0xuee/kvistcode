@@ -554,7 +554,7 @@ const LazyChunk = memo(function LazyChunk({
                     className={cn(
                       "absolute left-0.5 top-[3px] flex h-[15px] w-[15px] items-center justify-center rounded-[4px] bg-accent text-accent-fg opacity-0 shadow-sm transition-opacity",
                       "group-hover/line:opacity-100 group-focus-visible/line:opacity-100",
-                      has && "bg-warn text-warn-fg opacity-100",
+                      has && "bg-warn-solid text-warn-solid-fg opacity-100",
                     )}
                   >
                     <Plus className="h-2.5 w-2.5" strokeWidth={3} />
