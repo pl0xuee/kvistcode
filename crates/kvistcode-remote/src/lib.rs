@@ -2859,23 +2859,40 @@ async fn index(State(c): State<Ctx>, headers: HeaderMap) -> Response {
     res
 }
 
-async fn manifest() -> impl IntoResponse {
+#[derive(Deserialize)]
+struct ManifestQuery {
+    #[serde(default)]
+    scheme: Option<String>,
+}
+
+async fn manifest(Query(q): Query<ManifestQuery>) -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/manifest+json")],
-        Json(json!({
-            "name": "Kvistcode",
-            "short_name": "Kvistcode",
-            "start_url": "/",
-            "display": "standalone",
-            "background_color": "#0B0D10",
-            "theme_color": "#0B0D10",
-            "icons": [
-                { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-                { "src": "/icon.png", "sizes": "256x256", "type": "image/png" },
-                { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
-            ]
-        })),
+        Json(manifest_json(q.scheme.as_deref() == Some("light"))),
     )
+}
+
+/// The installed phone app's splash screen is drawn from these colours before the page loads, and
+/// Android keeps them from install time. The page links `?scheme=light` while it shows the light
+/// theme (index.html, `appearance.ts`), so the splash matches the theme it was installed with. The
+/// colours are each theme's page background (`THEME_COLOR` in `appearance.ts`).
+fn manifest_json(light: bool) -> Value {
+    let color = if light { "#E8EBEF" } else { "#0B0D10" };
+    json!({
+        // Said outright (it is also the default, the start URL), so both manifests are one app.
+        "id": "/",
+        "name": "Kvistcode",
+        "short_name": "Kvistcode",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": color,
+        "theme_color": color,
+        "icons": [
+            { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/icon.png", "sizes": "256x256", "type": "image/png" },
+            { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+        ]
+    })
 }
 
 async fn icon() -> impl IntoResponse {
@@ -4244,6 +4261,19 @@ async fn events(
 // The end-to-end test (and its helpers) needs Unix mock agents.
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
+    #[test]
+    fn the_light_manifest_has_a_light_splash() {
+        let dark = super::manifest_json(false);
+        let light = super::manifest_json(true);
+        assert_eq!(dark["background_color"], "#0B0D10");
+        assert_eq!(light["background_color"], "#E8EBEF");
+        assert_eq!(light["theme_color"], light["background_color"]);
+        // Only the colours differ, so it stays the same installed app.
+        assert_eq!(dark["id"], light["id"]);
+        assert_eq!(dark["start_url"], light["start_url"]);
+        assert_eq!(dark["icons"], light["icons"]);
+    }
+
     #[test]
     fn machine_names_drop_the_domain() {
         assert_eq!(

@@ -7,7 +7,6 @@ import { openExternal } from "@/lib/external";
 import { isServerHost } from "@/lib/host";
 import type { Agent, GithubStatus, PublishResult, RepoInfo } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
-import { useUi } from "@/store/ui";
 import { GithubGlyph } from "../settings/GithubGlyph";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "../ui/dialog";
@@ -15,7 +14,7 @@ import { Input, Label } from "../ui/input";
 import { Spinner } from "../ui/misc";
 import { Switch } from "../ui/switch";
 import { NeedsCommand } from "../ui/Unavailable";
-import { useGithubDeviceLogin } from "./GithubDeviceLogin";
+import { useAfterGithubSignIn } from "./useAfterGithubSignIn";
 
 /**
  * GitHub for one agent's work: sign in (and let git use the sign-in, which is what makes
@@ -93,26 +92,9 @@ function GithubBody({
     void refresh();
   }, [refresh]);
 
-  // Signing in happens in the terminal window; look again when it closes or the app regains focus.
-  const terminal = useUi((s) => s.terminal);
-  const hadTerminal = useRef(false);
-  useEffect(() => {
-    if (terminal) hadTerminal.current = true;
-    else if (hadTerminal.current) {
-      hadTerminal.current = false;
-      void refresh();
-    }
-  }, [terminal, refresh]);
-  // The served desktop UI signs in with a code instead (GithubDeviceLogin): look again when that closes.
-  const deviceLogin = useGithubDeviceLogin((s) => s.open);
-  const hadDeviceLogin = useRef(false);
-  useEffect(() => {
-    if (deviceLogin) hadDeviceLogin.current = true;
-    else if (hadDeviceLogin.current) {
-      hadDeviceLogin.current = false;
-      void refresh();
-    }
-  }, [deviceLogin, refresh]);
+  // Signing in happens in a terminal window (or the server's code dialog); look again when it closes or the
+  // app regains focus.
+  useAfterGithubSignIn(refresh);
   // Looking again when the window regains focus (you may have signed in in the browser) runs several
   // gh/git processes, so not while something is running and not more than every few seconds.
   const busyRef = useRef<typeof busy>(null);

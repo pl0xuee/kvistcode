@@ -8,6 +8,9 @@ export const DETAILS_MARK = "\n\n--- details ---\n";
 /** What a merge says when the pull request's head moved after it was reviewed. Must match `BRANCH_CHANGED` in gh_errors.rs. */
 export const BRANCH_CHANGED_MESSAGE = "The branch changed since you looked. Review the new commits.";
 
+/** How every "you aren't signed in" error starts (`common` in gh_errors.rs, `github.rs`). */
+export const SIGN_IN_FIRST = "Sign in to GitHub first";
+
 export interface GhError {
   /** The readable sentence. */
   message: string;
@@ -23,6 +26,11 @@ export function splitDetails(text: string): GhError {
 
 export function isBranchChanged(text: string): boolean {
   return splitDetails(text).message === BRANCH_CHANGED_MESSAGE;
+}
+
+/** Whether the failure is only that gh isn't signed in to GitHub, so a sign-in button fixes it. */
+export function needsGithubSignIn(text: string): boolean {
+  return splitDetails(text).message.startsWith(SIGN_IN_FIRST);
 }
 
 /** What "Copy details" puts on the clipboard: what was being done, what Kvistcode said, what gh said. */

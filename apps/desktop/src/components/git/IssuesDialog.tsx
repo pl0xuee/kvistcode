@@ -1,8 +1,9 @@
 import { CircleDot, ExternalLink, MessageSquarePlus, RefreshCw, Rocket, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toastFailure } from "@/lib/actions";
+import { startGithubLogin, toastFailure } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
+import { needsGithubSignIn } from "@/lib/ghError";
 import { filterIssues, issueLabels, needsServerSearch } from "@/lib/prFlow";
 import type { IssueLabel, IssueList, IssueSummary } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
@@ -11,11 +12,14 @@ import { useIssues } from "@/store/issues";
 import { useUi } from "@/store/ui";
 import { insertIntoDraft } from "../agent/drafts";
 import { RelTime } from "../RelTime";
+import { GithubGlyph } from "../settings/GithubGlyph";
 import { Button } from "../ui/button";
 import { Dialog, DialogBody, DialogContent } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/misc";
+import { NeedsCommand } from "../ui/Unavailable";
 import { GhError } from "./GhError";
+import { useAfterGithubSignIn } from "./useAfterGithubSignIn";
 
 /** Most label chips offered as filters; the rest are still searchable by name. */
 const MAX_FILTER_CHIPS = 8;
@@ -90,6 +94,12 @@ function IssuesBody({
   useEffect(() => {
     void load();
   }, [load]);
+  const signIn = error !== null && needsGithubSignIn(error);
+  useAfterGithubSignIn(
+    useCallback(() => {
+      if (signIn) void load();
+    }, [signIn, load]),
+  );
 
   // A list cut short can't be searched locally, so ask GitHub once typing settles.
   const q = query.trim();
@@ -141,30 +151,33 @@ function IssuesBody({
 
   return (
     <DialogBody className="space-y-3 pt-2">
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title, number, author or label"
-            aria-label="Search issues"
-            className="pl-9"
-            autoFocus
-          />
-          {searching && <Spinner className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel" />}
+      {/* Nothing to search or refresh until the sign-in below is done. */}
+      {!signIn && (
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-steel" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by title, number, author or label"
+              aria-label="Search issues"
+              className="pl-9"
+              autoFocus
+            />
+            {searching && <Spinner className="absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-steel" />}
+          </div>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label="Refresh issues"
+            title="Refresh"
+            disabled={!list && !error}
+            onClick={() => void load()}
+          >
+            <RefreshCw className={cn("!h-3.5 !w-3.5", !list && !error && "animate-spin")} />
+          </Button>
         </div>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Refresh issues"
-          title="Refresh"
-          disabled={!list && !error}
-          onClick={() => void load()}
-        >
-          <RefreshCw className={cn("!h-3.5 !w-3.5", !list && !error && "animate-spin")} />
-        </Button>
-      </div>
+      )}
 
       {labels.length > 0 && (
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by label">
@@ -179,7 +192,16 @@ function IssuesBody({
         </div>
       )}
 
-      {error ? (
+      {signIn ? (
+        <div className="flex flex-col items-center gap-3 py-8 text-center">
+          <p className="text-body text-muted">Sign in to GitHub to see the open issues of {basename(projectPath)}.</p>
+          <NeedsCommand command="github_login">
+            <Button size="sm" variant="primary" onClick={() => void startGithubLogin()}>
+              <GithubGlyph className="h-3.5 w-3.5" /> Sign in to GitHub
+            </Button>
+          </NeedsCommand>
+        </div>
+      ) : error ? (
         <GhError text={error} context={`Reading the open issues of ${basename(projectPath)}`} />
       ) : !list ? (
         <div className="flex items-center gap-2 py-8 text-body text-muted">

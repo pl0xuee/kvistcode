@@ -57,9 +57,10 @@ function devPwaStubs(): Plugin {
     apply: "serve",
     configureServer(server) {
       if (process.env.KVISTCODE_REMOTE_URL) return; // proxied to the real server
-      server.middlewares.use("/manifest.webmanifest", (_req, res) => {
+      server.middlewares.use("/manifest.webmanifest", (req, res) => {
+        const color = req.url?.includes("scheme=light") ? "#e8ebef" : "#0b0d10";
         res.setHeader("Content-Type", "application/manifest+json");
-        res.end(JSON.stringify({ name: "Kvistcode", short_name: "Kvistcode", display: "standalone", background_color: "#0b0d10", theme_color: "#0b0d10", start_url: "/" }));
+        res.end(JSON.stringify({ name: "Kvistcode", short_name: "Kvistcode", display: "standalone", background_color: color, theme_color: color, start_url: "/" }));
       });
       server.middlewares.use("/icon.png", (_req, res) => {
         res.statusCode = 204;

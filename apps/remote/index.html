@@ -30,6 +30,9 @@
         var meta = function (name, value) { var m = document.querySelector('meta[name="' + name + '"]'); if (m) m.setAttribute("content", value); };
         meta("theme-color", "#e8ebef");
         meta("color-scheme", "light");
+        // Android draws an installed app's splash from the manifest it was installed with.
+        var link = document.querySelector('link[rel="manifest"]');
+        if (link) link.setAttribute("href", "/manifest.webmanifest?scheme=light");
         // An installed app reads this once at launch: dark status-bar text over the light page.
         meta("apple-mobile-web-app-status-bar-style", "default");
       })();
