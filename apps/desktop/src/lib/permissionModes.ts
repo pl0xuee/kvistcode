@@ -18,7 +18,7 @@ export const PERMISSION_LABEL: Record<PermissionMode, string> = {
 /** What each mode actually does, in one or two sentences. */
 export const PERMISSION_DESCRIPTION: Record<PermissionMode, string> = {
   ask: "Asks you before it changes files or runs commands.",
-  auto: "Changes files and runs commands on its own, within the agent's own limits: Codex and Antigravity keep commands in the project folder; Claude has no such limit.",
+  auto: "Changes files and runs commands on its own, within the agent's own limits: Codex and Gemini keep commands in the project folder; Claude has no such limit.",
   full: "No limits: runs anything your user account can, including the network and files outside the project. Use only in projects you trust.",
 };
 
@@ -58,7 +58,7 @@ const AUTO_DESCRIPTION: Partial<Record<Provider, string>> = {
     "Changes files and runs commands on its own in the project folder; Kvistcode approves anything that needs more.",
   local:
     "Changes files and runs commands on its own in the project folder; Kvistcode approves anything that needs more.",
-  gemini: "Changes files and runs commands on its own, inside Antigravity's sandbox: project folder only, no network.",
+  gemini: "Changes files and runs commands on its own, inside Gemini's sandbox: project folder only, no network.",
 };
 
 /** Which of each provider's own permission values is which plain mode. */

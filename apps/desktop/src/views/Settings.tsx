@@ -53,7 +53,7 @@ import { ntfyUrlValid } from "@/lib/ntfy";
 import { VoiceSection } from "@/components/settings/VoiceSection";
 import { VoiceAssistantSection } from "@/components/settings/VoiceAssistantSection";
 import { SectionHeader, SettingGroup, SettingRow } from "@/components/settings/SettingRow";
-import { ToolsSection } from "@/components/settings/ToolsSection";
+import { ToolUpdates } from "@/components/settings/ToolUpdates";
 import { TemplatesSection } from "@/components/settings/TemplatesSection";
 import { StorageSection } from "@/components/settings/StorageSection";
 import { ThemeCard } from "@/components/settings/ThemeCard";
@@ -94,7 +94,6 @@ import { useCommitOnUnmount } from "@/components/settings/useCommitOnUnmount";
 import { FieldError } from "@/components/settings/FieldError";
 import { fieldErrorId, saveSettingsPatch, useFieldError } from "@/components/settings/settingsErrors";
 import { api } from "@/lib/api";
-import { relativeTimeLong } from "@/lib/format";
 import { updateCount } from "@/lib/toolVersions";
 import type { AttentionReason, Settings, SoundPack } from "@/lib/types";
 import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } from "@/lib/utils";
@@ -164,11 +163,7 @@ export function SettingsView() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        title="Settings"
-        subtitle="Make Kvistcode yours: look, agents, models, phone and voice."
-        icon={<SettingsIcon />}
-      />
+      <PageHeader title="Settings" icon={<SettingsIcon />} />
       <div className="flex min-h-0 flex-1 max-[860px]:flex-col">
         <SettingsNav page={page} onSelect={select} onPick={pick} />
 
@@ -195,10 +190,7 @@ export function SettingsView() {
             )}
             {page === "providers" && (
               <>
-                <Providers />
-                <Part id="tools">
-                  <ToolsSection settings={settings} />
-                </Part>
+                <Providers settings={settings} />
                 <Part id="agents">
                   <AgentsSection agents={settings.customAgents} />
                 </Part>
@@ -1390,17 +1382,15 @@ function ModelsPage({ settings }: { settings: Settings }) {
 
 // ---------------------------------------------------------------- Providers
 
-function Providers() {
+function Providers({ settings }: { settings: Settings }) {
   const providers = useApp((s) => s.providers);
   const [detecting, setDetecting] = useState(false);
-  const [detectedAt, setDetectedAt] = useState<number | null>(null);
 
   const detect = async () => {
     setDetecting(true);
     try {
       const list = await api.detectProviders();
       useApp.getState().setProviders(list);
-      setDetectedAt(Date.now());
     } catch (e) {
       toast.error("Detection failed", { description: errorMessage(e) });
     } finally {
@@ -1412,11 +1402,7 @@ function Providers() {
     <>
       <SectionHeader
         title="Providers"
-        description={
-          detectedAt
-            ? `Agent CLIs found on this machine · detected ${relativeTimeLong(detectedAt)}`
-            : "Kvistcode drives each vendor's official agent CLI."
-        }
+        description="Kvistcode runs each vendor's official agent CLI and keeps it up to date."
         right={
           <Button size="sm" variant="secondary" onClick={detect} disabled={detecting}>
             <RefreshCw className={cn(detecting && "animate-spin")} /> Re-detect
@@ -1424,11 +1410,19 @@ function Providers() {
         }
       />
       <InstallAllBanner providers={providers} className="mb-4" />
-      <div className="space-y-3">
-        {providers.map((p) => (
-          <ProviderCard key={p.provider} info={p} />
-        ))}
+      <Spot id="tools">
+        <ToolUpdates settings={settings} />
+      </Spot>
+      <div className="mt-4 space-y-3">
+        {providers
+          .filter((p) => p.provider !== "local" && p.provider !== "custom")
+          .map((p) => (
+            <ProviderCard key={p.provider} info={p} />
+          ))}
       </div>
+      <p className="mt-4 text-caption text-steel">
+        Gemini and Cursor update themselves. Tested is the version Kvistcode was tested with.
+      </p>
       <CompanionSection className="mt-10" />
     </>
   );
