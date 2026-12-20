@@ -51,20 +51,8 @@ export function acceleratorFor(e: KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
-/** "Record" button: press the shortcut to capture it as a Tauri accelerator. Esc cancels. */
-export function HotkeyRecorder({
-  onRecord,
-  disabled,
-  hintBelow,
-  label = "Record",
-}: {
-  onRecord: (accelerator: string) => void;
-  disabled?: boolean;
-  /** Float the hint under the button, so the button stays a fixed size beside a field. */
-  hintBelow?: boolean;
-  /** The button's words when idle. */
-  label?: string;
-}) {
+/** Captures the next shortcut pressed while `recording` is on, as a Tauri accelerator. Esc cancels. */
+export function useHotkeyRecording(onRecord: (accelerator: string) => void) {
   const [recording, setRecording] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
 
@@ -90,6 +78,29 @@ export function HotkeyRecorder({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [recording, onRecord]);
 
+  const toggle = () => {
+    setHint(null);
+    setRecording((r) => !r);
+  };
+  return { recording, hint, toggle, stop: () => setRecording(false) };
+}
+
+/** "Record" button: press the shortcut to capture it as a Tauri accelerator. Esc cancels. */
+export function HotkeyRecorder({
+  onRecord,
+  disabled,
+  hintBelow,
+  label = "Record",
+}: {
+  onRecord: (accelerator: string) => void;
+  disabled?: boolean;
+  /** Float the hint under the button, so the button stays a fixed size beside a field. */
+  hintBelow?: boolean;
+  /** The button's words when idle. */
+  label?: string;
+}) {
+  const { recording, hint, toggle, stop } = useHotkeyRecording(onRecord);
+
   return (
     <div className={cn("flex items-center gap-2", hintBelow && "relative")}>
       <Button
@@ -97,11 +108,8 @@ export function HotkeyRecorder({
         variant={recording ? "primary" : "secondary"}
         disabled={disabled}
         aria-pressed={recording}
-        onClick={() => {
-          setHint(null);
-          setRecording((r) => !r);
-        }}
-        onBlur={() => setRecording(false)}
+        onClick={toggle}
+        onBlur={stop}
       >
         <Keyboard />
         {recording ? "Press keys…" : label}

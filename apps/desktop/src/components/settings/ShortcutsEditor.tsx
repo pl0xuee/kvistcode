@@ -2,11 +2,12 @@ import { RotateCcw, X } from "lucide-react";
 import { useState } from "react";
 import { bindingFor, capsFor, SHORTCUTS, shortcutConflict, type ShortcutId } from "@/lib/shortcuts";
 import type { Settings } from "@/lib/types";
-import { errorMessage, isMac, modKey } from "@/lib/utils";
+import { cn, errorMessage, isMac, modKey } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
-import { HotkeyRecorder } from "./HotkeyRecorder";
+import { acceleratorCaps } from "./acceleratorLabels";
+import { useHotkeyRecording } from "./HotkeyRecorder";
 
 const FIXED_ROWS: { keys: string[]; label: string }[] = [
   { keys: [modKey, "1–9"], label: "Jump to an agent" },
@@ -50,59 +51,28 @@ export function ShortcutsEditor({ settings }: { settings: Settings }) {
 
   return (
     <>
-      {SHORTCUTS.map((s) => {
-        const caps = capsFor(s.id, map);
-        const changed = s.id in map;
-        return (
-          <div key={s.id} className="px-4 py-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 text-body text-muted">{s.label}</span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span className="flex gap-1">
-                  {caps.length > 0 ? (
-                    caps.map((k) => <Kbd key={k}>{k}</Kbd>)
-                  ) : (
-                    <span className="text-meta text-steel">Not set</span>
-                  )}
-                </span>
-                <HotkeyRecorder label="Change" onRecord={(acc) => change(s.id, acc)} />
-                {changed && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Reset ${s.label} to ${SHORTCUTS.find((d) => d.id === s.id)?.default}`}
-                    onClick={() => {
-                      setWarning(null);
-                      change(s.id, s.default);
-                    }}
-                  >
-                    <RotateCcw /> Reset
-                  </Button>
-                )}
-                {bindingFor(s.id, map) !== "" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Unassign ${s.label}`}
-                    onClick={() => {
-                      setWarning(null);
-                      const next = { ...map, [s.id]: "" };
-                      void save(s.id, next);
-                    }}
-                  >
-                    <X /> Unassign
-                  </Button>
-                )}
-              </span>
-            </div>
-            {warning?.id === s.id && (
-              <p role="alert" className="mt-1.5 text-meta leading-snug text-err">
-                {warning.text}
-              </p>
-            )}
-          </div>
-        );
-      })}
+      {SHORTCUTS.map((s) => (
+        <ShortcutRow
+          key={s.id}
+          label={s.label}
+          caps={capsFor(s.id, map)}
+          resetTo={s.id in map ? s.default : null}
+          warning={warning?.id === s.id ? warning.text : null}
+          onRecord={(acc) => change(s.id, acc)}
+          onReset={() => {
+            setWarning(null);
+            change(s.id, s.default);
+          }}
+          onUnassign={
+            bindingFor(s.id, map) !== ""
+              ? () => {
+                  setWarning(null);
+                  void save(s.id, { ...map, [s.id]: "" });
+                }
+              : null
+          }
+        />
+      ))}
       {FIXED_ROWS.map((r) => (
         <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
           <span className="min-w-0 text-body text-muted">{r.label}</span>
@@ -117,5 +87,90 @@ export function ShortcutsEditor({ settings }: { settings: Settings }) {
         </div>
       ))}
     </>
+  );
+}
+
+/** One shortcut: press its keys to change them; × (on hover or focus) unassigns, Reset restores the default. */
+function ShortcutRow({
+  label,
+  caps,
+  resetTo,
+  warning,
+  onRecord,
+  onReset,
+  onUnassign,
+}: {
+  label: string;
+  caps: string[];
+  /** The default, when the shortcut was changed (null: it is the default). */
+  resetTo: string | null;
+  warning: string | null;
+  onRecord: (accelerator: string) => void;
+  onReset: () => void;
+  onUnassign: (() => void) | null;
+}) {
+  const { recording, hint, toggle, stop } = useHotkeyRecording(onRecord);
+  return (
+    <div className="group px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 text-body text-muted">{label}</span>
+        <span className="flex shrink-0 items-center gap-1">
+          {resetTo !== null && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Reset ${label} to ${resetTo ? acceleratorCaps(resetTo, isMac).join(" ") : "not set"}`}
+              title="Reset to default"
+              onClick={onReset}
+            >
+              <RotateCcw />
+            </Button>
+          )}
+          <button
+            type="button"
+            aria-label={`${label}: ${caps.length ? caps.join(" ") : "not set"}. Press to change`}
+            aria-pressed={recording}
+            title="Click, then press the new keys"
+            onClick={toggle}
+            onBlur={stop}
+            className={cn(
+              "flex h-8 min-w-[88px] items-center justify-center gap-1 rounded-md border px-2 transition-colors",
+              recording
+                ? "border-accent bg-accent/10 text-accent"
+                : "border-transparent hover:border-line hover:bg-raised focus-visible:border-line",
+            )}
+          >
+            {recording ? (
+              <span className="text-meta">Press keys…</span>
+            ) : caps.length > 0 ? (
+              caps.map((k) => <Kbd key={k}>{k}</Kbd>)
+            ) : (
+              <span className="text-meta text-steel">Not set</span>
+            )}
+          </button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Unassign ${label}`}
+            title="Unassign"
+            disabled={!onUnassign}
+            onClick={() => onUnassign?.()}
+            className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 disabled:invisible"
+          >
+            <X />
+          </Button>
+        </span>
+      </div>
+      {recording && (
+        <p role="status" className="mt-1.5 text-right text-meta text-steel">
+          {hint ?? "Press the shortcut, or Esc to cancel"}
+        </p>
+      )}
+      {warning && (
+        <p role="alert" className="mt-1.5 text-meta leading-snug text-err">
+          {warning}
+        </p>
+      )}
+    </div>
   );
 }

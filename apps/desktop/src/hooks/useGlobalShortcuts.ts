@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import "./useShortcutMap";
-import { shortcutFor, type ShortcutId } from "@/lib/shortcuts";
+import { GO_TO, shortcutFor, type ShortcutId } from "@/lib/shortcuts";
 import { shortcutOrder } from "@/store/shortcutOrder";
 import { api, onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
 import { selectNextTriage, triageQueueNow } from "@/components/triage/useTriage";
@@ -187,6 +187,13 @@ export function useGlobalShortcuts(enabled: boolean) {
       if (action === "settings") {
         e.preventDefault();
         ui.openSettings();
+        return;
+      }
+      const go = action ? GO_TO[action] : undefined;
+      if (go) {
+        e.preventDefault();
+        if (go === "board") ui.openMission("board");
+        else ui.setView(go);
         return;
       }
       if (!action && /^[1-9]$/.test(e.key)) {

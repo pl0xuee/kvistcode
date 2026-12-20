@@ -20,7 +20,13 @@ export type ShortcutId =
   | "dictate"
   | "zoomIn"
   | "zoomOut"
-  | "zoomReset";
+  | "zoomReset"
+  | "goAgents"
+  | "goBoard"
+  | "goCompare"
+  | "goSchedules"
+  | "goUsage"
+  | "goAccounts";
 
 /** Every in-app shortcut you can change, with what it starts as. Stored as Tauri-style accelerators. */
 export const SHORTCUTS: { id: ShortcutId; label: string; default: string }[] = [
@@ -42,7 +48,24 @@ export const SHORTCUTS: { id: ShortcutId; label: string; default: string }[] = [
   { id: "zoomIn", label: "Interface scale: larger", default: "CmdOrCtrl+=" },
   { id: "zoomOut", label: "Interface scale: smaller", default: "CmdOrCtrl+-" },
   { id: "zoomReset", label: "Reset interface scale", default: "CmdOrCtrl+0" },
+  // Unbound until you pick keys: one for every screen the shortcuts above don't open.
+  { id: "goAgents", label: "Go to Projects", default: "" },
+  { id: "goBoard", label: "Go to Mission Control: Board", default: "" },
+  { id: "goCompare", label: "Go to Compare", default: "" },
+  { id: "goSchedules", label: "Go to Schedules", default: "" },
+  { id: "goUsage", label: "Go to Usage", default: "" },
+  { id: "goAccounts", label: "Go to Accounts", default: "" },
 ];
+
+/** The screen each "Go to …" shortcut opens. */
+export const GO_TO: Partial<Record<ShortcutId, "agents" | "board" | "compare" | "schedules" | "usage" | "accounts">> = {
+  goAgents: "agents",
+  goBoard: "board",
+  goCompare: "compare",
+  goSchedules: "schedules",
+  goUsage: "usage",
+  goAccounts: "accounts",
+};
 
 /** Keys that stay as they are; a rebindable shortcut may not take them. */
 const FIXED: { keys: string; label: string }[] = [
