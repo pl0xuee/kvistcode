@@ -911,3 +911,87 @@ async fn the_preview_never_takes_kvistcode_itself_for_a_dev_server() {
     s.stop().await;
     assert!(!preview_proxy::is_own_port(own), "released when it stops");
 }
+
+/// "Open in terminal" runs the CLI as the agent's account: its profile folder reaches the
+/// program in the terminal, and the user's own exported provider settings don't.
+#[cfg(unix)]
+#[test]
+fn open_in_terminal_runs_the_cli_as_the_agents_account() {
+    struct Output(Mutex<String>);
+    impl kvistcode_core::EventSink for Output {
+        fn emit(&self, e: KvistcodeEvent) {
+            if let KvistcodeEvent::TerminalOutput { data, .. } = e {
+                self.0.lock().push_str(&data);
+            }
+        }
+    }
+    std::env::set_var("KVISTCODE_SECRETS", "memory");
+    let dir = std::env::temp_dir().join(format!("kvistcode-resume-{}", uuid::Uuid::new_v4()));
+    let output = Arc::new(Output(Mutex::new(String::new())));
+    let core = Core::open(dir.join("core"), output.clone()).unwrap();
+    let profile = dir.join("profile");
+    let account: Account = serde_json::from_value(json!({
+        "id": "work", "provider": "claude", "name": "Work", "color": "#888888",
+        "authKind": "oauth", "isSystem": false,
+        "configDir": profile.to_string_lossy(), "createdAt": 0, "status": null
+    }))
+    .unwrap();
+    let mut agent: Agent = serde_json::from_value(json!({
+        "id": "a1", "title": "Fix", "provider": "claude", "accountId": "work",
+        "projectPath": dir.to_string_lossy(), "cwd": dir.to_string_lossy(),
+        "worktree": false, "status": "idle", "running": false,
+        "branch": null, "baseBranch": null, "baseCommit": null,
+        "sessionId": "abc-123", "groupId": null, "createdAt": 0,
+        "updatedAt": 0, "lastActivityAt": 0, "costUsd": 0.0,
+        "tokensUsed": 0, "contextUsed": null, "contextSize": null,
+        "unread": false, "archived": false, "lastMessage": null,
+        "pendingPermissions": 0
+    }))
+    .unwrap();
+
+    let spec = resume_spec(&agent, &account, dir.clone()).unwrap();
+    assert_eq!(spec.args.last().unwrap(), "claude --resume abc-123");
+    let want = (
+        "CLAUDE_CONFIG_DIR".to_string(),
+        profile.to_string_lossy().into_owned(),
+    );
+    assert!(spec.env.contains(&want), "{:?}", spec.env);
+    assert!(spec
+        .env_remove
+        .iter()
+        .any(|k| k == "CLAUDE_CODE_USE_BEDROCK"));
+
+    // The same environment, with a stand-in for the CLI that prints what it got.
+    std::env::set_var("CLAUDE_CODE_USE_BEDROCK", "1");
+    let probe = SpawnSpec {
+        program: "/bin/sh".into(),
+        args: vec![
+            "-c".into(),
+            "printf 'profile=%s bedrock=%s;' \"$CLAUDE_CONFIG_DIR\" \"${CLAUDE_CODE_USE_BEDROCK:-none}\""
+                .into(),
+        ],
+        ..spec
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    Terminals::default()
+        .spawn(core, probe, move |_| {
+            let _ = tx.send(());
+        })
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(10))
+        .expect("the terminal ended");
+    std::env::remove_var("CLAUDE_CODE_USE_BEDROCK");
+    let got = output.0.lock().clone();
+    assert!(
+        got.contains(&format!("profile={} bedrock=none;", profile.display())),
+        "{got:?}"
+    );
+
+    // Not while a turn runs, and not for a provider without such a command.
+    agent.status = kvistcode_core::AgentStatus::Working;
+    assert!(resume_spec(&agent, &account, dir.clone()).is_err());
+    agent.status = kvistcode_core::AgentStatus::Idle;
+    agent.provider = kvistcode_core::Provider::Grok;
+    assert!(resume_spec(&agent, &account, dir.clone()).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

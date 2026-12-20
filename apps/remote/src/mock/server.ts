@@ -11,7 +11,7 @@ import { mockFolders } from "./folders";
 import { mockPr } from "./pr";
 import { buildExtras } from "./scenarios";
 import { streamChunk, stressAgent, stressTimeline } from "./stress";
-import { accounts, accountsWithUsage, budgetStatus, buildAgents, buildTimelines, customAgents, nextSeq, projectLayout, projectLayoutAfter, projects, providerConfig, STREAM_SCRIPT, templates } from "./data";
+import { accounts, accountsWithUsage, budgetStatus, buildAgents, buildTimelines, customAgents, nextSeq, projectLayout, projectLayoutAfter, projects, providerConfig, STREAM_SCRIPT, templates, usageHistory } from "./data";
 
 export interface Scenario {
   scope: "owner" | "viewer";
@@ -326,10 +326,13 @@ export class MockBackend implements Backend {
         ...(this.s.old ? {} : { projectLayout: this.s.scope === "owner" ? this.layout : null, budget: this.s.scope === "owner" ? budgetStatus(agents, this.dailyCap) : null }),
       };
     }
-    if (path === "/api/usage" && !this.s.old) {
+    if (path.split("?")[0] === "/api/usage" && !this.s.old) {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
       if (this.s.fail.has("usage")) throw new ApiError(500, "usage failed (simulated)");
-      return { accounts: accountsWithUsage(Date.now()), budget: budgetStatus([...this.agents.values()], this.dailyCap), at: Date.now() };
+      const agents = [...this.agents.values()];
+      // Like the server: 30 days unless asked, 0 for all of it.
+      const days = Number(new URLSearchParams(path.split("?")[1] ?? "").get("days") ?? 30);
+      return { accounts: accountsWithUsage(Date.now()), budget: budgetStatus(agents, this.dailyCap), at: Date.now(), history: usageHistory(agents, days) };
     }
     if (path === "/api/permissions") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");

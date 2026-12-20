@@ -132,6 +132,13 @@ pub async fn agents_with_unmerged_work(core: &Core, agent_ids: &[String]) -> Res
     Ok(found.into_iter().flatten().collect())
 }
 
+/// "Update branch": merges the latest base branch into the agent's branch. None when the
+/// agent has uncommitted work (ask the agent to merge instead).
+pub async fn update_from_base(core: &Core, agent_id: &str) -> Result<Option<String>> {
+    let (_guard, agent) = lock_idle_agent(core, agent_id, "updating its branch")?;
+    git_review::update_from_base(&agent).await
+}
+
 /// Pushes the agent's base branch to its upstream (never forced).
 pub async fn push_base_branch(core: &Core, agent_id: &str) -> Result<BaseBranchStatus> {
     let (_guard, agent) = lock_idle_agent(core, agent_id, "pushing")?;
@@ -253,6 +260,7 @@ pub(crate) const SERVED: Served = &[
     ("base_branch_status", Phone),
     ("base_drift", Phone),
     ("agents_with_unmerged_work", Phone),
+    ("update_from_base", Phone),
     ("push_base_branch", Phone),
     ("push_agent_branch", Phone),
 ];
@@ -360,6 +368,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "agents_with_unmerged_work" => {
             let a: AgentIdsArgs = args(a)?;
             to_json(agents_with_unmerged_work(&core, &a.agent_ids).await?)
+        }
+        "update_from_base" => {
+            let a: AgentArg = args(a)?;
+            to_json(update_from_base(&core, &a.agent_id).await?)
         }
         "push_base_branch" => {
             let a: AgentArg = args(a)?;

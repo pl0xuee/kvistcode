@@ -1,6 +1,7 @@
 # Chunk G: terminals, preview, channels, full-only writes and tests, hooks. Area file: crates/kvistcode-remote/src/commands/streaming.rs
 # command<TAB>chunk<TAB>class<TAB>level<TAB>note. Classes, levels and rules: scripts/web_commands.py, docs/WEB-UI.md.
 workspace_terminal_open	G	served	full	a shell on the server
+agent_resume_terminal	G	served	full	the agent's CLI on the server
 terminal_write	G	served	full	types into a terminal on the server
 terminal_resize	G	served	full
 terminal_kill	G	served	full

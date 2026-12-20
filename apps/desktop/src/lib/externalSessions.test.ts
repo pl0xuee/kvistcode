@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { terminalResumeCommand } from "./externalSessions";
+import { canOpenInTerminal } from "./externalSessions";
 
-describe("terminalResumeCommand", () => {
-  it("builds the CLI command for Claude and Codex", () => {
-    expect(terminalResumeCommand({ provider: "claude", sessionId: "abc-123" })).toBe("claude --resume abc-123");
-    expect(terminalResumeCommand({ provider: "codex", sessionId: "abc-123" })).toBe("codex resume abc-123");
+describe("canOpenInTerminal", () => {
+  it("offers Claude and Codex sessions", () => {
+    expect(canOpenInTerminal({ provider: "claude", sessionId: "abc-123", status: "idle" })).toBe(true);
+    expect(canOpenInTerminal({ provider: "codex", sessionId: "abc-123", status: "stopped" })).toBe(true);
   });
   it("offers nothing without a known, safe session id", () => {
-    expect(terminalResumeCommand({ provider: "claude", sessionId: null })).toBeNull();
-    expect(terminalResumeCommand({ provider: "claude", sessionId: "a; rm -rf ~" })).toBeNull();
+    expect(canOpenInTerminal({ provider: "claude", sessionId: null, status: "idle" })).toBe(false);
+    expect(canOpenInTerminal({ provider: "claude", sessionId: "a; rm -rf ~", status: "idle" })).toBe(false);
+    expect(canOpenInTerminal({ provider: "claude", sessionId: "-x", status: "idle" })).toBe(false);
   });
   it("offers nothing for other providers", () => {
-    expect(terminalResumeCommand({ provider: "grok", sessionId: "abc" })).toBeNull();
+    expect(canOpenInTerminal({ provider: "grok", sessionId: "abc", status: "idle" })).toBe(false);
+  });
+  it("offers nothing while the agent works", () => {
+    for (const status of ["working", "starting", "needs_permission"] as const) {
+      expect(canOpenInTerminal({ provider: "claude", sessionId: "abc", status })).toBe(false);
+    }
   });
 });

@@ -1496,6 +1496,8 @@ function mockHealth(kind: LocalKind, baseUrl: string): LocalHealth {
 }
 
 const mockBase: Record<string, BaseBranchStatus> = {};
+/** Agents whose branch "Update branch" brought up to date. */
+const driftMerged = new Set<string>();
 /** Pull requests merged / taken out of draft in this session (the browser preview has no GitHub). */
 const mockMerged = new Set<string>();
 let mockCardSeq = 0;
@@ -2616,6 +2618,7 @@ export const mockApi: KvistcodeApi = {
     const a = getAgent(agentId);
     if (!a.worktree || !a.baseBranch) return null;
     // The billing agent's branch conflicts with main (as in shipAgent).
+    if (driftMerged.has(agentId)) return delay({ base: a.baseBranch, behind: 0, conflicts: null }, 120);
     if (agentId === "a-billing") return delay({ base: a.baseBranch, behind: 3, conflicts: ["prisma/schema.prisma"] }, 120);
     return delay({ base: a.baseBranch, behind: 0, conflicts: null }, 120);
   },
@@ -2627,6 +2630,16 @@ export const mockApi: KvistcodeApi = {
       return !!a?.worktree && !a.mergedAt;
     });
     return delay(found, 120);
+  },
+  async updateFromBase(agentId) {
+    const a = getAgent(agentId);
+    assertIdle(a, "updating its branch");
+    await gitLock(agentId, 600);
+    if (!a.worktree || !a.baseBranch) throw new Error("Only agents running in their own worktree branch have a base branch");
+    // Like the core, which merges only a clean branch: the billing agent conflicts and has work open.
+    if (agentId === "a-billing") return null;
+    driftMerged.add(agentId);
+    return `Merged the latest ${a.baseBranch} into the agent's branch`;
   },
 
   async pushBaseBranch(agentId): Promise<BaseBranchStatus> {
@@ -3175,6 +3188,19 @@ export const mockApi: KvistcodeApi = {
         termOut(t.id, `${C.dim}Mock shell (browser preview)${C.reset}\r\n${prompt}`);
       }
     }, 200);
+    return delay(t.id, 60);
+  },
+
+  async agentResumeTerminal(agentId) {
+    const agent = getAgent(agentId);
+    if (agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission")
+      throw new Error("The agent is working. Open it in a terminal once it has finished.");
+    if (!agent.sessionId || (agent.provider !== "claude" && agent.provider !== "codex"))
+      throw new Error("This agent's session can't be opened in a terminal");
+    const t: MockTerminal = { id: newId("term"), kind: "install", buffer: "", stage: 0, done: false, shell: true };
+    terminals.set(t.id, t);
+    const command = agent.provider === "claude" ? `claude --resume ${agent.sessionId}` : `codex resume ${agent.sessionId}`;
+    setTimeout(() => termOut(t.id, `${C.dim}Mock terminal (browser preview)${C.reset}\r\n$ ${command}\r\n`), 200);
     return delay(t.id, 60);
   },
 

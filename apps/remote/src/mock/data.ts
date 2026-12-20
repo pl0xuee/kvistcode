@@ -1,5 +1,5 @@
 /** Realistic sample fleet for the dev mock. Dev-only; never bundled in production. */
-import type { Agent, AgentStatus, BudgetStatus, FileDiff, ProjectLayout, RemoteAccount, RemoteCustomAgent, TimelineItem } from "@/lib/types";
+import type { Agent, AgentStatus, BudgetStatus, FileDiff, ProjectLayout, RemoteAccount, RemoteCustomAgent, TimelineItem, UsageRow } from "@/lib/types";
 import { CHECKOUT_PNG, ORDERS_PNG } from "./images";
 
 export const MIN = 60_000;
@@ -63,6 +63,38 @@ export const projectLayoutAfter: ProjectLayout = {
     { id: "sec-acme", name: "Acme", projects: ["/home/dev/code/acme-web", "/home/dev/code/mobile-app"] },
   ],
 };
+
+const USAGE_MODELS: Record<string, string> = { claude: "Opus 4.7", codex: "gpt-5.1-codex", grok: "grok-code-fast-1" };
+
+/**
+ * The usage log as `/api/usage?days=` sends it: today's spend from the agents' totals, plus a quieter
+ * month before it (two days without use) so the bars and the per-model split have something to show.
+ */
+export function usageHistory(agents: readonly Agent[], days: number, now = Date.now()): UsageRow[] {
+  const dayOf = (ms: number) => new Date(ms).toLocaleDateString("en-CA");
+  const rows: UsageRow[] = [];
+  const row = (ago: number, a: Agent, usd: number, tokens: number, turns: number): UsageRow => ({
+    day: dayOf(now - ago * 24 * HOUR),
+    provider: a.provider,
+    accountId: a.accountId ?? "",
+    projectPath: a.projectPath ?? "",
+    model: USAGE_MODELS[a.provider] ?? null,
+    usd,
+    tokens,
+    turns,
+    deleted: false,
+  });
+  for (const a of agents) if (a.costUsd > 0 || a.tokensUsed > 0) rows.push(row(0, a, a.costUsd, a.tokensUsed, 3));
+  const spenders = agents.filter((a) => a.provider !== "local");
+  for (let ago = 1; ago < 45; ago++) {
+    if (ago % 7 === 5 || ago % 7 === 6 || !spenders.length) continue;
+    const a = spenders[ago % spenders.length];
+    const usd = Math.round((1.2 + ((ago * 37) % 23) / 4) * 100) / 100;
+    rows.push(row(ago, a, usd, Math.round(usd * 160_000), 2 + (ago % 5)));
+  }
+  const since = days > 0 ? dayOf(now - (days - 1) * 24 * HOUR) : "";
+  return rows.filter((r) => r.day >= since).sort((x, y) => x.day.localeCompare(y.day));
+}
 
 /** Today against a $15 daily limit, from what the agents have used. */
 export function budgetStatus(agents: readonly Agent[], cap: number | null = 15): BudgetStatus {

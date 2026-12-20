@@ -4,13 +4,13 @@ import type { Agent } from "./types";
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
- * The command that reopens an agent's session in a terminal CLI, or null when Kvistcode doesn't
- * know the provider's own session id (or the provider has no such command).
+ * Whether "Open in terminal" can reopen the agent's session in its provider's CLI: Kvistcode knows
+ * the provider's own session id, the provider has such a command, and no turn is running (the CLI
+ * would fork the session). The backend builds the command (`agent_resume_terminal`).
  */
-export function terminalResumeCommand(agent: Pick<Agent, "provider" | "sessionId">): string | null {
+export function canOpenInTerminal(agent: Pick<Agent, "provider" | "sessionId" | "status">): boolean {
   const id = agent.sessionId;
-  if (!id || !SAFE_ID.test(id)) return null;
-  if (agent.provider === "claude") return `claude --resume ${id}`;
-  if (agent.provider === "codex") return `codex resume ${id}`;
-  return null;
+  if (!id || !SAFE_ID.test(id) || id.startsWith("-")) return false;
+  if (agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission") return false;
+  return agent.provider === "claude" || agent.provider === "codex";
 }

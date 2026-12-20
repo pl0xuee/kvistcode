@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api } from "@/lib/api";
 import type { PrStatus } from "@/lib/types";
 import { isRemoved, onAgentRemoved } from "./app";
+import { refreshDrift } from "./drift";
 
 interface PrState {
   byAgent: Record<string, PrStatus>;
@@ -37,6 +38,10 @@ export function refreshPr(agentId: string, force = false): Promise<void> {
       usePr.setState((s) => ({ byAgent: { ...s.byAgent, [agentId]: status } }));
     })
     .catch(() => undefined)
+    // The base may have moved on too: looked at with the PR (GitHub or not), never on a timer of its own.
+    .then(() => {
+      if (!isRemoved(agentId)) void refreshDrift(agentId, force);
+    })
     .finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;

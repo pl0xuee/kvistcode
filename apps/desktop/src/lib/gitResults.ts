@@ -3,7 +3,7 @@
 import { toast } from "sonner";
 import { openExternal } from "./external";
 import { pluralize } from "./format";
-import type { Agent, BaseBranchStatus, CommitSummary, ShipResult } from "./types";
+import type { Agent, BaseBranchStatus, BaseDrift, CommitSummary, ShipResult } from "./types";
 
 /** Why git actions are unavailable right now (null when they're allowed). */
 export function gitBusyReason(agent: Agent): string | null {
@@ -56,6 +56,16 @@ export function toastPr(result: string) {
 export function conflictPrompt(agent: Agent, error: string): string {
   const base = agent.baseBranch ?? "the base branch";
   return `Merging ${agent.branch ?? "your branch"} into ${base} failed:\n\n${error}\n\nPlease merge ${base} into your branch, resolve the conflicts, make sure everything still builds and tests pass, and commit the result.`;
+}
+
+/** "Update branch" when it can't merge on its own: the base conflicts, or the agent has work not committed. */
+export function updateBranchPrompt(agent: Agent, drift: BaseDrift): string {
+  const base = drift.base;
+  const moved = `${base} has moved on by ${pluralize(drift.behind, "commit")} since your branch started`;
+  const conflicts = drift.conflicts?.length
+    ? ` and now conflicts with your changes in:\n\n${drift.conflicts.map((f) => `- ${f}`).join("\n")}\n\n`
+    : ". ";
+  return `${moved}${conflicts}Please merge ${base} into ${agent.branch ?? "your branch"}, resolve any conflicts, make sure everything still builds and tests pass, and commit the result.`;
 }
 
 /** One-line state of the base branch after a merge. "Commit & merge" never pushes. */

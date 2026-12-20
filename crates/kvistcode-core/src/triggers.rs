@@ -45,6 +45,8 @@ pub const WEBHOOK_PER_MINUTE: usize = 10;
 /// Default loopback port of the webhook listener.
 pub const DEFAULT_WEBHOOK_PORT: u16 = 47831;
 const MAX_ERROR_CHARS: usize = 400;
+/// How many of a trigger's runs it remembers for its run list.
+const RECENT_RUNS: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -150,6 +152,9 @@ pub struct Trigger {
     pub last_fired_at: Option<i64>,
     #[serde(default)]
     pub last_agent_id: Option<String>,
+    /// The agents its last runs started, newest first (at most `RECENT_RUNS`).
+    #[serde(default)]
+    pub recent_agent_ids: Vec<String>,
     #[serde(default)]
     pub last_error: Option<String>,
     /// When GitHub was last asked about this trigger.
@@ -411,6 +416,7 @@ impl TriggerStore {
                 t.path_token = p.path_token.clone();
                 t.last_fired_at = p.last_fired_at;
                 t.last_agent_id = p.last_agent_id.clone();
+                t.recent_agent_ids = p.recent_agent_ids.clone();
                 t.last_polled_at = p.last_polled_at;
                 t.fired_day = p.fired_day.clone();
                 t.fired_today = p.fired_today;
@@ -431,6 +437,7 @@ impl TriggerStore {
                 t.path_token = random_token();
                 t.last_fired_at = None;
                 t.last_agent_id = None;
+                t.recent_agent_ids = Vec::new();
                 t.last_error = None;
                 t.last_polled_at = None;
                 t.fired_day = String::new();
@@ -591,6 +598,9 @@ impl TriggerStore {
         self.update(id, |t| match outcome {
             Ok(agent_id) => {
                 t.last_agent_id = Some(agent_id.to_string());
+                t.recent_agent_ids.retain(|a| a != agent_id);
+                t.recent_agent_ids.insert(0, agent_id.to_string());
+                t.recent_agent_ids.truncate(RECENT_RUNS);
                 t.last_error = None;
             }
             Err(e) => t.last_error = Some(clean_error(e)),
@@ -1294,6 +1304,7 @@ mod tests {
             updated_at: 0,
             last_fired_at: None,
             last_agent_id: None,
+            recent_agent_ids: Vec::new(),
             last_error: None,
             last_polled_at: None,
             fired_day: String::new(),
@@ -1502,6 +1513,40 @@ mod tests {
         // It survives a restart.
         let again = TriggerStore::open(&dir).get(&saved.id).unwrap();
         assert_eq!(again.name, "Renamed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn runs_are_remembered_newest_first_and_kept_on_edit() {
+        let dir = scratch("runs");
+        let store = TriggerStore::open(&dir);
+        let saved = store.save(draft(&dir, TriggerSource::Webhook)).unwrap();
+        assert!(saved.recent_agent_ids.is_empty());
+        for i in 0..RECENT_RUNS + 2 {
+            store.record_outcome(&saved.id, Ok(&format!("agent-{i}")));
+        }
+        store.record_outcome(&saved.id, Err("no account"));
+        let t = store.get(&saved.id).unwrap();
+        assert_eq!(t.recent_agent_ids.len(), RECENT_RUNS);
+        assert_eq!(t.recent_agent_ids[0], format!("agent-{}", RECENT_RUNS + 1));
+        assert_eq!(t.last_agent_id, Some(t.recent_agent_ids[0].clone()));
+
+        // The UI can't rewrite the list; a copy of the trigger starts without one.
+        let mut edit = t.clone();
+        edit.recent_agent_ids = vec!["forged".into()];
+        assert_eq!(
+            store.save(edit).unwrap().recent_agent_ids,
+            t.recent_agent_ids
+        );
+        let mut copy = t.clone();
+        copy.id = String::new();
+        assert!(store.save(copy).unwrap().recent_agent_ids.is_empty());
+
+        // Triggers saved before runs were kept still load.
+        let mut old = serde_json::to_value(&t).unwrap();
+        old.as_object_mut().unwrap().remove("recentAgentIds");
+        let old: Trigger = serde_json::from_value(old).unwrap();
+        assert!(old.recent_agent_ids.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

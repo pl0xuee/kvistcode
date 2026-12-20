@@ -45,6 +45,7 @@ export function createTriggerMock(getApi: () => KvistcodeApi) {
         updatedAt: now,
         lastFiredAt: prev?.lastFiredAt ?? null,
         lastAgentId: prev?.lastAgentId ?? null,
+        recentAgentIds: prev?.recentAgentIds ?? [],
         lastError: null,
         lastPolledAt: prev?.lastPolledAt ?? null,
         firedDay: prev?.firedDay ?? "",
@@ -80,6 +81,7 @@ export function createTriggerMock(getApi: () => KvistcodeApi) {
       });
       t.lastFiredAt = Date.now();
       t.lastAgentId = agent.id;
+      t.recentAgentIds = [agent.id, ...(t.recentAgentIds ?? [])].slice(0, 20);
       t.firedTotal += 1;
       return agent;
     },

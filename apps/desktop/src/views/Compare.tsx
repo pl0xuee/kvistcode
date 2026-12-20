@@ -231,6 +231,7 @@ export function CompareView() {
           agents={columns}
           onKeep={(a) => (stillWorking(a) > 0 ? setConfirmKeep(a) : void keep(a))}
           keepDisabled={(a) => keeping || (active.length === 1 && active[0].id === a.id)}
+          isKept={(a) => group.agents.length > 1 && active.length === 1 && active[0].id === a.id}
         />
       </div>
       {confirmKeep && (

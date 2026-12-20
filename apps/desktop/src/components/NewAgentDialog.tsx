@@ -17,6 +17,7 @@ import {
   returnUnsentPrompt,
 } from "@/lib/newAgentDraft";
 import { choicesFor } from "@/lib/modelGuide";
+import { isBranchRef } from "@/lib/startFrom";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
 import type { Account, Agent, Provider } from "@/lib/types";
 import { cn, errorMessage, modKey, uuid, isMac } from "@/lib/utils";
@@ -39,6 +40,7 @@ import { useAttachments } from "@/hooks/useAttachments";
 import { AttachButton, DropOverlay } from "./AttachControls";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { ProviderGlyph } from "./ProviderGlyph";
+import { StartFromPicker } from "./StartFromPicker";
 import { LocalModelPicker } from "./local/LocalModelPicker";
 import { TemplatePicker } from "./TemplatePicker";
 import { Button } from "./ui/button";
@@ -124,6 +126,8 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
     PROVIDER_ORDER.map((p) => defaultAccount(accounts, p)?.id).filter((x): x is string => !!x),
   );
   const [worktree, setWorktree] = useState(preset?.worktree ?? initial.worktree);
+  /** Where a worktree agent starts (see StartFromPicker); null is what the folder has checked out. */
+  const [baseRef, setBaseRef] = useState<string | null>(null);
   /** Separate agents to start on this task (not in Compare mode, which starts one per account). */
   const [count, setCount] = useState(1);
   const [title, setTitle] = useState(preset?.title ?? "");
@@ -215,6 +219,14 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
     worktree: worktree || parallel,
   });
   const notGit = parallel && issues.some((i) => i.id === "not_git");
+  // An existing branch can be checked out by one agent only, and only in the folder it was picked in.
+  const oneAgent = !compare && count === 1 && !parallel;
+  useEffect(() => {
+    if (!oneAgent) setBaseRef((r) => (isBranchRef(r) ? null : r));
+  }, [oneAgent]);
+  useEffect(() => {
+    setBaseRef((r) => (isBranchRef(r) ? null : r));
+  }, [project]);
 
   const chooseProvider = (key: string) => {
     setChoice(key);
@@ -325,6 +337,7 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
             prompt: prompt.trim(),
             title: title.trim() || null,
             worktree: worktree || parallel,
+            baseRef: worktree || parallel ? baseRef : null,
             model: modelFor(t),
             groupId,
             permissionMode: mode,
@@ -746,6 +759,9 @@ function NewAgentForm({ preset, onDone }: { preset: NewAgentPreset | null; onDon
               {parallel ? "(each agent gets its own)" : "(own branch, no conflicts)"}
             </span>
           </label>
+          {(worktree || parallel) && (
+            <StartFromPicker projectPath={project} value={baseRef} onChange={setBaseRef} branches={oneAgent} />
+          )}
           {!compare && <AgentCount value={count} onChange={setCount} disabled={submitting} />}
           {chosen.some((t) => t.provider === "claude") && (
             <WorkTypeChip value={work} onChange={setWork} available={workTypes} />

@@ -35,9 +35,8 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { archiveAgent, attempt, exportConversation, renameAgent, resumeAgent, stopAgent } from "@/lib/actions";
 import { liveTail } from "@/lib/agents";
-import { terminalResumeCommand } from "@/lib/externalSessions";
-import { ptyPayload } from "@/lib/shellRun";
-import { runInNewTerminal } from "@/store/workspace";
+import { canOpenInTerminal } from "@/lib/externalSessions";
+import { resumeInTerminal } from "@/store/workspace";
 import { resumesShort } from "@/lib/limitResume";
 import { agentDerived } from "./derived";
 import { editStats } from "./editStats";
@@ -82,6 +81,7 @@ import { Tooltip } from "../ui/tooltip";
 import { IssuesButton, IssuesMenuItems } from "../git/IssuesButton";
 import { PERMISSION_DESCRIPTION } from "../home/PermissionModeChip";
 import { isFullAccess } from "./composerModes";
+import { DriftChip } from "./DriftChip";
 import { PrChip } from "./PrChip";
 import { ResumesAt } from "./ResumesAt";
 import { HelperOfLine, SyncChip } from "./HelperBits";
@@ -163,8 +163,8 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
   );
   const inspectorOpen = useUi((s) => s.inspectorOverlay);
   const workspaceOpen = useUi((s) => s.workspaceOpen);
-  // Only when Kvistcode knows the provider's own session id.
-  const resumeCommand = terminalResumeCommand(agent);
+  // Only when Kvistcode knows the provider's own session id, and not while a turn runs.
+  const openInTerminal = canOpenInTerminal(agent);
   const workspaceRoom = useUi((s) => s.workspaceRoom);
   // Details: a card over the conversation.
   const toggleInspector = () => useUi.getState().setInspectorOverlay(!inspectorOpen);
@@ -342,6 +342,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
           {/* The account and the full budget meter are in the details card; the header warns near a limit. */}
           {!noBudget && <BudgetChip agent={agent} compact={tier !== "full"} always nearOnly />}
           {!tile && !tight && <PrChip agent={agent} compact />}
+          {!tile && !tight && <DriftChip agent={agent} compact={tier !== "full"} />}
           {/* A review is said here while it runs or when it found something critical; the rest is in details. */}
           {agent.autoReviewState && !tight && reviewNeedsSaying(agent.autoReviewState) && (
             <button
@@ -554,13 +555,9 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               >
                 <FolderOpen /> Open folder
               </DropdownMenuItem>
-              {resumeCommand && (
+              {openInTerminal && (
                 <DropdownMenuItem
-                  onSelect={() =>
-                    void attempt("Couldn't open a terminal", () =>
-                      runInNewTerminal(agent.id, "Resume in CLI", ptyPayload(resumeCommand, true)),
-                    )
-                  }
+                  onSelect={() => void attempt("Couldn't open a terminal", () => resumeInTerminal(agent.id))}
                 >
                   <SquareTerminal /> Open in terminal
                 </DropdownMenuItem>

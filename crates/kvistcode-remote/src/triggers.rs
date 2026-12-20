@@ -531,6 +531,7 @@ mod tests {
                 updated_at: 0,
                 last_fired_at: None,
                 last_agent_id: None,
+                recent_agent_ids: Vec::new(),
                 last_error: None,
                 last_polled_at: None,
                 fired_day: String::new(),

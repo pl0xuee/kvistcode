@@ -4,11 +4,13 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { isServerHost } from "@/lib/host";
 import { relativeTimeLong } from "@/lib/format";
+import { triggerRuns } from "@/lib/runs";
 import type { Trigger, TriggerWebhookStatus } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
 import { EmptyState } from "../EmptyState";
+import { RunHistory, RunsToggle } from "../RunHistory";
 import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -27,6 +29,7 @@ export function TriggersPanel() {
   const [editing, setEditing] = useState<Trigger | null>(null);
   const [deleting, setDeleting] = useState<Trigger | null>(null);
   const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const [runsOpen, setRunsOpen] = useState<Record<string, boolean>>({});
   const [port, setPort] = useState("");
   const openAgent = useUi((s) => s.openAgent);
   const draft = useUi((s) => s.triggerDraft);
@@ -231,6 +234,12 @@ export function TriggersPanel() {
                         Open last agent
                       </button>
                     )}
+                    {t.lastFiredAt && (
+                      <RunsToggle
+                        open={runsOpen[t.id] ?? false}
+                        onToggle={() => setRunsOpen((o) => ({ ...o, [t.id]: !o[t.id] }))}
+                      />
+                    )}
                   </div>
                   {t.lastError && (
                     <p className="mt-1.5 flex items-start gap-1.5 text-meta text-warn">
@@ -258,6 +267,19 @@ export function TriggersPanel() {
                   </Button>
                 </div>
               </div>
+              {runsOpen[t.id] && (
+                <div className="mt-3 border-t border-line/70 pt-2">
+                  <RunHistory
+                    select={(agents) => triggerRuns(agents, t.recentAgentIds)}
+                    onOpenAgent={openAgent}
+                    empty={
+                      t.recentAgentIds?.length
+                        ? "Its agents have been deleted."
+                        : "Runs are listed here from the next one on."
+                    }
+                  />
+                </div>
+              )}
             </li>
           ))}
         </ul>

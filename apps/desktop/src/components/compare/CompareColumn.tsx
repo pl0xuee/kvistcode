@@ -1,4 +1,4 @@
-import { ArrowUpRight, Crown, FileCode2 } from "lucide-react";
+import { ArrowUpRight, Crown, FileCode2, GitMerge } from "lucide-react";
 import { useMemo } from "react";
 import { AccountAvatar } from "@/components/AccountAvatar";
 import { DiffStat } from "@/components/DiffView";
@@ -11,6 +11,7 @@ import { diffStats } from "@/lib/diff";
 import { agentCostText, formatTokens, relativeTime } from "@/lib/format";
 import { STATUS } from "@/lib/providers";
 import { useIsDone } from "@/store/completion";
+import { useUi } from "@/store/ui";
 import { useIdentity } from "@/hooks/useIdentity";
 import type { Account, Agent, FileDiff, TimelineItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ export function CompareColumn({
   onOpen,
   onKeep,
   keeping,
+  kept = false,
 }: {
   agent: Agent;
   account: Account | undefined;
@@ -37,11 +39,14 @@ export function CompareColumn({
   onOpen: () => void;
   onKeep: () => void;
   keeping: boolean;
+  /** This answer was kept and the others archived: offer to review and merge it. */
+  kept?: boolean;
 }) {
   const done = useIsDone(agent);
   const meta = STATUS[agent.status];
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const working = agent.status === "working" || agent.status === "starting";
+  const review = () => useUi.getState().setReviewAgent(agent.id);
 
   const { message, streaming, files, stats } = useMemo(() => {
     let message: string | null = null;
@@ -106,11 +111,21 @@ export function CompareColumn({
             {cheapest && <span className="text-micro uppercase tracking-wider">cheapest</span>}
           </span>
           <span>{formatTokens(agent.tokensUsed)} tokens</span>
-          {files > 0 && (
-            <span className="flex items-center gap-1.5">
+          {files > 0 ? (
+            <button
+              type="button"
+              onClick={review}
+              title="Review changes"
+              className="-mx-1 flex items-center gap-1.5 rounded px-1 transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+            >
               <FileCode2 className="h-3 w-3 text-steel" />
               {files} {files === 1 ? "file" : "files"}
               <DiffStat additions={stats.additions} deletions={stats.deletions} />
+            </button>
+          ) : (
+            <span className="flex items-center gap-1.5 text-steel">
+              <FileCode2 className="h-3 w-3" />
+              {!items ? "Changes…" : working ? "No changes yet" : "No file changes"}
             </span>
           )}
         </div>
@@ -144,16 +159,43 @@ export function CompareColumn({
         <Button size="sm" variant="ghost" onClick={onOpen}>
           Open <ArrowUpRight />
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="ml-auto"
-          onClick={onKeep}
-          disabled={keeping}
-          title="Keep this answer. The other agents stop and are archived (you can undo right after)."
-        >
-          <Crown /> Keep this &amp; archive others
-        </Button>
+        {(files > 0 || agent.worktree) && !(kept && agent.worktree) && (
+          <Button size="sm" variant="ghost" onClick={review} title="Review changes">
+            Review
+          </Button>
+        )}
+        {kept ? (
+          agent.worktree && agent.mergedAt ? (
+            <span className="ml-auto flex items-center gap-1.5 px-2 text-meta text-steel">
+              <GitMerge className="h-3.5 w-3.5" /> Merged into {agent.baseBranch ?? "its base"}
+            </span>
+          ) : agent.worktree ? (
+            <Button
+              size="sm"
+              variant="primary"
+              className="ml-auto"
+              onClick={review}
+              title={`Review the diff, then commit and merge ${agent.branch ?? "this branch"} into ${agent.baseBranch ?? "its base"}`}
+            >
+              <GitMerge /> Review &amp; merge
+            </Button>
+          ) : (
+            <span className="ml-auto flex items-center gap-1.5 px-2 text-meta text-steel">
+              <Crown className="h-3.5 w-3.5" /> Kept
+            </span>
+          )
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="ml-auto"
+            onClick={onKeep}
+            disabled={keeping}
+            title="Keep this answer. The other agents stop and are archived (you can undo right after)."
+          >
+            <Crown /> Keep this one
+          </Button>
+        )}
       </footer>
     </section>
   );

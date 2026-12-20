@@ -12,9 +12,11 @@ import { useUi } from "@/store/ui";
 export function usePrPolling() {
   const focused = useUi((s) => s.windowFocused);
   const selected = useUi((s) => (s.view === "agents" ? s.selectedAgentId : null));
+  // The first look waits for the agents to load (a poll before then finds none).
+  const booted = useApp((s) => s.booted);
 
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || !booted) return;
     let stopped = false;
     const run = async () => {
       const { agents } = useApp.getState();
@@ -32,5 +34,5 @@ export function usePrPolling() {
       stopped = true;
       clearInterval(t);
     };
-  }, [focused, selected]);
+  }, [focused, selected, booted]);
 }

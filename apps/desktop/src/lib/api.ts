@@ -373,6 +373,8 @@ const tauriApi = {
   baseDrift: (agentId: string) => invoke<BaseDrift | null>("base_drift", { agentId }),
   /** Of `agentIds`, the worktree agents with uncommitted or unmerged work (git can't tell: counted in). */
   agentsWithUnmergedWork: (agentIds: string[]) => invoke<string[]>("agents_with_unmerged_work", { agentIds }),
+  /** "Update branch": merges the latest base into the agent's branch. null: it has uncommitted work. */
+  updateFromBase: (agentId: string) => invoke<string | null>("update_from_base", { agentId }),
   pushBaseBranch: (agentId: string) => invoke<BaseBranchStatus>("push_base_branch", { agentId }),
   /** `base` defaults to the branch the agent started from; `draft` opens it as a draft. */
   createPr: (agentId: string, title: string, body: string, base?: string, draft?: boolean) =>
@@ -495,6 +497,8 @@ const tauriApi = {
   workspaceTerminalOpen: (agentId: string, scriptId?: string) =>
     invoke<string>("workspace_terminal_open", { agentId, scriptId: scriptId ?? null }),
   workspaceScripts: (agentId: string) => invoke<ProjectScript[]>("workspace_scripts", { agentId }),
+  /** "Open in terminal": the agent's session in its provider's CLI, as the agent's account. Returns the terminal id. */
+  agentResumeTerminal: (agentId: string) => invoke<string>("agent_resume_terminal", { agentId }),
   /** Claude Code / Codex sessions started in a terminal in this project (read from ~/.claude, ~/.codex). */
   listExternalSessions: (provider: Provider, projectPath: string) =>
     invoke<ExternalSession[]>("list_external_sessions", { provider, projectPath }),

@@ -67,8 +67,9 @@ export async function loadUsage(): Promise<void> {
   const b = activeBackend();
   if (!b || usageInFlight || getState().session?.scope !== "owner") return;
   usageInFlight = true;
+  const days = getState().usageDays;
   try {
-    const snap = await api.usage(b);
+    const snap = await api.usage(b, days);
     if (activeBackend() !== b || !snap || !Array.isArray(snap.accounts)) return;
     setState((s) => {
       const accounts = { ...s.accounts };
@@ -76,7 +77,13 @@ export async function loadUsage(): Promise<void> {
         if (!a || typeof a.id !== "string") continue;
         accounts[a.id] = { ...accounts[a.id], ...a, usage: parseUsage(a.usage) };
       }
-      return { accounts, budget: parseBudget(snap.budget), usageAt: Date.now(), usageUnsupported: false };
+      return {
+        accounts,
+        budget: parseBudget(snap.budget),
+        usageAt: Date.now(),
+        usageUnsupported: false,
+        usageHistory: Array.isArray(snap.history) ? { days, rows: snap.history } : null,
+      };
     });
   } catch (e) {
     if (handleAuthError(e)) return;
@@ -85,6 +92,15 @@ export async function loadUsage(): Promise<void> {
   } finally {
     usageInFlight = false;
   }
+  // The period changed while this read was out: read the new one.
+  if (getState().usageDays !== days && activeBackend() === b) void loadUsage();
+}
+
+/** Picks the period the Usage screen shows spend for, and reads it. */
+export function setUsageDays(days: number): void {
+  if (getState().usageDays === days) return;
+  setState({ usageDays: days });
+  void loadUsage();
 }
 
 /** "Check again" on an account: asks its tool whether it's signed in now, and shows the answer. */
