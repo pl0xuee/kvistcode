@@ -513,3 +513,12 @@ export function providersOnSeveralAccounts(agents: readonly Pick<Agent, "provide
   }
   return several;
 }
+
+/**
+ * What "Archive settled agents" takes: each settled main agent (by activity: nothing needs you, nothing
+ * runs, background work included) with its helpers, as one group. `query` as in groupByActivity.
+ */
+export function settledGroups(agents: readonly Agent[], background?: ReadonlySet<string>, query = ""): Agent[][] {
+  const { roots, children } = nestHelpers(agents.filter((a) => !a.archived));
+  return groupByActivity(roots, query, background, children).settled.map((a) => [a, ...(children.get(a.id) ?? [])]);
+}

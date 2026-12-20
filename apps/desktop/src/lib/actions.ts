@@ -21,6 +21,7 @@ import type {
   Provider,
   TimelineItem,
 } from "./types";
+import { pluralize } from "./format";
 import { basename, errorMessage } from "./utils";
 import { pickFolder } from "./window";
 
@@ -262,6 +263,62 @@ export async function archiveAgent(agent: Agent, archived: boolean) {
     if (cur) useApp.getState().upsertAgent({ ...cur, archived: !archived });
     toast.error("Couldn't archive agent", { description: errorMessage(e) });
   }
+}
+
+/** Sets `archived` on several agents at once, shown right away; the ones the core refused go back. */
+async function setArchived(agents: readonly Agent[], archived: boolean): Promise<Agent[]> {
+  const app = useApp.getState();
+  for (const a of agents) {
+    const cur = app.agents[a.id];
+    if (cur) app.upsertAgent({ ...cur, archived });
+  }
+  const results = await Promise.allSettled(agents.map((a) => api.archiveAgent(a.id, archived)));
+  const done: Agent[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") return void done.push(agents[i]);
+    const cur = useApp.getState().agents[agents[i].id];
+    if (cur) useApp.getState().upsertAgent({ ...cur, archived: !archived });
+  });
+  return done;
+}
+
+/**
+ * "Archive settled agents": archives each group (a main agent and its helpers) unless one of them has
+ * work in its worktree that no other branch has. One toast says what happened, with Undo for all.
+ */
+export async function archiveSettled(groups: readonly (readonly Agent[])[]) {
+  const all = groups.flat();
+  if (all.length === 0) {
+    toast("No settled agents to archive");
+    return;
+  }
+  let unsaved: Set<string>;
+  try {
+    unsaved = new Set(await api.agentsWithUnsavedWork(all.filter((a) => a.worktree).map((a) => a.id)));
+  } catch (e) {
+    toast.error("Couldn't check the agents for unsaved work", { description: errorMessage(e) });
+    return;
+  }
+  const kept = groups.filter((g) => g.some((a) => unsaved.has(a.id)));
+  const go = groups.filter((g) => !g.some((a) => unsaved.has(a.id))).flat();
+  const done = go.length ? await setArchived(go, true) : [];
+  const failed = go.length - done.length;
+  const names = kept.slice(0, 3).map((g) => `“${g[0].title}”`);
+  const more = kept.length > 3 ? ` and ${kept.length - 3} more` : "";
+  const notes = [
+    kept.length ? `Kept ${kept.length} with unsaved work: ${names.join(", ")}${more}.` : "",
+    failed ? `${pluralize(failed, "agent")} couldn't be archived.` : "",
+  ].filter(Boolean);
+  const description = notes.join(" ") || undefined;
+  if (done.length === 0) {
+    if (failed) toast.error("Couldn't archive the agents", { description });
+    else toast("Nothing archived", { description });
+    return;
+  }
+  toast(`Archived ${pluralize(done.length, "agent")}`, {
+    description,
+    action: { label: "Undo", onClick: () => void setArchived(done, false) },
+  });
 }
 
 /** An error toast. When gh said more than the sentence, "Copy details" keeps the rest for a bug report. */

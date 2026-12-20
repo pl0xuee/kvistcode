@@ -37,6 +37,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   archiveAgent,
+  archiveSettled,
   attempt,
   exportConversation,
   refreshProjects,
@@ -54,6 +55,7 @@ import {
   sidebarOrder,
   projectKey,
   providersOnSeveralAccounts,
+  settledGroups,
   type ProjectGroup,
 } from "@/lib/agents";
 import {
@@ -73,7 +75,7 @@ import {
 import { MAX_TILES, nestHelpers, syncPresentation, tileIdsFor } from "@/lib/helpers";
 import { relativeTime, relativeTimeLong } from "@/lib/format";
 import { backgroundRow } from "@/lib/background";
-import { useBackgroundIds, useStatusView } from "@/store/background";
+import { useBackgroundIds, useBackgroundStore, useStatusView } from "@/store/background";
 import type { Account, Agent, ProjectLayout } from "@/lib/types";
 import { basename, cn, errorMessage, isMac, modKey } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
@@ -753,18 +755,31 @@ export function AgentList({
               {activity.active.length > 0 && <ul className="mb-2 space-y-0.5">{activity.active.map(renderFlat)}</ul>}
               {activity.settled.length > 0 && (
                 <div className="mb-1">
-                  <button
-                    type="button"
-                    onClick={() => toggle(SETTLED_KEY)}
-                    aria-expanded={settledOpen}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 eyebrow text-steel transition-colors hover:text-muted"
-                  >
-                    <ChevronRight
-                      className={cn("h-3 w-3 transition-transform duration-150", settledOpen && "rotate-90")}
-                    />
-                    Settled
-                    <span className="font-medium tabular text-steel">{activity.settled.length}</span>
-                  </button>
+                  <div className="group/settled flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => toggle(SETTLED_KEY)}
+                      aria-expanded={settledOpen}
+                      className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 eyebrow text-steel transition-colors hover:text-muted"
+                    >
+                      <ChevronRight
+                        className={cn("h-3 w-3 transition-transform duration-150", settledOpen && "rotate-90")}
+                      />
+                      Settled
+                      <span className="font-medium tabular text-steel">{activity.settled.length}</span>
+                    </button>
+                    <Tooltip content="Archive settled agents">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Archive settled agents"
+                        className="shrink-0 text-muted opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/settled:opacity-100"
+                        onClick={() => void archiveSettled(settledGroups(agents, background, query))}
+                      >
+                        <Archive className="!h-3.5 !w-3.5" />
+                      </Button>
+                    </Tooltip>
+                  </div>
                   {settledOpen && <ul className="space-y-0.5">{activity.settled.map(renderFlat)}</ul>}
                 </div>
               )}
@@ -966,6 +981,11 @@ function ProjectMenuItems({
     : -1;
   const canUp = !!at && (at.index > 0 || gi > 0);
   const canDown = !!at && (at.index < groups[gi] - 1 || gi < groups.length - 1);
+  // Read once as the menu opens (its items render only while it is open).
+  const settled = settledGroups(
+    Object.values(useApp.getState().agents).filter((a) => projectKey(a.projectPath) === project.path),
+    useBackgroundStore.getState().active,
+  );
   return (
     <>
       <ContextMenuItem onSelect={() => onNudge(-1)} disabled={!canUp} shortcut={moveKeys.up}>
@@ -997,6 +1017,10 @@ function ProjectMenuItems({
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => openBoardFor(project.path)}>
         <KanbanSquare /> Open board
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={settled.length === 0} onSelect={() => void archiveSettled(settled)}>
+        <Archive /> Archive settled agents
       </ContextMenuItem>
     </>
   );
