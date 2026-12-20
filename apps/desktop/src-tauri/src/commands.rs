@@ -622,6 +622,10 @@ pub async fn agents_with_unmerged_work(
     agent_ids: Vec<String>,
 ) -> CmdResult<Vec<String>> {
     shared::git::agents_with_unmerged_work(&core, &agent_ids)
+        .await
+        .map_err(err)
+}
+
 /// Merges the latest base branch into the agent's branch (None: uncommitted work, ask the agent).
 #[tauri::command]
 pub async fn update_from_base(
