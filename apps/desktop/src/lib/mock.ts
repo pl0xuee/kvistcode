@@ -3502,7 +3502,7 @@ export const mockApi: KvistcodeApi = {
   },
 
   async projectBranches(path) {
-    if (!(await this.isGitRepo(path))) return null;
+    if (!(await mockApi.isGitRepo(path))) return null;
     return {
       current: "main",
       defaultBranch: "main",
