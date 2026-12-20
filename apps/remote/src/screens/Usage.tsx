@@ -115,7 +115,7 @@ export function Usage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill className="mr-2" />}>
+      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill quiet className="mr-2" />}>
         <div className="min-w-0">
           <h1 className="text-[17px] leading-[22px] font-semibold text-fg">Usage</h1>
           <p className="truncate text-[12px] leading-tight text-muted">

@@ -9,6 +9,8 @@ describe("accountNote", () => {
   it("drops one that only repeats the name, or is empty", () => {
     expect(accountNote({ name: "Cursor", label: "cursor" })).toBeNull();
     expect(accountNote({ name: "Google", label: "Google account" })).toBeNull();
+    expect(accountNote({ name: "ChatGPT", label: "Logged in using ChatGPT" })).toBeNull();
+    expect(accountNote({ name: "Work", label: "Logged in using ChatGPT" })).toBe("Logged in using ChatGPT");
     expect(accountNote({ name: "Work", label: "  " })).toBeNull();
     expect(accountNote({ name: "Work", label: null })).toBeNull();
   });

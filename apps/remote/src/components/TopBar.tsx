@@ -5,8 +5,7 @@ import { cn } from "@/lib/cn";
 import { useStore, type Connection } from "@/lib/store";
 import { Icon, Spinner } from "./Icon";
 
-/** Sticky, translucent app header that respects the notch / status bar. */
-/** The screen's header bar: at least 56px, taller when the title takes two lines. */
+/** Sticky, translucent app header that respects the notch / status bar: at least 56px, taller when the title takes two lines. */
 export function TopBar({ left, children, right, below }: { left?: ReactNode; children?: ReactNode; right?: ReactNode; below?: ReactNode }) {
   return (
     <header className="chrome sticky top-0 z-30 border-b border-line/70 pt-[var(--safe-top)]">
@@ -33,13 +32,17 @@ const PILL: Record<Connection, { label: string; color: string }> = {
 export function ConnectionPill({
   className,
   compact = false,
+  quiet = false,
 }: {
   className?: string;
   /** Beside a title that can't give way (the agent list): below 420 px only the icon shows unless live; the banner says the rest. */
   compact?: boolean;
+  /** In a screen's header: nothing while live, so it only speaks up when something is wrong. */
+  quiet?: boolean;
 }) {
   const connection = useStore((s) => s.connection);
   const meta = PILL[connection];
+  if (quiet && connection === "live") return null;
   return (
     <span
       role="status"

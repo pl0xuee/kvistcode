@@ -58,8 +58,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
   const [showArchived, setShowArchived] = useState(false);
   const [settings, setSettings] = useState(devParam("sheet") === "settings");
   const owner = useStore((s) => s.session?.scope === "owner");
-  const connection = useStore((s) => s.connection);
-  const offline = connection === "offline";
+  const offline = useStore((s) => s.connection === "offline");
 
   const list = useMemo(() => Object.values(agents), [agents]);
   const [query, setQuery] = useState(savedQuery);
@@ -229,7 +228,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
         }
         right={
           <div className="flex items-center gap-0.5">
-            {connection !== "live" && <ConnectionPill compact className="mr-1.5" />}
+            <ConnectionPill compact quiet className="mr-1.5" />
             {owner && <IconButton icon="gauge" label="Usage" onClick={() => navigate({ name: "usage" })} />}
             {!callout && <IconButton icon="inbox" label="Needs you" badge={triage.count} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
             <IconButton icon="sliders" label="Settings" onClick={() => setSettings(true)} />

@@ -171,11 +171,18 @@ export const RESOLVED_LABEL: Record<PermissionOption["kind"], string> = {
 
 /**
  * The account's label (its plan or sign-in: "Claude Max 20x", "API key") to show under its name, or null when
- * there's none or it only repeats the name ("Cursor" / "Cursor", "Google" / "Google account").
+ * there's none or it only repeats the name ("Cursor" / "Cursor", "Google" / "Google account",
+ * "ChatGPT" / "Logged in using ChatGPT").
  */
 export function accountNote(account: { name: string; label?: string | null }): string | null {
   const label = account.label?.trim();
   if (!label) return null;
-  const plain = (s: string) => s.toLowerCase().replace(/\s+account$/, "").trim();
+  // "Google account" and "Logged in using ChatGPT" both just name the sign-in the name already says.
+  const plain = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/^logged in (?:using|with)\s+/, "")
+      .replace(/\s+account$/, "")
+      .trim();
   return plain(label) === plain(account.name) ? null : label;
 }

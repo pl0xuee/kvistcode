@@ -111,7 +111,7 @@ export function Inbox() {
       <div className="space-y-6">
         {swipeHint && (
           <p className="mb-3 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-steel [@media(pointer:fine)]:hidden">
-            Swipe right to approve, left to deny
+            Swipe right to allow, left to deny
           </p>
         )}
         {sections.map((sec) => (
@@ -149,7 +149,7 @@ export function Inbox() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill className="mr-2" />}>
+      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill quiet className="mr-2" />}>
         <div className="min-w-0">
           <h1 className="text-[17px] leading-tight font-semibold text-fg">Needs you</h1>
           <p className="text-[12px] leading-tight text-muted">{triage.count ? needsYouLabel(triage.count) : "Nothing waiting"}</p>

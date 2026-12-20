@@ -12,7 +12,7 @@ function prefersReducedMotion() {
 }
 
 /**
- * Horizontal swipe actions for a card: right = approve, left = deny.
+ * Horizontal swipe actions for a card: right = allow, left = deny.
  * Vertical scrolling always wins (`touch-action: pan-y`), the gesture only
  * locks after a clearly horizontal move, nothing fires below the commit
  * threshold, and children marked `data-noswipe` (code, diffs) keep their own

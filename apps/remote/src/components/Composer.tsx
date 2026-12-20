@@ -521,8 +521,8 @@ export const Composer = memo(function Composer({
 });
 
 /**
- * Stop takes two taps: the first turns the round button into a "Stop" pill for a few seconds, the
- * second stops the turn. A stray tap (or one meant for Send) never ends a turn on its own.
+ * Stop takes two taps: the first arms it for a few seconds (a note above says so), the second stops
+ * the turn. A stray tap (or one meant for Send) never ends a turn on its own.
  */
 function StopButton({ agentId, cancelling, compact = false }: { agentId: string; cancelling: boolean; compact?: boolean }) {
   const [armedAt, setArmedAt] = useState<number | null>(null);
@@ -531,7 +531,7 @@ function StopButton({ agentId, cancelling, compact = false }: { agentId: string;
     const t = setTimeout(() => setArmedAt(null), STOP_ARM_MS);
     return () => clearTimeout(t);
   }, [armedAt]);
-  const armed = armedAt !== null;
+  const armed = armedAt !== null && !cancelling;
   const onClick = () => {
     const now = Date.now();
     const what = stopTap(armedAt, now);
@@ -541,21 +541,31 @@ function StopButton({ agentId, cancelling, compact = false }: { agentId: string;
       void cancelTurn(agentId);
     }
   };
+  // The button keeps its size when armed: the message box beside it must not move under the finger.
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={cancelling}
-      aria-label={armed ? "Tap again to stop the current turn" : "Stop the current turn"}
-      className={cn(
-        "press inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-err/40 text-err disabled:opacity-60",
-        compact ? "h-8 min-w-8" : "h-12 min-w-12",
-        armed ? cn("bg-err/20 font-medium", compact ? "px-2.5 text-[13px]" : "px-4 text-[15px]") : "bg-err/12",
+    <span className="relative inline-flex shrink-0">
+      {armed && (
+        <span
+          aria-hidden
+          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-[13px] leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_rgba(0,0,0,0.8)]"
+        >
+          Tap again to stop
+        </span>
       )}
-    >
-      {cancelling ? <Spinner size={compact ? 14 : 18} /> : <Icon name="stop" size={compact ? 15 : 20} />}
-      {armed && !cancelling && <span aria-hidden>Stop</span>}
-    </button>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={cancelling}
+        aria-label={armed ? "Tap again to stop the current turn" : "Stop the current turn"}
+        className={cn(
+          "press inline-flex items-center justify-center rounded-full border text-err disabled:opacity-60",
+          compact ? "h-8 w-8" : "h-12 w-12",
+          armed ? "border-err bg-err/25" : "border-err/40 bg-err/12",
+        )}
+      >
+        {cancelling ? <Spinner size={compact ? 14 : 18} /> : <Icon name="stop" size={compact ? 15 : 20} />}
+      </button>
+    </span>
   );
 }
 
