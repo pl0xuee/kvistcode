@@ -45,6 +45,7 @@ import { RestoreAction } from "./RestoreAction";
 import { Textarea } from "../ui/input";
 import { Kbd } from "../ui/kbd";
 import { permissionKeyOptions } from "./usePermissionKeys";
+import { optionLabel, optionTooltip, sameAsCommand } from "@/lib/approvalWords";
 import { cheapStatsAll, parsedDiffs } from "./diffCache";
 import type { ParsedFileDiff } from "@/lib/diff";
 import { usePermissionUi } from "@/store/permissionUi";
@@ -800,7 +801,7 @@ export const PermissionCard = memo(function PermissionCard({
   compact?: boolean;
   /** This request answers to Y / A / N (the latest pending one in the visible agent). */
   keyboard?: boolean;
-  /** "Deny with reason" editor, controlled by the timeline (Shift+N). */
+  /** "Deny with a note" editor, controlled by the timeline (Shift+N). */
   reasonOpen?: boolean;
   onReasonOpenChange?: (open: boolean) => void;
 }) {
@@ -811,14 +812,20 @@ export const PermissionCard = memo(function PermissionCard({
   // The draft lives in a store so it survives the row being virtualized out of view.
   const reason = usePermissionUi((s) => s.reasonDraft[item.requestId] ?? "");
   const armed = usePermissionUi((s) => Boolean(s.armed[item.requestId]));
-  // Its actions sit above the message box (ApprovalDock); this card keeps the details, quietly, so the
-  // request doesn't read as two. In a grid tile, where there's no room for details, it's one line.
+  // Its actions sit above the message box (ApprovalDock), so here it is one line, "Waiting for you", and the
+  // request doesn't read as two. "Details" (here or in the dock) opens the command or diff, quietly.
   const docked = usePermissionUi((s) => Boolean(s.docked[item.requestId]));
+  const revealed = useUi((s) => s.revealTarget?.itemId === item.id);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (revealed) setShown(true);
+  }, [revealed]);
   const setReason = (text: string) => usePermissionUi.getState().setReasonDraft(item.requestId, text);
   const identity = useIdentity(agent.provider, agent.customAgentId);
+  const folded = docked && (compact || (!shown && !revealed));
   const parsed = useMemo(
-    () => (item.resolution === null && !compact ? parsedDiffs(item.id, item.diffs) : NO_PARSED),
-    [item.resolution, compact, item.id, item.diffs],
+    () => (item.resolution === null && !compact && !folded ? parsedDiffs(item.id, item.diffs) : NO_PARSED),
+    [item.resolution, compact, folded, item.id, item.diffs],
   );
   const resolved = item.resolution !== null;
   const chosen = item.options.find((o) => o.id === item.resolution);
@@ -896,7 +903,7 @@ export const PermissionCard = memo(function PermissionCard({
     );
   }
 
-  if (docked && compact) {
+  if (folded) {
     return (
       <div className="flex h-8 items-center gap-2 px-1.5 text-small" data-permission-request={item.requestId}>
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-warn/30 bg-warn/10 text-warn">
@@ -904,6 +911,11 @@ export const PermissionCard = memo(function PermissionCard({
         </span>
         <span className="min-w-0 flex-1 truncate text-muted">{item.title}</span>
         <span className="shrink-0 text-meta font-medium text-warn">Waiting for you</span>
+        {!compact && (item.command || item.diffs.length > 0) && (
+          <Button size="xs" variant="ghost" className="shrink-0" onClick={() => setShown(true)}>
+            Details
+          </Button>
+        )}
       </div>
     );
   }
@@ -929,7 +941,7 @@ export const PermissionCard = memo(function PermissionCard({
       setReason("");
       setShowReason(false);
     } catch (e) {
-      toast.error("Denied, but couldn't send your reason", { description: errorMessage(e) });
+      toast.error("Denied, but couldn't send your note", { description: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -976,9 +988,11 @@ export const PermissionCard = memo(function PermissionCard({
           </div>
         </div>
       </div>
-      {(item.command || parsed.length > 0) && !compact && (
+      {((item.command && !sameAsCommand(item.title, item.command)) || parsed.length > 0) && !compact && (
         <div className="mx-4 mb-3 overflow-hidden rounded-xl border border-line">
-          {item.command && <TerminalOutput command={item.command} output="" maxHeight={160} />}
+          {item.command && !sameAsCommand(item.title, item.command) && (
+            <TerminalOutput command={item.command} output="" maxHeight={160} />
+          )}
           {parsed.length > 0 && (
             <div className="divide-y divide-line">
               {parsed.map((f, i) => (
@@ -988,11 +1002,7 @@ export const PermissionCard = memo(function PermissionCard({
           )}
         </div>
       )}
-      {docked ? (
-        <div className="border-t border-line bg-base/30 px-4 py-2 text-caption text-steel">
-          Answer with the buttons above the message box.
-        </div>
-      ) : (
+      {!docked && (
         <div className="flex flex-wrap items-center gap-2 border-t border-warn/15 bg-base/30 px-4 py-3">
           {item.options.map((o, i) => {
             const allow = o.kind.startsWith("allow");
@@ -1005,10 +1015,11 @@ export const PermissionCard = memo(function PermissionCard({
                 variant={allow ? (i === 0 ? "warn" : "secondary") : "danger"}
                 onClick={() => void answer(o)}
                 aria-keyshortcuts={shortcutFor(o)}
+                title={optionTooltip(o, item.options)}
                 className={cn(o.kind === "reject_once" || o.kind === "reject_always" ? "sm:ml-auto" : "")}
               >
                 {busy === o.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-                {o.name}
+                {optionLabel(o, item.options)}
                 {hint && <Kbd className="ml-0.5 border-current/25 bg-transparent text-current opacity-75">{hint}</Kbd>}
               </Button>
             );
@@ -1022,7 +1033,7 @@ export const PermissionCard = memo(function PermissionCard({
               aria-keyshortcuts={keyboard && letterKeys ? "Shift+D Shift+N" : undefined}
             >
               <MessageSquareX />
-              Deny with reason…
+              Deny with a note…
               {keyboard && letterKeys && <Kbd className="ml-0.5">⇧D</Kbd>}
             </Button>
           )}
@@ -1033,7 +1044,7 @@ export const PermissionCard = memo(function PermissionCard({
           role="status"
           className="border-t border-warn/25 bg-warn/[0.12] px-4 py-2 text-caption font-medium text-warn"
         >
-          Press <Kbd className="mx-0.5 border-warn/40 text-warn">⇧A</Kbd> again to always allow “{keyed.always.name}”.
+          Press <Kbd className="mx-0.5 border-warn/40 text-warn">⇧A</Kbd> again to confirm “{optionLabel(keyed.always, item.options)}”.
           This can't be undone for this session.
         </div>
       )}

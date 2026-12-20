@@ -28,8 +28,10 @@ import { useSingleKeys } from "@/hooks/useSingleKeys";
 import { CONTINUE_PROMPT, attempt, findOption, respondPermission, resumeAgent } from "@/lib/actions";
 import { api } from "@/lib/api";
 import { parseFileDiff } from "@/lib/diff";
+import { optionLabel, optionTooltip, sameAsCommand } from "@/lib/approvalWords";
 import { isPlanApproval, planChoices } from "@/lib/planApproval";
 import { agentCostText, formatCost, formatTokens, pluralize } from "@/lib/format";
+import type { NeedsReason } from "@/lib/agents";
 import type { PermissionOption, TimelineItem } from "@/lib/types";
 import { basename, cn } from "@/lib/utils";
 import { useApp, usePendingPermissions, usePendingQuestions } from "@/store/app";
@@ -71,6 +73,11 @@ const OPTION_ORDER: Record<PermissionOption["kind"], number> = {
   reject_once: 2,
   reject_always: 3,
 };
+
+/** An approval or a spending limit still blocks the agent: answer it rather than marking it done. */
+export function doneBlocked(reason: NeedsReason): boolean {
+  return reason === "permission" || reason === "budget";
+}
 
 export function NeedsYouDetail({
   entry,
@@ -227,8 +234,7 @@ export function NeedsYouDetail({
             size="sm"
             variant={reason === "done" ? "warn" : "secondary"}
             onClick={onDone}
-            // An approval or a spending limit is still blocking the agent: answer it rather than marking it done.
-            aria-disabled={reason === "permission" || reason === "budget" || undefined}
+            aria-disabled={doneBlocked(reason) || undefined}
             title={
               reason === "budget"
                 ? "Choose how to go on first"
@@ -240,10 +246,10 @@ export function NeedsYouDetail({
                       : "Answer the approval first"
                   : undefined
             }
-            className={cn((reason === "permission" || reason === "budget") && "cursor-not-allowed opacity-45")}
+            className={cn(doneBlocked(reason) && "cursor-not-allowed opacity-45")}
           >
             <CircleCheck className="!h-3.5 !w-3.5" /> Done
-            {letterKeys && (
+            {letterKeys && !doneBlocked(reason) && (
               <Kbd
                 className={cn(
                   "ml-1 hidden bg-transparent @2xl:inline-flex",
@@ -286,7 +292,7 @@ function PermissionPanel({
           </p>
         </div>
       </div>
-      {item.command && (
+      {item.command && !sameAsCommand(item.title, item.command) && (
         <pre className="selectable overflow-x-auto rounded-xl border border-line bg-code px-3.5 py-2.5 font-mono text-caption text-fg/90">
           <span className="select-none text-accent">❯ </span>
           <CodeText code={item.command} lang="shellscript" />
@@ -303,7 +309,7 @@ function PermissionPanel({
       {alwaysArmed && always && (
         <p role="status" className="rounded-lg border border-warn/35 bg-warn/10 px-3 py-2 text-caption text-warn">
           Press <Kbd>⇧</Kbd>
-          <Kbd>A</Kbd> again to always allow “{always.name}”. This can't be undone from here.
+          <Kbd>A</Kbd> again to confirm “{optionLabel(always, item.options)}”. This can't be undone from here.
         </p>
       )}
     </div>
@@ -321,7 +327,8 @@ function PermissionActions({ agentId, item }: { agentId: string; item: Permissio
   const once = findOption(item, ["allow_once"]);
   const always = findOption(item, ["allow_always"]);
   const deny = findOption(item, ["reject_once", "reject_always"]);
-  // A plan's choices get the same plain names as in the conversation.
+  // A plan's choices get the same plain names as in the conversation; any other approval the same words
+  // as everywhere (lib/approvalWords), with the provider's own in the tooltip.
   const planLabels = useMemo(() => {
     if (!isPlanApproval(item)) return null;
     const { approve, keepPlanning } = planChoices(item);
@@ -342,16 +349,19 @@ function PermissionActions({ agentId, item }: { agentId: string; item: Permissio
     <div className="flex flex-wrap gap-2 border-t border-line bg-panel px-5 py-3" role="group" aria-label="Approval">
       {options.map((o) => {
         const allow = o.kind.startsWith("allow");
+        // "Keep planning" sends the plan back; nothing is refused for good.
+        const keepPlanning = planLabels !== null && !allow;
         return (
           <Button
             key={o.id}
             size="sm"
             disabled={busy}
-            variant={o.kind === "allow_once" ? "warn" : allow ? "secondary" : "danger"}
+            variant={o.kind === "allow_once" ? "warn" : allow || keepPlanning ? "secondary" : "danger"}
             onClick={() => void answer(o)}
+            title={planLabels ? undefined : optionTooltip(o, item.options)}
           >
             {allow ? <ShieldCheck className="!h-3.5 !w-3.5" /> : <ShieldX className="!h-3.5 !w-3.5" />}
-            {planLabels?.get(o.id) ?? o.name}
+            {planLabels?.get(o.id) ?? optionLabel(o, item.options)}
             {letterKeys && o === once && <Kbd className="ml-1 border-warn/50 bg-transparent text-warn">A</Kbd>}
             {letterKeys && o === always && (
               <span className="ml-1 flex gap-0.5">

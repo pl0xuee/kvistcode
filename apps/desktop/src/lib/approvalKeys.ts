@@ -2,7 +2,7 @@
 //   A or Y        allow once            (allow_once only)
 //   Shift+A       always allow          (press twice within ARM_MS to confirm)
 //   D or N        deny                  (reject_once, else reject_always)
-//   Shift+D / Shift+N  deny with a reason (agent pane; elsewhere it opens the agent)
+//   Shift+D / Shift+N  deny with a note (agent pane; elsewhere it opens the agent)
 //   Enter         allow once, only when focus is inside the approval card
 // Keys never fire from inputs, buttons, menus, links, while a dialog/menu is open, or on repeat.
 
@@ -14,7 +14,7 @@ export const APPROVAL_KEYS: { keys: string[]; label: string }[] = [
   { keys: ["A"], label: "Allow once (also Y)" },
   { keys: ["⇧", "A"], label: "Always allow (press twice)" },
   { keys: ["D"], label: "Deny (also N)" },
-  { keys: ["⇧", "D"], label: "Deny with a reason" },
+  { keys: ["⇧", "D"], label: "Deny with a note" },
 ];
 
 const BLOCKING_ROLES = new Set([

@@ -1,0 +1,64 @@
+// The dock and the keyboard must agree: the button shown first, with the A hint, is the option the A key picks.
+import { describe, expect, it, vi } from "vitest";
+import type { PermissionOption, TimelineItem } from "@/lib/types";
+
+vi.mock("@/lib/api", () => ({ api: {} }));
+
+const { dockChoices } = await import("./ApprovalDock");
+const { permissionKeyOptions } = await import("../timeline/usePermissionKeys");
+
+type PermissionItem = Extract<TimelineItem, { kind: "permission" }>;
+
+const PLAN_OPTIONS: PermissionOption[] = [
+  { id: "exit-plan-accept-edits", name: "Yes, auto-accept edits", kind: "allow_always" },
+  { id: "exit-plan-default", name: "Yes, manually approve edits", kind: "allow_once" },
+  { id: "reject", name: "No, keep planning", kind: "reject_once" },
+];
+
+const permission = (extra: Partial<PermissionItem> = {}): PermissionItem =>
+  ({
+    id: "i1", agentId: "a", seq: 1, ts: 1, kind: "permission", requestId: "r", title: "Run npm test",
+    toolKind: "execute", command: "npm test", diffs: [], resolution: null,
+    options: [
+      { id: "yes", name: "Yes", kind: "allow_once" },
+      { id: "yes-all", name: "Yes, allow all edits this session", kind: "allow_always" },
+      { id: "no", name: "No, and tell Claude what to do", kind: "reject_once" },
+    ],
+    ...extra,
+  }) as PermissionItem;
+
+describe("the approval dock", () => {
+  it("leads a plan with the option the A key approves", () => {
+    const item = permission({ options: PLAN_OPTIONS, plan: "# Cache search" });
+    const choices = dockChoices(item);
+    expect(choices[0].option).toBe(permissionKeyOptions(item).allow);
+    expect(choices.map((c) => [c.label, c.tone])).toEqual([
+      ["Approve · review each edit", "warn"],
+      ["Approve · auto-accept edits", "secondary"],
+      ["Keep planning", "secondary"],
+    ]);
+    expect(choices[choices.length - 1].option).toBe(permissionKeyOptions(item).deny);
+  });
+
+  it("shows only the primary way to approve a plan in a tile", () => {
+    const item = permission({ options: PLAN_OPTIONS, plan: "# Cache search" });
+    expect(dockChoices(item, true).map((c) => c.label)).toEqual(["Approve · review each edit", "Keep planning"]);
+  });
+
+  it("gives no plan option the A key when none is an allow once", () => {
+    const item = permission({ options: [PLAN_OPTIONS[0], PLAN_OPTIONS[2]], plan: "# Cache search" });
+    expect(permissionKeyOptions(item).allow).toBeUndefined();
+    expect(dockChoices(item)[0].option.id).toBe("exit-plan-accept-edits");
+  });
+
+  it("leads any other approval with allow once, in the same words everywhere", () => {
+    const item = permission();
+    const choices = dockChoices(item);
+    expect(choices[0].option).toBe(permissionKeyOptions(item).allow);
+    expect(choices.map((c) => [c.label, c.tooltip, c.tone])).toEqual([
+      ["Allow once", "Yes", "warn"],
+      ["Allow all edits this session", "Yes, allow all edits this session", "secondary"],
+      ["Deny", "No, and tell Claude what to do", "danger"],
+    ]);
+  });
+});

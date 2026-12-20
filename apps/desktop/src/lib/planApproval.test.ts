@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPlanApproval, planChoices, planResolution, planTitle } from "./planApproval";
+import { isPlanApproval, planBody, planChoices, planResolution, planTitle, primaryFirst } from "./planApproval";
 import type { PermissionOption, TimelineItem } from "./types";
 
 // What claude-agent-acp offers for ExitPlanMode.
@@ -51,5 +51,34 @@ describe("a plan title with names in it", () => {
       "Rename user_id to account_id in db_migrate.rs",
     );
     expect(planTitle("# _Plan_ for **dark** `mode`")).toBe("Plan for dark mode");
+  });
+});
+
+describe("the primary way to approve a plan", () => {
+  it("is approve and review each edit, shown first, with the adapter's order kept for the rest", () => {
+    const choices = planChoices({ options: OPTIONS });
+    expect(choices.primary?.option.id).toBe("exit-plan-default");
+    expect(choices.approve[0].option.id).toBe("exit-plan-accept-edits");
+    expect(primaryFirst(choices).map((c) => c.option.id)).toEqual(["exit-plan-default", "exit-plan-accept-edits"]);
+  });
+
+  it("falls back to the first choice when there is no allow once", () => {
+    const options: PermissionOption[] = [
+      { id: "exit-plan-auto", name: "Yes, auto mode", kind: "allow_always" },
+      { id: "reject", name: "No", kind: "reject_once" },
+    ];
+    expect(planChoices({ options }).primary?.option.id).toBe("exit-plan-auto");
+  });
+});
+
+describe("a plan's body under its title", () => {
+  it("drops the opening heading the card already shows", () => {
+    expect(planBody("\n# Cache search\n\nSteps here.\n")).toBe("Steps here.\n");
+    expect(planBody("Just do it.\n## Steps")).toBe("Just do it.\n## Steps");
+  });
+
+  it("keeps a heading too long for the title", () => {
+    const long = `# ${"word ".repeat(30)}\nbody`;
+    expect(planBody(long)).toBe(long);
   });
 });

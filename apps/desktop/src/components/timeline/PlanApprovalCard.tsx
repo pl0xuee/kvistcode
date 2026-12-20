@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useIdentity } from "@/hooks/useIdentity";
 import { respondPermission } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { planChoices, planResolution, planTitle } from "@/lib/planApproval";
+import { planBody, planChoices, planResolution, planTitle, primaryFirst } from "@/lib/planApproval";
 import type { Agent, PermissionOption, TimelineItem } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { usePermissionUi } from "@/store/permissionUi";
@@ -22,17 +22,21 @@ type Item = Extract<TimelineItem, { kind: "permission" }>;
 /**
  * Claude's plan mode asking to leave it: the plan as markdown, with the ways to approve it
  * (the adapter's own options, worded for what they do) and "Keep planning", which can carry
- * feedback: the plan is declined, then your note goes out as the next message.
+ * feedback: the plan is declined, then your note goes out as the next message. While the dock
+ * above the message box holds those buttons, the card is the plan alone.
  */
 export const PlanApprovalCard = memo(function PlanApprovalCard({
   item,
   agent,
   keyboard,
+  latest,
   reasonOpen,
   onReasonOpenChange,
 }: {
   item: Item;
   agent: Agent;
+  /** The last row of the conversation: while it waits, the plan is shown in full. */
+  latest?: boolean;
   /** This request answers to A / D (the latest pending one in the visible agent). */
   keyboard?: boolean;
   /** Feedback editor, controlled by the timeline (Shift+D). */
@@ -47,7 +51,9 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
   const feedback = usePermissionUi((s) => s.reasonDraft[item.requestId] ?? "");
   const setFeedback = (text: string) => usePermissionUi.getState().setReasonDraft(item.requestId, text);
   const identity = useIdentity(agent.provider, agent.customAgentId);
-  const { approve, keepPlanning } = useMemo(() => planChoices(item), [item]);
+  const choices = useMemo(() => planChoices(item), [item]);
+  const { keepPlanning } = choices;
+  const approve = useMemo(() => primaryFirst(choices), [choices]);
   const keyed = useMemo(() => permissionKeyOptions(item), [item]);
   const showReason = reasonOpen ?? localReason;
   const docked = usePermissionUi((s) => Boolean(s.docked[item.requestId]));
@@ -138,9 +144,9 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
     }
   };
 
-  // While the dock above the message box shows this plan (and its buttons), the card is one line here,
-  // so the request doesn't read as two; "Review plan" in the dock opens it in full.
-  if (pending && docked && !shown && !revealed && !showReason) {
+  // While the dock above the message box shows this plan's buttons, the card is the plan alone: in full as the
+  // last row, else one line ("Review plan" in the dock opens it), so the request doesn't read as two.
+  if (pending && docked && !latest && !shown && !revealed && !showReason) {
     return (
       <div className="flex h-8 items-center gap-2 px-1.5 text-small" data-permission-request={item.requestId}>
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-warn/30 bg-warn/10 text-warn">
@@ -164,70 +170,80 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({
       role="group"
       tabIndex={keyboard ? 0 : undefined}
       data-permission-request={item.requestId}
-      aria-label={`Plan ready for approval: ${planTitle(plan)}${keyboard ? ". Enter approves and reviews each edit." : ""}`}
-      data-tone="warn"
-      className="tl-card relative overflow-hidden rounded-xl border border-warn/40 minimal:border-warn/30 bg-warn/[0.05] edge"
+      aria-label={`Plan ready for approval: ${planTitle(plan)}${keyboard && keyed.allow ? `. Enter chooses ${approve[0]?.label}.` : ""}`}
+      data-tone={docked ? undefined : "warn"}
+      className={cn(
+        "tl-card relative overflow-hidden rounded-xl border edge",
+        docked ? "border-line bg-card" : "border-warn/40 bg-warn/[0.05] minimal:border-warn/30",
+      )}
     >
       <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-warn/40 bg-warn/15 text-warn">
+        <span
+          className={cn(
+            "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border",
+            docked ? "border-line text-steel" : "border-warn/40 bg-warn/15 text-warn",
+          )}
+        >
           <ListChecks className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="eyebrow text-warn">{identity.short} has a plan for your approval</div>
-          <div className="mt-0.5 break-words text-[14px] font-medium text-fg">
-            Review the plan, then choose how it goes ahead
+          <div className={cn("eyebrow", docked ? "text-steel" : "text-warn")}>
+            {docked ? `${identity.short}'s plan` : `${identity.short} has a plan for your approval`}
           </div>
+          <div className="mt-0.5 break-words text-[14px] font-medium text-fg">{planTitle(plan)}</div>
         </div>
       </div>
       <div className="selectable mx-4 mb-3 max-h-[min(460px,55vh)] overflow-y-auto rounded-xl border border-line bg-base/40 px-4 py-3">
-        <Markdown text={plan} />
+        <Markdown text={planBody(plan)} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-warn/15 bg-base/30 px-4 py-3">
-        {approve.map((c, i) => (
-          <Button
-            key={c.option.id}
-            size="sm"
-            title={c.hint}
-            disabled={busy !== null}
-            variant={i === 0 ? "warn" : "secondary"}
-            onClick={() => void answer(c.option)}
-            aria-keyshortcuts={keyboard && keyed.allow?.id === c.option.id ? "A Y" : undefined}
-          >
-            {busy === c.option.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-            {c.label}
-            {keyboard && keyed.allow?.id === c.option.id && (
-              <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">A</Kbd>
-            )}
-          </Button>
-        ))}
-        {keepPlanning && (
-          <Button
-            size="sm"
-            variant="danger"
-            disabled={busy !== null}
-            onClick={() => void answer(keepPlanning)}
-            aria-keyshortcuts={keyboard ? "D N" : undefined}
-          >
-            {busy === keepPlanning.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
-            Keep planning
-            {keyboard && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">D</Kbd>}
-          </Button>
-        )}
-        {keepPlanning && !showReason && (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy !== null}
-            onClick={() => setShowReason(true)}
-            aria-keyshortcuts={keyboard ? "Shift+D Shift+N" : undefined}
-          >
-            <MessageSquareX />
-            Give feedback…
-            {keyboard && <Kbd className="ml-0.5">⇧D</Kbd>}
-          </Button>
-        )}
-      </div>
-      {showReason && keepPlanning && (
+      {!docked && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-warn/15 bg-base/30 px-4 py-3">
+          {approve.map((c, i) => (
+            <Button
+              key={c.option.id}
+              size="sm"
+              title={c.hint}
+              disabled={busy !== null}
+              variant={i === 0 ? "warn" : "secondary"}
+              onClick={() => void answer(c.option)}
+              aria-keyshortcuts={keyboard && keyed.allow?.id === c.option.id ? "A Y" : undefined}
+            >
+              {busy === c.option.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
+              {c.label}
+              {keyboard && keyed.allow?.id === c.option.id && (
+                <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">A</Kbd>
+              )}
+            </Button>
+          ))}
+          {keepPlanning && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void answer(keepPlanning)}
+              aria-keyshortcuts={keyboard ? "D N" : undefined}
+            >
+              {busy === keepPlanning.id ? <Spinner className="h-3.5 w-3.5 text-current" /> : null}
+              Keep planning
+              {keyboard && <Kbd className="ml-0.5 border-current/50 bg-transparent text-current">D</Kbd>}
+            </Button>
+          )}
+          {keepPlanning && !showReason && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => setShowReason(true)}
+              aria-keyshortcuts={keyboard ? "Shift+D Shift+N" : undefined}
+            >
+              <MessageSquareX />
+              Give feedback…
+              {keyboard && <Kbd className="ml-0.5">⇧D</Kbd>}
+            </Button>
+          )}
+        </div>
+      )}
+      {showReason && keepPlanning && !docked && (
         <form
           className="border-t border-warn/15 bg-base/40 px-4 py-3"
           onSubmit={(e) => {

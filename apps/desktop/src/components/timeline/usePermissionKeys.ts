@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { findOption, respondPermission } from "@/lib/actions";
 import { approvalActionFor, createArm, shouldIgnoreApprovalKey } from "@/lib/approvalKeys";
+import { planChoices } from "@/lib/planApproval";
 import type { Agent, PermissionOption, TimelineItem } from "@/lib/types";
 import { usePermissionUi } from "@/store/permissionUi";
 
@@ -12,8 +13,10 @@ export function permissionKeyOptions(item: PermissionItem): {
   always: PermissionOption | undefined;
   deny: PermissionOption | undefined;
 } {
+  // A plan's A key approves the choice shown first (see planChoices), and only when it is an allow once.
+  const primary = item.plan ? planChoices(item).primary?.option : undefined;
   return {
-    allow: findOption(item, ["allow_once"]),
+    allow: item.plan ? (primary?.kind === "allow_once" ? primary : undefined) : findOption(item, ["allow_once"]),
     // A plan's "always" options switch the session's mode: only ever chosen by name.
     always: item.plan ? undefined : findOption(item, ["allow_always"]),
     deny: findOption(item, ["reject_once", "reject_always"]),

@@ -16,6 +16,7 @@ import { useIdentity } from "@/hooks/useIdentity";
 import { StatusDot } from "@/components/StatusDot";
 import { Button } from "@/components/ui/button";
 import { findOption, respondPermission } from "@/lib/actions";
+import { optionLabel } from "@/lib/approvalWords";
 import { isPlanApproval } from "@/lib/planApproval";
 import { RelTime } from "@/components/RelTime";
 import { agentCostText, formatTokens } from "@/lib/format";
@@ -63,7 +64,7 @@ export const AgentTile = memo(function AgentTile({
     : agent.lastMessage
       ? preview(agent.lastMessage)
       : null;
-  // "Allow" means allow-once only; when the agent offers no such option, show its real label.
+  // "Allow once" when the agent offers it, else its "always" option, in the usual words (lib/approvalWords).
   // A plan is read before it is approved: the tile opens it instead of answering unseen.
   const plan = pending ? isPlanApproval(pending) : false;
   const quick = plan ? undefined : pending;
@@ -242,7 +243,7 @@ export const AgentTile = memo(function AgentTile({
                 onClick={() => void respond(allowOpt)}
               >
                 <Check className="!h-3.5 !w-3.5" />
-                <span className="truncate">{allowOpt.kind === "allow_once" ? "Allow" : allowOpt.name}</span>
+                <span className="truncate">{optionLabel(allowOpt, pending.options)}</span>
               </Button>
             )}
             {denyOpt && (
@@ -255,7 +256,7 @@ export const AgentTile = memo(function AgentTile({
                 onClick={() => void respond(denyOpt)}
               >
                 <X className="!h-3.5 !w-3.5" />
-                <span className="truncate">{denyOpt.kind === "reject_once" ? "Deny" : denyOpt.name}</span>
+                <span className="truncate">{optionLabel(denyOpt, pending.options)}</span>
               </Button>
             )}
           </div>
