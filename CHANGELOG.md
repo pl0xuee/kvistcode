@@ -5,6 +5,13 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Grid tiles: approval buttons such as "This session" and "Keep planning" now show their full names. In a very narrow tile the buttons wrap onto two lines instead of being cut short.
+- Issues: if you aren't signed in to GitHub, the dialog shows a Sign in to GitHub button, and the issues load once you've signed in.
+- Phone: if you install the app while using the light theme, its Android splash screen is light too.
+- Keyboard shortcuts (Ctrl+/): the sheet is shorter, with no large empty gaps. The agent list has its own section, and Shift is written the same way everywhere.
+
 ## v1.1.6 — 2026-12-20
 
 A big polish release: every screen of the desktop and phone apps was reviewed, cleaned up and made consistent.
