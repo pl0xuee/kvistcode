@@ -22,6 +22,7 @@ import { agentCostText, formatTokens } from "@/lib/format";
 import type { QuestionItem } from "@/lib/question";
 import { useStatusView } from "@/store/background";
 import type { Account, Agent, PermissionOption, TimelineItem } from "@/lib/types";
+import { DriftChip } from "../agent/DriftChip";
 import { ResumesAt } from "../agent/ResumesAt";
 import { WorktreeSetupCard } from "../agent/WorktreeSetupRow";
 import { AutoReviewBadge } from "../review/AutoReviewPanel";
@@ -302,6 +303,7 @@ export const AgentTile = memo(function AgentTile({
             {Math.round((agent.contextUsed / agent.contextSize) * 100)}%
           </span>
         ) : null}
+        <DriftChip agent={agent} tile className="ml-auto" />
       </div>
     </div>
   );

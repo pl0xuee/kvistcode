@@ -140,6 +140,7 @@ macro_rules! handler {
             commands::ship_agent,
             commands::base_branch_status,
             commands::base_drift,
+            commands::update_from_base,
             commands::push_base_branch,
             commands::revert_patch,
             commands::apply_patch,

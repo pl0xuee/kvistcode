@@ -615,6 +615,17 @@ pub async fn base_drift(
     shared::git::base_drift(&core, &agent_id).await.map_err(err)
 }
 
+/// Merges the latest base branch into the agent's branch (None: uncommitted work, ask the agent).
+#[tauri::command]
+pub async fn update_from_base(
+    core: State<'_, Core>,
+    agent_id: String,
+) -> CmdResult<Option<String>> {
+    shared::git::update_from_base(&core, &agent_id)
+        .await
+        .map_err(err)
+}
+
 /// Pushes the agent's base branch to its upstream (never forced).
 #[tauri::command]
 pub async fn push_base_branch(

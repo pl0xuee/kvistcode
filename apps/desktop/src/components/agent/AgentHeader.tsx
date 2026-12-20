@@ -78,6 +78,7 @@ import { Tooltip } from "../ui/tooltip";
 import { IssuesButton, IssuesMenuItems } from "../git/IssuesButton";
 import { PERMISSION_DESCRIPTION } from "../home/PermissionModeChip";
 import { isFullAccess } from "./composerModes";
+import { DriftChip } from "./DriftChip";
 import { PrChip } from "./PrChip";
 import { ResumesAt } from "./ResumesAt";
 import { HelperOfLine, SyncChip } from "./HelperBits";
@@ -314,6 +315,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
           {/* The account and the full budget meter are in the details card; the header warns near a limit. */}
           {!noBudget && <BudgetChip agent={agent} compact={tier !== "full"} always nearOnly />}
           {!tile && !tight && <PrChip agent={agent} compact />}
+          {!tile && !tight && <DriftChip agent={agent} compact={tier !== "full"} />}
           {/* A review is said here while it runs or when it found something critical; the rest is in details. */}
           {agent.autoReviewState && !tight && reviewNeedsSaying(agent.autoReviewState) && (
             <button

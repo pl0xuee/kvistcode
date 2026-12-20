@@ -2577,6 +2577,47 @@ pub async fn base_drift(agent: &Agent) -> anyhow::Result<Option<BaseDrift>> {
     Ok(Some(drift))
 }
 
+/// "Update branch": merges the agent's base branch into its own branch, in its worktree.
+/// Only with nothing uncommitted, so a merge that stops can be aborted back to exactly
+/// what was there: `Ok(None)` then, and the caller asks the agent to do it instead. A
+/// merge that conflicts is aborted and reported; nothing is left half-merged.
+pub async fn update_from_base(agent: &Agent) -> anyhow::Result<Option<String>> {
+    if !agent.worktree {
+        bail!("Only agents running in their own worktree branch have a base branch");
+    }
+    let (base, _) = base_of(agent)?;
+    let cwd = agent_cwd(agent)?;
+    if has_uncommitted_work(cwd).await? {
+        return Ok(None);
+    }
+    let base_ref = format!("refs/heads/{base}");
+    let up_to_date = output(
+        "git",
+        cwd,
+        &["merge-base", "--is-ancestor", &base_ref, "HEAD"],
+        Opts::default(),
+    )
+    .await?;
+    match up_to_date.status.code() {
+        Some(0) => return Ok(Some(format!("Already up to date with {base}"))),
+        Some(1) => {}
+        _ => check("git", &["merge-base"], &up_to_date)?,
+    }
+    let message = format!(
+        "Merge {base} into {}",
+        agent.branch.as_deref().unwrap_or("the agent's branch")
+    );
+    if let Err(e) = git(cwd, &["merge", "--no-ff", "-m", &message, &base_ref]).await {
+        let _ = git(cwd, &["merge", "--abort"]).await;
+        return Err(e.context(format!(
+            "merging {base} into the agent's branch (merge aborted)"
+        )));
+    }
+    Ok(Some(format!(
+        "Merged the latest {base} into the agent's branch"
+    )))
+}
+
 /// Pushes the agent's branch and opens a pull request into `base` (default: the branch the
 /// agent started from), as a draft if asked. Returns the new PR's URL, or "A pull request
 /// already exists: <url>" if the branch has one (the push has then updated it).
@@ -4558,5 +4599,61 @@ mod tests {
         own.worktree = false;
         own.base_branch = None;
         assert!(base_drift(&own).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn update_branch_merges_a_clean_base_and_leaves_work_alone() {
+        let (repo, wt, base) = worktree_setup();
+        let agent = worktree_agent(&repo, &wt, "agent-x", &base);
+        assert_eq!(
+            update_from_base(&agent).await.unwrap().as_deref(),
+            Some(format!("Already up to date with {base}").as_str())
+        );
+
+        std::fs::write(wt.join("a.txt"), "agent\n").unwrap();
+        commit_all(&wt, "agent edit", &[]).await.unwrap();
+        repo.write("c.txt", "c\n");
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-q", "-m", "base adds c"]);
+
+        // Uncommitted work: not merged here, the agent is asked instead.
+        std::fs::write(wt.join("d.txt"), "draft\n").unwrap();
+        assert_eq!(update_from_base(&agent).await.unwrap(), None);
+        assert!(!wt.join("c.txt").exists());
+        std::fs::remove_file(wt.join("d.txt")).unwrap();
+
+        // Clean: merged, and the drift is gone.
+        assert!(update_from_base(&agent)
+            .await
+            .unwrap()
+            .unwrap()
+            .starts_with("Merged"));
+        assert_eq!(std::fs::read_to_string(wt.join("c.txt")).unwrap(), "c\n");
+        assert_eq!(base_drift(&agent).await.unwrap().unwrap().behind, 0);
+
+        // A conflict is aborted: the branch and files stay as they were.
+        repo.write("a.txt", "base\n");
+        repo.git(&["commit", "-q", "-am", "base edits a"]);
+        let head = |dir: &Path| {
+            let out = std::process::Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let before = head(&wt);
+        assert!(update_from_base(&agent).await.is_err());
+        assert_eq!(head(&wt), before);
+        assert_eq!(
+            std::fs::read_to_string(wt.join("a.txt")).unwrap(),
+            "agent\n"
+        );
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&wt)
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&status.stdout).trim().is_empty());
     }
 }

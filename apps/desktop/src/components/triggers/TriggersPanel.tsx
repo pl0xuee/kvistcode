@@ -278,7 +278,11 @@ export function TriggersPanel() {
                   <RunHistory
                     select={(agents) => triggerRuns(agents, t.recentAgentIds)}
                     onOpenAgent={openAgent}
-                    empty={t.recentAgentIds?.length ? "Its agents have been deleted." : "Runs are listed here from the next one on."}
+                    empty={
+                      t.recentAgentIds?.length
+                        ? "Its agents have been deleted."
+                        : "Runs are listed here from the next one on."
+                    }
                   />
                 </div>
               )}

@@ -32,6 +32,7 @@ import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { openFileLineTarget, useEditors } from "@/store/editors";
 import { refreshPrSoon } from "@/store/pr";
+import { refreshDrift } from "@/store/drift";
 import { useUi } from "@/store/ui";
 import { anchorKey, type FileReviewActions, type LineAnchor, type LineCommenting } from "./DiffView";
 import { formatReviewPrompt, useAgentComments, useReviewComments } from "./review/commentStore";
@@ -159,6 +160,7 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
       const d = await api.getDiff(agent.id);
       if (!latest.current.isCurrent(token)) return;
       setDiff(d);
+      void refreshDrift(agent.id, true);
       setSelected((s) => (s && d.files.some((f) => f.path === s) ? s : (d.files[0]?.path ?? null)));
     } catch (e) {
       if (latest.current.isCurrent(token)) setError(errorMessage(e));

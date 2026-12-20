@@ -371,6 +371,8 @@ const tauriApi = {
    * null for agents without their own branch.
    */
   baseDrift: (agentId: string) => invoke<BaseDrift | null>("base_drift", { agentId }),
+  /** "Update branch": merges the latest base into the agent's branch. null: it has uncommitted work. */
+  updateFromBase: (agentId: string) => invoke<string | null>("update_from_base", { agentId }),
   pushBaseBranch: (agentId: string) => invoke<BaseBranchStatus>("push_base_branch", { agentId }),
   /** `base` defaults to the branch the agent started from; `draft` opens it as a draft. */
   createPr: (agentId: string, title: string, body: string, base?: string, draft?: boolean) =>
