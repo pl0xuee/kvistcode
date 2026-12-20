@@ -758,13 +758,13 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
             variant="ghost"
             onClick={() => {
               void api.runAutoReview(agent.id).catch((e) =>
-                toast.error("Couldn't run review", { description: errorMessage(e) }),
+                toast.error("Couldn't start the second opinion", { description: errorMessage(e) }),
               );
             }}
-            title="Run a cross-provider AI review on this diff"
+            title="Ask another provider to check this diff"
           >
             <ShieldCheck className="!h-3.5 !w-3.5" />
-            AI review
+            Second opinion
           </Button>
         )}
         <Button size="icon-sm" variant="ghost" aria-label="Refresh diff" onClick={() => void load()}>

@@ -42,7 +42,7 @@ export function AgentDialogs() {
 
 const PRESETS = [
   {
-    label: "Second opinion",
+    label: "Critique",
     text: "Review the work so far and give a critical second opinion: bugs, risks, simpler alternatives.",
   },
   {

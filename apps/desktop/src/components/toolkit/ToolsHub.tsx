@@ -209,7 +209,7 @@ export function ToolsHub() {
             disabled: !project,
             label: (
               <>
-                <ShieldCheck className="h-3.5 w-3.5" /> Auto-review
+                <ShieldCheck className="h-3.5 w-3.5" /> Second opinion
               </>
             ),
           },

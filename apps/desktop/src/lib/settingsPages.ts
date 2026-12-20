@@ -219,10 +219,10 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
     keywords: ["sandbox", "bwrap", "bubblewrap", "docker", "container", "isolation", "network", "unattended"],
   },
   {
-    label: "Automatic cross-provider review",
+    label: "Second opinion after each turn",
     page: "projects",
     tab: "auto_review",
-    keywords: ["auto review", "auto-review", "bugbot", "reviewer", "cross-provider", "needs you", "critical"],
+    keywords: ["auto review", "auto-review", "ai review", "bugbot", "reviewer", "cross-provider", "needs you", "critical"],
   },
   { label: "Templates", page: "templates", keywords: ["prompts", "snippets"] },
   {

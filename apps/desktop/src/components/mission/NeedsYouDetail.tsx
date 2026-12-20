@@ -530,7 +530,7 @@ function DonePanel({
         >
           <div className="flex flex-wrap items-center gap-2">
             <ShieldCheck className="h-4 w-4 shrink-0 text-fg/80" />
-            <span className="font-semibold text-fg">Auto-review · {reviewerLabel(review)}</span>
+            <span className="font-semibold text-fg">Second opinion · {reviewerLabel(review)}</span>
             <AutoReviewBadge state={review} />
             {review.autoFixSent && (
               <span className="text-micro text-steel">Auto-fix sent once</span>

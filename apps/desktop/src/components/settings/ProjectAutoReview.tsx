@@ -48,7 +48,7 @@ function sameConfig(a: AutoReviewConfig, b: AutoReviewConfig): boolean {
   );
 }
 
-/** Settings → Projects → Auto-review: configure per-project cross-provider review before "Needs you". */
+/** Settings → Project rules → Second opinion: configure per-project cross-provider review before "Needs you". */
 export function ProjectAutoReview({ project }: { project: string }) {
   const settings = useApp((s) => s.settings);
   const accounts = useApp((s) => s.accounts);
@@ -140,12 +140,12 @@ export function ProjectAutoReview({ project }: { project: string }) {
         !cleaned.model &&
         !cleaned.autoFixCritical;
       if (!isEmpty) nextMap[key] = cleaned;
-      const ok = await attempt("Couldn't save auto-review settings", async () => {
+      const ok = await attempt("Couldn't save the second opinion settings", async () => {
         await useApp.getState().patchSettings({ projectAutoReview: nextMap });
         return true;
       });
       if (ok) {
-        toast.success("Auto-review settings saved");
+        toast.success("Second opinion settings saved");
       }
     } finally {
       setSaving(false);
@@ -155,14 +155,14 @@ export function ProjectAutoReview({ project }: { project: string }) {
   return (
     <div className="space-y-4">
       <p className="text-caption leading-relaxed text-muted">
-        When an agent finishes a turn with code changes, run a read-only second-opinion review with another provider
-        before you look at the diff. Findings appear in the Review sheet and on Mission Control cards.
+        When an agent finishes a turn with code changes, another provider checks them, read-only, before you look at
+        the diff. Findings appear in Review and on Mission Control cards.
       </p>
 
-      <section className="overflow-hidden rounded-xl border border-line bg-card edge" aria-label="Auto-review settings">
+      <section className="overflow-hidden rounded-xl border border-line bg-card edge" aria-label="Second opinion settings">
         <header className="flex items-center gap-2 border-b border-line px-4 py-2.5 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:text-steel">
           <ShieldCheck />
-          <h3 className="text-body font-semibold text-fg">Cross-provider review for this project</h3>
+          <h3 className="text-body font-semibold text-fg">Second opinion after each turn</h3>
           <span className="ml-auto text-micro text-steel">Saved in Kvistcode settings</span>
         </header>
 
@@ -170,7 +170,7 @@ export function ProjectAutoReview({ project }: { project: string }) {
           <div className="flex items-start justify-between gap-4">
             <div>
               <Label htmlFor="ar-enabled" className="mb-0">
-                Review changes automatically
+                Check changes automatically
               </Label>
               <p className="mt-0.5 text-micro text-steel">
                 Runs once per new diff after a turn completes. Individual agents can override this in their details.
