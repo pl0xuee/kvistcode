@@ -36,6 +36,7 @@ import { CompanionSection } from "@/components/settings/CompanionSection";
 import { InstallAllBanner } from "@/components/settings/InstallAllBanner";
 import { HelperSettings } from "@/components/settings/HelperSettings";
 import { LearnMore } from "@/components/settings/Disclosure";
+import { ServerCard } from "@/components/settings/ServerCard";
 import { ProblemReportsRow, ResponseStyleSettings } from "@/components/settings/ResponseStyleSettings";
 import { PERMISSION_DESCRIPTION, PERMISSION_LABEL } from "@/components/home/PermissionModeChip";
 import { ModelGuideSettings } from "@/components/settings/ModelGuideSettings";
@@ -1642,6 +1643,7 @@ function About({ settings }: { settings: Settings }) {
         </div>
       </div>
       {certificate && <CertificateNote fingerprint={certificate} className="mb-8" />}
+      <ServerCard className="mb-8" />
 
       <Spot id="diagnostics">
         <SettingGroup title="Diagnostics" className="mb-8">

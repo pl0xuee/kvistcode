@@ -3,6 +3,7 @@ import {
   Eye,
   EyeOff,
   Link2,
+  Pencil,
   QrCode,
   RefreshCw,
   ShieldAlert,
@@ -218,106 +219,110 @@ export function RemoteSection({ settings }: { settings: Settings }) {
           </ul>
         </div>
 
-        <SettingGroup>
-          <SettingRow
-            title="Remote access"
-            description={
-              isServerHost()
-                ? "kvistcode-server always serves the web app, the mobile companion and share links."
-                : "Runs a small web server inside Kvistcode for the mobile companion and share links."
-            }
-            htmlFor="remote-enabled"
-          >
-            {applying && (
-              <span className="flex items-center gap-1.5 text-caption text-steel" role="status">
-                <Spinner className="h-3.5 w-3.5" /> Applying…
-              </span>
-            )}
-            <DesktopOnly capability="remoteAccessSettings">
-              <Switch
-                id="remote-enabled"
-                checked={remote.enabled}
-                disabled={applying}
-                onCheckedChange={(v) => void apply({ enabled: v })}
-              />
-            </DesktopOnly>
-          </SettingRow>
-          <SettingRow title="Reachable from" description={REACH_HELP[reach]}>
-            <DesktopOnly capability="remoteAccessSettings">
-              <Segmented<Reach>
-                aria-label="Reachable from"
-                value={reach}
-                onChange={(v) => {
-                  if (v === reach) return;
-                  // Opening the server to the network is a real exposure: confirm it.
-                  if (v === "lan") setConfirmLan(true);
-                  else void apply({ lan: false, tailscale: v === "tailscale" });
-                }}
-                options={[
-                  { value: "local", label: isServerHost() ? "Server only" : "This computer", disabled: applying },
-                  { value: "tailscale", label: "Tailscale", disabled: applying },
-                  { value: "lan", label: "Local network", disabled: applying },
-                ]}
-              />
-            </DesktopOnly>
-          </SettingRow>
-          <SettingRow
-            title="Port"
-            description={
-              portError ??
-              (isServerHost()
-                ? "Set with kvistcode-server --port. Change it if something else on the server's computer already uses it."
-                : "Change it if something else on this computer already uses it.")
-            }
-            htmlFor="remote-port"
-          >
-            <DesktopOnly capability="remoteAccessSettings">
-              <div className="flex flex-col items-end">
-                <Input
-                  id="remote-port"
-                  inputMode="numeric"
-                  value={port}
-                  disabled={applying}
-                  aria-invalid={!!portError || !!portBackendError}
-                  aria-describedby={portBackendError ? fieldErrorId("port") : undefined}
-                  onChange={(e) => setPort(e.target.value)}
-                  onBlur={commitPort}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitPort();
-                    if (e.key === "Escape") {
-                      keepTyped.current = false;
-                      setPort(String(remote.port));
-                    }
-                  }}
-                  className={cn(
-                    "h-8 w-[96px] text-right font-mono text-small tabular",
-                    (portError || portBackendError) && "border-err/60 focus:border-err/70 focus:ring-err/15",
-                  )}
-                />
-                <FieldError field="port" />
-              </div>
-            </DesktopOnly>
-          </SettingRow>
-          {remote.lan && status && (status.lanAddresses.length > 1 || remote.lanAddress) && (
+        {isServerHost() ? (
+          <ServerReach reach={reach} port={remote.port} https={!!status?.tlsFingerprint} />
+        ) : (
+          <SettingGroup>
             <SettingRow
-              title="Network"
-              description={networkDescription(status, remote.lanAddress)}
-              htmlFor="remote-network"
+              title="Remote access"
+              description={
+                isServerHost()
+                  ? "kvistcode-server always serves the web app, the mobile companion and share links."
+                  : "Runs a small web server inside Kvistcode for the mobile companion and share links."
+              }
+              htmlFor="remote-enabled"
             >
+              {applying && (
+                <span className="flex items-center gap-1.5 text-caption text-steel" role="status">
+                  <Spinner className="h-3.5 w-3.5" /> Applying…
+                </span>
+              )}
               <DesktopOnly capability="remoteAccessSettings">
-                <Select
-                  id="remote-network"
-                  aria-label="Network"
-                  className="h-8 w-[240px]"
+                <Switch
+                  id="remote-enabled"
+                  checked={remote.enabled}
                   disabled={applying}
-                  value={remote.lanAddress ?? AUTO}
-                  onValueChange={(v) => void apply({ lanAddress: v === AUTO ? null : v })}
-                  options={networkOptions(status.lanAddresses, remote.lanAddress)}
+                  onCheckedChange={(v) => void apply({ enabled: v })}
                 />
               </DesktopOnly>
             </SettingRow>
-          )}
-        </SettingGroup>
+            <SettingRow title="Reachable from" description={REACH_HELP[reach]}>
+              <DesktopOnly capability="remoteAccessSettings">
+                <Segmented<Reach>
+                  aria-label="Reachable from"
+                  value={reach}
+                  onChange={(v) => {
+                    if (v === reach) return;
+                    // Opening the server to the network is a real exposure: confirm it.
+                    if (v === "lan") setConfirmLan(true);
+                    else void apply({ lan: false, tailscale: v === "tailscale" });
+                  }}
+                  options={[
+                    { value: "local", label: isServerHost() ? "Server only" : "This computer", disabled: applying },
+                    { value: "tailscale", label: "Tailscale", disabled: applying },
+                    { value: "lan", label: "Local network", disabled: applying },
+                  ]}
+                />
+              </DesktopOnly>
+            </SettingRow>
+            <SettingRow
+              title="Port"
+              description={
+                portError ??
+                (isServerHost()
+                  ? "Set with kvistcode-server --port. Change it if something else on the server's computer already uses it."
+                  : "Change it if something else on this computer already uses it.")
+              }
+              htmlFor="remote-port"
+            >
+              <DesktopOnly capability="remoteAccessSettings">
+                <div className="flex flex-col items-end">
+                  <Input
+                    id="remote-port"
+                    inputMode="numeric"
+                    value={port}
+                    disabled={applying}
+                    aria-invalid={!!portError || !!portBackendError}
+                    aria-describedby={portBackendError ? fieldErrorId("port") : undefined}
+                    onChange={(e) => setPort(e.target.value)}
+                    onBlur={commitPort}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitPort();
+                      if (e.key === "Escape") {
+                        keepTyped.current = false;
+                        setPort(String(remote.port));
+                      }
+                    }}
+                    className={cn(
+                      "h-8 w-[96px] text-right font-mono text-small tabular",
+                      (portError || portBackendError) && "border-err/60 focus:border-err/70 focus:ring-err/15",
+                    )}
+                  />
+                  <FieldError field="port" />
+                </div>
+              </DesktopOnly>
+            </SettingRow>
+            {remote.lan && status && (status.lanAddresses.length > 1 || remote.lanAddress) && (
+              <SettingRow
+                title="Network"
+                description={networkDescription(status, remote.lanAddress)}
+                htmlFor="remote-network"
+              >
+                <DesktopOnly capability="remoteAccessSettings">
+                  <Select
+                    id="remote-network"
+                    aria-label="Network"
+                    className="h-8 w-[240px]"
+                    disabled={applying}
+                    value={remote.lanAddress ?? AUTO}
+                    onValueChange={(v) => void apply({ lanAddress: v === AUTO ? null : v })}
+                    options={networkOptions(status.lanAddresses, remote.lanAddress)}
+                  />
+                </DesktopOnly>
+              </SettingRow>
+            )}
+          </SettingGroup>
+        )}
 
         {loadError ? (
           <div role="alert" className="flex items-center gap-3 rounded-xl border border-err/30 bg-err/[0.06] px-4 py-3">
@@ -828,7 +833,7 @@ function DevicesGroup({
   return (
     <SettingGroup
       title="Paired devices"
-      description="Each phone has its own key. Revoke one to sign that device out right away."
+      description="Each device has its own key. Revoke one to sign it out right away."
     >
       {devices.length === 0 ? (
         <div className="flex items-center gap-3 px-4 py-4 text-small text-steel">
@@ -838,38 +843,15 @@ function DevicesGroup({
       ) : (
         <>
           {devices.map((d) => (
-            <div key={d.id} className="flex items-center gap-3 px-4 py-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-raised text-steel">
-                <Smartphone className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-body font-medium">{d.name}</span>
-                  {d.id === currentDeviceId && (
-                    <span className="shrink-0 rounded-full border border-accent/30 bg-accent/10 px-1.5 text-meta text-accent">
-                      This browser
-                    </span>
-                  )}
-                </div>
-                <div className="text-meta text-steel">
-                  {d.lastSeen > 0 ? `Last seen ${relativeTimeLong(d.lastSeen, now)}` : "Not seen yet"} · paired{" "}
-                  {relativeTimeLong(d.createdAt, now)}
-                </div>
-              </div>
-              <NeedsCommand command="remote_revoke_device">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Revoke ${d.name}`}
-                  disabled={revoking === d.id}
-                  onClick={() => (d.id === currentDeviceId ? setConfirmSelf(d) : void revoke(d))}
-                  className="hover:text-err"
-                >
-                  {revoking === d.id ? <Spinner className="h-3.5 w-3.5" /> : <Trash2 className="!h-3.5 !w-3.5" />}
-                  Revoke
-                </Button>
-              </NeedsCommand>
-            </div>
+            <DeviceRow
+              key={d.id}
+              device={d}
+              now={now}
+              current={d.id === currentDeviceId}
+              revoking={revoking === d.id}
+              onRevoke={() => (d.id === currentDeviceId ? setConfirmSelf(d) : void revoke(d))}
+              onChanged={onChanged}
+            />
           ))}
           <div className="flex justify-end px-4 py-2.5">
             <NeedsCommand command="remote_rotate_token">
@@ -897,6 +879,197 @@ function DevicesGroup({
           if (d) void revoke(d);
         }}
       />
+    </SettingGroup>
+  );
+}
+
+const LEVEL_LABEL: Record<RemoteDevice["level"], string> = { full: "Full access", phone: "Phone access" };
+
+/** One paired device: its name (renamed in place), its access level, and Revoke. */
+function DeviceRow({
+  device: d,
+  now,
+  current,
+  revoking,
+  onRevoke,
+  onChanged,
+}: {
+  device: RemoteDevice;
+  now: number;
+  /** It is this browser, which can't change its own access. */
+  current: boolean;
+  revoking: boolean;
+  onRevoke: () => void;
+  onChanged: (status: RemoteStatus) => void;
+}) {
+  const [name, setName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmFull, setConfirmFull] = useState(false);
+
+  const rename = async () => {
+    const next = name?.trim() ?? "";
+    setName(null);
+    if (!next || next === d.name) return;
+    setBusy(true);
+    try {
+      onChanged(await api.remoteRenameDevice(d.id, next));
+    } catch (e) {
+      toast.error("Couldn't rename the device", { description: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setLevel = async (level: RemoteDevice["level"]) => {
+    setBusy(true);
+    try {
+      onChanged(await api.remoteSetDeviceLevel(d.id, level));
+      toast(level === "full" ? `${d.name} has full access` : `${d.name} has phone access`);
+    } catch (e) {
+      toast.error("Couldn't change the device's access", { description: errorMessage(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-raised text-steel">
+        <Smartphone className="h-4 w-4" />
+      </span>
+      <div className="min-w-0 flex-1 basis-[200px]">
+        <div className="flex min-w-0 items-center gap-2">
+          {name !== null ? (
+            <Input
+              autoFocus
+              aria-label="Device name"
+              value={name}
+              maxLength={40}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => void rename()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") setName(null);
+              }}
+              className="h-7 w-[220px] text-body"
+            />
+          ) : (
+            <span className="truncate text-body font-medium">{d.name}</span>
+          )}
+          <span
+            className={cn(
+              "shrink-0 rounded-full border px-1.5 text-meta",
+              d.level === "full" ? "border-accent/30 bg-accent/10 text-accent" : "border-line-strong text-muted",
+            )}
+          >
+            {LEVEL_LABEL[d.level]}
+          </span>
+          {current && <span className="shrink-0 text-meta text-steel">This browser</span>}
+        </div>
+        <div className="text-meta text-steel">
+          {d.lastSeen > 0 ? `Last seen ${relativeTimeLong(d.lastSeen, now)}` : "Not seen yet"} · paired{" "}
+          {relativeTimeLong(d.createdAt, now)}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <NeedsCommand command="remote_rename_device">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={`Rename ${d.name}`}
+            title="Rename"
+            disabled={busy || name !== null}
+            onClick={() => setName(d.name)}
+          >
+            <Pencil />
+          </Button>
+        </NeedsCommand>
+        {!current && (
+          <NeedsCommand command="remote_set_device_level">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => (d.level === "full" ? void setLevel("phone") : setConfirmFull(true))}
+            >
+              {d.level === "full" ? "Limit to phone access" : "Give full access"}
+            </Button>
+          </NeedsCommand>
+        )}
+        <NeedsCommand command="remote_revoke_device">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Revoke ${d.name}`}
+            disabled={revoking}
+            onClick={onRevoke}
+            className="hover:text-err"
+          >
+            {revoking ? <Spinner className="h-3.5 w-3.5" /> : <Trash2 className="!h-3.5 !w-3.5" />}
+            Revoke
+          </Button>
+        </NeedsCommand>
+      </div>
+      <ConfirmDialog
+        open={confirmFull}
+        onOpenChange={setConfirmFull}
+        title={`Give ${d.name} full access?`}
+        description={`It can then change every setting, manage accounts and keys, and run commands on ${isServerHost() ? "the server" : "this computer"} through agents, terminals and MCP servers.`}
+        confirmLabel="Give full access"
+        onConfirm={() => {
+          setConfirmFull(false);
+          void setLevel("full");
+        }}
+      />
+    </div>
+  );
+}
+
+/** What `kvistcode-server` starts with for each way in (its flags aren't remembered between starts). */
+const REACH_COMMAND: Record<Reach, string> = {
+  local: "kvistcode-server",
+  tailscale: "kvistcode-server --tailscale",
+  lan: "kvistcode-server --lan --https",
+};
+
+const REACH_LABEL: Record<Reach, string> = { local: "Server only", tailscale: "Tailscale", lan: "Local network" };
+
+/**
+ * On kvistcode-server, how it is reached is set by the flags it starts with, so the page says how
+ * it is reached now and how to start it for each other way in.
+ */
+function ServerReach({ reach, port, https }: { reach: Reach; port: number; https: boolean }) {
+  const others = (Object.keys(REACH_COMMAND) as Reach[]).filter((r) => r !== reach);
+  return (
+    <SettingGroup>
+      <SettingRow
+        title={
+          reach === "local"
+            ? "Reached from the server only"
+            : reach === "tailscale"
+              ? "Reached through Tailscale"
+              : `Reached through the local network (${https ? "HTTPS" : "plain HTTP"})`
+        }
+        description={REACH_HELP[reach]}
+      >
+        <span className="text-caption text-muted tabular">Port {port}</span>
+      </SettingRow>
+      <SettingRow
+        stack
+        title="Change it"
+        description="Restart kvistcode-server with other flags (in its service file, if it runs as one):"
+      >
+        <div className="w-full space-y-1.5">
+          {others.map((r) => (
+            <div key={r} className="flex flex-wrap items-center gap-2">
+              <span className="w-[110px] shrink-0 text-caption text-muted">{REACH_LABEL[r]}</span>
+              <code className="rounded-md border border-line bg-base px-2 py-1 font-mono text-caption text-fg">
+                {REACH_COMMAND[r]}
+              </code>
+              <CopyButton text={REACH_COMMAND[r]} label="" ariaLabel={`Copy the command for ${REACH_LABEL[r]}`} />
+            </div>
+          ))}
+        </div>
+      </SettingRow>
     </SettingGroup>
   );
 }

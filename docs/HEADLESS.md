@@ -2,7 +2,7 @@
 
 `kvistcode-server` is Kvistcode with no window. It runs your agents on a machine (a home server, a VPS, a spare laptop) and serves the same web app a phone uses with the desktop app. You open that app in any browser, on a phone or a desktop, and pair it the same way.
 
-It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It sends the same background alerts as the desktop app: Slack, Discord and webhook targets and phone pushes (ntfy), with the same quiet hours, per-alert switches and reminders for approvals left waiting (Settings → Notifications and Alerts). In a browser it also has voice (dictation and the voice assistant; browsers allow the microphone only over HTTPS, so use `--tailscale` or `--lan --https`) and preview panes (served through the server, so a dev server on the box shows up in your browser). It does not have the desktop shell: no tray, hotkeys, or desktop notifications or sounds from the server itself.
+It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It sends the same background alerts as the desktop app: Slack, Discord and webhook targets and phone pushes (ntfy), with the same quiet hours, per-alert switches and reminders for approvals left waiting (Settings → Alerts & sounds). In a browser it also has voice (dictation and the voice assistant; browsers allow the microphone only over HTTPS, so use `--tailscale` or `--lan --https`) and preview panes (served through the server, so a dev server on the box shows up in your browser). It does not have the desktop shell: no tray, hotkeys, or desktop notifications or sounds from the server itself.
 
 ## Install
 
@@ -83,7 +83,7 @@ It asks the running server (over a private socket in the data folder, readable o
 
 On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents in any permission mode, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals), accounts and keys need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
 
-To sign out one device, use **Revoke** next to it in Settings → Phone & remote, in a browser with full access. Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`.
+To sign out one device, use **Revoke** next to it in Settings → Phone & remote, in a browser with full access; there you can also rename a device or change its access (a browser can't change its own). Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`.
 
 ## Reaching it: LAN or Tailscale
 
