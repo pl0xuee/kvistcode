@@ -1,7 +1,6 @@
 import {
   ArrowUpRight,
   CalendarClock,
-  ChevronRight,
   Copy,
   FolderOpen,
   GitBranch,
@@ -22,7 +21,7 @@ import type { Account, Agent, Schedule } from "@/lib/types";
 import { basename, cn, prettyPath } from "@/lib/utils";
 import { AccountAvatar } from "../AccountAvatar";
 import { ProviderGlyph } from "../ProviderGlyph";
-import { RunHistory } from "../RunHistory";
+import { RunHistory, RunsToggle } from "../RunHistory";
 import { StatusDot } from "../StatusDot";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
@@ -144,17 +143,7 @@ export const ScheduleRow = memo(function ScheduleRow({
                   </span>
                 </Tooltip>
               )}
-              {schedule.lastRunAt && (
-                <button
-                  type="button"
-                  aria-expanded={runsOpen}
-                  onClick={() => setRunsOpen((o) => !o)}
-                  className="-mx-1 flex items-center gap-0.5 rounded px-1 text-meta text-steel transition-colors hover:text-fg"
-                >
-                  <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", runsOpen && "rotate-90")} />
-                  Runs
-                </button>
-              )}
+              {schedule.lastRunAt && <RunsToggle open={runsOpen} onToggle={() => setRunsOpen((o) => !o)} />}
             </div>
             <p className="mt-1.5 line-clamp-1 text-caption text-steel" title={schedule.prompt}>
               {schedule.prompt}

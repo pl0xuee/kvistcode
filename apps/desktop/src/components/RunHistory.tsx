@@ -1,12 +1,29 @@
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, ChevronDown, History } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { agentCostText, fullDate } from "@/lib/format";
 import { formatDuration } from "@/lib/pr";
 import { STATUS } from "@/lib/providers";
 import { RUNS_SHOWN, runSeconds } from "@/lib/runs";
 import type { Agent } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { StatusDot } from "./StatusDot";
+
+/** The "Runs" disclosure on a schedule or trigger row, next to its other details. */
+export function RunsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="-mx-1 flex items-center gap-1 rounded px-1 text-meta text-steel transition-colors hover:text-fg"
+    >
+      <History className="h-3.5 w-3.5" />
+      Runs
+      <ChevronDown className={cn("h-3 w-3 transition-transform", open && "rotate-180")} />
+    </button>
+  );
+}
 
 /**
  * The agents a schedule or trigger started, newest first: when, how it ended, how long it took and what

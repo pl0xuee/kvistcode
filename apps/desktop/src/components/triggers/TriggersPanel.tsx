@@ -1,4 +1,4 @@
-import { ChevronRight, Pencil, Play, Plus, TriangleAlert, Trash2, Webhook, Zap } from "lucide-react";
+import { Pencil, Play, Plus, TriangleAlert, Trash2, Webhook, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -9,7 +9,7 @@ import type { Trigger, TriggerWebhookStatus } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
-import { RunHistory } from "../RunHistory";
+import { RunHistory, RunsToggle } from "../RunHistory";
 import { ConfirmDialog } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -234,17 +234,10 @@ export function TriggersPanel() {
                       </button>
                     )}
                     {t.lastFiredAt && (
-                      <button
-                        type="button"
-                        aria-expanded={runsOpen[t.id] ?? false}
-                        onClick={() => setRunsOpen((o) => ({ ...o, [t.id]: !o[t.id] }))}
-                        className="-mx-1 flex items-center gap-0.5 rounded px-1 text-meta text-steel transition-colors hover:text-fg"
-                      >
-                        <ChevronRight
-                          className={cn("h-3.5 w-3.5 transition-transform", runsOpen[t.id] && "rotate-90")}
-                        />
-                        Runs
-                      </button>
+                      <RunsToggle
+                        open={runsOpen[t.id] ?? false}
+                        onToggle={() => setRunsOpen((o) => ({ ...o, [t.id]: !o[t.id] }))}
+                      />
                     )}
                   </div>
                   {t.lastError && (
