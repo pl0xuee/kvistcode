@@ -15,7 +15,7 @@ import { StatusDot } from "./StatusDot";
 export function RunHistory({
   select,
   onOpenAgent,
-  empty = "No runs yet.",
+  empty = "Its agents have been deleted.",
 }: {
   select: (agents: Record<string, Agent>) => Agent[];
   onOpenAgent: (id: string) => void;
