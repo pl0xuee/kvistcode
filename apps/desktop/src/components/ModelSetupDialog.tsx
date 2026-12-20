@@ -346,7 +346,7 @@ function Section({
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <span aria-hidden className="mb-1 block text-micro font-medium uppercase tracking-wide text-steel">
+      <span aria-hidden className="eyebrow mb-1 block text-steel">
         {label}
       </span>
       {children}

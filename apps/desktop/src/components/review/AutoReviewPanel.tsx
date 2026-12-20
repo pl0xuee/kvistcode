@@ -263,7 +263,7 @@ export function InlineFindingCard({
           <Icon className="h-3 w-3" />
           {meta.label}
         </Badge>
-        <span className="text-micro font-medium uppercase tracking-wide text-steel">Second opinion</span>
+        <span className="eyebrow text-steel">Second opinion</span>
         <span className="font-medium text-fg">{finding.title}</span>
         <div className="ml-auto flex items-center gap-1">
           <Button size="xs" variant="ghost" onClick={onApply}>

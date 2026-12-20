@@ -413,7 +413,7 @@ function SettingsNav({
                 )}
               >
                 {g.title && (
-                  <h2 className="px-2.5 pb-1 text-micro font-medium uppercase tracking-[0.06em] text-steel max-[860px]:hidden">
+                  <h2 className="eyebrow px-2.5 pb-1 text-steel max-[860px]:hidden">
                     {g.title}
                   </h2>
                 )}
