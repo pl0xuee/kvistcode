@@ -94,6 +94,7 @@ async fn a_claude_agent_is_told_its_helper_model() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

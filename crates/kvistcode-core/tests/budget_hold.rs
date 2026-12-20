@@ -104,6 +104,7 @@ fn request(env: &Env, prompt: &str) -> CreateAgentRequest {
         permission_mode: Some("ask".into()),
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 

@@ -189,6 +189,7 @@ impl Core {
             permission_mode: src.permission_mode.clone(),
             attachments: Vec::new(),
             config_choices,
+            base_ref: None,
         };
         let seed = ForkSeed {
             commit,

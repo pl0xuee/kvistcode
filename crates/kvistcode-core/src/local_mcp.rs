@@ -1270,6 +1270,7 @@ async fn tool_spawn_agent(
         permission_mode: Some("ask".into()),
         attachments: Vec::new(),
         config_choices: Default::default(),
+        base_ref: None,
     };
     let agent = core.create_agent(req).await?;
     Ok(json!({

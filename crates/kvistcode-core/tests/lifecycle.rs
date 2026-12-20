@@ -109,6 +109,7 @@ fn request(env: &Env, prompt: &str) -> CreateAgentRequest {
         permission_mode: Some("ask".into()),
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 
@@ -342,6 +343,7 @@ async fn codex_crash_after_failed_start_is_reported() {
             permission_mode: Some("ask".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

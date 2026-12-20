@@ -69,6 +69,7 @@ async fn prompt_permission_and_resume_flow() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -438,6 +439,7 @@ async fn failover_mcp_commands_and_export() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -539,6 +541,12 @@ async fn failover_mcp_commands_and_export() {
         updated_at: 0,
         last_error: None,
         permission_mode: None,
+        model: None,
+        effort: None,
+        base_ref: None,
+        every_hours: None,
+        skip_if_running: false,
+        last_skipped_at: None,
     };
     assert!(core.save_schedule(bad.clone()).is_err());
     let saved = core
@@ -619,6 +627,7 @@ async fn custom_agents_attachments_and_files() {
         permission_mode: Some("ask".into()),
         attachments,
         config_choices: Default::default(),
+        base_ref: None,
     };
     assert!(
         core.create_agent(req(None, vec![])).await.is_err(),
@@ -734,6 +743,7 @@ async fn stream_offsets_and_final_item() {
             permission_mode: Some("ask".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -857,6 +867,7 @@ async fn subagent_calls_nest_under_their_task() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -967,6 +978,7 @@ async fn codex_server_requests_and_ask_mode() {
             permission_mode: Some("ask".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -1152,6 +1164,7 @@ async fn agents_are_told_how_to_write_their_replies() {
                 permission_mode: Some("ask".into()),
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -1260,6 +1273,7 @@ async fn agents_are_told_they_can_show_pictures() {
                 permission_mode: Some("ask".into()),
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -1317,6 +1331,7 @@ async fn sent_files_show_as_a_reply() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

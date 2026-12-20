@@ -94,6 +94,7 @@ async fn start_full(
             permission_mode: Some("full".into()),
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

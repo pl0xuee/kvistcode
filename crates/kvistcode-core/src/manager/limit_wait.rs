@@ -512,3 +512,20 @@ fn running_model(agent: &crate::model::Agent) -> Option<String> {
         .map(|o| o.current_value.clone())
         .or_else(|| agent.model.clone())
 }
+
+/// The name of the model an agent runs on, as its model option shows it (the usage ledger
+/// keeps names, which stay readable after the agent is gone).
+pub(super) fn model_name(agent: &crate::model::Agent) -> Option<String> {
+    agent
+        .config_options
+        .iter()
+        .find(|o| o.category.as_deref() == Some("model") || o.id == "model")
+        .map(|o| {
+            o.options
+                .iter()
+                .find(|c| c.value == o.current_value)
+                .map_or_else(|| o.current_value.clone(), |c| c.name.clone())
+        })
+        .or_else(|| agent.model.clone())
+        .filter(|m| !m.trim().is_empty())
+}

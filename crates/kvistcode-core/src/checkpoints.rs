@@ -1087,8 +1087,9 @@ pub(crate) async fn verify_commit(agent: &Agent, commit: &str) -> anyhow::Result
 }
 
 /// Snapshots the agent's current files into a commit (parented on HEAD) so a fork can
-/// create a worktree from the latest state without touching HEAD or the index.
-pub(crate) async fn snapshot_current_commit(agent: &Agent) -> anyhow::Result<String> {
+/// create a worktree from the latest state without touching HEAD or the index (and the
+/// stale-base check can dry-run a merge of work not committed yet).
+pub async fn snapshot_current_commit(agent: &Agent) -> anyhow::Result<String> {
     let cwd = agent_dir(agent).ok_or_else(|| anyhow!("The agent's folder no longer exists"))?;
     let git = Git::new(cwd).await?;
     if !git.available().await {

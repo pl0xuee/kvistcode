@@ -123,6 +123,7 @@ fn request(env: &Env, project: &std::path::Path, prompt: &str) -> CreateAgentReq
         permission_mode: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 
@@ -505,5 +506,59 @@ async fn raising_a_limit_starts_from_the_limit_as_it_is_now() {
         .unwrap();
     assert_eq!(settings.daily_budget_turns, Some(55));
     assert!(env.core.agent(&second.id).unwrap().budget_hold.is_none());
+    env.core.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deleted_agent_still_counts_toward_its_project_and_the_usage_history() {
+    let mut env = setup("ledger", |s, project| {
+        s.project_budgets.insert(
+            project.to_string(),
+            kvistcode_core::budget::BudgetCap {
+                turns: Some(3),
+                ..Default::default()
+            },
+        );
+    })
+    .await;
+    let project = env.project.clone();
+    let gone = start(&mut env, &project, "COST a1").await;
+    turn(&mut env, &gone.id, "a2").await;
+    env.core.delete_agent(&gone.id, false, true).await.unwrap();
+
+    // Today's history keeps the deleted agent's two turns and its cost, marked as deleted.
+    let today = env.core.usage_history(Some(1)).unwrap();
+    let deleted: Vec<_> = today.iter().filter(|r| r.deleted).collect();
+    assert_eq!(deleted.iter().map(|r| r.turns).sum::<i64>(), 2, "{today:?}");
+    assert!(
+        deleted.iter().map(|r| r.usd).sum::<f64>() >= 0.5,
+        "{today:?}"
+    );
+    assert!(deleted.iter().all(|r| r.provider == "custom"
+        && r.account_id == env.account
+        && r.custom_agent_id.as_deref() == Some("mock")
+        && r.project_path == project.to_string_lossy()));
+
+    // Its two turns plus the new agent's first reach the project's limit of 3.
+    let next = start(&mut env, &project, "b1").await;
+    let hold = env
+        .core
+        .agent(&next.id)
+        .unwrap()
+        .budget_hold
+        .expect("held at the project limit");
+    assert_eq!(
+        (hold.scope, hold.metric, hold.spent, hold.cap),
+        (BudgetScope::Project, BudgetMetric::Turns, 3.0, 3.0)
+    );
+    let live: i64 = env
+        .core
+        .usage_history(None)
+        .unwrap()
+        .iter()
+        .filter(|r| !r.deleted)
+        .map(|r| r.turns)
+        .sum();
+    assert_eq!(live, 1);
     env.core.shutdown().await;
 }

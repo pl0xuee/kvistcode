@@ -180,6 +180,7 @@ impl Core {
             permission_mode: parent.permission_mode.clone(),
             attachments,
             config_choices: Default::default(),
+            base_ref: None,
         };
         let seed = HelperSeed {
             id: id.clone(),

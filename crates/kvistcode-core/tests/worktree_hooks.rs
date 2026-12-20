@@ -116,6 +116,7 @@ fn create_req(account_id: &str, project: &Path, prompt: &str) -> CreateAgentRequ
         model: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     }
 }
 

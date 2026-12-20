@@ -3354,6 +3354,9 @@ struct CreateBody {
     /// A Claude "kind of work" pick (model and effort); the core keeps only those two.
     #[serde(default)]
     config_choices: std::collections::BTreeMap<String, String>,
+    /// Where a worktree agent starts (see `CreateAgentRequest::base_ref`).
+    #[serde(default)]
+    base_ref: Option<String>,
 }
 
 /// Starts a new agent (any provider: Claude, Codex, Grok or a custom ACP agent).
@@ -3399,6 +3402,7 @@ async fn create_agent(
                 permission_mode: body.permission_mode,
                 attachments: body.attachments,
                 config_choices: body.config_choices,
+                base_ref: body.base_ref,
             })
             .await?;
         if let Err(e) = crate::ops::remember_project(&core, &project) {
@@ -4725,6 +4729,7 @@ mod tests {
                 permission_mode: None,
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -5817,6 +5822,7 @@ mod tests {
                 permission_mode: None,
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();

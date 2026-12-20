@@ -11,12 +11,16 @@
 //!   restart doesn't reset it). The turn that reaches the limit is the one the agent
 //!   is held after, like any other limit.
 //! * Continuing starts the next turn; at its boundary the limit is checked again.
+//! * Every spend delta also goes to the usage ledger (`db/ledger.rs`), batched and written
+//!   with the tracker's throttle. A project's spend is its agents' totals plus what its
+//!   deleted agents spent, from the ledger.
 
 use super::*;
 use crate::budget::{
     self, Alert, BudgetAction, BudgetCap, BudgetChoice, BudgetHold, BudgetLevel, BudgetMetric,
     BudgetScope, BudgetStatus, Caps, Reading, Spend,
 };
+use crate::db::{LedgerDelta, LedgerKey, UsageRow};
 
 /// How often the tracker is written to disk while spend keeps changing.
 const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -25,6 +29,12 @@ const FILE: &str = "budget.json";
 pub(super) struct BudgetState {
     tracker: budget::Tracker,
     saved: Option<std::time::Instant>,
+    /// Ledger deltas not written yet, and when the ledger was last written.
+    ledger: std::collections::BTreeMap<LedgerKey, LedgerDelta>,
+    ledger_saved: Option<std::time::Instant>,
+    /// Project path → what its deleted agents spent (read from the ledger once; cleared
+    /// when an agent is deleted or a project moves).
+    gone: HashMap<String, Spend>,
 }
 
 impl BudgetState {
@@ -36,6 +46,9 @@ impl BudgetState {
         BudgetState {
             tracker,
             saved: None,
+            ledger: Default::default(),
+            ledger_saved: None,
+            gone: HashMap::new(),
         }
     }
 
@@ -113,6 +126,12 @@ impl Core {
                 .collect();
             spend_of(&same)
         };
+        let gone = self.gone_spend(&agent.project_path);
+        let project = Spend {
+            usd: project.usd + gone.usd,
+            tokens: project.tokens + gone.tokens,
+            turns: project.turns + gone.turns,
+        };
         let mut daily = self
             .inner
             .budget
@@ -152,6 +171,18 @@ impl Core {
     /// An agent's spend went up by `usd` and `tokens` (already stored on the agent):
     /// counts it toward the day, and raises the notices for limits that crossed.
     pub(crate) fn budget_observe(&self, agent_id: &str, usd: f64, tokens: f64) {
+        self.ledger_record(
+            agent_id,
+            LedgerDelta {
+                usd: if usd.is_finite() { usd.max(0.0) } else { 0.0 },
+                tokens: if tokens.is_finite() {
+                    tokens.max(0.0)
+                } else {
+                    0.0
+                },
+                turns: 0,
+            },
+        );
         // Local models cost nothing and use no subscription: they never count against
         // the daily limits.
         if self.is_local_agent(agent_id) {
@@ -175,6 +206,13 @@ impl Core {
         else {
             return;
         };
+        self.ledger_record(
+            agent_id,
+            LedgerDelta {
+                turns: 1,
+                ..Default::default()
+            },
+        );
         if !self.is_local_agent(agent_id) {
             self.inner
                 .budget
@@ -188,6 +226,110 @@ impl Core {
     /// Writes the tracker now (the throttled saves may be up to `SAVE_EVERY` behind).
     pub(super) fn budget_flush(&self) {
         self.inner.budget.lock().save(&self.inner.data_dir, true);
+        self.ledger_flush(true);
+    }
+
+    /// Adds `delta` to the usage ledger for the agent as it is now (its account and model).
+    fn ledger_record(&self, agent_id: &str, delta: LedgerDelta) {
+        if delta == LedgerDelta::default() {
+            return;
+        }
+        let key = {
+            let agents = self.inner.agents.lock();
+            let Some(a) = agents.get(agent_id).map(|r| &r.agent) else {
+                return;
+            };
+            LedgerKey {
+                day: Local::now().date_naive().to_string(),
+                agent_id: a.id.clone(),
+                account_id: a.account_id.clone(),
+                model: super::limit_wait::model_name(a).unwrap_or_default(),
+                provider: a.provider.as_str().to_string(),
+                custom_agent_id: a.custom_agent_id.clone().unwrap_or_default(),
+                project_path: a.project_path.clone(),
+            }
+        };
+        self.inner
+            .budget
+            .lock()
+            .ledger
+            .entry(key)
+            .or_default()
+            .add(delta);
+        self.ledger_flush(false);
+    }
+
+    /// Writes the pending ledger deltas (at most every `SAVE_EVERY` unless `force`).
+    pub(super) fn ledger_flush(&self, force: bool) {
+        let rows: Vec<(LedgerKey, LedgerDelta)> = {
+            let mut state = self.inner.budget.lock();
+            if state.ledger.is_empty()
+                || (!force && state.ledger_saved.is_some_and(|t| t.elapsed() < SAVE_EVERY))
+            {
+                return;
+            }
+            state.ledger_saved = Some(std::time::Instant::now());
+            std::mem::take(&mut state.ledger).into_iter().collect()
+        };
+        if let Err(e) = self.inner.db.ledger_add(&rows) {
+            tracing::warn!("couldn't write the usage ledger: {e:#}");
+        }
+    }
+
+    /// What the deleted agents of `project` spent (cached; see `BudgetState::gone`).
+    fn gone_spend(&self, project: &str) -> Spend {
+        if let Some(s) = self.inner.budget.lock().gone.get(project) {
+            return *s;
+        }
+        let spend = match self.inner.db.gone_spend(project) {
+            Ok(g) => Spend {
+                usd: g.usd,
+                tokens: g.tokens,
+                turns: g.turns,
+            },
+            Err(e) => {
+                tracing::warn!("reading the usage ledger: {e:#}");
+                return Spend::default();
+            }
+        };
+        self.inner
+            .budget
+            .lock()
+            .gone
+            .insert(project.to_string(), spend);
+        spend
+    }
+
+    /// An agent is about to be deleted: its spend goes to the ledger first, so it keeps
+    /// counting toward its project once the agent is gone.
+    pub(super) fn budget_before_delete(&self) {
+        self.ledger_flush(true);
+    }
+
+    /// An agent was deleted: its project's spend is read again.
+    pub(super) fn budget_after_delete(&self) {
+        self.inner.budget.lock().gone.clear();
+    }
+
+    /// A project folder moved: what fired for it and its usage history move along.
+    pub(super) fn budget_move_project(&self, old: &str, new: &str) {
+        self.ledger_flush(true);
+        if let Err(e) = self.inner.db.ledger_move_project(old, new) {
+            tracing::warn!("moving the usage ledger: {e:#}");
+        }
+        let mut state = self.inner.budget.lock();
+        state.gone.clear();
+        state.move_project(old, new, &self.inner.data_dir);
+    }
+
+    /// Spend per day for the Usage view, from `days` ago (1: today only; None or 0:
+    /// everything in the ledger). Agents' totals from before the ledger existed are not in it.
+    pub fn usage_history(&self, days: Option<u32>) -> Result<Vec<UsageRow>> {
+        self.ledger_flush(true);
+        let since = days
+            .filter(|d| *d > 0)
+            .map(|d| (Local::now().date_naive() - chrono::Days::new(u64::from(d - 1))).to_string());
+        self.inner.db.usage_rows(since.as_deref())
     }
 
     /// Raises the notices for limits `agent_id` newly crossed. With `hold_idle`, a hit

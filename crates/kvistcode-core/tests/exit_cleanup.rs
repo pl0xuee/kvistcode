@@ -69,6 +69,7 @@ async fn kill_all_children_takes_down_every_agent_tree() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

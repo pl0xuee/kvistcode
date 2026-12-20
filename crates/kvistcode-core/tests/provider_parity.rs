@@ -187,6 +187,7 @@ for line in sys.stdin:
             model: None,
             permission_mode: None,
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();
@@ -308,6 +309,7 @@ for line in sys.stdin:
             model: None,
             permission_mode: None,
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

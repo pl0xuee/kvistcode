@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::git_review::{self, AgentDiff, BaseBranchStatus, CommitSummary};
+use crate::git_review::{self, AgentDiff, BaseBranchStatus, BaseDrift, CommitSummary};
 use crate::invoke::{args, not_served, to_json, AgentArg, Answer, Call, DeviceLevel, Served};
 use crate::invoke::{DeviceLevel::Phone, UNIT};
 use crate::ops::{
@@ -71,7 +71,9 @@ pub async fn commit_agent(
 /// Merges the agent's branch into its base branch (same lock and checks as commit).
 pub async fn merge_agent(core: &Core, agent_id: &str) -> Result<String> {
     let (_guard, agent) = lock_idle_agent(core, agent_id, "merging")?;
-    git_review::merge(&agent).await
+    let merged = git_review::merge(&agent).await?;
+    core.mark_merged(agent_id);
+    Ok(merged)
 }
 
 /// "Commit & merge". See [`ShipResult`] for the partial-failure contract.
@@ -104,6 +106,13 @@ pub async fn apply_patch(core: &Core, agent_id: &str, patch: &str) -> Result<()>
 pub async fn base_branch_status(core: &Core, agent_id: &str) -> Result<BaseBranchStatus> {
     let agent = core.agent(agent_id)?;
     git_review::base_branch_status(&agent).await
+}
+
+/// How far the agent's base branch has moved on, and whether the agent's branch still
+/// merges into it cleanly (a dry run). For when the diff or PR status refreshes.
+pub async fn base_drift(core: &Core, agent_id: &str) -> Result<Option<BaseDrift>> {
+    let agent = core.agent(agent_id)?;
+    git_review::base_drift(&agent).await
 }
 
 /// Pushes the agent's base branch to its upstream (never forced).
@@ -225,6 +234,7 @@ pub(crate) const SERVED: Served = &[
     ("revert_patch", Phone),
     ("apply_patch", Phone),
     ("base_branch_status", Phone),
+    ("base_drift", Phone),
     ("push_base_branch", Phone),
     ("push_agent_branch", Phone),
 ];
@@ -318,6 +328,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "base_branch_status" => {
             let a: AgentArg = args(a)?;
             to_json(base_branch_status(&core, &a.agent_id).await?)
+        }
+        "base_drift" => {
+            let a: AgentArg = args(a)?;
+            to_json(base_drift(&core, &a.agent_id).await?)
         }
         "push_base_branch" => {
             let a: AgentArg = args(a)?;
@@ -461,6 +475,7 @@ mod tests {
                     permission_mode: None,
                     attachments: vec![],
                     config_choices: Default::default(),
+                    base_ref: None,
                 })
                 .await
                 .unwrap();
@@ -558,8 +573,15 @@ mod tests {
             ok(code, &status);
             assert_eq!(status["upstream"], "origin/main");
             assert_eq!(status["ahead"], 0);
+            assert_eq!(s.core.agent(&a.id).unwrap().merged_at, None);
             let (code, merged) = s.invoke("merge_agent", &phone, id.clone()).await;
             ok(code, &merged);
+            let first = s
+                .core
+                .agent(&a.id)
+                .unwrap()
+                .merged_at
+                .expect("merged_at is set");
             let (_, status) = s.invoke("base_branch_status", &phone, id.clone()).await;
             assert!(status["ahead"].as_u64().unwrap() > 0, "{status}");
             let (code, status) = s.invoke("push_base_branch", &phone, id.clone()).await;
@@ -590,6 +612,7 @@ mod tests {
                 "{ship}"
             );
             assert!(ship["error"].is_null(), "{ship}");
+            assert!(s.core.agent(&a.id).unwrap().merged_at.unwrap() >= first);
             assert!(git(&project, &["log", "--format=%s", "main"]).contains("Add b"));
 
             // A diff over the phone app's cap comes whole, as in the desktop app.

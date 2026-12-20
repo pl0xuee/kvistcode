@@ -102,6 +102,7 @@ async fn opencode_and_cursor_agents_run_through_their_system_accounts() {
                 model: None,
                 permission_mode: None,
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();

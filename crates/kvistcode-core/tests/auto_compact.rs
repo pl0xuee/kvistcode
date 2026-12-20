@@ -84,6 +84,7 @@ async fn run(stuck: bool, name: &str, percent: Option<u8>) -> (Vec<String>, Vec<
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

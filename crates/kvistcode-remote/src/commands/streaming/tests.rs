@@ -230,6 +230,7 @@ async fn agent_in(core: &Core, project: &std::path::Path) -> Agent {
         permission_mode: None,
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     })
     .await
     .unwrap()
@@ -819,6 +820,7 @@ async fn an_open_terminal_keeps_the_worktrees_build_output() {
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

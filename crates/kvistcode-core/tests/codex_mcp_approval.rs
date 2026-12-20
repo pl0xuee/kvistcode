@@ -220,6 +220,7 @@ async fn codex_mcp_tool_approvals_show_cards_and_reply_in_ask_and_auto_modes() {
                 permission_mode: Some("ask".into()),
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -381,6 +382,7 @@ async fn codex_mcp_tool_approvals_show_cards_and_reply_in_ask_and_auto_modes() {
                 permission_mode: Some("auto".into()),
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();
@@ -464,6 +466,7 @@ async fn codex_mcp_tool_approvals_show_cards_and_reply_in_ask_and_auto_modes() {
                 permission_mode: Some("ask".into()),
                 attachments: vec![],
                 config_choices: Default::default(),
+                base_ref: None,
             })
             .await
             .unwrap();

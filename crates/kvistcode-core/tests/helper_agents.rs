@@ -96,6 +96,7 @@ async fn main_agent(core: &Core, account: &str, project: &Path, prompt: &str) ->
         permission_mode: Some("ask".into()),
         attachments: vec![],
         config_choices: Default::default(),
+        base_ref: None,
     })
     .await
     .unwrap()

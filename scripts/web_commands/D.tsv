@@ -6,6 +6,7 @@ relocate_project	D	served	phone	the new folder comes from the server's folder br
 default_projects_folder	D	served	phone
 create_project	D	served	phone
 is_git_repo	D	served	phone
+project_branches	D	served	phone
 list_files	D	served	phone
 list_workspace_files	D	served	phone
 read_workspace_file	D	served	phone

@@ -67,6 +67,7 @@ pub async fn pr_merge(
     let agent = core.agent(agent_id)?;
     let _guard = git_review::try_lock_agent(&agent.id)?;
     let done = github_work::merge_pr(cache, &agent, method, sha).await?;
+    core.mark_merged(agent_id);
     // Look again now: the next poll must not show the PR as still open.
     cache.status(&agent, true).await;
     Ok(done)

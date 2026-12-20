@@ -78,6 +78,7 @@ impl Core {
             permission_mode: None,
             attachments: Vec::new(),
             config_choices: Default::default(),
+            base_ref: None,
         };
         self.create_agent_inner(
             create,

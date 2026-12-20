@@ -89,6 +89,7 @@ async fn scenario(kill: bool, jitter_us: u64) -> std::result::Result<(), String>
             permission_mode: None,
             attachments: vec![],
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

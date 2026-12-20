@@ -270,6 +270,7 @@ async fn fleet_tools_diff_summary_spawn_and_send_message() {
             permission_mode: None,
             attachments: Vec::new(),
             config_choices: Default::default(),
+            base_ref: None,
         })
         .await
         .unwrap();

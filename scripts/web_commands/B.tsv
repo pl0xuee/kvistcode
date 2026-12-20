@@ -32,6 +32,7 @@ handoff_agent	B	served	phone
 fork_agent	B	served	phone
 ask_side_question	B	served	phone
 budget_status	B	served	phone
+usage_history	B	served	phone
 budget_resolve	B	served	phone	answers the settings masked
 set_agent_auto_review	B	served	phone
 run_auto_review	B	served	phone
@@ -50,5 +51,6 @@ discard_worktree	B	served	phone	git.rs
 revert_patch	B	served	phone	git.rs; phone devices only slices of the agent's current diff
 apply_patch	B	served	phone	git.rs; phone devices only undo a revert made here
 base_branch_status	B	served	phone	git.rs
+base_drift	B	served	phone	git.rs
 push_base_branch	B	served	phone	git.rs
 push_agent_branch	B	served	phone	git.rs

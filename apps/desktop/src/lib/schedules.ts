@@ -127,12 +127,19 @@ export function runsOn(days: number[], day: number): boolean {
 }
 
 /** Next local time strictly after `from` that matches the schedule, or null if the time is invalid. */
-export function nextRun(s: Pick<Schedule, "time" | "days">, from: Date = new Date()): Date | null {
+export function nextRun(
+  s: Pick<Schedule, "time" | "days"> & Pick<Partial<Schedule>, "everyHours">,
+  from: Date = new Date(),
+): Date | null {
   const t = parseTime(s.time);
   if (!t) return null;
+  // `time`, then every `everyHours` until the day ends (as the core runs it).
+  const step = s.everyHours && s.everyHours >= 1 && s.everyHours <= 23 ? s.everyHours : 24;
   for (let i = 0; i <= 7; i++) {
-    const c = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, t[0], t[1], 0, 0);
-    if (c.getTime() > from.getTime() && runsOn(s.days, c.getDay())) return c;
+    for (let h = t[0]; h < 24; h += step) {
+      const c = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, h, t[1], 0, 0);
+      if (c.getTime() > from.getTime() && runsOn(s.days, c.getDay())) return c;
+    }
   }
   return null;
 }
