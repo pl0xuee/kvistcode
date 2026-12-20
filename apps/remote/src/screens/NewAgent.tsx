@@ -10,7 +10,7 @@ import { errorMessage, newIdempotencyKey } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { createAgent } from "@/lib/controller";
 import { basename } from "@/lib/format";
-import { safeColor } from "@/lib/meta";
+import { accountNote, safeColor } from "@/lib/meta";
 import { mergeAttachments } from "@/lib/attachments";
 import { KEEP, saveWorkChoice, WORK_TYPES } from "@/lib/modelGuide";
 import { accountProblem, agentChoices, choiceCaption, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
@@ -339,7 +339,7 @@ export function NewAgent() {
                       {accountProblem(a) ? (
                         <span className="block truncate text-[12.5px] text-warn">{signInLabel(a) ?? "Needs attention"}</span>
                       ) : (
-                        a.label && <span className="block truncate text-[12.5px] text-muted">{a.label}</span>
+                        accountNote(a) && <span className="block truncate text-[12.5px] text-muted">{accountNote(a)}</span>
                       )}
                     </span>
                   </>

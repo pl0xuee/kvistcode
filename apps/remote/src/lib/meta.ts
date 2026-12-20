@@ -168,3 +168,14 @@ export const RESOLVED_LABEL: Record<PermissionOption["kind"], string> = {
   reject_once: "Denied",
   reject_always: "Always denied",
 };
+
+/**
+ * The account's label (its plan or sign-in: "Claude Max 20x", "API key") to show under its name, or null when
+ * there's none or it only repeats the name ("Cursor" / "Cursor", "Google" / "Google account").
+ */
+export function accountNote(account: { name: string; label?: string | null }): string | null {
+  const label = account.label?.trim();
+  if (!label) return null;
+  const plain = (s: string) => s.toLowerCase().replace(/\s+account$/, "").trim();
+  return plain(label) === plain(account.name) ? null : label;
+}

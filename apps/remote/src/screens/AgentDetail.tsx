@@ -22,7 +22,7 @@ import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus, subscribeSearchFocu
 import { devParam } from "@/lib/dev";
 import { basename, formatCost, formatTokens, plainPreview, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { agentIdentity, agentStatusMeta, isBusy, isResumable, safeColor } from "@/lib/meta";
+import { accountNote, agentIdentity, agentStatusMeta, isBusy, isResumable, safeColor } from "@/lib/meta";
 import { useDelayed } from "@/lib/hooks";
 import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
@@ -805,8 +805,8 @@ function AgentDetailsSheet({
             <span className="inline-flex items-center gap-1.5">
               <AccountDot color={safeColor(account.color)} />
               {account.name}
-              {account.label && <span className="text-muted">· {account.label}</span>}
             </span>
+            {accountNote(account) && <span className="block text-[12.5px] leading-[18px] text-muted">{accountNote(account)}</span>}
           </DetailRow>
         )}
         {agent.projectPath && (

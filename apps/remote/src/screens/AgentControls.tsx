@@ -13,7 +13,7 @@ import { navigate } from "@/lib/router";
 import { choiceName, modelName, onOff, unlistedModelHint, visibleOptions } from "@/lib/config";
 import { plainConfigOptions } from "@shared/permissionModes";
 import { cancelTurn, resumeAgent, setArchived, setConfigOption, stopAgent, switchAccount } from "@/lib/controller";
-import { isBusy, isResumable, safeColor } from "@/lib/meta";
+import { accountNote, isBusy, isResumable, safeColor } from "@/lib/meta";
 import { confirmDeleteAgent } from "@/lib/removeAgents";
 import { choiceHint, optionNote, switchNeedsNote } from "@/lib/modelGuide";
 import { accountProblem } from "@/lib/newAgent";
@@ -258,7 +258,7 @@ export function AccountSheet({ agent, open, onClose }: { agent: Agent; open: boo
                     {accountProblem(a) ? (
                       <span className="block text-[12.5px] leading-snug text-warn">{accountProblem(a)}</span>
                     ) : (
-                      a.label && <span className="block truncate text-[13px] text-muted">{a.label}</span>
+                      accountNote(a) && <span className="block truncate text-[13px] text-muted">{accountNote(a)}</span>
                     )}
                   </span>
                   {current ? (
