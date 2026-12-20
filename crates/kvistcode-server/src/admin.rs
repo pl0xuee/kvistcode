@@ -4,12 +4,13 @@
 //! has to ask it. The simplest safe channel is a Unix socket in the data folder: no network
 //! port, nothing for a browser or another machine to reach, and only the folder's owner can
 //! open it (the folder is `0700`, the socket `0600`). Connect, write one command line
-//! (`pair`, `unpair-all`, `update` or `check-accounts`), read one JSON line back, done.
+//! (`pair`, `unpair-all`, `update`, `check-accounts` or `status`), read one JSON line back, done.
 //! `pair` answers `{"url": ..., "expiresAt": ..., "fingerprint": <HTTPS certificate's> | null}`,
 //! `unpair-all` answers `{"ok": true}`,
 //! `update` answers `{"installed": "<version>" | null}` once it is downloaded and installed,
 //! `check-accounts` answers `{"accounts": [{"provider", "name", "signedIn", "reason"}]}` once
-//! every account was checked again, and any can answer `{"error": ...}`.
+//! every account was checked again, `status` answers kvistcode-remote's `ServerStatus`, and any
+//! can answer `{"error": ...}`.
 
 use std::path::Path;
 #[cfg(unix)]
@@ -40,6 +41,8 @@ pub enum Command {
     UpdateNow,
     /// Check every account's sign-in again (after `--sign-in`).
     CheckAccounts,
+    /// How the server is doing (`--status`).
+    Status,
 }
 
 #[cfg(unix)]
@@ -52,6 +55,7 @@ impl Command {
             Command::Update => "update",
             Command::UpdateNow => "update-now",
             Command::CheckAccounts => "check-accounts",
+            Command::Status => "status",
         }
     }
 }
@@ -201,6 +205,15 @@ pub fn serve(
                             serde_json::json!({ "accounts": accounts })
                         }
                     },
+                    "status" => {
+                        let remote = remote.clone();
+                        match tokio::task::spawn_blocking(move || remote.server_status()).await {
+                            Ok(status) => serde_json::to_value(status).unwrap_or_default(),
+                            Err(_) => {
+                                serde_json::json!({ "error": "the status check stopped unexpectedly" })
+                            }
+                        }
+                    }
                     _ => serde_json::json!({ "error": "unknown request" }),
                 };
                 let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
@@ -237,7 +250,7 @@ fn ask(data_dir: &Path, command: Command) -> Result<serde_json::Value, String> {
     let wait = match command {
         Command::Update | Command::UpdateNow => 15 * 60,
         Command::CheckAccounts => crate::CHECK_WAIT.as_secs() + 15,
-        Command::Pair | Command::PairFull | Command::UnpairAll => 5,
+        Command::Pair | Command::PairFull | Command::UnpairAll | Command::Status => 5,
     };
     let _ = stream.set_read_timeout(Some(Duration::from_secs(wait)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -301,6 +314,26 @@ pub fn update(data_dir: &Path, now: bool) -> Result<Option<String>, Option<Strin
     };
     let v = ask(data_dir, command).map_err(Some)?;
     Ok(v["installed"].as_str().map(str::to_string))
+}
+
+/// Whether a server is running on `data_dir`.
+#[cfg(unix)]
+pub fn is_running(data_dir: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket_path(data_dir)).is_ok()
+}
+
+/// How the server running on `data_dir` is doing, as text lines.
+#[cfg(unix)]
+pub fn status(data_dir: &Path) -> Result<String, String> {
+    let v = ask(data_dir, Command::Status)?;
+    let status: kvistcode_remote::server_status::ServerStatus = serde_json::from_value(v)
+        .map_err(|_| "the server sent an answer that isn't understood".to_string())?;
+    Ok(status.render(true, kvistcode_core::now_ms()))
+}
+
+#[cfg(not(unix))]
+pub fn status(_: &Path) -> Result<String, String> {
+    Err("`--status` isn't supported on this system; open the web app's Settings → About.".into())
 }
 
 /// Asks the server running on `data_dir` to check every account's sign-in again, and

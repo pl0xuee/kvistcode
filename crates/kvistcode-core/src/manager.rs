@@ -567,6 +567,16 @@ impl Core {
 
     /// Resumes interrupted agents when `settings.auto_resume` is on.
     pub async fn startup(&self) {
+        self.startup_resuming(&[]).await;
+    }
+
+    /// [`Core::startup`], and also resumes the interrupted agents in `cut_off` (ones a restart
+    /// for an update ended) whatever `auto_resume` says. Returns a task for each of those that
+    /// ends with whether the agent was sent its continue prompt.
+    pub async fn startup_resuming(
+        &self,
+        cut_off: &[String],
+    ) -> Vec<(String, tokio::task::JoinHandle<bool>)> {
         self.spawn_scheduler();
         self.spawn_limit_watch();
         self.spawn_storage_watch();
@@ -652,8 +662,9 @@ impl Core {
         }
         let attachments = self.attachments_dir();
         tokio::task::spawn_blocking(move || codex::prune_old_attachments(&attachments));
-        if !self.inner.settings.lock().auto_resume {
-            return;
+        let auto = self.inner.settings.lock().auto_resume;
+        if !auto && cut_off.is_empty() {
+            return Vec::new();
         }
         let interrupted: Vec<String> = self
             .inner
@@ -661,6 +672,7 @@ impl Core {
             .lock()
             .values()
             .filter(|r| r.agent.status == AgentStatus::Interrupted && !r.agent.archived)
+            .filter(|r| auto || cut_off.contains(&r.agent.id))
             .map(|r| r.agent.id.clone())
             .collect();
         // Checked outside the agents lock: it reads every agent's spend.
@@ -671,42 +683,50 @@ impl Core {
         // A few at a time: starting every agent at once overwhelms the machine
         // (and the providers).
         let permits = Arc::new(tokio::sync::Semaphore::new(AUTO_RESUME_CONCURRENCY));
+        let mut watched = Vec::new();
         for id in interrupted {
             let core = self.clone();
             let permits = permits.clone();
-            tokio::spawn(async move {
-                let Ok(_permit) = permits.acquire_owned().await else {
-                    return;
-                };
-                if core.is_shutting_down() {
-                    return;
-                }
-                // Start the process while holding the permit; the turn itself
-                // doesn't need one.
-                if let Err(e) = core.ensure_running(&id).await {
-                    if !e.is::<StartCancelled>() && !core.is_shutting_down() {
-                        tracing::warn!("auto-resume {id}: {e:#}");
-                        core.fail_start(&id, e);
+            let task = tokio::spawn({
+                let id = id.clone();
+                async move {
+                    let Ok(_permit) = permits.acquire_owned().await else {
+                        return false;
+                    };
+                    if core.is_shutting_down() {
+                        return false;
                     }
-                    return;
-                }
-                drop(_permit);
-                // The user got there first (sent a message, or stopped it): theirs wins.
-                if core
-                    .agent(&id)
-                    .is_ok_and(|a| a.status != AgentStatus::Interrupted)
-                {
-                    return;
-                }
-                // Not the user's Continue: a queue that came back on hold stays held.
-                if let Err(e) = core
-                    .send_prompt_inner(&id, CONTINUE_PROMPT, Vec::new(), PromptFrom::Restart)
-                    .await
-                {
-                    tracing::warn!("auto-resume {id}: {e:#}");
+                    // Start the process while holding the permit; the turn itself
+                    // doesn't need one.
+                    if let Err(e) = core.ensure_running(&id).await {
+                        if !e.is::<StartCancelled>() && !core.is_shutting_down() {
+                            tracing::warn!("auto-resume {id}: {e:#}");
+                            core.fail_start(&id, e);
+                        }
+                        return false;
+                    }
+                    drop(_permit);
+                    // The user got there first (sent a message, or stopped it): theirs wins.
+                    match core.agent(&id) {
+                        Ok(a) if a.status != AgentStatus::Interrupted => return a.status.is_busy(),
+                        _ => {}
+                    }
+                    // Not the user's Continue: a queue that came back on hold stays held.
+                    if let Err(e) = core
+                        .send_prompt_inner(&id, CONTINUE_PROMPT, Vec::new(), PromptFrom::Restart)
+                        .await
+                    {
+                        tracing::warn!("auto-resume {id}: {e:#}");
+                        return false;
+                    }
+                    true
                 }
             });
+            if cut_off.contains(&id) {
+                watched.push((id, task));
+            }
         }
+        watched
     }
 
     /// Private folder for image attachments handed to agents as files.

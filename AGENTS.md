@@ -17,7 +17,7 @@ Kvistcode (formerly Armada, renamed 2026-11-01) is a Tauri 2 desktop app that ru
 - `cargo test --workspace --locked`
 - `python3 scripts/check_contract.py`: every Tauri command must exist in Rust, `api.ts` and the mock.
 - `apps/desktop` and `apps/remote`: `npx tsc --noEmit`, `npm test`, `npm run build`.
-- `python3 scripts/release_notes.py --check`, `python3 scripts/check_unix_tests.py`.
+- `python3 scripts/release_notes.py --check`, `python3 scripts/check_unix_tests.py`, `python3 scripts/check_docs.py` (stale claims in the docs).
 Building needs `cmake` on PATH. Use a private `TMPDIR` for tests; the system `/tmp` fills up.
 
 ## Rules that have bitten us

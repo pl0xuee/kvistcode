@@ -98,13 +98,14 @@ pub async fn export_agent_file(core: &Core, agent_id: String, json: bool) -> Res
 /// nudge, the details are in the app).
 pub const MAX_PUSH_BODY_CHARS: usize = 200;
 
-/// Sends one push (blocking). Errors never contain the topic: anyone who knows it can
-/// read the pushes, so it stays out of logs and error messages.
+/// Sends one push (blocking). `click`: the page tapping it opens. Errors never contain the
+/// topic: anyone who knows it can read the pushes, so it stays out of logs and error messages.
 pub fn send_ntfy(
     url: &str,
     reason: AttentionReason,
     title: &str,
     body: &str,
+    click: Option<&str>,
 ) -> Result<(), String> {
     validate_ntfy_url(url).map_err(|e| format!("ntfy push refused: {e}"))?;
     let shown = redact_url(url);
@@ -127,14 +128,18 @@ pub fn send_ntfy(
             .max_redirects(0)
             .build(),
     );
-    let response = agent
+    let mut request = agent
         .post(url)
         .header(
             "Title",
             header_value(&truncate_chars(title, MAX_PUSH_BODY_CHARS)),
         )
         .header("Priority", priority)
-        .header("Tags", tags)
+        .header("Tags", tags);
+    if let Some(click) = click.filter(|c| c.starts_with("https://") || c.starts_with("http://")) {
+        request = request.header("Click", header_value(click));
+    }
+    let response = request
         .send(truncate_chars(body, MAX_PUSH_BODY_CHARS).as_bytes())
         .map_err(|e| {
             format!(
@@ -167,6 +172,7 @@ pub fn test_push(saved: Option<&str>, url: Option<&str>) -> Result<bool, String>
         AttentionReason::Done,
         "Kvistcode",
         "Phone pushes are working. You'll hear from your fleet here.",
+        None,
     )
     .map(|()| true)
 }

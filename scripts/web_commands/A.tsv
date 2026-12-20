@@ -9,6 +9,8 @@ test_alert_target	A	served	phone	a `url` (testing one before saving it) needs fu
 remote_status	A	served	phone	the server's own pairing: devices and share links, never tokens; the pairing code only for full browsers
 remote_rotate_token	A	served	full	signs out every paired browser; the one that asked gets a one-time code and pairs itself again
 remote_revoke_device	A	served	full
+remote_rename_device	A	served	full
+remote_set_device_level	A	served	full	a browser can't change its own level
 create_share_link	A	served	phone
 revoke_share_link	A	served	phone
 local_mcp_status	A	served	phone	mask `token` and `configSnippet` for phone devices

@@ -460,6 +460,22 @@ pub fn remote_revoke_device(remote: &Remote, id: &str) -> RemoteStatus {
     remote.status()
 }
 
+/// Renames one paired device.
+pub fn remote_rename_device(remote: &Remote, id: &str, name: &str) -> Result<RemoteStatus> {
+    remote.rename_device(id, name)?;
+    Ok(remote.status())
+}
+
+/// Gives one paired device full or phone access.
+pub fn remote_set_device_level(
+    remote: &Remote,
+    id: &str,
+    level: DeviceLevel,
+) -> Result<RemoteStatus> {
+    remote.set_device_level(id, level)?;
+    Ok(remote.status())
+}
+
 /// Read-only live link to one agent, for teammates.
 pub fn create_share_link(remote: &Remote, agent_id: &str, hours: Option<u32>) -> Result<ShareLink> {
     remote.create_share(agent_id, hours)
@@ -490,20 +506,23 @@ fn for_browser(call: &Call<'_>, mut status: RemoteStatus) -> BrowserRemoteStatus
         status.qr_svg = None;
         status.pairing_expires_at = None;
     }
+    BrowserRemoteStatus {
+        status,
+        current_device_id: current_device(call),
+        repair_code: None,
+    }
+}
+
+/// The paired device the calling browser is.
+fn current_device(call: &Call<'_>) -> Option<String> {
     let hash = crate::hash_token(call.token);
-    let current_device_id = call
-        .remote
+    call.remote
         .tokens
         .lock()
         .devices
         .iter()
         .find(|d| d.token_hash == hash)
-        .map(|d| d.id.clone());
-    BrowserRemoteStatus {
-        status,
-        current_device_id,
-        repair_code: None,
-    }
+        .map(|d| d.id.clone())
 }
 
 /// The server's local MCP server (kvistcode-server owns one; the desktop app's shell its own).
@@ -533,6 +552,8 @@ pub(crate) const SERVED: Served = &[
     ("remote_status", Phone),
     ("remote_rotate_token", Full),
     ("remote_revoke_device", Full),
+    ("remote_rename_device", Full),
+    ("remote_set_device_level", Full),
     ("create_share_link", Phone),
     ("revoke_share_link", Phone),
     ("local_mcp_status", Phone),
@@ -560,6 +581,18 @@ struct TestAlertArgs {
 #[derive(Deserialize)]
 struct IdArg {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct RenameArgs {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct LevelArgs {
+    id: String,
+    level: DeviceLevel,
 }
 
 #[derive(Deserialize)]
@@ -621,6 +654,28 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         "remote_revoke_device" => {
             let a: IdArg = args(a)?;
             to_json(for_browser(call, remote_revoke_device(remote, &a.id)))
+        }
+        "remote_rename_device" => {
+            let a: RenameArgs = args(a)?;
+            to_json(for_browser(
+                call,
+                remote_rename_device(remote, &a.id, &a.name)?,
+            ))
+        }
+        "remote_set_device_level" => {
+            let a: LevelArgs = args(a)?;
+            // Only another full browser changes this one's access: a browser can't raise its
+            // own level, and can't drop the access it would need to undo the change.
+            if current_device(call).as_deref() == Some(a.id.as_str()) {
+                return Err(ApiError(
+                    axum::http::StatusCode::FORBIDDEN,
+                    "A browser can't change its own access. Do it from another browser with full access.".into(),
+                ));
+            }
+            to_json(for_browser(
+                call,
+                remote_set_device_level(remote, &a.id, a.level)?,
+            ))
         }
         "create_share_link" => {
             let a: ShareArgs = args(a)?;
@@ -1558,6 +1613,127 @@ mod tests {
         let id = json!({ "id": link["id"] });
         assert_eq!(s.invoke("revoke_share_link", &phone, id).await.0, 200);
         assert_eq!(s.invoke("create_share_link", &phone, new).await.0, 200);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_device_unpairs_only_itself() {
+        let s = Running::start().await;
+        let phone = s.device(Phone);
+        let full = s.device(Full);
+        let viewer = s.share();
+        // A share link has nothing to unpair (and may not post at all).
+        assert_eq!(s.post("/api/session/unpair", &viewer, "{}").await.0, 403);
+        // The route takes no device id: whatever is sent, only the caller is signed out.
+        let others = json!({ "id": "anything" }).to_string();
+        let (code, body) = s.post("/api/session/unpair", &phone, &others).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(s.get("/api/session", &phone).await.0, 401);
+        assert_eq!(s.post("/api/session/unpair", &phone, "{}").await.0, 401);
+        assert_eq!(s.get("/api/session", &full).await.0, 200);
+        assert_eq!(s.remote.tokens.lock().devices.len(), 1);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_full_device_list_says_how_to_make_room_on_the_server() {
+        let s = Running::start().await;
+        for _ in 0..crate::MAX_DEVICES {
+            s.device(Phone);
+        }
+        let err = s
+            .remote
+            .add_device_with_level("One too many", Phone)
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(err.0, axum::http::StatusCode::CONFLICT);
+        assert!(err.1.contains("--unpair-all"), "{}", err.1);
+        assert!(!err.1.contains("Kvistcode's Settings"), "{}", err.1);
+        s.stop().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn full_browsers_rename_devices_and_change_their_access() {
+        let s = Running::start().await;
+        let phone = s.device(Phone);
+        let full = s.device(Full);
+        let (_, body) = s.invoke("remote_status", &phone, json!({})).await;
+        let phone_id = body["currentDeviceId"].as_str().unwrap().to_string();
+        let (_, body) = s.invoke("remote_status", &full, json!({})).await;
+        let full_id = body["currentDeviceId"].as_str().unwrap().to_string();
+        let level_of = |body: &Value, id: &str| {
+            body["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["id"] == id)
+                .map(|d| (d["name"].clone(), d["level"].clone()))
+                .unwrap()
+        };
+
+        // Phone-access browsers can't do either, not even to themselves.
+        let rename = json!({ "id": phone_id, "name": "  Work laptop  " });
+        assert_eq!(
+            s.invoke("remote_rename_device", &phone, rename.clone())
+                .await
+                .0,
+            403
+        );
+        let raise = json!({ "id": phone_id, "level": "full" });
+        assert_eq!(
+            s.invoke("remote_set_device_level", &phone, raise.clone())
+                .await
+                .0,
+            403
+        );
+
+        let (code, body) = s.invoke("remote_rename_device", &full, rename).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(
+            level_of(&body, &phone_id),
+            (json!("Work laptop"), json!("phone"))
+        );
+        let (code, body) = s
+            .invoke(
+                "remote_rename_device",
+                &full,
+                json!({ "id": phone_id, "name": " " }),
+            )
+            .await;
+        assert_eq!(code, 400, "{body}");
+        let (code, _) = s
+            .invoke(
+                "remote_rename_device",
+                &full,
+                json!({ "id": "gone", "name": "x" }),
+            )
+            .await;
+        assert_eq!(code, 400);
+
+        // A level change ends the device's desktop stream, so it comes back with the events
+        // its new level sees.
+        let mut events =
+            crate::invoke_tests::stream(format!("{}/api/events?ui=desktop", s.base), &phone).await;
+        let (code, body) = s.invoke("remote_set_device_level", &full, raise).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(level_of(&body, &phone_id).1, json!("full"));
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while events.recv().await.is_some() {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the stream outlived the level change");
+        let (_, body) = s.get("/api/invoke", &phone).await;
+        assert_eq!(body["level"], "full");
+
+        // A browser never changes its own access (raising or limiting).
+        let own = json!({ "id": full_id, "level": "phone" });
+        let (code, body) = s.invoke("remote_set_device_level", &full, own).await;
+        assert_eq!(code, 403, "{body}");
+        // ...but another full browser may limit it.
+        let limit = json!({ "id": full_id, "level": "phone" });
+        let (code, body) = s.invoke("remote_set_device_level", &phone, limit).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(s.get("/api/invoke", &full).await.1["level"], "phone");
         s.stop().await;
     }
 }

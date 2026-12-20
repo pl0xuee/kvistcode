@@ -545,3 +545,58 @@ fn a_stop_while_waiting_for_tailscale_is_a_clean_stop() {
     assert!(status.is_some_and(|s| s.success()), "{status:?}");
     assert!(!scratch.data().join("admin.sock").exists());
 }
+
+fn status_command(scratch: &Scratch) -> std::process::Output {
+    server_command(scratch)
+        .arg("--status")
+        .output()
+        .expect("running --status")
+}
+
+#[test]
+fn status_says_how_the_server_started_and_a_new_install_resumes_work_by_itself() {
+    let scratch = Scratch::new();
+    let out = status_command(&scratch);
+    assert!(!out.status.success(), "no server is running yet");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no kvistcode-server is running"));
+
+    let mut server = Server::start(&scratch);
+    let out = status_command(&scratch);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in [
+        "Mode:         This computer only",
+        &format!("Address:      http://127.0.0.1:{}", server.port),
+        "Last start:   First start",
+        "Updates:      off (--no-tool-updates)",
+        "Devices:      0 with full access, 0 phones",
+        "Agents:       0 working, 0 waiting for approval",
+    ] {
+        assert!(text.contains(line), "{line:?} in:\n{text}");
+    }
+    // A new install resumes interrupted work by itself (nobody may be there after a restart).
+    let (_, body) = pair(&server.base(), &server.link);
+    let token = token_from(&body);
+    let mut res = http()
+        .post(&format!("{}/api/invoke/get_state", server.base()))
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Content-Type", "application/json")
+        .send(&b"{}"[..])
+        .unwrap();
+    let body = res.body_mut().read_to_string().unwrap();
+    let state: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(state["settings"]["autoResume"], json!(true), "{body}");
+    assert!(server.stop().success());
+
+    let mut server = Server::start(&scratch);
+    let text = String::from_utf8_lossy(&status_command(&scratch).stdout).into_owned();
+    assert!(
+        text.contains("Last start:   Started again after a stop"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Devices:      0 with full access, 1 phone"),
+        "{text}"
+    );
+    assert!(server.stop().success());
+}

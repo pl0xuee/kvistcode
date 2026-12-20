@@ -79,6 +79,11 @@ impl Attention {
             // had selected.
             !crate::autostart_launch(),
         ));
+        // Phone pushes open the agent when tapped, while the phone server is on.
+        if let Some(remote) = desktop.app.try_state::<Arc<kvistcode_remote::Remote>>() {
+            let remote = remote.inner().clone();
+            engine.set_link_base(move || remote.public_url());
+        }
         Attention { engine, desktop }
     }
 

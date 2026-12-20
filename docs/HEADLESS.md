@@ -2,7 +2,7 @@
 
 `kvistcode-server` is Kvistcode with no window. It runs your agents on a machine (a home server, a VPS, a spare laptop) and serves the same web app a phone uses with the desktop app. You open that app in any browser, on a phone or a desktop, and pair it the same way.
 
-It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It sends the same background alerts as the desktop app: Slack, Discord and webhook targets and phone pushes (ntfy), with the same quiet hours, per-alert switches and reminders for approvals left waiting (Settings → Notifications and Alerts). It does not have the desktop shell: no tray, hotkeys, desktop notifications or sounds from the server itself, voice, or preview panes.
+It has the agents, queue, schedules, triggers, budgets and the phone app's review and ship tools. It sends the same background alerts as the desktop app: Slack, Discord and webhook targets and phone pushes (ntfy), with the same quiet hours, per-alert switches and reminders for approvals left waiting (Settings → Notifications and Alerts). In a browser it also has voice (dictation and the voice assistant; browsers allow the microphone only over HTTPS, so use `--tailscale` or `--lan --https`) and preview panes (served through the server, so a dev server on the box shows up in your browser). It does not have the desktop shell: no tray, hotkeys, or desktop notifications or sounds from the server itself.
 
 ## Install
 
@@ -12,7 +12,7 @@ For a step-by-step guide (and a note you can give an AI agent to do it for you),
 curl -fsSL https://github.com/pl0xuee/kvistcode/releases/latest/download/kvistcode-server-install.sh | sh
 ```
 
-It downloads the server for your machine (x86_64 or ARM64), checks the download, installs it to `~/.local/bin`, sets up the systemd user unit below, starts it and prints a pairing link. Add `--tailscale`, `--lan` or `--local` to choose how it is reached (`--https` with `--lan` for HTTPS on your home network), `--no-service` to skip start-on-boot, or `--uninstall` to remove it. Running it again updates the server and keeps your choice.
+It downloads the server for your machine (x86_64 or ARM64), checks the download, installs it to `~/.local/bin`, sets up the systemd user unit below, starts it and, on a terminal, prints a pairing link with full access for your own browser (`kvistcode-server --pair --full`). It never prints the link when its output isn't a terminal (a log, a CI job). Add `--tailscale`, `--lan` or `--local` to choose how it is reached (`--https` with `--lan` for HTTPS on your home network), `--no-service` to skip start-on-boot, or `--uninstall` to remove it. Running it again updates the server and keeps your choice.
 
 To install by hand, download `kvistcode-server-<version>-linux-<arch>.tar.gz` and its `.sha256` from the [releases page](https://github.com/pl0xuee/kvistcode/releases/latest), check it with `sha256sum -c`, and copy `kvistcode-server` to `~/.local/bin`. It needs a Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later).
 
@@ -22,6 +22,8 @@ The server checks GitHub for a new version a minute after it starts and then eve
 
 - Update now: `kvistcode-server --update`, or **Settings → Update** in a paired browser (owners only). Both wait for working agents to finish; `kvistcode-server --update --now` and the browser's "Restart now" don't.
 - `--no-auto-update` keeps the check and the notice but installs only when you ask.
+- An agent waiting for an approval holds an update back for an hour at most. If the restart cuts off agents (that one, or working ones with `--now`), the new version resumes exactly those and sends an alert ("Kvistcode restarted for an update to 1.2.0: 2 agents resumed"). New installs also resume interrupted work by themselves after any restart (the "Auto-resume interrupted agents" setting).
+- The version an update replaces is kept next to the binary as `kvistcode-server.previous`. If the new version fails to start twice in a row, the server goes back to the previous one by itself, sends an alert, and doesn't install that version again by itself. `kvistcode-server --rollback` does the same by hand.
 - It can only replace a binary your user can write, so keep it in `~/.local/bin`, not `/usr/local/bin`.
 
 ## Build from source
@@ -43,7 +45,7 @@ The binary is `target/release/kvistcode-server`. Copy it anywhere on your PATH.
 kvistcode-server
 ```
 
-It prints the address, a one-time pairing link and a QR code, then keeps running until you press Ctrl+C or stop it (SIGTERM). Agents are stopped cleanly on exit, as when you quit the desktop app.
+It prints the address and, when its output is a terminal, a one-time pairing link and a QR code. Under systemd (or with output to a file) it prints no link, because others may read the log: run `kvistcode-server --pair --full` for your own browser. It keeps running until you press Ctrl+C or stop it (SIGTERM). Agents are stopped cleanly on exit, as when you quit the desktop app.
 
 | Flag | What it does |
 | --- | --- |
@@ -58,6 +60,8 @@ It prints the address, a one-time pairing link and a QR code, then keeps running
 | `--sign-in <claude\|codex\|gemini>` | Sign in to a tool from this terminal (installs Kvistcode's copy first if needed), then tell the running server to check the account again. |
 | `--update` | Update now: asks the running server to install the latest version, or replaces the binary if none is running. |
 | `--now` | With `--update`: the running server restarts right away instead of waiting for working agents. |
+| `--rollback` | Go back to the version the last update replaced (`kvistcode-server.previous`). Restart the server to run it. |
+| `--status` | Show how the running server is doing: address, uptime, why it last started, updates, Tailscale, paired devices and working agents. The same block starts its diagnostics (without the address). |
 | `--no-auto-update` | Tell you about new versions but don't install them by itself. |
 | `--no-tool-updates` | Don't install agent tools, don't check sign-ins, don't update itself, don't run a login shell for PATH. For tests and sandboxes. |
 
@@ -65,19 +69,21 @@ With no `--lan` or `--tailscale` the server listens on `127.0.0.1` only. The fla
 
 ## Pairing
 
-Open the link the server printed (or scan the QR code) in the browser you want to use. The link works once and expires after 5 minutes. The browser trades it for its own access token and stores it; the link is then useless.
+Open the pairing link (or scan the QR code) in the browser you want to use. The link works once and expires after 5 minutes. The browser trades it for its own access token and stores it; the link is then useless.
 
 You can pair as many browsers as you like. For a new one, run this on the server while it is running:
 
 ```sh
-kvistcode-server --pair            # add --data-dir <path> if you used one
+kvistcode-server --pair --full     # your own browser: full access
+kvistcode-server --pair            # a phone or another browser: phone access
+# add --data-dir <path> to either if you used one
 ```
 
 It asks the running server (over a private socket in the data folder, readable only by you) for a fresh link. Anyone who can run that command as your user can already read your data, so it adds no new exposure.
 
-On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents in any permission mode, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals) will need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
+On a wide screen the server shows the desktop app's own UI instead of the phone app (switch with "Phone view" in Settings > About, or "Desktop view" in the phone app; the choice is remembered). A browser paired with plain `--pair` can run and answer agents in any permission mode, like a phone. Settings that run commands on the server (agent commands, MCP servers, terminals), accounts and keys need a browser paired with `kvistcode-server --pair --full`; pair only a device you trust that way.
 
-Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`. There is no way yet to sign out just one device.
+To sign out one device, use **Revoke** next to it in Settings → Phone & remote, in a browser with full access. Lost a device, or think someone else paired? Run `kvistcode-server --unpair-all` (add `--data-dir` if you used one). Every browser and phone is signed out at once and its live connection ends; pair the ones you keep again with `--pair`.
 
 ## Reaching it: LAN or Tailscale
 
@@ -99,7 +105,9 @@ Plain `http://` requests to the port are redirected to `https://`. The server do
 
 ## Signing in to providers
 
-The server has no window, so sign in on the box over SSH. The easy way:
+The easiest way is from the browser: in a browser paired with full access, open Settings → Accounts and sign in there. The tool's sign-in runs on the server and its link and code show in the page. This works for every tool the server installs (Claude, Codex, Grok, Gemini, OpenCode and Cursor). You can also add API-key accounts there; the key goes to the server's secret store and is never sent back to a browser.
+
+Over SSH, for Claude, Codex and Gemini:
 
 ```sh
 kvistcode-server --sign-in claude     # or codex, gemini
@@ -114,7 +122,7 @@ NO_BROWSER=true ~/.local/share/kvistcode-server/runtime/agy/agy   # Gemini (Anti
 touch ~/.gemini/antigravity-cli/kvistcode-authenticated          # after the Gemini sign-in
 ```
 
-Each provider's "System" account uses that login, so agents pick it up on the next start. The phone app cannot add accounts, including API-key accounts: it has no screen or route for that. Add API-key accounts in the desktop app, or set the key in the tool's own config on the server.
+Each provider's "System" account uses that login, so agents pick it up on the next start. The phone app can't add accounts; use the desktop view in a browser with full access, or set the key in the tool's own config on the server.
 
 Agent tools that Kvistcode installs itself are kept under the data folder and updated in the background (not with `--no-tool-updates`).
 
@@ -144,10 +152,9 @@ WantedBy=default.target
 systemctl --user daemon-reload
 systemctl --user enable --now kvistcode-server
 loginctl enable-linger "$USER"        # keep it running after you log out
-journalctl --user -u kvistcode-server  # the pairing link is printed here at each start
+journalctl --user -u kvistcode-server  # its log (no pairing links: those only go to a terminal)
+kvistcode-server --pair --full         # a pairing link for your own browser
 ```
-
-To get a new link later: `kvistcode-server --pair`.
 
 The agents run as your user with your files. A user unit is deliberate: don't run it as root. To keep it away from your own files, give it a user of its own; see "Run it as its own user" in [SERVER-SETUP.md](SERVER-SETUP.md) for lingering, `systemctl --user` from `sudo -iu`, and reading its log (`sudo journalctl _SYSTEMD_USER_UNIT=kvistcode-server.service`).
 
@@ -163,14 +170,17 @@ All in the data folder (mode 0700):
 | `tls/` | With `--lan --https`: the server's own certificate (`cert.pem`) and its private key (`key.pem`, mode 0600). Delete the folder to get a new one. |
 | `logs/` | Size-capped logs. Secrets are redacted. |
 | `server.lock` | Held while the server runs; a second server on the same folder refuses to start. |
-| `admin.sock` | The private socket `--pair` uses (mode 0600). |
+| `admin.sock` | The private socket `--pair`, `--status` and `--update` use (mode 0600). |
+| `server-run.json` | This run's version and start, and how the last one ended (for `--status`). |
+| `resume-after-update.json` | Agents a restart for an update cut off, until the new version has resumed them. |
+| `update-pending.json`, `update-skip` | An update not yet proven to start, and a version that was rolled back. |
 
 Back up the whole folder to move the server. Set `KVISTCODE_LOG` (a tracing filter such as `debug`) for more logging.
 
 ## Security notes
 
 - Only one server per data folder. Two servers would corrupt each other's database, so the lock is exclusive.
-- Pairing links are single use and last 5 minutes. The server prints them to its output, so under systemd they land in the journal: anyone who can read your journal in those 5 minutes could pair first. If that matters, run `kvistcode-server --pair` from your own terminal instead. Device tokens are stored hashed.
+- Pairing links are single use and last 5 minutes. The server and the installer print them only to a terminal, never to the journal or a log. Device tokens are stored hashed.
 - The data folder must belong to you; the server makes it private (0700) and refuses to start if it can't.
 - `--lan` serves plain HTTP. Use it only on a network you trust; anywhere else use `--tailscale`. With `--https` the traffic is encrypted, and once you've checked the fingerprint, nobody on the network can read or change it without the browser warning again. What it can't do: protect a first visit where you click through the warning without checking, or stand in for a certificate authority (every browser warns once). See [SECURITY.md](../SECURITY.md).
 - Requests must carry the server's own Host and Origin, which blocks DNS rebinding and other websites from driving it.

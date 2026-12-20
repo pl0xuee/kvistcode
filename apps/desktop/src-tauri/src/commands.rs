@@ -1686,6 +1686,26 @@ pub async fn remote_revoke_device(
     Ok(shared::settings::remote_revoke_device(&remote, &id))
 }
 
+/// Renames one paired phone, tablet or browser.
+#[tauri::command]
+pub async fn remote_rename_device(
+    remote: State<'_, Arc<Remote>>,
+    id: String,
+    name: String,
+) -> CmdResult<RemoteStatus> {
+    shared::settings::remote_rename_device(&remote, &id, &name).map_err(err)
+}
+
+/// Gives one paired device full or phone access (`"full"` or `"phone"`).
+#[tauri::command]
+pub async fn remote_set_device_level(
+    remote: State<'_, Arc<Remote>>,
+    id: String,
+    level: kvistcode_remote::DeviceLevel,
+) -> CmdResult<RemoteStatus> {
+    shared::settings::remote_set_device_level(&remote, &id, level).map_err(err)
+}
+
 /// Read-only live link to one agent, for teammates.
 #[tauri::command]
 pub async fn create_share_link(

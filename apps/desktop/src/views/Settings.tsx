@@ -1047,8 +1047,8 @@ function PhonePush({ settings }: { settings: Settings }) {
         description={
           <>
             {settings.ntfyDetail === "full"
-              ? "Pushes include the agent's last message or the command awaiting approval, with secrets scrubbed. "
-              : "Pushes only say which agent needs you and why. "}
+              ? "Pushes include the agent's last message or the command awaiting approval, with secrets scrubbed. While remote access is on, tapping one opens the agent, so the ntfy server also sees this Kvistcode's address. "
+              : "Pushes only say which agent needs you and why, and carry no link back to this Kvistcode. "}
             The topic name is a shared secret: anyone who knows it can read your pushes, and the ntfy server sees them.
           </>
         }

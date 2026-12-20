@@ -77,6 +77,7 @@ import type {
   Attachment,
   NewProject,
   LanAddress,
+  RemoteDevice,
   TailscaleStatus,
   LocalKind,
   LocalModel,
@@ -3850,6 +3851,21 @@ export const mockApi: KvistcodeApi = {
     return delay(remoteStatus(), 200);
   },
 
+  async remoteRenameDevice(id, name) {
+    const device = remote.devices.find((d) => d.id === id);
+    if (!device) throw new Error("That device isn't paired any more.");
+    if (!name.trim()) throw new Error("Give the device a name.");
+    device.name = name.trim().slice(0, 40);
+    return delay(remoteStatus(), 150);
+  },
+
+  async remoteSetDeviceLevel(id, level) {
+    const device = remote.devices.find((d) => d.id === id);
+    if (!device) throw new Error("That device isn't paired any more.");
+    device.level = level;
+    return delay(remoteStatus(), 150);
+  },
+
   async localMcpStatus() {
     return delay(mockLocalMcpStatus(), 100);
   },
@@ -4151,8 +4167,8 @@ function randomToken(): string {
 const remote = {
   pairCode: randomToken(),
   devices: [
-    { id: "dev-1", name: "Pixel 9", createdAt: Date.now() - 3 * 86_400_000, lastSeen: Date.now() - 5 * 60_000 },
-  ] as { id: string; name: string; createdAt: number; lastSeen: number }[],
+    { id: "dev-1", name: "Pixel 9", createdAt: Date.now() - 3 * 86_400_000, lastSeen: Date.now() - 5 * 60_000, level: "phone" },
+  ] as RemoteDevice[],
   error: null as string | null,
   shares: [] as {
     id: string;

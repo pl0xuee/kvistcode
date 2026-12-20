@@ -259,6 +259,8 @@ macro_rules! handler {
             commands::remote_status,
             commands::remote_rotate_token,
             commands::remote_revoke_device,
+            commands::remote_rename_device,
+            commands::remote_set_device_level,
             commands::create_share_link,
             commands::revoke_share_link,
             commands::local_mcp_status,

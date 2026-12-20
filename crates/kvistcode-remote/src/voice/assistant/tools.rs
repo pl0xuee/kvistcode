@@ -10,6 +10,7 @@
 
 use std::time::{Duration, Instant};
 
+use kvistcode_core::Provider;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -125,10 +126,10 @@ pub fn tool_schemas() -> Value {
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "provider": { "type": "string", "enum": ["claude", "codex", "grok", "gemini", "opencode", "cursor"], "description": "Defaults to claude. gemini is Google's agent, run by the Antigravity CLI: use it when the user says Gemini or Antigravity." },
+                    "provider": { "type": "string", "enum": ["claude", "codex", "grok", "gemini", "opencode", "cursor", "local", "custom"], "description": "Defaults to claude. gemini is Google's agent, run by the Antigravity CLI: use it when the user says Gemini or Antigravity. local runs a model on the user's own model server; custom runs one of the user's custom agents (name it in account)." },
                     "project": { "type": "string", "description": "Number from list_projects (\"3\") or name (folder name) of a known project" },
                     "prompt": { "type": "string", "description": "The task for the agent" },
-                    "account": { "type": "string", "description": "Optional account name" }
+                    "account": { "type": "string", "description": "Optional account name; for custom, the custom agent's name" }
                 },
                 "required": ["project", "prompt"]
             }
@@ -381,11 +382,9 @@ pub fn parse_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
                     }
                 });
             let provider = provider.unwrap_or_else(|| "claude".into());
-            if !["claude", "codex", "grok", "gemini", "opencode", "cursor"]
-                .contains(&provider.as_str())
-            {
+            if Provider::parse(&provider).is_none() {
                 return Err(format!(
-                    "unsupported provider \"{provider}\" (claude, codex, grok, gemini, opencode or cursor)"
+                    "unsupported provider \"{provider}\" (claude, codex, grok, gemini, opencode, cursor, local or custom)"
                 ));
             }
             Ok(ToolCall::StartAgent {

@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use kvistcode_core::worktree_hooks::WorktreeSetupStatus;
 use kvistcode_core::{
-    Agent, AgentStatus, Core, CreateAgentRequest, ItemBody, Provider, TimelineItem, ToolStatus,
+    Account, Agent, AgentStatus, Core, CreateAgentRequest, CustomAgent, ItemBody, Provider,
+    TimelineItem, ToolStatus,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -160,6 +161,56 @@ fn provider_label(p: Provider) -> &'static str {
         Provider::Gemini => "Gemini",
         Provider::Local => "Local",
         Provider::Custom => "Custom",
+    }
+}
+
+/// The provider, account and custom agent a `start_agent` call means. `account` is part of an
+/// account's name, or for a custom agent part of the custom agent's name. `Err` is for the user.
+fn pick_start(
+    provider: &str,
+    account: Option<&str>,
+    accounts: &[Account],
+    custom: &[CustomAgent],
+) -> Result<(Provider, String, Option<String>), String> {
+    let provider = Provider::parse(provider).unwrap_or(Provider::Claude);
+    let mine: Vec<_> = accounts.iter().filter(|a| a.provider == provider).collect();
+    let system = || mine.iter().find(|a| a.is_system).or(mine.first()).copied();
+    let named = |q: &str| {
+        let q = q.to_lowercase();
+        move |name: &str| name.to_lowercase().contains(&q)
+    };
+    if provider == Provider::Custom {
+        let enabled: Vec<_> = custom.iter().filter(|c| c.enabled).collect();
+        let def = match account.map(named) {
+            Some(matches) => enabled.iter().find(|c| matches(&c.name)).copied(),
+            None if enabled.len() == 1 => Some(enabled[0]),
+            None if enabled.is_empty() => None,
+            None => {
+                let names: Vec<_> = enabled.iter().map(|c| c.name.as_str()).collect();
+                return Err(format!(
+                    "Which custom agent? Name one in account: {}.",
+                    names.join(", ")
+                ));
+            }
+        };
+        let Some(def) = def else {
+            return Err("No such custom agent is set up. Add one in Settings → Providers.".into());
+        };
+        let Some(chosen) = system() else {
+            return Err("No custom agent account is set up.".into());
+        };
+        return Ok((provider, chosen.id.clone(), Some(def.id.clone())));
+    }
+    let chosen = match account.map(named) {
+        Some(matches) => mine.iter().find(|a| matches(&a.name)).copied(),
+        None => system(),
+    };
+    match chosen {
+        Some(a) => Ok((provider, a.id.clone(), None)),
+        None => Err(format!(
+            "No {} account is set up.",
+            provider_label(provider)
+        )),
     }
 }
 
@@ -676,14 +727,6 @@ impl KvistcodeTools {
         prompt: &str,
         account: Option<&str>,
     ) -> ToolOutcome {
-        let provider = match provider {
-            "codex" => Provider::Codex,
-            "grok" => Provider::Grok,
-            "gemini" => Provider::Gemini,
-            "opencode" => Provider::Opencode,
-            "cursor" => Provider::Cursor,
-            _ => Provider::Claude,
-        };
         let known = self.known_projects().await;
         let path = match self.project_by_query(&known, project) {
             Ok(p) => p,
@@ -693,22 +736,16 @@ impl KvistcodeTools {
             Ok(a) => a,
             Err(e) => return fail(&format!("{e:#}")),
         };
-        let mine: Vec<_> = accounts.iter().filter(|a| a.provider == provider).collect();
-        let chosen = match account {
-            Some(q) => {
-                let q = q.to_lowercase();
-                mine.iter()
-                    .find(|a| a.name.to_lowercase().contains(&q))
-                    .copied()
-            }
-            None => mine.iter().find(|a| a.is_system).or(mine.first()).copied(),
-        };
-        let Some(chosen) = chosen else {
-            return fail(&format!(
-                "No {} account is set up.",
-                provider_label(provider)
-            ));
-        };
+        let custom = self
+            .core
+            .settings()
+            .map(|s| s.custom_agents)
+            .unwrap_or_default();
+        let (provider, account_id, custom_agent_id) =
+            match pick_start(provider, account, &accounts, &custom) {
+                Ok(picked) => picked,
+                Err(e) => return fail(&e),
+            };
         let worktree = self
             .core
             .settings()
@@ -720,9 +757,9 @@ impl KvistcodeTools {
         // The provider and account are part of it: the same prompt on another provider is a
         // new agent, not a repeat.
         let key = format!(
-            "{}\u{0}{}\u{0}{path}\u{0}{prompt}",
+            "{}\u{0}{account_id}\u{0}{}\u{0}{path}\u{0}{prompt}",
             provider.as_str(),
-            chosen.id
+            custom_agent_id.as_deref().unwrap_or_default()
         );
         if let Some(existing) = self.duplicate(&key) {
             return existing;
@@ -734,7 +771,6 @@ impl KvistcodeTools {
             prompt
         );
         let host = self.clone();
-        let account_id = chosen.id.clone();
         propose(
             "start_agent",
             summary,
@@ -751,7 +787,7 @@ impl KvistcodeTools {
                     worktree,
                     model: None,
                     group_id: None,
-                    custom_agent_id: None,
+                    custom_agent_id,
                     // Agents the assistant starts always ask before acting.
                     permission_mode: Some(ASSISTANT_AGENT_MODE.into()),
                     attachments: Vec::new(),
@@ -1505,5 +1541,59 @@ mod tests {
         assert_eq!(helper_of(&main, &listed), None);
         // A main agent that isn't listed (archived) isn't guessed.
         assert_eq!(helper_of(&helper, &[helper.clone()]), None);
+    }
+
+    fn account(id: &str, provider: &str, name: &str, system: bool) -> Account {
+        serde_json::from_value(json!({
+            "id": id, "provider": provider, "name": name, "color": "#fff",
+            "authKind": "default", "isSystem": system, "createdAt": 0
+        }))
+        .expect("an account")
+    }
+
+    #[test]
+    fn the_assistant_starts_local_and_custom_agents_too() {
+        let accounts = vec![
+            account("system-claude", "claude", "System", true),
+            account("work", "claude", "Work", false),
+            account("ollama", "local", "Ollama on the desk", false),
+            account("system-custom", "custom", "Default", true),
+        ];
+        let custom: Vec<CustomAgent> = serde_json::from_value(json!([
+            { "id": "c1", "name": "Aider", "command": "aider" },
+            { "id": "c2", "name": "Old bot", "command": "bot", "enabled": false },
+        ]))
+        .expect("custom agents");
+        let pick = |p: &str, a: Option<&str>| pick_start(p, a, &accounts, &custom);
+        assert_eq!(
+            pick("claude", None).unwrap(),
+            (Provider::Claude, "system-claude".into(), None)
+        );
+        assert_eq!(pick("claude", Some("work")).unwrap().1, "work");
+        assert_eq!(
+            pick("local", None).unwrap(),
+            (Provider::Local, "ollama".into(), None)
+        );
+        // The only enabled custom agent, or the one named; a disabled one never.
+        assert_eq!(
+            pick("custom", None).unwrap(),
+            (Provider::Custom, "system-custom".into(), Some("c1".into()))
+        );
+        assert_eq!(
+            pick("custom", Some("aider")).unwrap().2.as_deref(),
+            Some("c1")
+        );
+        assert!(pick("custom", Some("old bot")).is_err());
+        assert!(pick("codex", None)
+            .unwrap_err()
+            .contains("No Codex account"));
+        // The arguments take every provider the core knows.
+        for p in ["local", "custom", "cursor"] {
+            let args = format!(r#"{{"provider":"{p}","project":"1","prompt":"go"}}"#);
+            assert!(
+                super::super::tools::parse_call("start_agent", &args).is_ok(),
+                "{p}"
+            );
+        }
     }
 }

@@ -43,6 +43,7 @@ pub mod log_writer;
 pub mod ops;
 mod phone;
 pub mod pr_status;
+pub mod server_status;
 mod tailscale;
 pub mod tls;
 pub mod triggers;
@@ -597,6 +598,8 @@ pub struct Remote {
     headless: std::sync::atomic::AtomicBool,
     /// The headless server's self-update, offered to the web app (`None` in the desktop app).
     updater: Mutex<Option<Arc<dyn ServerUpdate>>>,
+    /// The headless server's start and why it started (`None` in the desktop app).
+    server_run: Mutex<Option<server_status::ServerRun>>,
     /// The headless server's local MCP server, for its settings and status commands (`None`
     /// in the desktop app, whose shell owns its own).
     local_mcp: Mutex<Option<Arc<local_mcp_server::LocalMcpServer>>>,
@@ -981,6 +984,7 @@ impl Remote {
             apply_lock: tokio::sync::Mutex::new(()),
             headless: std::sync::atomic::AtomicBool::new(false),
             updater: Mutex::new(None),
+            server_run: Mutex::new(None),
             local_mcp: Mutex::new(None),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             error: Mutex::new(None),
@@ -1304,8 +1308,7 @@ impl Remote {
             if tokens.devices.len() >= MAX_DEVICES {
                 return Err(ApiError(
                     StatusCode::CONFLICT,
-                    "Too many paired devices. Remove one in Kvistcode's Settings → Phone & remote first."
-                        .into(),
+                    self.too_many_devices().into(),
                 ));
             }
             tokens.devices.push(Device {
@@ -1319,6 +1322,16 @@ impl Remote {
         }
         self.save_tokens();
         Ok(token)
+    }
+
+    /// Why a new device can't pair: the list is full. Says where to make room, which differs
+    /// on the headless server (no desktop app; its Settings page is in a browser).
+    fn too_many_devices(&self) -> &'static str {
+        if self.headless.load(std::sync::atomic::Ordering::SeqCst) {
+            "Too many paired devices. Remove one in Settings → Phone & remote in a browser with full access, or sign every device out with kvistcode-server --unpair-all."
+        } else {
+            "Too many paired devices. Remove one in Kvistcode's Settings → Phone & remote first."
+        }
     }
 
     /// Notes that a device used its token (saved at most once a minute).
@@ -1385,6 +1398,22 @@ impl Remote {
             if let Some(url) = self.tailscale_url() {
                 return Some(url);
             }
+        }
+        let scheme = if r.tls.is_some() { "https" } else { "http" };
+        Some(format!("{scheme}://{}", r.addr))
+    }
+
+    /// The address another device opens this server at (where a phone push links to): the
+    /// tailnet URL over Tailscale, else the address it listens on. `None` while the server is
+    /// off, Tailscale isn't up yet, or it only listens on this machine.
+    pub fn public_url(&self) -> Option<String> {
+        let running = self.running.lock();
+        let r = running.as_ref()?;
+        if r.settings.tailscale {
+            return self.tailscale_url();
+        }
+        if r.addr.ip().is_loopback() {
+            return None;
         }
         let scheme = if r.tls.is_some() { "https" } else { "http" };
         Some(format!("{scheme}://{}", r.addr))
@@ -1575,6 +1604,47 @@ impl Remote {
         self.tokens.lock().devices.retain(|d| d.id != id);
         self.save_tokens();
         self.bump_generation();
+    }
+
+    /// Renames one paired device (each names itself when pairing, e.g. "Chrome on Linux").
+    pub fn rename_device(&self, id: &str, name: &str) -> anyhow::Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            anyhow::bail!("Give the device a name.");
+        }
+        {
+            let mut tokens = self.tokens.lock();
+            let Some(device) = tokens.devices.iter_mut().find(|d| d.id == id) else {
+                anyhow::bail!("That device isn't paired any more.");
+            };
+            device.name = clean_device_name(name);
+        }
+        self.save_tokens();
+        Ok(())
+    }
+
+    /// Gives one paired device full or phone access. Its open streams end, so
+    /// they come back with what the new level may see; limiting it also ends the previews
+    /// and terminals it opened.
+    pub fn set_device_level(&self, id: &str, level: DeviceLevel) -> anyhow::Result<()> {
+        let before = {
+            let mut tokens = self.tokens.lock();
+            let Some(device) = tokens.devices.iter_mut().find(|d| d.id == id) else {
+                anyhow::bail!("That device isn't paired any more.");
+            };
+            std::mem::replace(&mut device.level, level)
+        };
+        if before == level {
+            return Ok(());
+        }
+        // Never the token: the id is enough to tell devices apart in a report.
+        tracing::info!(device = %id, ?level, "a paired device's access changed");
+        if level == DeviceLevel::Phone {
+            self.stop_previews(|d| d.id == id);
+        }
+        self.save_tokens();
+        self.bump_generation();
+        Ok(())
     }
 
     /// Ends the previews (`/preview/<cap>/`, and their open websockets) and the terminals
@@ -1936,6 +2006,7 @@ impl Remote {
         };
         let api = Router::new()
             .route("/api/session", get(session))
+            .route("/api/session/unpair", post(unpair_self))
             .route("/api/state", get(state))
             .route("/api/agents/{id}/items", get(items))
             .route("/api/agents/{id}/permission", post(permission))
@@ -2039,6 +2110,25 @@ impl Remote {
             .iter()
             .find(|s| s.expires_at > now && constant_time_eq(&hash, &s.token_hash))
             .map(|s| Scope::Viewer(s.agent_id.clone()))
+    }
+
+    /// The id of the paired device holding `token` (`None` for share links and unknown tokens).
+    fn device_id(&self, token: &str) -> Option<String> {
+        if token.is_empty() {
+            return None;
+        }
+        let hash = hash_token(token);
+        self.tokens
+            .lock()
+            .devices
+            .iter()
+            .find(|d| constant_time_eq(&hash, &d.token_hash))
+            .map(|d| d.id.clone())
+    }
+
+    /// Whether `token` is a paired device with full access.
+    fn is_full(&self, token: &str) -> bool {
+        self.device_level(token) == Some(DeviceLevel::Full)
     }
 
     /// The level of the paired device holding `token` (`None` for share links and unknown
@@ -2909,6 +2999,26 @@ async fn session(
         // Quiet hours for pushes and webhooks follow the server's clock: the settings say so.
         "timeZone": (scope == Scope::Owner).then(server_time_zone),
     })))
+}
+
+/// The calling device signs itself out (the phone app's "Unpair this device"): only the token
+/// that authenticated this request, at any level. It takes no device id, so it can never
+/// sign out another device. (Share links never get here: the guard refuses their POSTs.)
+async fn unpair_self(
+    State(c): State<Ctx>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let (_, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    let Some(id) = c.remote.device_id(&token) else {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Only a paired device can unpair itself.".into(),
+        ));
+    };
+    tracing::info!(device = %id, "a device unpaired itself");
+    c.remote.revoke_device(&id);
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// The server's time zone as people read it: its name when the system tells (`TZ`,
@@ -3953,10 +4063,12 @@ struct Stream_ {
 }
 
 impl Stream_ {
-    /// Still allowed to receive events: same server run, token still valid.
+    /// Still allowed to receive events: same server run, token still valid, and (for the
+    /// desktop web app) the device's level unchanged, so its events stay the right ones.
     fn still_valid(&self) -> bool {
         self.remote.current_epoch() == Some(self.epoch)
             && self.remote.token_scope(&self.token).as_ref() == Some(&self.scope)
+            && (!self.desktop || self.full.is_some() == self.remote.is_full(&self.token))
     }
 
     /// The next message for this client, or None when the stream must end.
@@ -3984,9 +4096,7 @@ impl Stream_ {
                                     continue;
                                 }
                                 if let Some(full) = &event.full_json {
-                                    if self.remote.device_level(&self.token)
-                                        == Some(DeviceLevel::Full)
-                                    {
+                                    if self.remote.is_full(&self.token) {
                                         return Some(full.clone());
                                     }
                                 }
@@ -4091,9 +4201,8 @@ async fn events(
         Scope::Owner => Vec::new(),
     };
     let desktop = desktop && scope == Scope::Owner;
-    // A device's level never changes (pairing again makes a new device): read once.
-    let full = (desktop && c.remote.device_level(&token) == Some(DeviceLevel::Full))
-        .then(|| c.remote.full_events.subscribe());
+    // Read once: a change of level ends the stream (see `still_valid`).
+    let full = (desktop && c.remote.is_full(&token)).then(|| c.remote.full_events.subscribe());
     let state = Stream_ {
         _slot: slot,
         deadline: tokio::time::Instant::now() + lifetime,

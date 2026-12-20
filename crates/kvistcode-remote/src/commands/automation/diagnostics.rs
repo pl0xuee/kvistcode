@@ -157,6 +157,11 @@ fn tail_bytes(s: &str, max: usize) -> &str {
 /// Settings as JSON with free-form, path-like and credential-bearing fields reduced to
 /// counts or set/unset markers, then scrubbed.
 pub fn settings_section(settings: &Settings) -> String {
+    settings_section_for(settings, false)
+}
+
+/// [`settings_section`]; `headless` leaves out the settings only the desktop app has.
+fn settings_section_for(settings: &Settings, headless: bool) -> String {
     let mut v = serde_json::to_value(settings).unwrap_or(serde_json::Value::Null);
     if let Some(o) = v.as_object_mut() {
         if let Some(url) = o.get_mut("ntfyUrl") {
@@ -216,6 +221,12 @@ pub fn settings_section(settings: &Settings) -> String {
         }
         o.remove("helperDefaults");
         o.remove("configDefaults");
+        if headless {
+            // No window, tray or hotkey on the server.
+            for key in ["closeToTray", "launchAtLogin", "globalHotkey"] {
+                o.remove(key);
+            }
+        }
     }
     scrub(&serde_json::to_string_pretty(&v).unwrap_or_default())
 }
@@ -404,7 +415,7 @@ fn env_nonempty(k: &str) -> Option<String> {
 
 /// `host`: how this copy runs, one line (the desktop app's web view and its version, or
 /// the headless server).
-fn system_section(app_version: &str, data_dir: &Path, host: &str) -> String {
+fn system_section(app_version: &str, data_dir: &Path, host: &str, headless: bool) -> String {
     let mut s = String::new();
     let sha = option_env!("KVISTCODE_GIT_SHA").unwrap_or("unknown");
     let _ = writeln!(
@@ -426,7 +437,7 @@ fn system_section(app_version: &str, data_dir: &Path, host: &str) -> String {
     if let Some(k) = kernel() {
         let _ = writeln!(s, "Kernel: {k}");
     }
-    if cfg!(target_os = "linux") {
+    if cfg!(target_os = "linux") && !headless {
         let session = env_nonempty("XDG_SESSION_TYPE").unwrap_or_else(|| {
             if env_nonempty("WAYLAND_DISPLAY").is_some() {
                 "wayland".into()
@@ -527,6 +538,8 @@ pub struct Inputs<'a> {
     pub settings: &'a Settings,
     pub log: String,
     pub home: Option<PathBuf>,
+    /// The headless server's report (no desktop-only settings).
+    pub headless: bool,
 }
 
 /// Assembles the report and enforces the size cap (the log is what gets trimmed).
@@ -545,7 +558,7 @@ pub fn render(i: &Inputs) -> String {
     let _ = writeln!(
         head,
         "## Settings\n```json\n{}\n```\n",
-        settings_section(i.settings)
+        settings_section_for(i.settings, i.headless)
     );
     let head = tilde(&head, i.home.as_deref());
     let log = tilde(&i.log, i.home.as_deref());
@@ -625,6 +638,17 @@ pub async fn report(
     version: &str,
     host: String,
 ) -> Result<String> {
+    report_for(core, providers, version, host, false).await
+}
+
+/// [`report`]; `headless`: the server's, without the desktop-only lines.
+pub async fn report_for(
+    core: &Core,
+    providers: Vec<ProviderInfo>,
+    version: &str,
+    host: String,
+    headless: bool,
+) -> Result<String> {
     let agents = core.agents()?;
     let settings = core.settings()?;
     let data_dir = core.data_dir().to_path_buf();
@@ -632,7 +656,7 @@ pub async fn report(
     let version = version.to_string();
     let (system, log) = tokio::task::spawn_blocking(move || {
         (
-            system_section(&version, &dd, &host),
+            system_section(&version, &dd, &host, headless),
             log_section(&dd.join("logs")),
         )
     })
@@ -646,6 +670,7 @@ pub async fn report(
         settings: &settings,
         log,
         home: kvistcode_core::providers::home_dir(),
+        headless,
     };
     Ok(render(&inputs))
 }
@@ -835,11 +860,29 @@ mod tests {
             settings: &settings,
             log: format!("{log_text}\n{big}"),
             home: Some(PathBuf::from("/home/zed")),
+            headless: false,
         };
         let out = render(&inputs);
         assert!(out.len() <= MAX_REPORT_BYTES, "{}", out.len());
         assert_clean(&out);
         assert!(!out.contains("/home/zed"));
         assert!(out.contains("~/.local/share/x"));
+    }
+
+    #[test]
+    fn the_server_report_leaves_out_desktop_only_lines() {
+        let settings = Settings::default();
+        let desktop = settings_section_for(&settings, false);
+        let server = settings_section_for(&settings, true);
+        for key in ["closeToTray", "launchAtLogin", "globalHotkey"] {
+            assert!(desktop.contains(key) && !server.contains(key), "{key}");
+        }
+        let dir = std::env::temp_dir().join(format!("kv-diag-headless-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!system_section("1.0", &dir, "Runs as: server", true).contains("Session:"));
+        if cfg!(target_os = "linux") {
+            assert!(system_section("1.0", &dir, "Runs as: app", false).contains("Session:"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

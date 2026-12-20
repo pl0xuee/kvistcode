@@ -42,6 +42,16 @@ pub fn pairing(url: &str, expires_at_ms: i64, hint_dir: Option<&Path>, full: boo
     out
 }
 
+/// How to pair when no link is shown (under a service manager, whose log others may read).
+pub fn pair_hint(hint_dir: Option<&Path>) -> String {
+    let dir = hint_dir
+        .map(|d| format!(" --data-dir {}", shell_word(d)))
+        .unwrap_or_default();
+    format!(
+        "To pair a browser or phone, run `kvistcode-server --pair{dir}` and open the link it shows. Add --full for your own computer's browser (full access).\n"
+    )
+}
+
 /// `path` (absolute: see `args::parse`) as one word to paste into a shell, quoted when it
 /// holds a space or another character the shell would read.
 fn shell_word(path: &Path) -> String {
@@ -127,5 +137,17 @@ mod tests {
                 shell_word(&dir)
             )
         );
+    }
+
+    #[test]
+    fn the_service_hint_names_the_data_folder_and_full_access() {
+        let plain = pair_hint(None);
+        assert!(plain.contains("`kvistcode-server --pair`"), "{plain}");
+        assert!(plain.contains("browser or phone") && plain.contains("--full"));
+        let dir = std::env::temp_dir().join("kv");
+        assert!(pair_hint(Some(&dir)).contains(&format!(
+            "`kvistcode-server --pair --data-dir {}`",
+            shell_word(&dir)
+        )));
     }
 }
