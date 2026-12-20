@@ -37,3 +37,31 @@ describe("composerPlaceholder", () => {
     expect(say({ commands: false })).toBe("Message Claude…  @ to mention files");
   });
 });
+
+describe("composerPlaceholder in a tile that isn't focused", () => {
+  const base = {
+    name: "Claude",
+    status: "idle" as const,
+    waiting: null,
+    deliver: true,
+    queued: 0,
+    background: false,
+    justDone: false,
+    commands: true,
+    brief: true,
+  };
+  it("fits one short line", () => {
+    expect(composerPlaceholder(base)).toBe("Message Claude…");
+    expect(composerPlaceholder({ ...base, status: "working" })).toBe("Type a follow-up…");
+    expect(composerPlaceholder({ ...base, status: "working", deliver: false, queued: 2 })).toBe("Queue a follow-up…");
+    expect(composerPlaceholder({ ...base, status: "needs_permission", waiting: "approval" })).toBe(
+      "Allow or deny above…",
+    );
+  });
+  it("keeps what is already short", () => {
+    expect(composerPlaceholder({ ...base, status: "needs_permission", waiting: "plan" })).toBe(
+      "Approve the plan above, or type feedback…",
+    );
+    expect(composerPlaceholder({ ...base, justDone: true })).toBe("Done. Reply, or start something new…");
+  });
+});

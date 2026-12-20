@@ -164,6 +164,8 @@ function ComposerImpl({
   // Toolbar tiers by available width: labels → icons → extra options in a "+" menu.
   const roomy = width === 0 || width >= 700;
   const tight = width > 0 && width < 520;
+  // A tile that isn't focused shows a one-line box with no toolbar; focusing the tile opens it in place.
+  const idle = compact && !focused;
   // The effort rides with the model: one chip, one menu (see pairModelEffort).
   const {
     options: configOptions,
@@ -738,6 +740,7 @@ function ComposerImpl({
     background: backgroundNote(bg) !== null,
     justDone,
     commands: agent.availableCommands.length > 0,
+    brief: idle,
   });
 
   // The message text and the hint laid over it share one box. A single pane reads a size larger.
@@ -864,7 +867,14 @@ function ComposerImpl({
           )}
           <div className="relative">
             {hint && text === hint.prefix && (
-              <div aria-hidden className={cn("pointer-events-none absolute inset-0 whitespace-pre-wrap", textBox)}>
+              <div
+                aria-hidden
+                className={cn(
+                  "pointer-events-none absolute inset-0 whitespace-pre-wrap",
+                  textBox,
+                  idle && "overflow-hidden py-[11px]",
+                )}
+              >
                 <span className="invisible">{text}</span>
                 <span className="text-steel">{hint.hint}</span>
               </div>
@@ -905,10 +915,18 @@ function ComposerImpl({
               className={cn(
                 "relative block max-h-[40vh] min-h-[52px] w-full resize-none field-sizing-content bg-transparent text-fg placeholder:text-steel focus:outline-hidden",
                 textBox,
+                idle && "h-11 max-h-11 min-h-0 overflow-hidden text-ellipsis whitespace-nowrap py-[11px]",
               )}
             />
           </div>
-          <div ref={toolbarRef} className="flex items-center gap-2 px-2.5 pb-2.5 pt-1 minimal:pt-1.5">
+          <div
+            ref={toolbarRef}
+            // Clipped, not unmounted: it keeps its width, so its fold is ready the moment the tile is focused.
+            className={cn(
+              "flex items-center gap-2 px-2.5 pb-2.5 pt-1 minimal:pt-1.5",
+              idle && "invisible h-0 overflow-hidden py-0 minimal:pt-0",
+            )}
+          >
             <div className="flex min-w-0 shrink-0 items-center gap-0.5">
               {tools}
               {leftOptions.map((opt) => (

@@ -1,4 +1,4 @@
-import { ChevronsDownUp, CircleX, RotateCcw, Wallet } from "lucide-react";
+import { ChevronsDownUp, CircleX, ListChecks, RotateCcw, Wallet } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useScrollFade } from "@/hooks/useScrollFade";
@@ -15,6 +15,7 @@ import { useUi } from "@/store/ui";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/misc";
 import { ApprovalSection } from "./ApprovalDock";
+import { dockSummary, progressRows, type DockProgress } from "./dockSummary";
 import { ConflictBanner } from "./HelperBits";
 import { PlanSection, usePlanPin } from "./PinnedPlan";
 import { QuestionSection } from "./PinnedQuestion";
@@ -81,6 +82,21 @@ export const PinnedDock = memo(function PinnedDock({
   const sub = useSubagentPin(agent.id);
   const workflow = useWorkflowPin(agent.id);
   const queued = agent.queue.length > 0;
+  // A tile that isn't focused folds its progress rows (plan, workflow, sub-agents, queue) into one line.
+  const progress: DockProgress = {
+    plan:
+      planPin.open && planPin.pin
+        ? {
+            done: planPin.pin.progress.done,
+            total: planPin.pin.progress.total,
+            current: planPin.pin.progress.current?.content ?? null,
+          }
+        : null,
+    workflow: workflow.open,
+    subagents: sub.open ? (sub.strip?.running ?? 0) : 0,
+    queued: agent.queue.length,
+  };
+  const folded = compact && !focused && progressRows(progress) > 1;
 
   const keptNeeds = useRetained(needs);
   const kind = needsYouKind(needs);
@@ -181,16 +197,19 @@ export const PinnedDock = memo(function PinnedDock({
                 <Fold open={block.conflict}>
                   <ConflictBanner agent={agent} embedded />
                 </Fold>
-                <Fold open={planPin.open}>
+                <Fold open={folded}>
+                  <ProgressLine text={dockSummary(progress)} plan={progress.plan !== null} />
+                </Fold>
+                <Fold open={planPin.open && !folded}>
                   {planPin.pin && <PlanSection agentId={agent.id} pin={planPin.pin} compact={compact} />}
                 </Fold>
-                <Fold open={workflow.open}>
+                <Fold open={workflow.open && !folded}>
                   {workflow.call && <WorkflowSection agentId={agent.id} call={workflow.call} compact={compact} />}
                 </Fold>
-                <Fold open={sub.open}>
+                <Fold open={sub.open && !folded}>
                   {sub.strip && <SubagentRow agentId={agent.id} runs={sub.runs} strip={sub.strip} compact={compact} />}
                 </Fold>
-                <Fold open={queued}>
+                <Fold open={queued && !folded}>
                   <QueueStack agent={agent} onEdit={onEditQueued} embedded />
                 </Fold>
               </DockScroller>
@@ -201,6 +220,22 @@ export const PinnedDock = memo(function PinnedDock({
     </>
   );
 });
+
+/** Progress in a tile that isn't focused, as one line; focusing the tile opens the rows again. */
+function ProgressLine({ text, plan }: { text: string; plan: boolean }) {
+  return (
+    <div className="flex h-9 min-w-0 items-center gap-2 px-3 text-caption text-muted">
+      {plan ? (
+        <ListChecks className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+      ) : (
+        <span className="mx-[3px] h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />
+      )}
+      <span className="min-w-0 truncate tabular" title={text}>
+        {text}
+      </span>
+    </div>
+  );
+}
 
 /** The dock's scroller: soft edges when its sections outgrow the share of the pane it may take. */
 function DockScroller({
