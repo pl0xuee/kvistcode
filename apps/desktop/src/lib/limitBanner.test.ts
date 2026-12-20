@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitCopy, softClock } from "./limitBanner";
+import { limitCopy, softClock, splitHeadline } from "./limitBanner";
 import type { Agent } from "./types";
 
 const NOW = new Date(2026, 10, 2, 12, 0, 0).getTime();
@@ -54,5 +54,16 @@ describe("limitCopy", () => {
   it("treats a past reset time as resuming now", () => {
     const c = limitCopy({ ...base, limitResetsAt: NOW - 1000 }, true, null, NOW);
     expect(c.headline).toBe("Rate limit reached. Resuming now");
+  });
+});
+
+describe("splitHeadline", () => {
+  it("keeps the reset time apart so it wraps as one piece", () => {
+    const c = limitCopy({ ...base, limitResetsAt: null }, false, "Rate limit reached. Resets in 2h 14m.", NOW);
+    expect(splitHeadline(c.headline)).toEqual(["Rate limit reached.", "Resets in 2h 14m"]);
+  });
+
+  it("leaves a one-sentence headline whole", () => {
+    expect(splitHeadline("Rate limit reached")).toEqual(["Rate limit reached", ""]);
   });
 });

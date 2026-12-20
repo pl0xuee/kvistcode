@@ -535,7 +535,7 @@ function AccountsStep() {
             </NeedsCommand>
           </div>
         )}
-        <div className="max-h-[300px] divide-y divide-line overflow-y-auto">
+        <div className="max-h-[max(300px,calc(100vh-440px))] divide-y divide-line overflow-y-auto">
           {shown.map((a) => (
             <AccountRow key={a.id} account={a} compact />
           ))}

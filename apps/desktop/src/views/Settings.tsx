@@ -1668,7 +1668,7 @@ function About({ settings }: { settings: Settings }) {
         <SettingGroup title="Welcome" className="mb-8">
           <SettingRow
             title="Show the tour again"
-            description="A short look at agent grids, the pinned dock, search and spending limits."
+            description="A short look at starting agents, the grid, the pinned dock, search, spending limits and the command palette."
           >
             <Button size="sm" variant="secondary" onClick={openTour}>
               <Compass /> Show the tour

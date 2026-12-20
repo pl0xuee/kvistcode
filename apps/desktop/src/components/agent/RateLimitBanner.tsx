@@ -2,7 +2,7 @@ import { ArrowRightLeft, ChevronDown, Gauge, Play, RotateCcw, Settings2, Timer, 
 import { useMemo, useState } from "react";
 import { attempt, switchAccount } from "@/lib/actions";
 import { api } from "@/lib/api";
-import { limitCopy } from "@/lib/limitBanner";
+import { limitCopy, splitHeadline } from "@/lib/limitBanner";
 import { useMinuteNow, waitingToResume } from "@/lib/limitResume";
 import { withoutReset } from "@/lib/pinned";
 import { PROVIDERS } from "@/lib/providers";
@@ -76,6 +76,7 @@ export function RateLimitBanner({ agent, embedded = false }: { agent: Agent; emb
   const first = candidates[0];
   const now = useMinuteNow(waiting);
   const copy = limitCopy(agent, resumeOn, notice, now);
+  const [headLead, headRest] = splitHeadline(copy.headline);
   const detail = notice ? withoutReset(notice) : "";
   const canRetry = lastPrompt?.kind === "user_message";
 
@@ -112,7 +113,14 @@ export function RateLimitBanner({ agent, embedded = false }: { agent: Agent; emb
         </span>
         <div className="min-w-[200px] flex-1">
           <div className="text-body font-semibold leading-[18px]" data-testid="limit-headline">
-            {copy.headline}
+            {headLead}
+            {headRest && (
+              <>
+                {" "}
+                {/* In a narrow tile the reset time wraps as one piece instead of splitting "2h / 14m". */}
+                <span className="inline-block">{headRest}</span>
+              </>
+            )}
           </div>
           {sub && (
             <div className="line-clamp-2 text-caption leading-[16px] text-muted" data-testid="resume-line">

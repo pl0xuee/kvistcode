@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Rocket, Search } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProviderGlyph } from "@/components/ProviderGlyph";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,7 @@ const STEPS: TourStep[] = [
     title: "One key reaches everything",
     body: "The command palette starts agents, opens projects and runs any command. Type > to start an agent, or ? to search every conversation.",
     hint: { keys: [modKey, "K"], label: "Open the command palette" },
-    art: FindArt,
+    art: PaletteArt,
   },
 ];
 
@@ -369,6 +369,42 @@ function FindArt() {
         </div>
         <div className="mt-2 text-micro leading-[14px] text-steel">Pauses at the limit</div>
       </div>
+    </div>
+  );
+}
+
+function PaletteArt() {
+  const rows: [string, string, boolean][] = [
+    ["Start agent", "Claude · atlas-api · Ask first", true],
+    ["Start agent (run without asking)", "Claude · atlas-api · Run without asking", false],
+  ];
+  return (
+    <div className="tour-rise w-full max-w-[340px] rounded-lg border border-line-strong bg-card p-1.5 edge-strong">
+      <div className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-base/60 px-2">
+        <Search className="h-3 w-3 text-steel" />
+        <span className="truncate text-micro leading-[14px] text-fg">&gt; fix the flaky login test</span>
+        <Kbd className="ml-auto !h-[16px] !min-w-[16px] !text-micro">Esc</Kbd>
+      </div>
+      <div className="eyebrow mt-2 px-2 text-steel">Start an agent</div>
+      {rows.map(([label, sub, active], i) => (
+        <div
+          key={label}
+          style={{ animationDelay: `${80 + i * 60}ms` }}
+          className={cn(
+            "tour-rise mt-1 flex items-center gap-2 rounded-md px-2 py-1",
+            active ? "bg-accent/[0.09] text-fg" : "text-muted",
+          )}
+        >
+          <Rocket className="h-3 w-3 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-micro leading-[14px]">
+              {label}: <span className="text-fg">“fix the flaky login test”</span>
+            </span>
+            <span className="block truncate text-micro leading-[14px] text-steel">{sub}</span>
+          </span>
+          {active && <Kbd className="!h-[16px] !min-w-[16px] !text-micro">⏎</Kbd>}
+        </div>
+      ))}
     </div>
   );
 }
