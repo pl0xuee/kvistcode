@@ -3,8 +3,10 @@ import { AccountDot, ProviderBadge, StatusDot } from "@/components/Identity";
 import { useDesk } from "@/lib/wide";
 import { Composer, type ComposerHandle } from "@/components/Composer";
 import { AddAgentsSheet } from "@/components/AddAgents";
+import { RenameSheet, ShareSheet } from "@/components/AgentSheets";
+import { useCan } from "@/lib/commands";
 import { Dock } from "@/components/dock/Dock";
-import { PrChip } from "@/components/PrChip";
+import { PrChip, usePrChipShown } from "@/components/PrChip";
 import { SiblingStrip, useSiblings } from "@/components/SiblingStrip";
 import { canAddAgents } from "@/lib/together";
 import { ImageSource } from "@/components/LocalImage";
@@ -20,12 +22,13 @@ import { clearSearchFocus, MAX_FOCUS_PAGES, peekSearchFocus, subscribeSearchFocu
 import { devParam } from "@/lib/dev";
 import { basename, formatCost, formatTokens, plainPreview, relativeTimeLong } from "@/lib/format";
 import { useNow } from "@/lib/hooks";
-import { agentIdentity, isBusy, isResumable, safeColor, statusMeta } from "@/lib/meta";
+import { accountNote, agentIdentity, agentStatusMeta, isBusy, isResumable, safeColor } from "@/lib/meta";
 import { useDelayed } from "@/lib/hooks";
-import { resumesLabel } from "@/lib/resumes";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { goBack, navigate } from "@/lib/router";
 import { isProgrammaticScroll, isUserLayoutChange, onTimelineGrew } from "@/lib/scroll";
-import { accountOf, useBackground, useCostIsEquivalent, useOtherNeedsYouCount } from "@/lib/selectors";
+import { accountOf, useBackground, useCostIsEquivalent } from "@/lib/selectors";
+import { hasChanges } from "@/lib/changes";
 import { EQUIVALENT_NOTE } from "@/lib/cost";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { useStore, type PendingPrompt, type Timeline as TimelineState } from "@/lib/store";
@@ -98,10 +101,10 @@ const DetailHeader = memo(function DetailHeader({
 }) {
   const accounts = useStore((s) => s.accounts);
   const customAgents = useStore((s) => s.customAgents);
-  const otherNeedsYou = useOtherNeedsYouCount(agent?.id ?? null);
+  const changes = useStore((s) => (agent ? hasChanges(s.timelines[agent.id]?.items, !!s.prs[agent.id]?.pr) : false));
   const account = agent ? accountOf(accounts, agent) : undefined;
   const id = agent ? agentIdentity(agent, customAgents) : null;
-  const meta = agent ? statusMeta(agent.status) : null;
+  const meta = agent ? agentStatusMeta(agent) : null;
   // The turn ended but a workflow (or a background agent) it launched still runs: say so instead of "Idle".
   const bg = withSubagents(useBackground(agent), useBackgroundSubagentCount(agent?.id));
   const running = backgroundActive(bg);
@@ -120,7 +123,7 @@ const DetailHeader = memo(function DetailHeader({
               {folder && <span className="shrink-0 text-[14px] text-steel">/</span>}
               <h1 className="min-w-0 truncate text-[14px] font-semibold text-fg">{agent.title}</h1>
               <span className="flex shrink-0 items-center gap-1.5 text-[12.5px]">
-                <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} size={6} />
+                <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={6} />
                 {agent.budgetHold ? (
                   <span className="text-warn">{holdLabel(agent.budgetHold)}</span>
                 ) : running ? (
@@ -133,8 +136,7 @@ const DetailHeader = memo(function DetailHeader({
               </span>
               <PrChip agent={agent} inline />
               <span className="flex-1" />
-              {otherNeedsYou > 0 && <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
-              {onDetails && <ReviewButton agentId={agent.id} wide />}
+              {onDetails && changes && <ReviewButton agentId={agent.id} wide />}
               {onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
             </>
           ) : (
@@ -151,10 +153,7 @@ const DetailHeader = memo(function DetailHeader({
       left={readOnly ? <span className="w-2.5" /> : <IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />}
       right={
         <>
-          {!readOnly && otherNeedsYou > 0 && (
-            <IconButton icon="inbox" label="Inbox" badge={otherNeedsYou} tone="warn" onClick={() => navigate({ name: "inbox" })} />
-          )}
-          {agent && onDetails && !readOnly && <ReviewButton agentId={agent.id} />}
+          {agent && onDetails && !readOnly && changes && <ReviewButton agentId={agent.id} />}
           {agent && onDetails && <IconButton icon="more" label="Agent details" onClick={onDetails} />}
         </>
       }
@@ -164,9 +163,9 @@ const DetailHeader = memo(function DetailHeader({
         <div className="flex min-w-0 items-center gap-2.5">
           <ProviderBadge agent={agent} size={32} />
           <div className="min-w-0">
-            <h1 className="truncate text-[15.5px] leading-tight font-semibold text-fg">{agent.title}</h1>
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-tight text-muted">
-              <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} size={7} />
+            <h1 className="line-clamp-2 text-[15.5px] leading-5 font-semibold break-words text-fg">{agent.title}</h1>
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] leading-4 text-muted">
+              <StatusDot status={running && !agent.budgetHold ? "working" : agent.status} color={running || agent.budgetHold ? undefined : meta.color} size={7} />
               {agent.budgetHold ? (
                 <span className="shrink-0 text-warn">{holdLabel(agent.budgetHold)}</span>
               ) : running ? (
@@ -206,7 +205,7 @@ function ReviewButton({ agentId, wide = false }: { agentId: string; wide?: boole
       className="press inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-[14px] font-medium text-muted active:bg-raised active:text-fg"
     >
       <Icon name="file" size={wide ? 18 : 20} />
-      <span className={wide ? undefined : "hidden min-[400px]:inline"}>Review</span>
+      <span className={wide ? undefined : "hidden min-[375px]:inline"}>Review</span>
     </button>
   );
 }
@@ -422,6 +421,9 @@ function AgentView({
     // the conversation must stay above them too.
     const box = document.querySelector("[data-composer]");
     if (box) ro.observe(box);
+    // And the page itself: a row of chips arriving in the header (the pull request's, once it loads) adds
+    // height above the list that neither of the others sees, and would leave the end that much out of view.
+    ro.observe(document.body);
     window.addEventListener("resize", check);
     window.visualViewport?.addEventListener("resize", check);
     // Also straight from the list when it grows: the observer alone would follow a frame late.
@@ -443,6 +445,9 @@ function AgentView({
   const editPrompt = useCallback((text: string, photos: Attachment[]) => composer.current?.setText(text, photos), []);
   const [optionSheet, setOptionSheet] = useState<string | null>(null);
   const [accountSheet, setAccountSheet] = useState(devParam("sheet") === "account");
+  const [sideSheet, setSideSheet] = useState<"rename" | "share" | null>(null);
+  const canRename = useCan("rename_agent");
+  const canShare = useCan("create_share_link");
 
   // Opening an agent (or new activity while it's open) marks it read; if the
   // app was in the background then, retry when it comes back.
@@ -462,16 +467,17 @@ function AgentView({
   const canAdd = !readOnly && canAddAgents(agent);
   const openAdd = useCallback(() => setAddOpen(true), []);
   const desk = useDesk();
+  // The PR chip leads the settings row on a phone; the wide layout keeps it in the header line.
+  const prShown = usePrChipShown(agent, !desk);
   const chips = useMemo(
     () => (
       <>
         <SiblingStrip agentId={agent.id} onAdd={canAdd ? openAdd : undefined} />
         {/* On the desktop layout the settings sit in the message box and the PR in the header line. */}
-        {!desk && <SettingsChips agent={agent} onPick={setOptionSheet} />}
-        {!desk && <PrChip agent={agent} />}
+        {!desk && <SettingsChips agent={agent} onPick={setOptionSheet} lead={prShown ? <PrChip agent={agent} /> : null} />}
       </>
     ),
-    [agent, canAdd, openAdd, desk],
+    [agent, canAdd, openAdd, desk, prShown],
   );
   // `undefined` keeps the phone's message box.
   const composerTools = useMemo(() => (desk ? <SettingsChips agent={agent} onPick={setOptionSheet} inline /> : undefined), [agent, desk]);
@@ -553,7 +559,25 @@ function AgentView({
               }
             : undefined
         }
+        onRename={
+          canRename
+            ? () => {
+                setDetails(false);
+                setSideSheet("rename");
+              }
+            : undefined
+        }
+        onShare={
+          canShare
+            ? () => {
+                setDetails(false);
+                setSideSheet("share");
+              }
+            : undefined
+        }
       />
+      {!readOnly && canRename && <RenameSheet agent={agent} open={sideSheet === "rename"} onClose={() => setSideSheet(null)} />}
+      {!readOnly && canShare && <ShareSheet agent={agent} open={sideSheet === "share"} onClose={() => setSideSheet(null)} />}
       {canAdd && <AddAgentsSheet agent={agent} together={siblings.length || 1} open={addOpen} onClose={() => setAddOpen(false)} />}
       {!readOnly && <OptionSheet agent={agent} optionId={optionSheet} onClose={() => setOptionSheet(null)} />}
       {!readOnly && <AccountSheet agent={agent} open={accountSheet} onClose={() => setAccountSheet(false)} />}
@@ -624,7 +648,8 @@ function StatusBanner({
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const accounts = useStore((s) => s.accounts);
   const canSwitch = !readOnly && !!onSwitchAccount && switchableAccounts(agent, accounts).length > 1;
-  let tone: "violet" | "err" | "steel" | null = null;
+  const continues = continuesLabel(agent);
+  let tone: "violet" | "err" | "warn" | "steel" | null = null;
   let text = "";
   if (agent.status === "interrupted") {
     tone = "violet";
@@ -632,22 +657,22 @@ function StatusBanner({
   } else if (agent.status === "stopped") {
     tone = "steel";
     text = "This agent was stopped. Resume to continue the session.";
+  } else if (agent.status === "error" && continues) {
+    tone = "warn";
+    text = `${WAITING_TITLE}. ${continues}${canSwitch ? ", or switch accounts to keep going now." : "."}`;
   } else if (agent.status === "error") {
     tone = "err";
-    const resumes = resumesLabel(agent);
     text = agent.rateLimited
-      ? resumes
-        ? `Rate limit reached. ${resumes} automatically${canSwitch ? ", or switch accounts to keep going now." : "."}`
-        : canSwitch
-          ? "Rate limit reached on this account. Switch accounts to keep going."
-          : "Rate limit reached on this account. Try again later."
+      ? canSwitch
+        ? "Rate limit reached on this account. Switch accounts to keep going."
+        : "Rate limit reached on this account. Try again later."
       : "The last turn failed. Send a message to try again.";
   } else if (agent.rateLimited && canSwitch) {
     tone = "err";
     text = "Rate limit reached on this account. Switch accounts to keep going.";
   }
   if (!tone) return null;
-  const color = tone === "violet" ? "var(--violet)" : tone === "err" ? "var(--err)" : "var(--steel)";
+  const color = tone === "violet" ? "var(--violet)" : tone === "err" ? "var(--err)" : tone === "warn" ? "var(--warn)" : "var(--steel)";
   const resumable = !readOnly && isResumable(agent.status);
   return (
     <div className={inline ? "mt-5" : "mx-auto w-full max-w-[860px] px-safe pt-2.5"}>
@@ -660,7 +685,7 @@ function StatusBanner({
           background: `color-mix(in srgb, ${color} 8%, var(--bg-1))`,
         }}
       >
-        <Icon name={tone === "err" ? "alertCircle" : "info"} size={18} className="shrink-0" />
+        <Icon name={tone === "err" ? "alertCircle" : tone === "warn" ? "gauge" : "info"} size={18} className="shrink-0" />
         <p className="min-w-0 flex-1 py-1 text-[13px] leading-snug text-fg/90">{text}</p>
         {agent.rateLimited && canSwitch ? (
           <Button size="sm" variant="primary" icon="user" onClick={onSwitchAccount}>
@@ -739,6 +764,8 @@ function AgentDetailsSheet({
   onPickOption,
   onSwitchAccount,
   onAddAgents,
+  onRename,
+  onShare,
 }: {
   agent: Agent;
   open: boolean;
@@ -747,6 +774,8 @@ function AgentDetailsSheet({
   onPickOption: (optionId: string) => void;
   onSwitchAccount: () => void;
   onAddAgents?: () => void;
+  onRename?: () => void;
+  onShare?: () => void;
 }) {
   const accounts = useStore((s) => s.accounts);
   const customAgents = useStore((s) => s.customAgents);
@@ -762,13 +791,13 @@ function AgentDetailsSheet({
 
   return (
     <Sheet open={open} onClose={onClose} title={agent.title} description={`${id.name}${model ? ` · ${model}` : ""}`}>
-      {!readOnly && <AgentActions agent={agent} onClose={onClose} onPickOption={onPickOption} onSwitchAccount={onSwitchAccount} onAddAgents={onAddAgents} />}
+      {!readOnly && <AgentActions agent={agent} onClose={onClose} onPickOption={onPickOption} onSwitchAccount={onSwitchAccount} onAddAgents={onAddAgents} onRename={onRename} onShare={onShare} />}
       {!readOnly && <h3 className="mt-5 mb-1 px-0.5 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">Details</h3>}
       <dl className="divide-y divide-line/70">
         <DetailRow label="Status">
           <span className="inline-flex items-center gap-1.5">
-            <StatusDot status={running ? "working" : agent.status} size={7} />
-            {running ? backgroundPill(bg) : statusMeta(agent.status).label}
+            <StatusDot status={running ? "working" : agent.status} color={running ? undefined : agentStatusMeta(agent).color} size={7} />
+            {running ? backgroundPill(bg) : agentStatusMeta(agent).label}
           </span>
         </DetailRow>
         {account && (
@@ -776,8 +805,8 @@ function AgentDetailsSheet({
             <span className="inline-flex items-center gap-1.5">
               <AccountDot color={safeColor(account.color)} />
               {account.name}
-              {account.label && <span className="text-muted">· {account.label}</span>}
             </span>
+            {accountNote(account) && <span className="block text-[12.5px] leading-[18px] text-muted">{accountNote(account)}</span>}
           </DetailRow>
         )}
         {agent.projectPath && (

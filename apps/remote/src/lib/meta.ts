@@ -1,4 +1,5 @@
 import { confirmAction } from "./confirm";
+import { waitingOnLimit } from "./resumes";
 import type { Agent, AgentStatus, PermissionItem, PermissionOption, Provider, RemoteCustomAgent } from "./types";
 
 export interface ProviderMeta {
@@ -66,6 +67,13 @@ export function statusMeta(status: AgentStatus): StatusMeta {
   return STATUS[status] ?? STATUS.idle;
 }
 
+const WAITING: StatusMeta = { label: "Waiting", color: "var(--warn)", live: false };
+
+/** As statusMeta, but a turn that failed on a usage limit Kvistcode will continue reads "Waiting", not "Error". */
+export function agentStatusMeta(agent: Pick<Agent, "status" | "rateLimited" | "limitResetsAt">): StatusMeta {
+  return agent.status === "error" && waitingOnLimit(agent) ? WAITING : statusMeta(agent.status);
+}
+
 export function isBusy(status: AgentStatus) {
   return status === "working" || status === "starting" || status === "needs_permission";
 }
@@ -80,7 +88,7 @@ export function isAllow(o: PermissionOption) {
 
 /**
  * The one-shot options, which are the only ones bound to the inbox's generic
- * "Approve"/"Deny" buttons and swipes (a swipe must never grant "always").
+ * "Allow"/"Deny" buttons and swipes (a swipe must never grant "always").
  */
 export function allowOnce(item: PermissionItem): PermissionOption | null {
   return item.options.find((o) => o.kind === "allow_once") ?? null;
@@ -161,3 +169,21 @@ export const RESOLVED_LABEL: Record<PermissionOption["kind"], string> = {
   reject_once: "Denied",
   reject_always: "Always denied",
 };
+
+/**
+ * The account's label (its plan or sign-in: "Claude Max 20x", "API key") to show under its name, or null when
+ * there's none or it only repeats the name ("Cursor" / "Cursor", "Google" / "Google account",
+ * "ChatGPT" / "Logged in using ChatGPT").
+ */
+export function accountNote(account: { name: string; label?: string | null }): string | null {
+  const label = account.label?.trim();
+  if (!label) return null;
+  // "Google account" and "Logged in using ChatGPT" both just name the sign-in the name already says.
+  const plain = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/^logged in (?:using|with)\s+/, "")
+      .replace(/\s+account$/, "")
+      .trim();
+  return plain(label) === plain(account.name) ? null : label;
+}

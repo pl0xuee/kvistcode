@@ -284,6 +284,16 @@ export function buildAgents(now: number): Agent[] {
       contextSize: 200_000,
       lastMessage: "Fixed 5 accessibility issues in the checkout flow; the e2e suite and axe checks pass.",
       configOptions: providerConfig("claude", "claude-sonnet"),
+      autoReviewState: {
+        status: "passed",
+        reviewerProvider: "codex",
+        reviewerModel: "gpt-5",
+        summary: "No problems found in the label and focus changes.",
+        findings: [],
+        checkedAt: now - 4 * 60_000,
+        autoFixSent: false,
+        error: null,
+      },
       availableCommands: slashCommands,
     }),
     agent(now, "a4", "Compare vector DBs for search", "grok", "acc-grok", "working", {
@@ -320,12 +330,49 @@ export function buildAgents(now: number): Agent[] {
       unread: true,
       lastMessage: "All 14 checkout tests pass locally and in CI mode. Two flaky waits were replaced with explicit assertions.",
       configOptions: providerConfig("codex"),
+      // Another provider reviewed the turn's changes.
+      autoReviewState: {
+        status: "findings",
+        reviewerProvider: "claude",
+        reviewerModel: "Opus",
+        summary: "The tests are solid; one card number would hit the live payment API.",
+        findings: [
+          {
+            id: "f-retries",
+            severity: "warning",
+            path: "playwright.config.ts",
+            line: 8,
+            title: "Retries on CI can hide flaky tests",
+            body: "A retry turns a flaky failure into a pass. Report retried tests, or keep retries at 0 until the suite is stable.",
+          },
+          {
+            id: "f-live-card",
+            severity: "critical",
+            path: "e2e/checkout.spec.ts",
+            line: 6,
+            title: "The test card number reaches the live Stripe key",
+            body: "baseURL points at the dev server, which uses STRIPE_KEY from .env. Use the test-mode key in the e2e environment so a run can never charge a real card.",
+          },
+          {
+            id: "f-legacy",
+            severity: "suggestion",
+            path: "src/billing/legacy.ts",
+            line: null,
+            title: "Mention the removed redirect in the changelog",
+            body: "redirectToCheckout was exported; anything still importing it breaks at build time.",
+          },
+        ],
+        checkedAt: now - 15 * 60_000,
+        autoFixSent: false,
+        error: null,
+      },
     }),
     agent(now, "a6", "Upgrade to React 19", "claude", "acc-work", "error", {
       agoMin: 34,
       rateLimited: true,
       // Kvistcode on the desktop will continue it when the limit resets.
       limitResetsAt: now + 3 * 3_600_000,
+      limitResume: { state: "waiting", attempts: 0, hitAt: now - 34 * 60_000 },
       costUsd: 3.6,
       tokensUsed: 402_000,
       lastMessage: "Usage limit reached for this account.",
@@ -839,7 +886,7 @@ export function buildTimelines(now: number): Record<string, TimelineItem[]> {
       command: "npm install react@19 react-dom@19",
       output: "added 2 packages, changed 2 packages in 4s",
     }),
-    { ...base("a6", at(34)), kind: "notice", level: "error", text: "Usage limit reached for Claude Max (Work). It resets at 3:00 PM." },
+    { ...base("a6", at(34)), kind: "notice", level: "error", text: `Usage limit reached for Claude Max (Work). It resets at ${new Date(now + 3 * 3_600_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` },
   ];
 
   tl.a7 = [

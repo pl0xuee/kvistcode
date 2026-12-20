@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { cn } from "@/lib/cn";
 import { parseFileDiff, type ParsedDiff } from "@/lib/diff";
 import { shortPath } from "@/lib/format";
 import type { FileDiff } from "@/lib/types";
+import { usePressMenu } from "../AgentMenu";
 import { Icon } from "../Icon";
 import { hw } from "@/lib/host";
 
@@ -13,13 +14,29 @@ export function FileBlock({
   defaultOpen,
   openSignal = 0,
   id,
+  onLinePress,
 }: {
   file: ParsedDiff;
   defaultOpen: boolean;
   /** Incrementing this opens a collapsed block (e.g., tapping a file in the summary list). */
   openSignal?: number;
   id?: string;
+  /** Long-press (or right-click) on a line: its file and line number (the new file's, or the old one's for a removed line). */
+  onLinePress?: (path: string, line: number) => void;
 }) {
+  const press = usePressMenu((target) => {
+    const n = Number(target?.closest("[data-line]")?.getAttribute("data-line"));
+    if (n > 0) onLinePress?.(file.path, n);
+  });
+  // A right-click keeps the browser's own menu (copying a line); touch long-presses quote it.
+  const linePress = onLinePress
+    ? {
+        ...press,
+        onContextMenu: (e: ReactMouseEvent) => {
+          if ((e.nativeEvent as PointerEvent).pointerType !== "mouse") press.onContextMenu(e);
+        },
+      }
+    : null;
   const [expanded, setExpanded] = useState(false);
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => {
@@ -61,7 +78,7 @@ export function FileBlock({
       )}
       {open && !file.tooLarge && (
         <>
-          <div className="scroll-x border-t border-line/80 py-1">
+          <div className={cn("scroll-x border-t border-line/80 py-1", onLinePress && "[-webkit-touch-callout:none]")} {...linePress}>
             <div className="min-w-max font-mono text-[12px] leading-[1.6]">
               {lines.map((l, i) =>
                 l.type === "gap" || l.type === "hunk" ? (
@@ -71,6 +88,7 @@ export function FileBlock({
                 ) : (
                   <div
                     key={i}
+                    data-line={l.newNo ?? l.oldNo ?? undefined}
                     className={cn(
                       "flex pr-4 whitespace-pre",
                       l.type === "add" && "bg-[var(--diff-add)]",

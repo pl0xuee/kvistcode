@@ -4,6 +4,7 @@
  * (`apps/desktop/src/lib/agents.ts`): the rail badge there, the badge, callout and queue here, and the
  * page title all count the same agents, so they cannot disagree.
  */
+import { hasCritical } from "./autoReview";
 import { basename } from "./format";
 import type { Agent } from "./types";
 
@@ -60,10 +61,14 @@ export interface TriageSection {
   entries: TriageEntry[];
 }
 
-/** Agents stuck on the owner are "Blocked"; finished work waiting to be looked at is "To review". Empty sections are omitted. */
+/**
+ * Agents stuck on the owner are "Blocked"; finished work waiting to be looked at is "To review", where work the
+ * automatic review flagged as critical comes first. Empty sections are omitted.
+ */
 export function triageSections(queue: readonly TriageEntry[]): TriageSection[] {
   const blocked = queue.filter((e) => e.reason !== "done");
-  const review = queue.filter((e) => e.reason === "done");
+  const flagged = (e: TriageEntry) => (hasCritical(e.agent.autoReviewState) ? 0 : 1);
+  const review = queue.filter((e) => e.reason === "done").sort((a, b) => flagged(a) - flagged(b));
   const out: TriageSection[] = [];
   if (blocked.length) out.push({ id: "blocked", label: "Blocked", entries: blocked });
   if (review.length) out.push({ id: "review", label: "To review", entries: review });

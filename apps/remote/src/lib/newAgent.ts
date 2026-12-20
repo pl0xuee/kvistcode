@@ -43,6 +43,31 @@ export function agentChoices(accounts: RemoteAccount[], customAgents: RemoteCust
   return out;
 }
 
+/** Who makes each built-in agent: tells "Gemini" (Google's) from a custom "Gemini CLI" at a glance. */
+const MAKER: Record<Provider, string> = {
+  claude: "Anthropic",
+  codex: "OpenAI",
+  grok: "xAI",
+  gemini: "Google",
+  opencode: "Open source",
+  cursor: "Cursor CLI",
+  local: "Your own model",
+  custom: "Custom agent",
+};
+
+/**
+ * The line under an agent's name in the picker: who makes it (or "Custom agent"). When none of its accounts
+ * can start it right now, why ("Signed out").
+ */
+export function choiceCaption(choice: Pick<AgentChoice, "provider" | "customAgentId" | "accounts">): { text: string; warn: boolean } {
+  const usable = choice.accounts.filter((a) => !accountProblem(a));
+  if (choice.accounts.length && !usable.length) {
+    const a = choice.accounts[0];
+    return { text: a.notSetUp ? "Not set up" : a.loggedIn === false ? "Signed out" : "Needs attention", warn: true };
+  }
+  return { text: choice.customAgentId ? MAKER.custom : MAKER[choice.provider], warn: false };
+}
+
 export interface NewAgentForm {
   choiceKey: string | null;
   accountId: string | null;

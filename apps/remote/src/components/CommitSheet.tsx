@@ -11,6 +11,7 @@ import { Icon } from "./Icon";
 import { Sheet } from "./Sheet";
 import { Button } from "./ui";
 import { hw } from "@/lib/host";
+import { pushBaseBranch, useCan } from "@/lib/commands";
 
 /** Can the agent's work be committed now? (Not while it's working or waiting for approval.) */
 export function commitBlocked(agent: Agent): string | null {
@@ -228,31 +229,7 @@ function ResultBody({ agent, result, onClose }: { agent: Agent; result: GitResul
     );
   }
 
-  if (result.kind === "merged") {
-    const status = result.baseStatus;
-    const line = status ? baseSyncLine(status) : "Merged locally. Nothing has been pushed to the remote.";
-    return (
-      <div className="space-y-3">
-        <Note tone="ok" icon="check">
-          {result.summary ?? "Merged."}
-          {result.committed && <span className="mt-0.5 block text-[13px] text-muted">Committed {result.committed} first.</span>}
-        </Note>
-        <p className="px-1 text-[13.5px] text-muted">{line}</p>
-        {status && (status.ahead > 0 || !status.upstream) && (
-          <div className="rounded-xl border border-line bg-card px-3.5 py-2.5">
-            <p className="text-[12.5px] text-steel">{hw("To publish it, run this on your computer:")}</p>
-            <div className="mt-1 flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-fg">{pushCommand(status)}</code>
-              <CopyButton text={pushCommand(status)} label="Copy command" />
-            </div>
-          </div>
-        )}
-        <Button variant="primary" size="lg" className="w-full" onClick={onClose}>
-          Done
-        </Button>
-      </div>
-    );
-  }
+  if (result.kind === "merged") return <MergedBody agent={agent} result={result} onClose={onClose} />;
 
   // Committed, but the merge didn't happen.
   const conflict = result.kind === "conflict";
@@ -294,6 +271,61 @@ function ResultBody({ agent, result, onClose }: { agent: Agent; result: GitResul
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * "Commit & merge" went through. Where the server can push (the headless server), "Push <base>" publishes the
+ * base branch from here; elsewhere the phone shows the command to run on the computer.
+ */
+function MergedBody({ agent, result, onClose }: { agent: Agent; result: Extract<GitResult, { kind: "merged" }>; onClose: () => void }) {
+  const [status, setStatus] = useState(result.baseStatus);
+  const canPush = useCan("push_base_branch");
+  const pushing = useStore((s) => !!s.busy[`push-base:${agent.id}`]);
+  const line = status ? baseSyncLine(status) : "Merged locally. Nothing has been pushed to the remote.";
+  const unpublished = !!status && (status.ahead > 0 || !status.upstream);
+  // A plain push is refused while the upstream has commits this branch doesn't, and a branch with no upstream needs `-u`.
+  const pushable = canPush && !!status?.upstream && status.ahead > 0 && status.behind === 0;
+  return (
+    <div className="space-y-3">
+      <Note tone="ok" icon="check">
+        {result.summary ?? "Merged."}
+        {result.committed && <span className="mt-0.5 block text-[13px] text-muted">Committed {result.committed} first.</span>}
+      </Note>
+      <p className="px-1 text-[13.5px] text-muted">{line}</p>
+      {unpublished && status && !pushable && (
+        <div className="rounded-xl border border-line bg-card px-3.5 py-2.5">
+          <p className="text-[12.5px] text-steel">{hw("To publish it, run this on your computer:")}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-fg">{pushCommand(status)}</code>
+            <CopyButton text={pushCommand(status)} label="Copy command" />
+          </div>
+        </div>
+      )}
+      {pushable && status ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" size="lg" disabled={pushing} onClick={onClose}>
+            Not now
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            icon="arrowUp"
+            loading={pushing}
+            onClick={async () => {
+              const after = await pushBaseBranch(agent.id);
+              if (after) setStatus(after);
+            }}
+          >
+            Push {status.branch}
+          </Button>
+        </div>
+      ) : (
+        <Button variant="primary" size="lg" className="w-full" onClick={onClose}>
+          Done
+        </Button>
+      )}
     </div>
   );
 }

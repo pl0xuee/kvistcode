@@ -3,7 +3,7 @@ import { backgroundOf } from "@/lib/background";
 import { cn } from "@/lib/cn";
 import { costIsEquivalent, EQUIVALENT_NOTE } from "@/lib/cost";
 import { devParam } from "@/lib/dev";
-import { basename, formatCost, formatDuration, formatTokens, plural } from "@/lib/format";
+import { fileNames, formatCost, formatDuration, formatTokens, plural } from "@/lib/format";
 import { isRunning, isSubagentNode, latestChild, type SubagentNode } from "@/lib/rows";
 import { setReviewFocus } from "@/lib/reviewFocus";
 import { isBackgroundLaunch, subagentChips, type InheritedConfig } from "@/lib/subagents";
@@ -13,6 +13,9 @@ import { Icon, Spinner } from "../Icon";
 import { CommitSheet, commitBlocked } from "../CommitSheet";
 import { ImageStrip } from "../Images";
 import { Button } from "../ui";
+import { MenuSheet, type MenuItem } from "../AgentMenu";
+import { ReviewBadge } from "../AutoReview";
+import { openPr, pushAgentBranch, useCan } from "@/lib/commands";
 import { navigate } from "@/lib/router";
 import { accountOf } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
@@ -46,7 +49,7 @@ function Result({ text }: { text: string }) {
   const long = text.length > RESULT_CLAMP_CHARS || text.split("\n").length > 8;
   return (
     <div className="border-t border-line/70 px-3 pt-2.5 pb-1">
-      <div className="mb-1 text-[11px] font-semibold tracking-wider text-steel uppercase">Result</div>
+      <div className="mb-1 text-[12px] leading-4 font-semibold text-steel">Result</div>
       <div className={cn("min-w-0", long && !full && "max-h-[9.5rem] overflow-hidden [mask-image:linear-gradient(180deg,#000_70%,transparent)]")}>
         <Markdown text={text} interim />
       </div>
@@ -121,9 +124,9 @@ export const SubagentCard = memo(function SubagentCard({
           <Icon name="bot" size={18} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-semibold tracking-wider text-steel uppercase">
+          <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-semibold text-steel">
             <span className="shrink-0 whitespace-nowrap">Sub-agent</span>
-            {kind ? <span className="truncate normal-case tracking-normal text-muted">· {kind}</span> : null}
+            {kind ? <span className="truncate font-medium text-muted">· {kind}</span> : null}
           </span>
           <span className="mt-0.5 line-clamp-2 block text-[14.5px] leading-snug font-medium text-fg">{description}</span>
           <SubagentChips chips={chips} className="mt-1" />
@@ -169,7 +172,7 @@ export const SubagentCard = memo(function SubagentCard({
                   noteUserLayoutChange();
                   setShowPrompt((v) => !v);
                 }}
-                className="press hit relative flex h-8 items-center gap-1 text-[12px] font-semibold tracking-wider text-steel uppercase"
+                className="press hit relative flex h-8 items-center gap-1 text-[12.5px] font-semibold text-steel"
                 aria-expanded={showPrompt}
               >
                 Task
@@ -200,11 +203,9 @@ export const SubagentCard = memo(function SubagentCard({
   );
 });
 
-const FILES_SHOWN = 4;
-
 /** The review card shown when a turn finishes. */
 export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = false }: { item: TurnSummaryItem; latest?: boolean }) {
-  const [allFiles, setAllFiles] = useState(false);
+  const [costNote, setCostNote] = useState(false);
   // Only the owner can open a review; a share link shows the names only.
   const owner = useStore((st) => st.session?.scope === "owner");
   // The turn ended, but a workflow it launched still runs (only the newest card says so).
@@ -212,18 +213,31 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
     const a = latest ? st.agents[item.agentId] : undefined;
     return !!a && backgroundOf(a, st.background[a.id]).workflows > 0;
   });
+  const autoReview = useStore((st) => (latest ? st.agents[item.agentId]?.autoReviewState : null));
   const equivalent = useStore((st) => {
     const a = st.agents[item.agentId];
     return !!a && costIsEquivalent(a, accountOf(st.accounts, a));
   });
   const files = item.files ?? [];
-  const shownFiles = allFiles ? files : files.slice(0, FILES_SHOWN);
-  const stats: { label: string; value: string; note?: string }[] = [];
+  const stats: { label: string; value: string; note?: boolean }[] = [];
   if (item.commands > 0) stats.push({ label: item.commands === 1 ? "Command" : "Commands", value: String(item.commands) });
   if (item.toolCalls > 0) stats.push({ label: item.toolCalls === 1 ? "Tool call" : "Tool calls", value: String(item.toolCalls) });
-  if (item.costUsd > 0) stats.push({ label: "Cost", value: formatCost(item.costUsd), note: equivalent ? EQUIVALENT_NOTE : undefined });
+  if (item.costUsd > 0) stats.push({ label: "Cost", value: formatCost(item.costUsd), note: equivalent });
   if (item.tokens > 0) stats.push({ label: "Tokens", value: formatTokens(item.tokens) });
   const duration = formatDuration(item.durationMs);
+  const review = () => {
+    if (files.length === 1) setReviewFocus(item.agentId, files[0]);
+    navigate({ name: "review", agentId: item.agentId });
+  };
+  const fileLine = (
+    <>
+      <Icon name="file" size={16} className="shrink-0 text-steel" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14px] leading-5 text-fg">{plural(files.length, "file")} changed</span>
+        <span className="block truncate font-mono text-[12px] leading-4 text-steel">{fileNames(files)}</span>
+      </span>
+    </>
+  );
 
   return (
     <section aria-label="Turn summary" className="overflow-hidden rounded-2xl border border-ok/25 bg-panel edge">
@@ -231,99 +245,97 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok/90 text-base">
           <Icon name="check" size={14} strokeWidth={3} />
         </span>
-        <span className="text-[14.5px] font-semibold text-fg">Done</span>
-        {duration && <span className="text-[13px] whitespace-nowrap text-steel tabular">in {duration}</span>}
+        <span className="text-[14.5px] leading-6 font-semibold text-fg">Done</span>
+        {duration && <span className="text-[13px] leading-6 whitespace-nowrap text-steel tabular">in {duration}</span>}
         {workflowRunning && (
           <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-2 text-[12px] font-medium text-accent">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
             Workflow still running
           </span>
         )}
+        <ReviewBadge state={autoReview} className="ml-auto" />
       </div>
       {files.length > 0 && (
         <div className="px-4 pb-2">
-          <p className="mb-1.5 text-[13px] text-muted">{plural(files.length, "file")} changed</p>
-          <ul className="flex flex-wrap gap-1.5">
-            {shownFiles.map((f) => (
-              <li key={f} className="max-w-full min-w-0">
-                {owner ? (
-                  <button
-                    type="button"
-                    title={f}
-                    aria-label={`Review changes to ${basename(f) || f}`}
-                    onClick={() => {
-                      setReviewFocus(item.agentId, f);
-                      navigate({ name: "review", agentId: item.agentId });
-                    }}
-                    className="press inline-flex h-11 max-w-full items-center gap-1.5 rounded-xl border border-line bg-card px-3 font-mono text-[12px] text-muted"
-                  >
-                    <Icon name="file" size={13} className="shrink-0 text-steel" />
-                    <span className="truncate">{basename(f) || f}</span>
-                  </button>
-                ) : (
-                  <span
-                    title={f}
-                    className="inline-flex max-w-full items-center gap-1 truncate rounded-lg border border-line bg-card px-2 py-1 font-mono text-[11.5px] text-muted"
-                  >
-                    <Icon name="file" size={12} className="shrink-0 text-steel" />
-                    <span className="truncate">{basename(f) || f}</span>
-                  </span>
-                )}
-              </li>
-            ))}
-            {files.length > FILES_SHOWN && (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    noteUserLayoutChange();
-                    setAllFiles((v) => !v);
-                  }}
-                  className="press inline-flex h-11 items-center rounded-lg px-2 text-[13px] font-medium text-accent"
-                >
-                  {allFiles ? "Show less" : `+${files.length - FILES_SHOWN} more`}
-                </button>
-              </li>
-            )}
-          </ul>
+          {owner ? (
+            <button
+              type="button"
+              onClick={review}
+              aria-label={`${plural(files.length, "file")} changed. Review changes`}
+              className="press flex min-h-12 w-full items-center gap-3 rounded-xl border border-line bg-card px-3 py-1.5 text-left"
+            >
+              {fileLine}
+              <Icon name="chevronRight" size={16} className="shrink-0 text-steel" />
+            </button>
+          ) : (
+            <div className="flex items-center gap-3 px-1 py-1">{fileLine}</div>
+          )}
         </div>
       )}
       {latest && files.length > 0 && <SummaryActions agentId={item.agentId} />}
       {stats.length > 0 && (
         <dl className="mt-1 grid border-t border-line/70" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s, i) => (
-            <div key={s.label} title={s.note} className={cn("px-3 py-2.5 text-center", i > 0 && "border-l border-line/70")}>
-              <dt className="truncate text-[11px] text-steel">{s.label}</dt>
-              <dd className="text-[14px] font-semibold text-fg tabular">{s.value}</dd>
+            <div key={s.label} className={cn("relative px-3 py-2.5 text-center", i > 0 && "border-l border-line/70")}>
+              <dt className="truncate text-[11px] leading-4 text-steel">{s.label}</dt>
+              <dd className="flex items-center justify-center gap-1 text-[14px] leading-5 font-semibold text-fg tabular">
+                {s.value}
+                {s.note && (
+                  <button
+                    type="button"
+                    aria-expanded={costNote}
+                    aria-label="About this cost"
+                    onClick={() => {
+                      noteUserLayoutChange();
+                      setCostNote((v) => !v);
+                    }}
+                    // The whole cell is the target; the icon only marks it.
+                    className="inline-flex text-steel after:absolute after:inset-0"
+                  >
+                    <Icon name="info" size={13} />
+                  </button>
+                )}
+              </dd>
             </div>
           ))}
         </dl>
       )}
-      {latest && equivalent && item.costUsd > 0 && <p className="border-t border-line/70 px-4 py-1.5 text-center text-[11.5px] text-steel">Cost is {EQUIVALENT_NOTE}.</p>}
+      {costNote && <p className="border-t border-line/70 px-4 py-1.5 text-center text-[12px] leading-4 text-steel">Cost is {EQUIVALENT_NOTE}.</p>}
     </section>
   );
 });
 
-/** Review / Commit straight from the latest "Done" card (owner only). */
+/**
+ * The latest "Done" card's next step (owner only): one main action, the rest in a menu. Nothing once the
+ * PR merged (the work landed). Push and Open pull request only where the server runs them (lib/commands).
+ */
 function SummaryActions({ agentId }: { agentId: string }) {
   const owner = useStore((st) => st.session?.scope === "owner");
   const agent = useStore((st) => st.agents[agentId]);
+  const pr = useStore((st) => st.prs[agentId]);
+  const busy = useStore((st) => st.busy);
+  const canPush = useCan("push_agent_branch");
+  const canOpenPr = useCan("create_pr");
   const [sheet, setSheet] = useState<"commit" | "ship" | null>(null);
+  const [menu, setMenu] = useState(false);
   if (!owner || !agent) return null;
+  if (pr?.state === "ok" && pr.pr?.state === "merged") return null;
   const blocked = commitBlocked(agent);
+  const branch = !!agent.worktree && !!agent.branch;
+  const items: MenuItem[] = [
+    { label: "Commit…", icon: "check", disabled: !!blocked, run: () => setSheet("commit") },
+    ...(agent.worktree ? [{ label: "Commit & merge…", icon: "branch" as const, disabled: !!blocked, run: () => setSheet("ship") }] : []),
+    ...(branch && canPush ? [{ label: "Push branch", hint: agent.branch ?? undefined, icon: "arrowUp" as const, disabled: !!blocked, run: () => pushAgentBranch(agent) }] : []),
+    ...(branch && canOpenPr && pr?.state === "none" ? [{ label: "Open a pull request", hint: "Pushes the branch first", icon: "arrowUpRight" as const, disabled: !!blocked, run: () => openPr(agent) }] : []),
+  ];
+  const working = !!busy[`push:${agentId}`] || !!busy[`pr-open:${agentId}`];
   return (
-    <div className="flex flex-wrap gap-2 px-4 pt-1 pb-3">
-      <Button size="sm" variant="secondary" icon="file" onClick={() => navigate({ name: "review", agentId })}>
-        Review changes
+    <div className="flex gap-2 px-4 pt-1 pb-3">
+      <Button size="md" variant="primary" className="flex-1" onClick={() => navigate({ name: "review", agentId })}>
+        Review & commit
       </Button>
-      <Button size="sm" variant="secondary" disabled={!!blocked} onClick={() => setSheet("commit")}>
-        Commit…
-      </Button>
-      {agent.worktree && (
-        <Button size="sm" variant="secondary" disabled={!!blocked} onClick={() => setSheet("ship")}>
-          Commit & merge…
-        </Button>
-      )}
+      <Button size="md" variant="secondary" icon={working ? undefined : "more"} loading={working} aria-label="More actions" aria-haspopup="dialog" onClick={() => setMenu(true)} />
+      <MenuSheet open={menu} onClose={() => setMenu(false)} title={agent.title} description={blocked ?? undefined} items={items} />
       <CommitSheet agent={agent} mode={sheet} onClose={() => setSheet(null)} />
     </div>
   );

@@ -284,14 +284,6 @@ export function useNeedsYouCount(): number {
   return useStore((s) => selectTriage(s).count);
 }
 
-/** Agents that need you other than `agentId` (the agent screen's badge). */
-export function useOtherNeedsYouCount(agentId: string | null): number {
-  return useStore((s) => {
-    const t = selectTriage(s);
-    return agentId && t.reasons.has(agentId) ? t.count - 1 : t.count;
-  });
-}
-
 /**
  * Whether this request is the one the dock above the composer answers (the oldest open one): its card in the
  * conversation then keeps the details and leaves the buttons to the dock, so there is one place to answer.

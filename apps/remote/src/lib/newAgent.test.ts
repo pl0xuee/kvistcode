@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountProblem, agentChoices, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "./newAgent";
+import { accountProblem, agentChoices, choiceCaption, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "./newAgent";
 import type { RemoteAccount, RemoteCustomAgent } from "./types";
 
 const acc = (id: string, provider: RemoteAccount["provider"]): RemoteAccount => ({ id, name: id, provider, color: "#4FC3F7", label: null });
@@ -103,5 +103,26 @@ describe("accountProblem", () => {
     expect(accountProblem({ loggedIn: true, error: null })).toBeNull();
     expect(accountProblem({ loggedIn: null })).toBeNull();
     expect(accountProblem(undefined)).toBeNull();
+  });
+});
+
+describe("choiceCaption", () => {
+  const acc = (over: Partial<RemoteAccount> = {}): RemoteAccount =>
+    ({ id: "a", name: "Work", provider: "gemini", color: "#fff", label: null, loggedIn: true, ...over }) as RemoteAccount;
+
+  it("tells a built-in agent from a custom one with a similar name", () => {
+    expect(choiceCaption({ provider: "gemini", customAgentId: null, accounts: [acc()] })).toEqual({ text: "Google", warn: false });
+    expect(choiceCaption({ provider: "custom", customAgentId: "gemini", accounts: [acc({ provider: "custom" })] })).toEqual({ text: "Custom agent", warn: false });
+  });
+
+  it("names the maker however many accounts can run it", () => {
+    expect(choiceCaption({ provider: "claude", customAgentId: null, accounts: [acc(), acc({ id: "b" })] }).text).toBe("Anthropic");
+  });
+
+  it("says why when no account can start it", () => {
+    expect(choiceCaption({ provider: "cursor", customAgentId: null, accounts: [acc({ notSetUp: true })] })).toEqual({ text: "Not set up", warn: true });
+    expect(choiceCaption({ provider: "grok", customAgentId: null, accounts: [acc({ loggedIn: false })] })).toEqual({ text: "Signed out", warn: true });
+    // One usable account is enough.
+    expect(choiceCaption({ provider: "claude", customAgentId: null, accounts: [acc({ loggedIn: false }), acc({ id: "b" })] }).warn).toBe(false);
   });
 });

@@ -112,6 +112,11 @@ export interface State {
   usageUnsupported: boolean;
   /** The last PR/CI status the server gave for each agent's branch. */
   prs: Record<string, PrSnapshot>;
+  /**
+   * The desktop commands this device may run over `/api/invoke` (push, PR actions, rename, share…).
+   * Only the headless server serves them; empty from the desktop app, null until asked.
+   */
+  invokable: readonly string[] | null;
   /** Workflow runs still going behind an agent's finished turn, by agent id (see lib/backgroundWork). */
   background: Record<string, BackgroundWork>;
   /** True once `GET /api/background` has succeeded on this connection (so judged helpers aren't re-guessed). */
@@ -164,6 +169,7 @@ export const initialState: State = {
   usageAt: null,
   usageUnsupported: false,
   prs: {},
+  invokable: null,
   background: {},
   backgroundSynced: false,
   serverClockOffset: 0,

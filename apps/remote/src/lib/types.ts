@@ -41,6 +41,7 @@ export type { TimelineItem };
 export type { QuestionAnswers, QuestionField, QuestionOption } from "@shared/types";
 export type { ResponseStyle, SearchGroup, SearchHit, SearchResults } from "@shared/types";
 export type { ConfigOption, ConfigOptionChoice, QueuedPrompt, SlashCommand, SubagentInfo } from "@shared/types";
+export type { AutoReviewFinding, AutoReviewSeverity, AutoReviewState } from "@shared/types";
 export type { AccountUsage, BudgetLevel, BudgetStatus, ProjectLayout, ProjectSection, UsageWindow } from "@shared/types";
 
 export type Provider = CoreProvider;

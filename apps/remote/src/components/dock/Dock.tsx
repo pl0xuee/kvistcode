@@ -27,8 +27,10 @@ import {
   subagentHeadline,
   type DockBlock,
 } from "@/lib/dock";
+import { cancelLimitResume, useCan } from "@/lib/commands";
 import { useNow } from "@/lib/hooks";
 import { allowOnce, confirmOption, isBusy, isResumable, primaryAllow, primaryReject, rejectOnce } from "@/lib/meta";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { permissionIndex } from "@/lib/selectors";
 import { useStore } from "@/lib/store";
 import { useInheritedConfig, useRunningSubagentList } from "@/lib/subagents";
@@ -69,7 +71,7 @@ export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agen
       {need && <NeedCard agent={agent} need={need} onSheet={setSheet} />}
       {hold && <BudgetHoldCard agent={agent} hold={hold} />}
       {block && <BlockedCard agent={agent} block={block} onSwitchAccount={onSwitchAccount} />}
-      <Chips agent={agent} sheet={sheet} onSheet={setSheet} />
+      <Chips agent={agent} sheet={sheet} onSheet={setSheet} quiet={!!need} />
       {sheetNeed && sheetNeed.kind !== "question" && (
         <>
           <OptionsSheet
@@ -129,7 +131,7 @@ function CardHeader({
         <Icon name={icon} size={17} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[11.5px] leading-tight font-semibold tracking-[0.08em] text-warn uppercase">{label}</p>
+        <p className="text-[13px] leading-4 font-semibold text-warn">{label}</p>
         {title && (
           <p
             className={cn(
@@ -198,7 +200,7 @@ function PermissionNeed({
   label: string;
   onSheet: (s: Sheets) => void;
 }) {
-  // The big pair reads Deny / Approve like everywhere else; the agent's own option names are under "Details".
+  // The big pair reads Deny / Allow like everywhere else; the agent's own option names are under "Details".
   const allow = allowOnce(item) ?? primaryAllow(item);
   const reject = rejectOnce(item) ?? primaryReject(item);
   const respond = async (o: NonNullable<typeof allow>) => {
@@ -234,10 +236,10 @@ function PermissionNeed({
           icon="check"
           className="short:h-11"
           disabled={!allow}
-          aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+          aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
           onClick={() => allow && void respond(allow)}
         >
-          Approve
+          Allow
         </Button>
       </div>
     </section>
@@ -303,7 +305,7 @@ function DeskPermissionNeed({
           <Icon name="shield" size={15} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] leading-tight font-semibold tracking-[0.08em] text-warn uppercase">{label}</p>
+          <p className="text-[12px] leading-4 font-semibold text-warn">{label}</p>
           <p className={cn("mt-0.5 line-clamp-2 text-[13.5px] leading-snug font-medium break-words text-fg", item.toolKind === "execute" && "font-mono text-[12.5px]")}>
             {item.title}
           </p>
@@ -323,7 +325,7 @@ function DeskPermissionNeed({
         <button
           type="button"
           disabled={!allow}
-          aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+          aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
           onClick={() => allow && void respond(allow)}
           // The main choice: the one solid button in the row.
           className={cn(btn, "border-warn bg-warn font-semibold text-warn-fg hover:brightness-110")}
@@ -414,12 +416,21 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const canSwitch = switchableAccounts(agent, accounts).length > 1;
   const resumable = isResumable(agent.status);
+  const canCancel = useCan("cancel_limit_resume");
+  const cancelling = useStore((s) => !!s.busy[`limit-cancel:${agent.id}`]);
+  const now = useNow();
   const kind = block.kind;
+  // Kvistcode continues it by itself at the reset: say when, and offer only what changes that.
+  const continues = kind === "usage_limit" ? continuesLabel(agent, now) : null;
   const tone = kind === "error" ? "err" : kind === "usage_limit" ? "warn" : "steel";
   const color = tone === "err" ? "var(--err)" : tone === "warn" ? "var(--warn)" : kind === "interrupted" ? "var(--violet)" : "var(--steel)";
-  const reset = kind === "usage_limit" ? resetClause(notice) : null;
-  const detail =
-    kind === "usage_limit"
+  // The provider's own words name the reset time only when Kvistcode doesn't know it.
+  const reset = kind === "usage_limit" ? (continues ?? resetClause(notice)) : null;
+  const detail = continues
+    ? canSwitch
+      ? "Or switch accounts to keep going now; the conversation comes along."
+      : "Nothing to do until then."
+    : kind === "usage_limit"
       ? notice || (canSwitch ? "Switch accounts to keep going; the conversation comes along." : "Try again after the limit resets.")
       : kind === "error"
         ? notice || "Retry to carry on where it left off."
@@ -438,21 +449,26 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
           <Icon name={kind === "usage_limit" ? "gauge" : kind === "error" ? "alertCircle" : "info"} size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] leading-snug font-semibold text-fg">{block.title}</p>
+          <p className="text-[14px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : block.title}</p>
           {reset && <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{reset}</p>}
           <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug break-words text-muted">
-            {reset && notice ? withoutReset(notice) || detail : detail}
+            {!continues && reset && notice ? withoutReset(notice) || detail : detail}
           </p>
         </div>
       </div>
-      {kind !== "conflict" && (
+      {kind !== "conflict" && (!continues || canSwitch || canCancel) && (
         <div className="button-row mt-2.5 short:mt-0 short:w-[min(360px,50%)] short:shrink-0">
           {kind === "usage_limit" && canSwitch && (
             <Button size="md" variant="primary" icon="user" onClick={onSwitchAccount}>
               Switch account
             </Button>
           )}
-          {(kind === "usage_limit" || kind === "error") && (
+          {continues && canCancel && (
+            <Button size="md" variant="secondary" loading={cancelling} onClick={() => void cancelLimitResume(agent.id)}>
+              Don't resume
+            </Button>
+          )}
+          {!continues && (kind === "usage_limit" || kind === "error") && (
             <Button
               size="md"
               variant={kind === "error" || !canSwitch ? "primary" : "secondary"}
@@ -491,7 +507,7 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
 const CHIP =
   "press-row relative flex h-[56px] pb-1.5 min-w-0 flex-1 basis-0 items-center gap-2.5 rounded-2xl border border-line bg-card px-3 text-left edge";
 
-function Chips({ agent, sheet, onSheet }: { agent: Agent; sheet: Sheets; onSheet: (s: Sheets) => void }) {
+function Chips({ agent, sheet, onSheet, quiet }: { agent: Agent; sheet: Sheets; onSheet: (s: Sheets) => void; /** A request is docked: the plan waits. */ quiet: boolean }) {
   const plan = useStore((s) => latestPlan(s.timelines[agent.id]?.items));
   const progress = useMemo(() => planProgress(plan), [plan]);
   const busy = isBusy(agent.status);
@@ -511,7 +527,8 @@ function Chips({ agent, sheet, onSheet }: { agent: Agent; sheet: Sheets; onSheet
     const t = setTimeout(() => setLingering(false), PLAN_LINGER_MS);
     return () => clearTimeout(t);
   }, [lingering]);
-  const showPlan = phase !== null;
+  // While a request waits in the dock the plan isn't moving, and the screen is better spent on the conversation.
+  const showPlan = phase !== null && !quiet;
 
   const running = useRunningSubagentList(agent.id);
   const showSubs = running.length > 0 && busy;

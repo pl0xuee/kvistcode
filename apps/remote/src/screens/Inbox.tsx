@@ -16,6 +16,7 @@ import { acknowledgeAgent, loadPermissions, resumeAgent, respondToPermission, re
 import { devParam } from "@/lib/dev";
 import { diffStats } from "@/lib/diff";
 import { basename, plainPreview, plural, relativeTime } from "@/lib/format";
+import { cancelLimitResume, useCan } from "@/lib/commands";
 import { useNow } from "@/lib/hooks";
 import {
   agentIdentity,
@@ -29,6 +30,7 @@ import {
   swipeable,
 } from "@/lib/meta";
 import { primaryFields } from "@/lib/question";
+import { continuesLabel, WAITING_TITLE } from "@/lib/resumes";
 import { switchableAccounts, AccountSheet } from "./AgentControls";
 import { goBack, navigate } from "@/lib/router";
 import { accountOf, useInbox, useTriage, type InboxEntry } from "@/lib/selectors";
@@ -109,7 +111,7 @@ export function Inbox() {
       <div className="space-y-6">
         {swipeHint && (
           <p className="mb-3 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-steel [@media(pointer:fine)]:hidden">
-            Swipe right to approve, left to deny
+            Swipe right to allow, left to deny
           </p>
         )}
         {sections.map((sec) => (
@@ -147,7 +149,7 @@ export function Inbox() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill className="mr-2" />}>
+      <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill quiet className="mr-2" />}>
         <div className="min-w-0">
           <h1 className="text-[17px] leading-tight font-semibold text-fg">Needs you</h1>
           <p className="text-[12px] leading-tight text-muted">{triage.count ? needsYouLabel(triage.count) : "Nothing waiting"}</p>
@@ -345,7 +347,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
 }) {
   const [leaving, exit] = useExit();
   const [showDiff, setShowDiff] = useState(false);
-  // The big buttons always read "Deny" / "Approve" (the desktop's wording). Swipes only ever
+  // The big buttons always read "Deny" / "Allow", as in the dock and the timeline. Swipes only ever
   // mean the one-shot options; without one the button falls back to the closest option (an
   // "always" one asks to confirm) and the agent's own option names stay under "More options".
   const allowSafe = allowOnce(item);
@@ -363,9 +365,9 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
   return (
     <div className={cn("transition-[opacity,transform] duration-150", leaving ? "scale-[0.98] opacity-0" : "animate-enter")}>
       <Swipeable
-        rightLabel="Approve"
+        rightLabel="Allow"
         leftLabel="Deny"
-        onSwipeRight={canSwipe && allowSafe ? swipe(allowSafe, "Approved") : undefined}
+        onSwipeRight={canSwipe && allowSafe ? swipe(allowSafe, "Allowed") : undefined}
         onSwipeLeft={canSwipe && rejectSafe ? swipe(rejectSafe, "Denied") : undefined}
       >
         <article
@@ -422,10 +424,10 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
                 variant="primary"
                 icon="check"
                 disabled={!allow}
-                aria-label={allow ? `Approve: ${allow.name}` : "Approve"}
+                aria-label={allow ? `Allow: ${allow.name}` : "Allow"}
                 onClick={() => allow && (isAlways(allow) ? void respond(allow) : exit(() => void respond(allow)))}
               >
-                Approve
+                Allow
               </Button>
             </div>
             <div className="-mx-2 -mb-2 flex items-center justify-between">
@@ -483,6 +485,10 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
   const resuming = useStore((s) => !!s.busy[`resume:${agent.id}`]);
   const limited = reason === "rate_limited";
   const canSwitch = switchableAccounts(agent, accounts).length > 1;
+  const canCancel = useCan("cancel_limit_resume");
+  const cancelling = useStore((s) => !!s.busy[`limit-cancel:${agent.id}`]);
+  // Kvistcode continues it at the reset: the same words as the dock, and no Retry that would hit the limit again.
+  const continues = limited ? continuesLabel(agent, now) : null;
   const text = notice ?? (agent.lastMessage ? plainPreview(agent.lastMessage) : limited ? "Paused until the limit resets, or switch to another account." : "Something went wrong.");
   const color = limited ? "var(--warn)" : "var(--err)";
   return (
@@ -495,8 +501,12 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <Icon name={limited ? "gauge" : "alertCircle"} size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-[15.5px] leading-snug font-semibold text-fg">{limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
-              <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
+              <h2 className="text-[15.5px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
+              {continues ? (
+                <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{continues}</p>
+              ) : (
+                <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
+              )}
             </div>
           </div>
           <div className="button-row">
@@ -504,6 +514,12 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <Button size="lg" variant="primary" icon="user" onClick={onSwitch}>
                 Switch account
               </Button>
+            ) : continues ? (
+              canCancel && (
+                <Button size="lg" variant="secondary" loading={cancelling} onClick={() => void cancelLimitResume(agent.id)}>
+                  Don't resume
+                </Button>
+              )
             ) : (
               <Button size="lg" variant="primary" icon={agent.running ? "refresh" : "play"} loading={resuming} onClick={() => void (agent.running ? retryAgent(agent.id) : resumeAgent(agent.id))}>
                 {agent.running ? "Retry" : "Resume"}

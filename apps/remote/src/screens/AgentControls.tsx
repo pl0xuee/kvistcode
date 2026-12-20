@@ -2,7 +2,7 @@
  * Owner controls for one agent: session settings (mode / model / effort, as
  * advertised by each provider), switching accounts, and lifecycle actions.
  */
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { AccountDot } from "@/components/Identity";
 import { Icon, Spinner } from "@/components/Icon";
 import { Sheet } from "@/components/Sheet";
@@ -13,7 +13,7 @@ import { navigate } from "@/lib/router";
 import { choiceName, modelName, onOff, unlistedModelHint, visibleOptions } from "@/lib/config";
 import { plainConfigOptions } from "@shared/permissionModes";
 import { cancelTurn, resumeAgent, setArchived, setConfigOption, stopAgent, switchAccount } from "@/lib/controller";
-import { isBusy, isResumable, safeColor } from "@/lib/meta";
+import { accountNote, isBusy, isResumable, safeColor } from "@/lib/meta";
 import { confirmDeleteAgent } from "@/lib/removeAgents";
 import { choiceHint, optionNote, switchNeedsNote } from "@/lib/modelGuide";
 import { accountProblem } from "@/lib/newAgent";
@@ -62,15 +62,18 @@ export const SettingsChips = memo(function SettingsChips({
   agent,
   onPick,
   inline = false,
+  lead,
 }: {
   agent: Agent;
   onPick: (optionId: string) => void;
   /** In the message box's bottom row, as on the desktop app (headless server's wide layout). */
   inline?: boolean;
+  /** A chip that leads the row (the PR), so the header keeps a single row of chips. */
+  lead?: ReactNode;
 }) {
   const options = modeFirst(visibleOptions(plainConfigOptions(agent)));
   const busy = useStore((s) => s.busy);
-  const shown = options.length > 0;
+  const shown = options.length > 0 || (!inline && !!lead);
   const { ref, edges } = useScrollEdges(shown && !inline);
   if (!shown) return null;
   if (inline) {
@@ -117,6 +120,8 @@ export const SettingsChips = memo(function SettingsChips({
       )}
     >
       <div className="mx-auto flex w-max min-w-full max-w-none items-center gap-1.5 px-safe py-1.5 md:w-full md:max-w-[860px]">
+        {lead}
+        {lead && options.length > 0 && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line-strong" />}
         {options.map((o) => {
           const saving = !!busy[`config:${agent.id}:${o.id}`];
           const toggle = onOff(o);
@@ -253,7 +258,7 @@ export function AccountSheet({ agent, open, onClose }: { agent: Agent; open: boo
                     {accountProblem(a) ? (
                       <span className="block text-[12.5px] leading-snug text-warn">{accountProblem(a)}</span>
                     ) : (
-                      a.label && <span className="block truncate text-[13px] text-muted">{a.label}</span>
+                      accountNote(a) && <span className="block truncate text-[13px] text-muted">{accountNote(a)}</span>
                     )}
                   </span>
                   {current ? (
@@ -279,12 +284,17 @@ export function AgentActions({
   onPickOption,
   onSwitchAccount,
   onAddAgents,
+  onRename,
+  onShare,
 }: {
   agent: Agent;
   onClose: () => void;
   onPickOption: (optionId: string) => void;
   onSwitchAccount: () => void;
   onAddAgents?: () => void;
+  /** Present when this device may rename the agent / create share links. */
+  onRename?: () => void;
+  onShare?: () => void;
 }) {
   const accounts = useStore((s) => s.accounts);
   const busy = useStore((s) => s.busy);
@@ -342,6 +352,20 @@ export function AgentActions({
         <Button variant="secondary" icon="plus" className="w-full" onClick={onAddAgents}>
           Add agents
         </Button>
+      )}
+      {(onRename || onShare) && (
+        <div className={cn("grid gap-2", onRename && onShare && "grid-cols-2")}>
+          {onRename && (
+            <Button variant="secondary" icon="pencil" onClick={onRename}>
+              Rename
+            </Button>
+          )}
+          {onShare && (
+            <Button variant="secondary" icon="link" onClick={onShare}>
+              Share live view
+            </Button>
+          )}
+        </div>
       )}
       <div className="grid grid-cols-2 gap-2">
         {resumable && (

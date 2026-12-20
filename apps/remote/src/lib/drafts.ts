@@ -30,6 +30,27 @@ export function saveDraft(agentId: string, value: string, since: number) {
   else storage.remove(draftKey(agentId));
 }
 
+/** Open message boxes, by agent: each takes text added from elsewhere (a line quoted in Review). */
+const appenders = new Map<string, (text: string) => void>();
+
+/** A message box is open for `agentId` (see appendToDraft); returns the cleanup. */
+export function onDraftAppend(agentId: string, append: (text: string) => void): () => void {
+  appenders.set(agentId, append);
+  return () => {
+    if (appenders.get(agentId) === append) appenders.delete(agentId);
+  };
+}
+
+/** `a` then `b` on the same line ("fix a.ts:4 b.ts:9"), or `b` alone. */
+export const joinDraft = (a: string, b: string) => (a.trim() ? `${a.trimEnd()} ${b}` : b);
+
+/** Adds `text` to the agent's message: into its open message box, or into the saved draft for when it opens. */
+export function appendToDraft(agentId: string, text: string) {
+  const open = appenders.get(agentId);
+  if (open) return open(text);
+  storage.set(draftKey(agentId), joinDraft(storage.get(draftKey(agentId)) ?? "", text));
+}
+
 /** The agent was removed: its draft is useless now. */
 export function purgeDraft(agentId: string) {
   agentPurges.set(agentId, (agentPurges.get(agentId) ?? 0) + 1);

@@ -11,7 +11,18 @@ import {
   type RefObject,
 } from "react";
 import { expandCommandShortcut } from "@shared/slashCommands";
-import { composerPlaceholders, filterCommands, insertCommand, pickPlaceholder, showResumeQueue, slashQuery } from "@/lib/composerLogic";
+import {
+  composerPlaceholders,
+  filterCommands,
+  insertCommand,
+  pickPlaceholder,
+  SEND_HOLD_MS,
+  showResumeQueue,
+  slashQuery,
+  STOP_ARM_MS,
+  stopTap,
+  submitButton,
+} from "@/lib/composerLogic";
 import { insertAtCaret } from "@/lib/templates";
 import { MAX_ATTACHMENTS, mergeAttachments } from "@/lib/attachments";
 import { cancelTurn, clearQueue, pushToast, removeQueued, resumeQueue, sendPrompt, sendQueuedNow, toastError } from "@/lib/controller";
@@ -19,7 +30,7 @@ import { confirmAction } from "@/lib/confirm";
 import { cn } from "@/lib/cn";
 import { agentIdentity, isBusy } from "@/lib/meta";
 import { busySendPlan, type BusySend } from "@/lib/sendOptions";
-import { draftGeneration, draftKey, onDraftsPurged, saveDraft, takeUnsent } from "@/lib/drafts";
+import { draftGeneration, draftKey, joinDraft, onDraftAppend, onDraftsPurged, saveDraft, takeUnsent } from "@/lib/drafts";
 import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/lib/background";
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
@@ -116,6 +127,14 @@ export const Composer = memo(function Composer({
   const busy = isBusy(agent.status);
   const name = agentIdentity(agent, customAgents).short;
   const canSend = value.trim().length > 0 || attachments.length > 0;
+  // When the last message went: Send stays under the finger for a moment after it (see `submitButton`).
+  const [sentAt, setSentAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (sentAt === null) return;
+    const t = setTimeout(() => setSentAt(null), SEND_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [sentAt]);
+  const showStop = submitButton(busy, canSend, sentAt, Date.now()) === "stop";
   // While the agent works: where this message goes (into the running turn, or behind it).
   const [chosen, setChosen] = useState<BusySend | null>(null);
   const plan = busySendPlan(agent, value, busy, chosen);
@@ -176,6 +195,8 @@ export const Composer = memo(function Composer({
     return () => clearTimeout(t);
   }, [agent.id, value]);
   useEffect(() => () => saveDraft(agent.id, latest.current, since.current), [agent.id]);
+  // A line quoted in Review (the wide layout shows both) lands here rather than in the saved draft.
+  useEffect(() => onDraftAppend(agent.id, (text) => onChange((v) => joinDraft(v, text))), [agent.id]);
   useEffect(() => {
     if (attachments.length) draftPhotos.set(agent.id, attachments);
     else draftPhotos.delete(agent.id);
@@ -189,6 +210,7 @@ export const Composer = memo(function Composer({
     setAttachments([]);
     storage.remove(draftKey(agent.id));
     void sendPrompt(agent.id, text, attachments, undefined, plan.mode);
+    setSentAt(Date.now());
     setChosen(null);
     onSend?.();
     // Keep the keyboard up on phones so follow-ups are quick.
@@ -240,6 +262,7 @@ export const Composer = memo(function Composer({
     const photos = attachments;
     const sent = await sendPrompt(agent.id, text, photos, undefined, "interrupt");
     if (sent) {
+      setSentAt(Date.now());
       onChange("");
       setAttachments([]);
       storage.remove(draftKey(agent.id));
@@ -404,16 +427,8 @@ export const Composer = memo(function Composer({
                 </button>
               )}
               <span className="flex-1" />
-              {busy && !canSend ? (
-                <button
-                  type="button"
-                  onClick={() => void cancelTurn(agent.id)}
-                  disabled={cancelling}
-                  aria-label="Stop the current turn"
-                  className="press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-err/40 bg-err/12 text-err disabled:opacity-60"
-                >
-                  {cancelling ? <Spinner size={14} /> : <Icon name="stop" size={15} />}
-                </button>
+              {showStop ? (
+                <StopButton agentId={agent.id} cancelling={cancelling} compact />
               ) : (
                 <button
                   type="submit"
@@ -483,16 +498,8 @@ export const Composer = memo(function Composer({
               className="block max-h-[168px] w-full resize-none bg-transparent text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel"
             />
           </div>
-          {busy && !canSend ? (
-            <button
-              type="button"
-              onClick={() => void cancelTurn(agent.id)}
-              disabled={cancelling}
-              aria-label="Stop the current turn"
-              className="press inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-err/40 bg-err/12 text-err disabled:opacity-60"
-            >
-              {cancelling ? <Spinner size={18} /> : <Icon name="stop" size={20} />}
-            </button>
+          {showStop ? (
+            <StopButton agentId={agent.id} cancelling={cancelling} />
           ) : (
             <button
               type="submit"
@@ -512,6 +519,55 @@ export const Composer = memo(function Composer({
     </div>
   );
 });
+
+/**
+ * Stop takes two taps: the first arms it for a few seconds (a note above says so), the second stops
+ * the turn. A stray tap (or one meant for Send) never ends a turn on its own.
+ */
+function StopButton({ agentId, cancelling, compact = false }: { agentId: string; cancelling: boolean; compact?: boolean }) {
+  const [armedAt, setArmedAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (armedAt === null) return;
+    const t = setTimeout(() => setArmedAt(null), STOP_ARM_MS);
+    return () => clearTimeout(t);
+  }, [armedAt]);
+  const armed = armedAt !== null && !cancelling;
+  const onClick = () => {
+    const now = Date.now();
+    const what = stopTap(armedAt, now);
+    if (what === "arm") setArmedAt(now);
+    else if (what === "stop") {
+      setArmedAt(null);
+      void cancelTurn(agentId);
+    }
+  };
+  // The button keeps its size when armed: the message box beside it must not move under the finger.
+  return (
+    <span className="relative inline-flex shrink-0">
+      {armed && (
+        <span
+          aria-hidden
+          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-[13px] leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_rgba(0,0,0,0.8)]"
+        >
+          Tap again to stop
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={cancelling}
+        aria-label={armed ? "Tap again to stop the current turn" : "Stop the current turn"}
+        className={cn(
+          "press inline-flex items-center justify-center rounded-full border text-err disabled:opacity-60",
+          compact ? "h-8 w-8" : "h-12 w-12",
+          armed ? "border-err bg-err/25" : "border-err/40 bg-err/12",
+        )}
+      >
+        {cancelling ? <Spinner size={compact ? 14 : 18} /> : <Icon name="stop" size={compact ? 15 : 20} />}
+      </button>
+    </span>
+  );
+}
 
 /** Messages waiting behind the current turn: one row (count, state) that opens into the list with labelled actions. */
 function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt) => void }) {

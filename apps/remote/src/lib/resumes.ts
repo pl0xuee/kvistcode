@@ -23,3 +23,20 @@ export function resumesLabel(agent: Waiting, now: number = Date.now()): string |
   if (agent.rateLimited !== true || typeof agent.limitResetsAt !== "number") return null;
   return agent.limitResetsAt <= now ? "Resuming…" : `Resumes ${clockLabel(agent.limitResetsAt, now)}`;
 }
+
+/** Kvistcode will continue this agent by itself once its usage limit resets (it sent the time). */
+export function waitingOnLimit(agent: Waiting): agent is Waiting & { limitResetsAt: number } {
+  return agent.rateLimited === true && typeof agent.limitResetsAt === "number";
+}
+
+/** "Kvistcode continues at 7:52 PM" ("… continues Thu 6:00 PM" on another day); null when it won't. */
+export function continuesLabel(agent: Waiting, now: number = Date.now()): string | null {
+  if (!waitingOnLimit(agent)) return null;
+  if (agent.limitResetsAt <= now) return "Kvistcode is continuing it now";
+  const at = clockLabel(agent.limitResetsAt, now);
+  const today = new Date(agent.limitResetsAt).toDateString() === new Date(now).toDateString();
+  return `Kvistcode continues ${today ? "at " : ""}${at}`;
+}
+
+/** The one title every screen gives an agent waiting out its limit. */
+export const WAITING_TITLE = "Waiting for the limit to reset";

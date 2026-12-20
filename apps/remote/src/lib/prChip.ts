@@ -59,3 +59,15 @@ export function prChip(snap: PrSnapshot | undefined): PrChipModel | null {
     label: parts.join(", "),
   };
 }
+
+/** What the PR sheet offers for a PR in this state: fix CI, address review comments, mark ready, merge. */
+export function prActions(pr: Pick<PhonePr, "state" | "review" | "summary">): ("fix_ci" | "review" | "ready" | "merge")[] {
+  const out: ("fix_ci" | "review" | "ready" | "merge")[] = [];
+  const live = pr.state === "open" || pr.state === "draft";
+  if (!live) return out;
+  if (pr.summary.overall === "failing") out.push("fix_ci");
+  if (pr.review === "changes_requested") out.push("review");
+  if (pr.state === "draft") out.push("ready");
+  if (pr.state === "open") out.push("merge");
+  return out;
+}

@@ -1,23 +1,25 @@
 /**
- * Archive / Delete without opening the agent: a menu for agent rows (a ⋯ button on hover or focus,
+ * Rename, share, archive or delete without opening the agent: a menu for agent rows (a ⋯ button on hover or focus,
  * long-press on a phone, right-click on a computer) and for project headings ("Archive all agents",
  * "Delete all agents"). Owner only: share links never see any of it.
  */
 import { useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { useCan } from "@/lib/commands";
 import { setArchived, vibrate } from "@/lib/controller";
 import { plural } from "@/lib/format";
 import { planProjectAction } from "@/lib/projectActions";
 import { confirmDeleteAgent, runProjectAction } from "@/lib/removeAgents";
 import { useStore } from "@/lib/store";
 import type { Agent } from "@/lib/types";
+import { RenameSheet, ShareSheet } from "./AgentSheets";
 import { Icon, type IconName } from "./Icon";
 import { Sheet } from "./Sheet";
 
 const LONG_PRESS_MS = 500;
 const MOVE_PX = 10;
 
-interface MenuItem {
+export interface MenuItem {
   label: string;
   icon: IconName;
   danger?: boolean;
@@ -26,7 +28,7 @@ interface MenuItem {
   run: () => unknown;
 }
 
-function MenuSheet({
+export function MenuSheet({
   open,
   onClose,
   title,
@@ -68,42 +70,55 @@ function MenuSheet({
 }
 
 function AgentMenu({ agent, open, onClose }: { agent: Agent; open: boolean; onClose: () => void }) {
+  const canRename = useCan("rename_agent");
+  const canShare = useCan("create_share_link");
+  const [sheet, setSheet] = useState<"rename" | "share" | null>(null);
   return (
-    <MenuSheet
-      open={open}
-      onClose={onClose}
-      title={agent.title}
-      items={[
-        { label: agent.archived ? "Unarchive" : "Archive", icon: "archive", run: () => setArchived(agent.id, !agent.archived) },
-        { label: "Delete…", icon: "trash", danger: true, run: () => confirmDeleteAgent(agent) },
-      ]}
-    />
+    <>
+      <MenuSheet
+        open={open}
+        onClose={onClose}
+        title={agent.title}
+        items={[
+          ...(canRename ? [{ label: "Rename…", icon: "pencil" as const, run: () => setSheet("rename") }] : []),
+          ...(canShare ? [{ label: "Share live view…", icon: "link" as const, run: () => setSheet("share") }] : []),
+          { label: agent.archived ? "Unarchive" : "Archive", icon: "archive", run: () => setArchived(agent.id, !agent.archived) },
+          { label: "Delete…", icon: "trash", danger: true, run: () => confirmDeleteAgent(agent) },
+        ]}
+      />
+      {canRename && <RenameSheet agent={agent} open={sheet === "rename"} onClose={() => setSheet(null)} />}
+      {canShare && <ShareSheet agent={agent} open={sheet === "share"} onClose={() => setSheet(null)} />}
+    </>
   );
 }
 
-/** Long-press (touch) and right-click open the menu; the tap that ends a long-press isn't a click. */
-function usePressMenu(onOpen: () => void) {
+/**
+ * Long-press (touch) and right-click open the menu; the tap that ends a long-press isn't a click.
+ * `onOpen` gets the element the press started on.
+ */
+export function usePressMenu(onOpen: (target: Element | null) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const start = useRef<{ x: number; y: number; target: Element | null } | null>(null);
   const fired = useRef(false);
   const cancel = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     start.current = null;
   };
-  const fire = () => {
+  const fire = (target: Element | null) => {
     cancel();
     fired.current = true;
-    onOpen();
+    onOpen(target);
   };
   return {
     onPointerDown: (e: PointerEvent) => {
       fired.current = false;
       if (e.pointerType === "mouse" || e.button !== 0) return;
-      start.current = { x: e.clientX, y: e.clientY };
+      const target = e.target instanceof Element ? e.target : null;
+      start.current = { x: e.clientX, y: e.clientY, target };
       timer.current = setTimeout(() => {
         vibrate(10);
-        fire();
+        fire(target);
       }, LONG_PRESS_MS);
     },
     onPointerMove: (e: PointerEvent) => {
@@ -115,7 +130,7 @@ function usePressMenu(onOpen: () => void) {
     // Android's long-press fires this too: one menu either way.
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault();
-      if (!fired.current) fire();
+      if (!fired.current) fire(e.target instanceof Element ? e.target : null);
     },
     onClickCapture: (e: MouseEvent) => {
       if (!fired.current) return;

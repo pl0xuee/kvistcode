@@ -62,6 +62,8 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
         )}
       </div>
     );
+  } else if (docked) {
+    body = <DockedNote icon="bookText" label="Plan to approve" text={planTitle(plan)} />;
   } else {
     const { approve, keepPlanning } = planChoices(item);
     const respond = (id: string) => void respondToPermission(item.agentId, item.requestId, id);
@@ -72,7 +74,7 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
       >
         <div className="flex items-center gap-2 border-b border-warn/15 bg-warn/[0.06] px-4 py-2.5">
           <Icon name="bookText" size={16} className="text-warn" />
-          <span className="text-[12px] font-semibold tracking-wider text-warn uppercase">Plan to approve</span>
+          <span className="text-[13px] leading-5 font-semibold text-warn">Plan to approve</span>
           <span className="ml-auto text-[12px] text-steel tabular">{relativeTime(item.ts, now)}</span>
         </div>
         <div className="space-y-3 p-4">
@@ -98,8 +100,6 @@ export const PlanApprovalCard = memo(function PlanApprovalCard({ item, readOnly,
               <Icon name="eye" size={16} className="shrink-0 text-steel" />
               Waiting for the owner to respond.
             </p>
-          ) : docked ? (
-            <DockedNote />
           ) : (
             <div className="space-y-2">
               {approve.map((c, i) => (

@@ -104,3 +104,13 @@ export function formatDuration(ms: number): string {
   const h = Math.floor(m / 60);
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
 }
+
+/** Names shown on the card's file line before "+N". */
+const NAMES_SHOWN = 2;
+
+/** "Composer.tsx, api.ts +4": the card's one-line file summary. */
+export function fileNames(files: readonly string[], shown = NAMES_SHOWN): string {
+  const names = files.slice(0, shown).map((f) => basename(f) || f);
+  const more = files.length - names.length;
+  return more > 0 ? `${names.join(", ")} +${more}` : names.join(", ");
+}

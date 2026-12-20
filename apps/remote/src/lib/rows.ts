@@ -210,7 +210,8 @@ export function estimateRow(r: Row): number {
     case "notice":
       return 16 + 30;
     case "turn_summary":
-      return 16 + 190;
+      // Header and stats; the file line and actions only when files changed (the actions on the latest only).
+      return 16 + (it.files?.length ? 225 : 106);
     default:
       return 60;
   }

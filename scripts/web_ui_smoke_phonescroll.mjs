@@ -3,6 +3,10 @@
 // each paint (rAF, then a task), which is what the user sees; a one-frame late scroll shows up as
 // the line moving and coming back.
 //
+// Then it opens finished agents (a5, a12, with their pull request chips loading in after the
+// conversation): each must open at the very end, with nothing under the composer, and stay there when
+// the header grows.
+//
 // Runs the phone app's Vite dev server with its in-memory mock (`?mock=1&live=1`: agent a5 works
 // through an endless realistic turn) and a headless Chrome with a temp profile, both stopped by pid.
 // Needs `npm ci` in apps/remote and google-chrome-stable, chromium or $CHROME.
@@ -163,6 +167,22 @@ if (hops.length) {
   for (const h of hops.slice(0, 10)) console.log(`  hop at ${h.t}ms: line at ${h.top}px (scrollY ${h.y}, height ${h.h})`);
   throw new Error(`FAIL the working line hopped ${hops.length} times while pinned to the end`);
 }
+
+// A finished agent opens at its end: the Done card's last line sits right above the composer, also when
+// something above the conversation (the pull request chip in the header) arrives after the first scroll.
+for (const agent of ["a5", "a12"]) {
+  await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/?mock=1#/agent/${agent}` });
+  await until(`${agent}'s conversation`, () => evaluate(`!!document.querySelector("[role=log] [data-vkey]") && document.documentElement.scrollHeight > innerHeight + 200`));
+  await sleep(3000);
+  const gap = await evaluate(`Math.round(document.documentElement.scrollHeight - (scrollY + innerHeight))`);
+  console.log(`${agent} opens ${gap}px from the end`);
+  if (gap > 1) throw new Error(`FAIL ${agent} opened ${gap}px short of the end`);
+}
+// The same late growth above the conversation, made on purpose: a 45px row added to the header.
+await evaluate(`document.querySelector("header").insertAdjacentHTML("beforeend", '<div style="height:45px"></div>')`);
+await sleep(800);
+const late = await evaluate(`Math.round(document.documentElement.scrollHeight - (scrollY + innerHeight))`);
+if (late > 1) throw new Error(`FAIL the header grew and left the end ${late}px out of view`);
 console.log("phone scroll ok");
 ws.close();
 process.exit(0);
