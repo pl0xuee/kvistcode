@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import "./useShortcutMap";
 import { shortcutFor, type ShortcutId } from "@/lib/shortcuts";
-import { shortcutOrder } from "@/store/shortcutOrder";
+import { numberedAgents, shortcutOrder, shownTiles } from "@/store/shortcutOrder";
 import { api, onHotkeyWarning, onVaHotkey, onVaWake } from "@/lib/api";
 import { selectNextTriage, triageQueueNow } from "@/components/triage/useTriage";
 import { showOrHideAgentList } from "./useAgentListLayout";
@@ -190,11 +190,14 @@ export function useGlobalShortcuts(enabled: boolean) {
         return;
       }
       if (!action && /^[1-9]$/.test(e.key)) {
-        const list = shortcutOrder();
-        const target = list[Number(e.key) - 1];
+        // While a grid is shown the numbers are its tiles (as their badges say); a number with no tile does nothing.
+        const tiles = shownTiles();
+        const target = (tiles ?? numberedAgents())[Number(e.key) - 1];
+        if (tiles) e.preventDefault();
         if (target) {
           e.preventDefault();
-          ui.openAgent(target.id);
+          ui.openAgent(target);
+          if (tiles) ui.focusComposer();
         }
       }
     };

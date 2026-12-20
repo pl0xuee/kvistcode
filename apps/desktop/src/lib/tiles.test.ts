@@ -136,3 +136,11 @@ describe("tileIdsFor", () => {
     expect(tileIdsFor(byId(a, b), "a", null, true)).toEqual(["a"]);
   });
 });
+
+describe("tileIdsFor with one agent picked out", () => {
+  it("a group of just the open agent keeps its helpers out", () => {
+    const h1 = ag("h1", { parentId: "a", createdAt: 2 });
+    expect(tileIdsFor(byId(ag("a"), h1), "a", ["a"], true)).toEqual(["a"]);
+    expect(tileIdsFor(byId(ag("a"), h1), "a", null, true)).toEqual(["a", "h1"]);
+  });
+});

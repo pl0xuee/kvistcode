@@ -6,6 +6,7 @@ import {
   ArrowUp,
   CalendarClock,
   CircleDot,
+  Columns2,
   Code2,
   Download,
   Gauge,
@@ -36,6 +37,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
   archiveAgent,
+  archiveSettled,
   attempt,
   exportConversation,
   refreshProjects,
@@ -52,6 +54,8 @@ import {
   isBusy,
   sidebarOrder,
   projectKey,
+  providersOnSeveralAccounts,
+  settledGroups,
   type ProjectGroup,
 } from "@/lib/agents";
 import {
@@ -68,11 +72,12 @@ import {
   spotOf,
   withCustomOrder,
 } from "@/lib/projectLayout";
-import { MAX_TILES, nestHelpers, syncPresentation } from "@/lib/helpers";
+import { MAX_TILES, nestHelpers, syncPresentation, tileIdsFor } from "@/lib/helpers";
 import { relativeTime, relativeTimeLong } from "@/lib/format";
-import { useBackgroundIds, useStatusView } from "@/store/background";
+import { backgroundRow } from "@/lib/background";
+import { useBackgroundIds, useBackgroundStore, useStatusView } from "@/store/background";
 import type { Account, Agent, ProjectLayout } from "@/lib/types";
-import { basename, cn, errorMessage, modKey } from "@/lib/utils";
+import { basename, cn, errorMessage, isMac, modKey } from "@/lib/utils";
 import { useIdentity } from "@/hooks/useIdentity";
 import { sidebarGroupOf } from "@/lib/look";
 import { Segmented } from "@/components/ui/segmented";
@@ -82,6 +87,7 @@ import { useApp } from "@/store/app";
 import { usePr } from "@/store/pr";
 import { ciSummary, listIndicator } from "@/lib/pr";
 import { useUi } from "@/store/ui";
+import { addToView } from "@/store/tiles";
 import { openBoardFor } from "../board/Board";
 import { useVa } from "@/store/voiceAssistant";
 import { isLive } from "@/lib/voiceAssistant";
@@ -114,6 +120,7 @@ import {
 } from "../ui/menu";
 import { Kbd } from "../ui/kbd";
 import { Tooltip } from "../ui/tooltip";
+import { AccountAvatar } from "../AccountAvatar";
 
 const COLLAPSE_KEY = "armada.collapsedProjects";
 
@@ -193,12 +200,8 @@ export function AgentList({
     [flat, nesting, agents, query, background],
   );
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
-  // Name the account on a row only for providers that have more than one, so it tells agents apart.
-  const multiAccount = useMemo(() => {
-    const seen = new Map<string, number>();
-    for (const a of accounts) seen.set(a.provider, (seen.get(a.provider) ?? 0) + 1);
-    return new Set([...seen].filter(([, n]) => n > 1).map(([provider]) => provider));
-  }, [accounts]);
+  // Mark the account on a row only when that provider's agents use more than one, so it tells them apart.
+  const multiAccount = useMemo(() => providersOnSeveralAccounts(agents), [agents]);
   const searching = query.trim().length > 0;
   // Counts every project that has agents, not only the ones matching the filter.
   const total = useMemo(
@@ -355,13 +358,17 @@ export function AgentList({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ⌘1–9 targets come from the same ordering the shortcut uses (not the visible rows).
+  // ⌘1–9 targets come from the same ordering the shortcut uses (not the visible rows): while a grid is
+  // shown, its tiles.
   const order = useMemo(() => sidebarOrder(agents, layout, flat, background), [agents, layout, flat, background]);
+  const onAgentsPage = useUi((s) => s.view === "agents");
+  const tileGroup = useUi((s) => s.tileGroup);
+  const tileHelpers = useUi((s) => s.tileHelpers);
   const hotkeys = useMemo(() => {
-    const m = new Map<string, number>();
-    order.slice(0, 9).forEach((a, i) => m.set(a.id, i + 1));
-    return m;
-  }, [order]);
+    const tiles = onAgentsPage ? tileIdsFor(agentsMap, selected, tileGroup, tileHelpers) : [];
+    const ids = tiles.length > 1 ? tiles : order.slice(0, 9).map((a) => a.id);
+    return new Map(ids.map((id, i) => [id, i + 1]));
+  }, [order, onAgentsPage, agentsMap, selected, tileGroup, tileHelpers]);
   // "Agent 2" to the voice assistant is the 2nd agent in this same order (it lists the first 25). Shown only
   // while it is on. It numbers projects from its own list (recent and found folders), which this list isn't.
   const vaOn = useVa((s) => isLive(s));
@@ -748,18 +755,33 @@ export function AgentList({
               {activity.active.length > 0 && <ul className="mb-2 space-y-0.5">{activity.active.map(renderFlat)}</ul>}
               {activity.settled.length > 0 && (
                 <div className="mb-1">
-                  <button
-                    type="button"
-                    onClick={() => toggle(SETTLED_KEY)}
-                    aria-expanded={settledOpen}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-1.5 eyebrow text-steel transition-colors hover:text-muted"
-                  >
-                    <ChevronRight
-                      className={cn("h-3 w-3 transition-transform duration-150", settledOpen && "rotate-90")}
-                    />
-                    Settled
-                    <span className="font-medium tabular text-steel">{activity.settled.length}</span>
-                  </button>
+                  <div className="group/settled flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => toggle(SETTLED_KEY)}
+                      aria-expanded={settledOpen}
+                      className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 eyebrow text-steel transition-colors hover:text-muted"
+                    >
+                      <ChevronRight
+                        className={cn("h-3 w-3 transition-transform duration-150", settledOpen && "rotate-90")}
+                      />
+                      Settled
+                      <span className="font-medium tabular text-steel">{activity.settled.length}</span>
+                    </button>
+                    <Tooltip content="Archive settled agents">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Archive settled agents"
+                        className="shrink-0 text-muted opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/settled:opacity-100"
+                        onClick={() =>
+                          void archiveSettled(settledGroups(agents, background, query), usePr.getState().byAgent)
+                        }
+                      >
+                        <Archive className="!h-3.5 !w-3.5" />
+                      </Button>
+                    </Tooltip>
+                  </div>
                   {settledOpen && <ul className="space-y-0.5">{activity.settled.map(renderFlat)}</ul>}
                 </div>
               )}
@@ -961,6 +983,11 @@ function ProjectMenuItems({
     : -1;
   const canUp = !!at && (at.index > 0 || gi > 0);
   const canDown = !!at && (at.index < groups[gi] - 1 || gi < groups.length - 1);
+  // Read once as the menu opens (its items render only while it is open).
+  const settled = settledGroups(
+    Object.values(useApp.getState().agents).filter((a) => projectKey(a.projectPath) === project.path),
+    useBackgroundStore.getState().active,
+  );
   return (
     <>
       <ContextMenuItem onSelect={() => onNudge(-1)} disabled={!canUp} shortcut={moveKeys.up}>
@@ -992,6 +1019,13 @@ function ProjectMenuItems({
       </ContextMenuItem>
       <ContextMenuItem onSelect={() => openBoardFor(project.path)}>
         <KanbanSquare /> Open board
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem
+        disabled={settled.length === 0}
+        onSelect={() => void archiveSettled(settled, usePr.getState().byAgent)}
+      >
+        <Archive /> Archive settled agents
       </ContextMenuItem>
     </>
   );
@@ -1056,7 +1090,7 @@ const AgentRow = memo(function AgentRow({
   showProject = false,
   showAccount = true,
 }: {
-  /** False when this provider has a single account, so naming it on every row is noise. */
+  /** False when this provider's agents all use one account, so marking it on every row is noise. */
   showAccount?: boolean;
   nested?: boolean;
   /** Archived rows sit outside a project card, so they name their project. */
@@ -1079,9 +1113,15 @@ const AgentRow = memo(function AgentRow({
   const [confirmShutdown, setConfirmShutdown] = useState(false);
   const view = useStatusView(agent);
   const { done, meta: status } = view;
+  // The long background form ("1 command and 1 helper running in the background") doesn't fit a row.
+  const statusLabel = view.background ? backgroundRow(view.bg) : status.label;
   const identity = useIdentity(agent.provider, agent.customAgentId);
   const resumable = agent.status === "interrupted" || agent.status === "stopped";
   const compact = density === "compact";
+  // "Show beside current": another agent is open and this one isn't on screen with it.
+  const beside = useUi(
+    (s) => s.selectedAgentId !== null && s.selectedAgentId !== agent.id && !(s.view === "agents" && s.tileGroup?.includes(agent.id)),
+  );
 
   const inputRef = useRef<HTMLInputElement>(null);
   /** Always start from the current title (it may have changed since the row mounted). */
@@ -1137,7 +1177,7 @@ const AgentRow = memo(function AgentRow({
         tabIndex: 0,
         "data-agent-row": "",
         "aria-current": selected ? ("true" as const) : undefined,
-        "aria-label": `${agent.title}, ${status.label}`,
+        "aria-label": `${agent.title}, ${statusLabel}`,
       };
 
   // The title, or its field while renaming.
@@ -1258,8 +1298,13 @@ const AgentRow = memo(function AgentRow({
         <ContextMenuTrigger asChild>
           <div
             ref={rowRef}
-            onClick={() => {
-              if (!renaming) open();
+            onClick={(e) => {
+              if (renaming) return;
+              // Ctrl/⌘+click puts it beside what is open.
+              if (isMac ? e.metaKey : e.ctrlKey) {
+                addToView(agent.id);
+                onNavigate?.();
+              } else open();
             }}
             className={cn(
               "group relative rounded-lg transition-colors duration-100 minimal:rounded-xl",
@@ -1313,7 +1358,7 @@ const AgentRow = memo(function AgentRow({
                           : status.colorVar,
                     }}
                   >
-                    {status.label}
+                    {statusLabel}
                   </span>
                   <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-1">
                     {hintsEl}
@@ -1335,10 +1380,15 @@ const AgentRow = memo(function AgentRow({
                       </span>
                     )}
                     {indicatorsEl}
-                    {showAccount && (
-                      <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">
-                        {agent.provider === "custom" ? identity.name : (account?.name ?? "—")}
-                      </span>
+                    {showAccount && agent.provider === "custom" && (
+                      <span className="ml-auto min-w-0 shrink-[2] truncate pl-1">{identity.name}</span>
+                    )}
+                    {showAccount && agent.provider !== "custom" && account && (
+                      <Tooltip content={account.name}>
+                        <span className="ml-auto flex shrink-0 pl-1" aria-label={`Account: ${account.name}`}>
+                          <AccountAvatar account={account} size={14} showProvider={false} compact />
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
                 )}
@@ -1367,6 +1417,11 @@ const AgentRow = memo(function AgentRow({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent onCloseAutoFocus={(e) => renaming && e.preventDefault()}>
+          {beside && (
+            <ContextMenuItem onSelect={() => addToView(agent.id)} shortcut={`${modKey}+Click`}>
+              <Columns2 /> Show beside current
+            </ContextMenuItem>
+          )}
           <ContextMenuItem onSelect={startRename} shortcut="F2">
             <Pencil /> Rename
           </ContextMenuItem>

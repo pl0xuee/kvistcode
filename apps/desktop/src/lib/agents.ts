@@ -500,3 +500,25 @@ export function triageQueue(agents: Agent[]): { agent: Agent; reason: NeedsReaso
     .filter((x): x is { agent: Agent; reason: NeedsReason } => x.reason !== null)
     .sort((a, b) => NEED_RANK[a.reason] - NEED_RANK[b.reason] || a.agent.lastActivityAt - b.agent.lastActivityAt);
 }
+
+/** Providers whose agents (archived ones aside) run on more than one account: their rows name the account. */
+export function providersOnSeveralAccounts(agents: readonly Pick<Agent, "provider" | "accountId" | "archived">[]) {
+  const seen = new Map<string, string>();
+  const several = new Set<string>();
+  for (const a of agents) {
+    if (a.archived) continue;
+    const first = seen.get(a.provider);
+    if (first === undefined) seen.set(a.provider, a.accountId);
+    else if (first !== a.accountId) several.add(a.provider);
+  }
+  return several;
+}
+
+/**
+ * What "Archive settled agents" takes: each settled main agent (by activity: nothing needs you, nothing
+ * runs, background work included) with its helpers, as one group. `query` as in groupByActivity.
+ */
+export function settledGroups(agents: readonly Agent[], background?: ReadonlySet<string>, query = ""): Agent[][] {
+  const { roots, children } = nestHelpers(agents.filter((a) => !a.archived));
+  return groupByActivity(roots, query, background, children).settled.map((a) => [a, ...(children.get(a.id) ?? [])]);
+}

@@ -91,7 +91,7 @@ import { showOrHideAgentList } from "@/hooks/useAgentListLayout";
 import { DEFAULT_SCALE, stepInterfaceScale } from "@/lib/zoom";
 import { isServerHost } from "@/lib/host";
 import { goBack, goForward } from "@/store/navHistory";
-import { shortcutOrder } from "@/store/shortcutOrder";
+import { numberedAgents } from "@/store/shortcutOrder";
 import { toggleVoiceAssistant } from "@/store/voiceAssistant";
 import { previewOf, togglePreview, usePreview } from "@/store/preview";
 import { openTerminal } from "@/store/workspace";
@@ -245,10 +245,10 @@ function Palette({
     () => orderedAgents(Object.values(agentsMap), projectLayout ?? EMPTY_LAYOUT),
     [agentsMap, projectLayout],
   );
-  // The ⌘1–9 badges number agents as the shortcut does (the sidebar's order, also "By activity").
+  // The ⌘1–9 badges number agents as the shortcut does (the tiles of a grid, else the sidebar's order).
   const shortcutIds = useMemo(
-    () => shortcutOrder().slice(0, 9).map((a) => a.id),
-    // shortcutOrder reads the stores itself; recount when the agents or their layout change.
+    () => numberedAgents(),
+    // numberedAgents reads the stores itself; recount when the agents or their layout change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [agentsMap, projectLayout],
   );

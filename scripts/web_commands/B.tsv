@@ -52,5 +52,6 @@ revert_patch	B	served	phone	git.rs; phone devices only slices of the agent's cur
 apply_patch	B	served	phone	git.rs; phone devices only undo a revert made here
 base_branch_status	B	served	phone	git.rs
 base_drift	B	served	phone	git.rs
+agents_with_unmerged_work	B	served	phone	git.rs; only reads
 push_base_branch	B	served	phone	git.rs
 push_agent_branch	B	served	phone	git.rs

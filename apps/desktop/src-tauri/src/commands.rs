@@ -615,6 +615,17 @@ pub async fn base_drift(
     shared::git::base_drift(&core, &agent_id).await.map_err(err)
 }
 
+/// Of `agent_ids`, the worktree agents with uncommitted or unmerged work.
+#[tauri::command]
+pub async fn agents_with_unmerged_work(
+    core: State<'_, Core>,
+    agent_ids: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    shared::git::agents_with_unmerged_work(&core, &agent_ids)
+        .await
+        .map_err(err)
+}
+
 /// Pushes the agent's base branch to its upstream (never forced).
 #[tauri::command]
 pub async fn push_base_branch(
