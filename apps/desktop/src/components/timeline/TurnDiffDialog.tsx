@@ -57,7 +57,7 @@ export function TurnDiffDialog() {
     <Dialog open={!!target} onOpenChange={(o) => !o && setTurnDiff(null)}>
       <DialogContent
         className="max-w-4xl"
-        title="Turn diff"
+        title="What this turn changed"
         description={
           agent
             ? `${agent.title}${rangeLabel ? ` · ${rangeLabel}` : ""}`
@@ -67,7 +67,7 @@ export function TurnDiffDialog() {
         <DialogBody className="max-h-[70vh] space-y-3 overflow-y-auto">
           {loading ? (
             <div className="flex items-center gap-2 py-8 text-small text-steel">
-              <Spinner className="h-4 w-4" /> Loading turn diff…
+              <Spinner className="h-4 w-4" /> Loading the changes…
             </div>
           ) : error ? (
             <p role="alert" className="rounded-lg border border-err/30 bg-err/[0.07] px-3 py-2 text-small text-err">

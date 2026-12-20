@@ -2,8 +2,9 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * What the composer's toolbar shows at a fold step. Step 0 shows every session option; each step moves one more into
- * the ⚙ menu (the first, the mode, always stays); the next step drops the Stop / Send labels; the last one also hides
- * the working dot and the divider (the header still shows the dot).
+ * the ⚙ menu (the first, the mode, always stays); the next step drops the Stop / Send labels; the next also hides
+ * the working dot and the divider (the header still shows the dot); the last one hides the voice buttons (the
+ * narrowest grid tiles).
  */
 export function toolbarFold(options: number, step: number, tight: boolean) {
   const optionSteps = Math.max(0, options - 1);
@@ -14,7 +15,8 @@ export function toolbarFold(options: number, step: number, tight: boolean) {
     inline: options - Math.min(s, optionSteps),
     iconButtons: s > optionSteps,
     bare: s > optionSteps + 1,
-    last: s > optionSteps + 1,
+    noVoice: s > optionSteps + 2,
+    last: s > optionSteps + 2,
   };
 }
 

@@ -72,7 +72,7 @@ import {
 } from "@/lib/actions";
 import { orderedAgents } from "@/lib/agents";
 import { capability, commandAvailable } from "@/lib/capabilities";
-import { NAV_GROUPS, PAGE_LABEL, searchSettings } from "@/lib/settingsPages";
+import { NAV_GROUPS, PAGE_LABEL, PAIRING_ANCHOR, searchSettings } from "@/lib/settingsPages";
 import { openSettingsEntry } from "@/lib/settingsJump";
 import { EMPTY_LAYOUT } from "@/lib/projectLayout";
 import { api } from "@/lib/api";
@@ -757,7 +757,9 @@ function Palette({
                 icon={<Smartphone />}
                 label="Pair a phone…"
                 keywords={["phone", "mobile", "pairing", "qr", "remote", "device"]}
-                onSelect={() => run(() => ui.openSettings("remote"))}
+                onSelect={() =>
+                  run(() => openSettingsEntry({ label: "Pair a phone", page: "remote", anchor: PAIRING_ANCHOR }))
+                }
               />
               <PaletteAction
                 icon={<MessagesSquare />}

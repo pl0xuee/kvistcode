@@ -412,8 +412,8 @@ async function main() {
 
   // Open the agent, then Review.
   await click("Say hello,", "the agent in the sidebar");
-  await waitFor("the agent view", `!!${visible(BUTTONS, "Review")}`);
-  await click("Review");
+  await waitFor("the agent view", `!!${visible(BUTTONS, "All changes")}`);
+  await click("All changes");
   await waitFor("the review sheet", `!!${visible("[role=dialog] button", "More actions")}`);
 
   // GitHub dialog: sign in with the device code.
@@ -538,7 +538,7 @@ async function main() {
   // The header, not the sidebar (which lists it already): a slow runner still shows the last agent.
   await waitFor("the agent view", "[...document.querySelectorAll('h1')].some(h => h.innerText.trim() === 'Ship it')");
   await sleep(300);
-  await click("Review");
+  await click("All changes");
   await waitFor("the review sheet", `!!${visible("[role=dialog] button", "More actions")}`);
   await sheetMenu("GitHub…");
   await waitFor("the publish form", `!!${visible("button", "Create repository")}`);

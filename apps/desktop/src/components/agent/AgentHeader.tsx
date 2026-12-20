@@ -424,7 +424,7 @@ function AgentHeaderImpl({ agent, tile }: { agent: Agent; tile?: HeaderTile }) {
               )}
               {tight && agent.worktree && (
                 <DropdownMenuItem onSelect={() => setReviewAgent(agent.id)}>
-                  <GitCompare /> Review changes{changed > 0 ? ` (${changed} file${changed === 1 ? "" : "s"})` : "…"}
+                  <GitCompare /> All changes{changed > 0 ? ` (${changed} file${changed === 1 ? "" : "s"})` : "…"}
                 </DropdownMenuItem>
               )}
               {tight && ownsPanels && preview.available && (

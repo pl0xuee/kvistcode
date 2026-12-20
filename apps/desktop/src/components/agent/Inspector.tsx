@@ -101,10 +101,13 @@ export const Inspector = memo(function Inspector({
   agent,
   derived,
   className,
+  docked = false,
 }: {
   agent: Agent;
   derived: AgentDerived;
   className?: string;
+  /** Beside the conversation: its header lines up with the agent header next to it. */
+  docked?: boolean;
 }) {
   const { files, plan } = derived;
   const subagents = useRunningSubagentCount(agent.id);
@@ -300,7 +303,12 @@ export const Inspector = memo(function Inspector({
       aria-label="Details"
       className={cn("m-details flex w-80 max-w-[calc(100%-24px)] flex-col overflow-hidden", className)}
     >
-      <div className="flex h-9 shrink-0 items-center pl-3.5 pr-1.5">
+      <div
+        className={cn(
+          "flex shrink-0 items-center pl-3.5 pr-1.5",
+          docked ? "mb-1.5 h-[52px] border-b border-line/50" : "h-9",
+        )}
+      >
         <h2 className="text-small font-semibold text-fg">Details</h2>
         <Tooltip content="Close">
           <Button
@@ -471,7 +479,7 @@ function WorkRows({ agent, files }: { agent: Agent; files: AgentDerived["files"]
       {agent.worktree && (
         <button type="button" className={cardRow} onClick={() => setReviewAgent(agent.id)}>
           <GitCompare />
-          Review changes
+          All changes
           <span className="ml-auto flex items-center gap-1.5 font-mono text-meta tabular">
             {added > 0 && <span className="text-ok">+{added}</span>}
             {removed > 0 && <span className="text-err">−{removed}</span>}

@@ -114,7 +114,8 @@ export function SyncChip({ agent }: { agent: Agent }) {
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="xs" variant="secondary" disabled={merging} onClick={() => void syncNow(agent)}>
-            <RefreshCw className="!h-3 !w-3" /> Sync now
+            {/* The conflict banner's name for the same action. */}
+            <RefreshCw className="!h-3 !w-3" /> {sync.state === "conflict" ? "Retry merge" : "Sync now"}
           </Button>
           {sync.state === "conflict" && (
             <Button size="xs" variant="primary" onClick={() => void askMain(agent)}>

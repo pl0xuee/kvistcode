@@ -31,6 +31,7 @@ import { api } from "@/lib/api";
 import { openExternal } from "@/lib/external";
 import { isServerHost } from "@/lib/host";
 import { reachCommands, type Reach } from "@/lib/server/reach";
+import { PAIRING_ANCHOR } from "@/lib/settingsPages";
 import { forgetThisBrowser, reloadPage, unpairAllAndPairAgain, type BrowserRemoteStatus } from "@/lib/server/repair";
 import { relativeTimeLong } from "@/lib/format";
 import type {
@@ -52,11 +53,12 @@ import { useCommitOnUnmount } from "./useCommitOnUnmount";
 import { SectionHeader, SettingGroup, SettingRow } from "./SettingRow";
 import { CertificateNote } from "@/components/server/CertificateNote";
 
-/** How remote access stays safe, one short point each (the options' own notes say the rest). */
+/**
+ * How remote access stays safe, one short point each (the options' own notes say the rest). On the
+ * server, the reach row below says who can connect.
+ */
 const SECURITY_POINTS = [
-  isServerHost()
-    ? "Only this machine can connect unless kvistcode-server starts with --tailscale or --lan."
-    : "Off until you turn it on.",
+  ...(isServerHost() ? [] : ["Off until you turn it on."]),
   "Tailscale is the safest way in: encrypted, and only your own devices can connect.",
   "On a local network, traffic is not encrypted. Use it only on Wi-Fi you trust.",
   "Pairing codes work once and expire in 5 minutes. You can remove any paired device below.",
@@ -65,7 +67,7 @@ const SECURITY_POINTS = [
 
 const REACH_HELP: Record<Reach, string> = {
   local: isServerHost()
-    ? "Only the computer running kvistcode-server can connect (localhost)."
+    ? "A phone can't connect yet, so there is no pairing code."
     : "Only this computer can connect (localhost).",
   tailscale: "Your devices on Tailscale, from anywhere. Encrypted; nothing is opened on your network.",
   lan: "Phones and computers on this Wi-Fi. Not encrypted.",
@@ -328,7 +330,8 @@ export function RemoteSection({ settings }: { settings: Settings }) {
         ) : (
           <>
             <StatusCard status={status} starting={starting} />
-            {status.running && reach === "local" && (
+            {/* On the server, the reach row above already says this (and how to change it). */}
+            {status.running && reach === "local" && !isServerHost() && (
               <ReachNote
                 kind="local"
                 disabled={applying}
@@ -437,7 +440,12 @@ function ReachNote({
 }) {
   const local = kind === "local";
   return (
-    <div role="note" className="flex gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3">
+    <div
+      role="note"
+      // "Pair a phone…" lands here while there is no pairing code.
+      data-settings-anchor={local ? PAIRING_ANCHOR : undefined}
+      className="flex scroll-mt-6 gap-3 rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-3"
+    >
       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
       <div className="min-w-0 flex-1">
         <div className="text-body font-medium">
@@ -445,9 +453,7 @@ function ReachNote({
         </div>
         <p className="mt-0.5 text-small leading-relaxed text-muted">
           {local
-            ? isServerHost()
-              ? "Right now only the computer running kvistcode-server can connect, so there is no pairing code. To use your phone, restart the server with one of the commands above."
-              : 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
+            ? 'Right now only this computer can connect, so there is no pairing code. To use your phone, choose "Tailscale" (safest) or "Local network" above.'
             : "Anyone on the same Wi-Fi could read what your phone sends and receives. Use it only on a network you trust, or switch to Tailscale."}
         </p>
         {!isServerHost() && (
@@ -535,7 +541,11 @@ function StatusCard({ status, starting }: { status: RemoteStatus; starting: bool
         <span className="selectable min-w-0 truncate font-mono text-caption text-fg/90">{status.url}</span>
       )}
       <span className="ml-auto text-caption text-steel">
-        {status.lan || status.tailscale?.state === "on" ? lanLabel(status) : isServerHost() ? "Server only" : "This computer only"}
+        {status.lan || status.tailscale?.state === "on"
+          ? lanLabel(status)
+          : isServerHost()
+            ? null
+            : "This computer only"}
       </span>
     </div>
   );
@@ -631,7 +641,8 @@ function PairingCard({
     return (
       <section
         aria-label="Pair a device"
-        className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-4 py-3.5 edge"
+        data-settings-anchor={PAIRING_ANCHOR}
+        className="flex scroll-mt-6 flex-wrap items-center gap-3 rounded-xl border border-line bg-card px-4 py-3.5 edge"
       >
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line-strong bg-raised text-steel">
           <QrCode className="h-4 w-4" />
@@ -658,7 +669,8 @@ function PairingCard({
   return (
     <section
       aria-label="Pair a device"
-      className="flex flex-col gap-5 rounded-xl border border-line bg-card p-4 edge sm:flex-row sm:items-center"
+      data-settings-anchor={PAIRING_ANCHOR}
+      className="flex scroll-mt-6 flex-col gap-5 rounded-xl border border-line bg-card p-4 edge sm:flex-row sm:items-center"
     >
       <div className="flex shrink-0 justify-center">
         {status.qrSvg ? (
@@ -1029,40 +1041,43 @@ function DeviceRow({
  */
 function ServerReach({ reach, port, https }: { reach: Reach; port: number; https: boolean }) {
   return (
-    <SettingGroup>
-      <SettingRow
-        title={
-          reach === "local"
-            ? "Reached from the server only"
-            : reach === "tailscale"
-              ? "Reached through Tailscale"
-              : `Reached through the local network (${https ? "HTTPS" : "plain HTTP"})`
-        }
-        description={
-          reach === "lan" && https
-            ? "Phones and computers on this network, encrypted with the server's own certificate."
-            : REACH_HELP[reach]
-        }
-      >
-        <span className="text-caption text-muted tabular">Port {port}</span>
-      </SettingRow>
-      <SettingRow
-        stack
-        title="Change it"
-        description="Restart kvistcode-server with one of these, keeping any other flags it uses (like --data-dir). If it runs as a service, change its service file."
-      >
-        <div className="w-full space-y-1.5">
-          {reachCommands(reach, https).map((c) => (
-            <div key={c.reach} className="flex flex-wrap items-center gap-2">
-              <span className="w-[110px] shrink-0 text-caption text-muted">{c.label}</span>
-              <code className="rounded-md border border-line bg-base px-2 py-1 font-mono text-caption text-fg">
-                {c.command}
-              </code>
-              <CopyButton text={c.command} label="" ariaLabel={`Copy the command for ${c.label}`} />
-            </div>
-          ))}
-        </div>
-      </SettingRow>
-    </SettingGroup>
+    // "Pair a phone…" lands here while there is no pairing code.
+    <div data-settings-anchor={reach === "local" ? PAIRING_ANCHOR : undefined} className="scroll-mt-6">
+      <SettingGroup>
+        <SettingRow
+          title={
+            reach === "local"
+              ? "Reached from the server only"
+              : reach === "tailscale"
+                ? "Reached through Tailscale"
+                : `Reached through the local network (${https ? "HTTPS" : "plain HTTP"})`
+          }
+          description={
+            reach === "lan" && https
+              ? "Phones and computers on this network, encrypted with the server's own certificate."
+              : REACH_HELP[reach]
+          }
+        >
+          <span className="text-caption text-muted tabular">Port {port}</span>
+        </SettingRow>
+        <SettingRow
+          stack
+          title="Change it"
+          description="Restart kvistcode-server with one of these, keeping any other flags it uses (like --data-dir). If it runs as a service, change its service file."
+        >
+          <div className="w-full space-y-1.5">
+            {reachCommands(reach, https).map((c) => (
+              <div key={c.reach} className="flex flex-wrap items-center gap-2">
+                <span className="w-[110px] shrink-0 text-caption text-muted">{c.label}</span>
+                <code className="rounded-md border border-line bg-base px-2 py-1 font-mono text-caption text-fg">
+                  {c.command}
+                </code>
+                <CopyButton text={c.command} label="" ariaLabel={`Copy the command for ${c.label}`} />
+              </div>
+            ))}
+          </div>
+        </SettingRow>
+      </SettingGroup>
+    </div>
   );
 }

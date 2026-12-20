@@ -68,9 +68,9 @@ export function MissionControlView() {
     }
   };
 
-  // Today's spend, the same figure as Home; all-time totals live in Usage.
+  // Today's spend, as on Home (hidden until something is spent); all-time totals live in Usage.
   const budget = useBudgetStatus(agents.reduce((sum, a) => sum + a.costUsd, 0));
-  const spend = budget ? todaySpend(budget) : null;
+  const spend = budget && budget.todayUsd > 0 ? todaySpend(budget) : null;
 
   return (
     <div className="@container flex h-full flex-col">

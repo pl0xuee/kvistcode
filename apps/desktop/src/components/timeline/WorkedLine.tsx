@@ -1,4 +1,4 @@
-import { ChevronRight, GitCompare } from "lucide-react";
+import { ChevronRight, History } from "lucide-react";
 import { memo, useEffect, useMemo } from "react";
 import { pluralize } from "@/lib/format";
 import type { TimelineItem } from "@/lib/types";
@@ -69,12 +69,11 @@ export const WorkedLine = memo(function WorkedLine({
               label: `checkpoint #${checkpoint.seq}`,
             })
           }
-          title="Inspect changes made during this turn"
-          aria-label="Inspect turn diff"
+          title="What this turn changed"
           className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-micro text-steel transition-colors hover:bg-raised hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
         >
-          <GitCompare className="h-3 w-3" />
-          <span>Turn diff</span>
+          <History className="h-3 w-3" />
+          <span>This turn</span>
         </button>
       )}
     </div>

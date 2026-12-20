@@ -45,7 +45,7 @@ import { RestoreAction } from "./RestoreAction";
 import { Textarea } from "../ui/input";
 import { Kbd } from "../ui/kbd";
 import { permissionKeyOptions } from "./usePermissionKeys";
-import { optionLabel, optionTooltip, sameAsCommand } from "@/lib/approvalWords";
+import { optionLabel, optionTooltip, resolvedLabel, sameAsCommand } from "@/lib/approvalWords";
 import { cheapStatsAll, parsedDiffs } from "./diffCache";
 import type { ParsedFileDiff } from "@/lib/diff";
 import { usePermissionUi } from "@/store/permissionUi";
@@ -781,13 +781,6 @@ export const ToolCallCard = memo(function ToolCallCard({
 
 // ---------------------------------------------------------------- permission
 
-const OPTION_LABEL: Record<PermissionOption["kind"], string> = {
-  allow_once: "Allowed once",
-  allow_always: "Always allowed",
-  reject_once: "Denied",
-  reject_always: "Always denied",
-};
-
 export const PermissionCard = memo(function PermissionCard({
   item,
   agent,
@@ -897,7 +890,7 @@ export const PermissionCard = memo(function PermissionCard({
         <span
           className={cn("shrink-0 text-meta font-medium", cancelled ? "text-steel" : allowed ? "text-ok" : "text-err")}
         >
-          {cancelled ? "Cancelled" : (OPTION_LABEL[chosen.kind] ?? chosen.name)}
+          {cancelled ? "Cancelled" : resolvedLabel(chosen)}
         </span>
       </div>
     );

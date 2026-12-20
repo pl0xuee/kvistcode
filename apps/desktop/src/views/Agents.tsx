@@ -161,10 +161,10 @@ function AgentDrawer({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
-function InspectorPane({ agent, className }: { agent: Agent; className?: string }) {
+function InspectorPane({ agent, className, docked }: { agent: Agent; className?: string; docked?: boolean }) {
   // Structure-derived and reference-stable across streamed text, so the panel doesn't re-render per frame.
   const derived = useApp((s) => agentDerived(agent.id, s.items[agent.id]));
-  return <Inspector agent={agent} derived={derived} className={className} />;
+  return <Inspector agent={agent} derived={derived} className={className} docked={docked} />;
 }
 
 /** One agent's header, conversation and composer. In a tiled group, one of several. */
@@ -458,6 +458,7 @@ function AgentPane({ agentId, tileIds }: { agentId: string; tileIds?: string[] }
           <InspectorPane
             key={docked ? "docked" : "floating"}
             agent={agent}
+            docked={docked}
             className={
               docked
                 ? "shrink-0 border-l border-line bg-base"

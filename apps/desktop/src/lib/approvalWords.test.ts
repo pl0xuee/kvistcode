@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { optionLabel, optionTooltip, sameAsCommand } from "./approvalWords";
+import { optionLabel, optionTooltip, resolvedLabel, sameAsCommand } from "./approvalWords";
 import type { PermissionOption } from "./types";
 
 const labels = (options: PermissionOption[]) => options.map((o) => optionLabel(o, options));
@@ -47,5 +47,18 @@ describe("approval words", () => {
     expect(sameAsCommand("npm test", "npm test")).toBe(true);
     expect(sameAsCommand("Run the tests", "npm test")).toBe(false);
     expect(sameAsCommand("Run npm test", null)).toBe(false);
+  });
+});
+
+describe("resolved approval words", () => {
+  it("say what was chosen, and that Codex's Deny and stop stopped the turn", () => {
+    expect(resolvedLabel({ id: "yes", name: "Yes", kind: "allow_once" })).toBe("Allowed once");
+    expect(resolvedLabel({ id: "a", name: "Always allow", kind: "allow_always" })).toBe("Always allowed");
+    expect(resolvedLabel({ id: "s", name: "Allow for this session", kind: "allow_always" })).toBe(
+      "Allowed this session",
+    );
+    expect(resolvedLabel({ id: "decline", name: "Deny", kind: "reject_once" })).toBe("Denied");
+    expect(resolvedLabel({ id: "cancel", name: "Deny and stop", kind: "reject_always" })).toBe("Denied and stopped");
+    expect(resolvedLabel({ id: "n", name: "Always deny", kind: "reject_always" })).toBe("Always denied");
   });
 });

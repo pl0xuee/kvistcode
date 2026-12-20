@@ -22,6 +22,30 @@ export function useElementWidth<T extends HTMLElement>(
   return [ref, width];
 }
 
+/** Live border-box size of an element. */
+export function useElementSize<T extends HTMLElement>(): [
+  React.RefObject<T | null>,
+  { width: number; height: number },
+] {
+  const ref = useRef<T | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () =>
+      setSize((s) =>
+        s.width === el.offsetWidth && s.height === el.offsetHeight
+          ? s
+          : { width: el.offsetWidth, height: el.offsetHeight },
+      );
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size];
+}
+
 function padX(el: HTMLElement): number {
   const s = getComputedStyle(el);
   return parseFloat(s.paddingLeft) + parseFloat(s.paddingRight);
