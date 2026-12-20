@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
 import { askToResolveConflict, commitWork, secretFilesFor } from "@/lib/controller";
 import { baseSyncLine, changeSummaryLine, isWarning, pushCommand, type GitResult } from "@/lib/gitResult";
 import { plural } from "@/lib/format";
@@ -143,7 +144,8 @@ export function CommitSheet({
             </p>
           )}
           {blocked && <p className="mt-2 text-body text-warn">{blocked}</p>}
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          {/* "Commit & merge" gets the wider column so it fits on a 360px phone. */}
+          <div className={cn("mt-4 grid gap-2", ship ? "grid-cols-[2fr_3fr]" : "grid-cols-2")}>
             <Button variant="secondary" size="lg" onClick={onClose}>
               Cancel
             </Button>
@@ -247,7 +249,8 @@ function ResultBody({ agent, result, onClose }: { agent: Agent; result: GitResul
           The agent can merge {agent.baseBranch ?? "the base branch"} into its branch, resolve the conflicts and commit. Then merge again.
         </p>
       )}
-      <div className="grid grid-cols-2 gap-2">
+      {/* "Ask agent to resolve" doesn't fit half a phone's width: it goes on top, full width. */}
+      <div className={cn("gap-2", conflict ? "flex flex-col-reverse" : "grid grid-cols-2")}>
         <Button variant="secondary" size="lg" onClick={onClose}>
           Not now
         </Button>
