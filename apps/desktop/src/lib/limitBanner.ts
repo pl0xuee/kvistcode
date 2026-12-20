@@ -53,3 +53,9 @@ export function limitCopy(
   }
   return { headline, sub };
 }
+
+/** "Rate limit reached. Resets in 2h 14m" -> ["Rate limit reached.", "Resets in 2h 14m"]; no second sentence -> "". */
+export function splitHeadline(headline: string): [string, string] {
+  const cut = headline.indexOf(". ");
+  return cut < 0 ? [headline, ""] : [headline.slice(0, cut + 1), headline.slice(cut + 2)];
+}
