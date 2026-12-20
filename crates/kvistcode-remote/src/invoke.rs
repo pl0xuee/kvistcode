@@ -7,7 +7,8 @@
 //! each with the device level it needs. Share links (viewers) can't call any of them, not even
 //! reads. Errors are redacted (`ApiError`), and results that could carry secrets are masked
 //! before they leave (`AppState::mask_secrets`). `GET /api/invoke` tells the web app what it
-//! may call. See docs/WEB-UI.md.
+//! may call. The desktop app's own phone server serves only the phone app's few (`PHONE_APP`).
+//! See docs/WEB-UI.md.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -128,13 +129,46 @@ pub(crate) fn not_served() -> ApiError {
     )
 }
 
-/// Only the headless server serves the desktop web app; the desktop app's own phone server
-/// keeps to the phone app's API (a 404, like `/desktop/`).
-fn headless_only(c: &Ctx) -> Result<(), ApiError> {
-    if c.remote.headless.load(std::sync::atomic::Ordering::SeqCst) {
-        Ok(())
+/// What the desktop app's own phone server serves here: the phone app's actions (pull requests,
+/// pushing, renaming, share links, usage-limit and auto-review answers) and the paired devices,
+/// all `phone` commands. Everything else is the headless server's (a 404, like `/desktop/`):
+/// the desktop app has its own window for it.
+const PHONE_APP: &[&str] = &[
+    "pr_status",
+    "pr_fix_ci_prompt",
+    "pr_review_prompt",
+    "pr_mark_ready",
+    "pr_merge",
+    "create_pr",
+    "push_agent_branch",
+    "push_base_branch",
+    "rename_agent",
+    "create_share_link",
+    "revoke_share_link",
+    "cancel_limit_resume",
+    "dismiss_auto_review_finding",
+    "send_auto_review_findings",
+    "remote_status",
+];
+
+/// Whether this server is the headless one (it serves every command).
+fn headless(c: &Ctx) -> bool {
+    c.remote.headless.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether `command` is served here: by the headless server, any served command; by the
+/// desktop app, only the phone app's.
+fn served_here(headless: bool, command: &str) -> bool {
+    headless || PHONE_APP.contains(&command)
+}
+
+/// The level a device acts at here. The desktop app serves only `phone` commands, so a device
+/// paired with it never acts as `full`, whatever level it was given.
+fn level_here(headless: bool, level: DeviceLevel) -> DeviceLevel {
+    if headless {
+        level
     } else {
-        Err(not_served())
+        DeviceLevel::Phone
     }
 }
 
@@ -165,9 +199,10 @@ pub(crate) async fn list(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    headless_only(&c)?;
-    let level = device(&c, &peer, &headers)?;
+    let headless = headless(&c);
+    let level = level_here(headless, device(&c, &peer, &headers)?);
     let commands: serde_json::Map<String, Value> = served()
+        .filter(|(name, _)| served_here(headless, name))
         .map(|(name, level)| (name.to_string(), json!(level)))
         .collect();
     Ok(Json(json!({ "level": level, "commands": commands })))
@@ -181,9 +216,12 @@ pub(crate) async fn invoke(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    headless_only(&c)?;
+    let headless = headless(&c);
     let (level, token) = device_and_token(&c, &peer, &headers)?;
-    let required = required_level(&command).ok_or_else(not_served)?;
+    let level = level_here(headless, level);
+    let required = required_level(&command)
+        .filter(|_| served_here(headless, &command))
+        .ok_or_else(not_served)?;
     if required == Full && level != Full {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
@@ -282,6 +320,18 @@ mod tests {
             0,
             "the phone app's events aren't desktop-only"
         );
+    }
+
+    #[test]
+    fn the_desktop_app_serves_only_phone_commands() {
+        for name in PHONE_APP {
+            assert_eq!(required_level(name), Some(Phone), "{name}");
+            assert!(served_here(false, name));
+        }
+        assert!(!served_here(false, "get_state"));
+        assert!(served_here(true, "get_state"));
+        assert_eq!(level_here(false, Full), Phone);
+        assert_eq!(level_here(true, Full), Full);
     }
 
     #[test]

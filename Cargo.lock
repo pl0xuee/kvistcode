@@ -2793,6 +2793,7 @@ dependencies = [
  "chrono",
  "flate2",
  "futures-util",
+ "gethostname",
  "http-body-util",
  "hyper",
  "hyper-util",

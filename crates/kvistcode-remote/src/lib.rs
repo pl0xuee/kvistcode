@@ -2998,7 +2998,18 @@ async fn session(
             .map(|h| folders::shown(&h)),
         // Quiet hours for pushes and webhooks follow the server's clock: the settings say so.
         "timeZone": (scope == Scope::Owner).then(server_time_zone),
+        // Which computer this is, to tell several apart; never for share links.
+        "machine": (scope == Scope::Owner)
+            .then(|| machine_name(&gethostname::gethostname().to_string_lossy()))
+            .flatten(),
     })))
+}
+
+/// A host name as people call the machine: its first label ("studio" for
+/// "studio.local" or "studio.tail1234.ts.net"); `None` when there is none.
+fn machine_name(host: &str) -> Option<String> {
+    let name = host.trim().split('.').next().unwrap_or("").trim();
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// The calling device signs itself out (the phone app's "Unpair this device"): only the token
@@ -4231,6 +4242,21 @@ async fn events(
 // The end-to-end test (and its helpers) needs Unix mock agents.
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod tests {
+    #[test]
+    fn machine_names_drop_the_domain() {
+        assert_eq!(
+            super::machine_name("studio.local").as_deref(),
+            Some("studio")
+        );
+        assert_eq!(
+            super::machine_name("devbox.tail1234.ts.net").as_deref(),
+            Some("devbox")
+        );
+        assert_eq!(super::machine_name("Ada-PC").as_deref(), Some("Ada-PC"));
+        assert_eq!(super::machine_name(" "), None);
+        assert_eq!(super::machine_name(".local"), None);
+    }
+
     #[test]
     fn lan_refresh_decisions() {
         let rs = |enabled, lan| RemoteSettings {
