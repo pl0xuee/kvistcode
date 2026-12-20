@@ -18,6 +18,7 @@ import { navigate, useRoute } from "@/lib/router";
 import { accountOf, filterAgents, isUsageLimited, pendingKindOf, permissionIndex, USAGE_LIMIT_LABEL, useAgentPending, useBackground, useTriage } from "@/lib/selectors";
 import { resumesLabel } from "@/lib/resumes";
 import { storage } from "@/lib/storage";
+import { stopAllBody, stoppable } from "@/lib/stopAll";
 import { arrange, sectionFoldKey, sectionSummary } from "@/lib/projectLayout";
 import { groupByProject, needsYouLabel, projectSummary, type NeedsReason, type ProjectGroup, type TriageEntry } from "@/lib/triage";
 import { useStore } from "@/lib/store";
@@ -57,7 +58,8 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
   const [showArchived, setShowArchived] = useState(false);
   const [settings, setSettings] = useState(devParam("sheet") === "settings");
   const owner = useStore((s) => s.session?.scope === "owner");
-  const offline = useStore((s) => s.connection === "offline");
+  const connection = useStore((s) => s.connection);
+  const offline = connection === "offline";
 
   const list = useMemo(() => Object.values(agents), [agents]);
   const [query, setQuery] = useState(savedQuery);
@@ -101,6 +103,8 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
     };
   }, [rail]);
 
+  // The "N agents need you" banner at the top of the list: while it shows, it is the way to the inbox.
+  const callout = !query && triage.count > 0 && list.length > 0;
   let body;
   if (stateStatus !== "ready" && list.length === 0) {
     body =
@@ -161,7 +165,7 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
           </div>
         )}
         {query && !filtered.length && <p className="px-1 text-[14px] text-muted">No agents match "{query}".</p>}
-        {!query && triage.count > 0 && <NeedsYouCallout queue={triage.queue} />}
+        {callout && <NeedsYouCallout queue={triage.queue} />}
         {arranged.loose.map(renderProject)}
         {sections.map(({ section, projects: inside }) => (
           <SectionBlock
@@ -225,9 +229,9 @@ export function Fleet({ rail = false }: { rail?: boolean }) {
         }
         right={
           <div className="flex items-center gap-0.5">
-            <ConnectionPill compact className="mr-1.5" />
+            {connection !== "live" && <ConnectionPill compact className="mr-1.5" />}
             {owner && <IconButton icon="gauge" label="Usage" onClick={() => navigate({ name: "usage" })} />}
-            <IconButton icon="inbox" label="Needs you" badge={triage.count} tone="warn" onClick={() => navigate({ name: "inbox" })} />
+            {!callout && <IconButton icon="inbox" label="Needs you" badge={triage.count} tone="warn" onClick={() => navigate({ name: "inbox" })} />}
             <IconButton icon="sliders" label="Settings" onClick={() => setSettings(true)} />
           </div>
         }
@@ -317,7 +321,7 @@ function NeedsYouCallout({ queue }: { queue: readonly TriageEntry[] }) {
   );
 }
 
-/** One of the computer's sections: a box around its projects, with a header that folds them. */
+/** One of the computer's sections: a heading over its projects that folds them. */
 function SectionBlock({
   section,
   projects,
@@ -334,13 +338,13 @@ function SectionBlock({
   const id = `section-${section.id}`;
   const needs = projects.reduce((n, p) => n + p.needs, 0);
   return (
-    <section aria-labelledby={id} className="section-box rounded-[14px] border border-line px-2.5 pt-1 pb-1">
-      <h2 id={id}>
+    <section aria-labelledby={id}>
+      <h2 id={id} className="border-b border-line/70 pb-1">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className="press-row flex min-h-12 w-full items-center gap-2 rounded-xl px-1 text-left"
+          className="press-row -mx-1 flex min-h-12 w-[calc(100%+8px)] items-center gap-2 rounded-xl px-1 text-left"
         >
           <Icon name="chevronDown" size={16} className={cn("shrink-0 text-steel transition-transform duration-150", !open && "-rotate-90")} />
           <span className="min-w-0 flex-1">
@@ -355,12 +359,12 @@ function SectionBlock({
           )}
         </button>
       </h2>
-      {open && projects.length > 0 && <div className="space-y-5 pt-1 pb-2">{children}</div>}
+      {open && projects.length > 0 && <div className="space-y-5 pt-3">{children}</div>}
     </section>
   );
 }
 
-/** One project: a header (name, counts, "N need you") that folds its agents. */
+/** One project: a header (name, counts; "N need you" while folded, the rows say it when open) that folds its agents. */
 const ProjectSection = memo(function ProjectSection({
   project,
   reasons,
@@ -389,7 +393,7 @@ const ProjectSection = memo(function ProjectSection({
             <span className="block truncate text-[15.5px] leading-tight font-semibold text-fg">{project.name}</span>
             <span className="block truncate text-[12.5px] leading-tight text-steel">{projectSummary(project)}</span>
           </span>
-          {project.needs > 0 && (
+          {!open && project.needs > 0 && (
             <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-warn/14 px-2.5 text-[12px] font-semibold text-warn tabular">
               <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
               {project.needs} {project.needs === 1 ? "needs" : "need"} you
@@ -521,7 +525,7 @@ function FleetSkeleton() {
 
 function StopAll({ onDone }: { onDone: () => void }) {
   const agents = useStore((s) => s.agents);
-  const running = useMemo(() => Object.values(agents).filter((a) => a.running && !a.archived && a.status !== "stopped"), [agents]);
+  const running = useMemo(() => stoppable(Object.values(agents)), [agents]);
   if (!running.length) return null;
   return (
     <Button
@@ -531,8 +535,8 @@ function StopAll({ onDone }: { onDone: () => void }) {
       className="mt-4 w-full"
       onClick={async () => {
         const ok = await confirmAction({
-          title: `Stop ${plural(running.length, "agent")}?`,
-          body: "This ends every running agent's process. Conversations are kept and can be resumed.",
+          title: running.length === 1 ? "Stop the running agent?" : `Stop all ${running.length} agents?`,
+          body: stopAllBody(running),
           confirmLabel: "Stop all",
           destructive: true,
         });
@@ -541,7 +545,7 @@ function StopAll({ onDone }: { onDone: () => void }) {
         await Promise.all(running.map((a) => stopAgent(a.id)));
       }}
     >
-      Stop all running agents ({running.length})
+      Stop all agents ({running.length})
     </Button>
   );
 }
