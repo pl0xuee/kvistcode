@@ -60,10 +60,10 @@ export function LocalImage({ path, alt }: { path: string; alt?: string }) {
       type="button"
       onClick={load}
       title={path}
-      className="press my-1 flex h-24 w-[180px] max-w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-code px-3 text-center text-[12px] text-muted"
+      className="press my-1 flex h-24 w-[180px] max-w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-code px-3 text-center text-caption text-muted"
     >
       {state === "loading" ? <Spinner size={16} /> : <Icon name={state === "error" ? "alertCircle" : "image"} size={18} className="text-steel" />}
-      <span className="w-full truncate font-mono text-[11.5px]">{name}</span>
+      <span className="w-full truncate font-mono text-micro">{name}</span>
       {state === "error" && <span className="line-clamp-2 text-err">{error || "Couldn't load"} · Tap to retry</span>}
     </button>
   );

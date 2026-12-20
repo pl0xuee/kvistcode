@@ -32,10 +32,10 @@ export function InstallTip({ dismissible = true }: { dismissible?: boolean }) {
           <Icon name="phone" size={17} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14.5px] leading-snug font-semibold text-fg">
+          <p className="text-copy font-semibold text-fg">
             Install on iPhone
           </p>
-          <p className="text-[13px] leading-snug text-muted">
+          <p className="text-body text-muted">
             {open ? (
               <>
                 Tap Share, then <span className="text-fg">Add to Home Screen</span>.

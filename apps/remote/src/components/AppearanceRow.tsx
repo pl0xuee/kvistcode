@@ -13,7 +13,7 @@ export function AppearanceRow() {
   const [value, setValue] = useState(readAppearance);
   return (
     <div className="py-3">
-      <p id="appearance-label" className="text-[14px] text-muted">
+      <p id="appearance-label" className="text-copy text-muted">
         Appearance
       </p>
       <Segmented

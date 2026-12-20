@@ -53,7 +53,7 @@ function Step({
       <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-raised text-accent edge">
         <Icon name={icon} size={20} />
       </span>
-      <span className="min-w-0 flex-1 text-[15px] leading-snug text-fg">
+      <span className="min-w-0 flex-1 text-page text-fg">
         <span className="mr-1.5 text-steel tabular">{n}.</span>
         {children}
       </span>
@@ -84,9 +84,9 @@ function Callout({
     >
       <Icon name={icon} size={20} className="mt-px shrink-0" />
       <div className="min-w-0">
-        <p className="text-[14.5px] font-semibold text-fg">{title}</p>
+        <p className="text-copy font-semibold text-fg">{title}</p>
         {children && (
-          <p className="mt-0.5 text-[13.5px] leading-snug text-muted">
+          <p className="mt-0.5 text-body text-muted">
             {children}
           </p>
         )}
@@ -143,10 +143,10 @@ export function Pairing() {
   return (
     <Frame>
       <Mark />
-      <h1 className="mt-6 text-center text-[26px] leading-tight font-semibold tracking-[-0.02em] text-fg">
+      <h1 className="mt-6 text-center text-display font-semibold tracking-[-0.02em] text-fg">
         Pair with Kvistcode
       </h1>
-      <p className="mx-auto mt-2 max-w-[330px] text-center text-[15px] leading-relaxed text-muted">
+      <p className="mx-auto mt-2 max-w-[330px] text-center text-page leading-[22px] text-muted">
         {server
           ? "Watch your agents, approve requests and send prompts from this browser."
           : "Watch your agents, approve requests and send prompts from your phone."}
@@ -228,7 +228,7 @@ export function Pairing() {
       )}
 
       {!server && (
-        <p className="mt-3 px-1 text-[12.5px] leading-snug text-steel">
+        <p className="mt-3 px-1 text-caption text-steel">
           Using a Kvistcode server with no window? Run{" "}
           <span className="font-mono">kvistcode-server --pair</span> on it and
           open the link it prints.
@@ -287,7 +287,7 @@ export function Pairing() {
           >
             <label
               htmlFor="pair-link"
-              className="block text-[13px] font-medium text-muted"
+              className="block text-body font-medium text-muted"
             >
               Paste the pairing link
             </label>
@@ -307,12 +307,12 @@ export function Pairing() {
               aria-invalid={!!error}
               aria-describedby={error ? "pair-error" : undefined}
               className={cn(
-                "block h-12 w-full rounded-xl border bg-card px-3.5 font-mono text-[16px] text-fg outline-none placeholder:text-steel focus:border-accent/60",
+                "block h-12 w-full rounded-xl border bg-card px-3.5 font-mono text-title text-fg outline-none placeholder:text-steel focus:border-accent/60",
                 error ? "border-err/60" : "border-line-strong",
               )}
             />
             {error && (
-              <p id="pair-error" className="text-[13px] text-err">
+              <p id="pair-error" className="text-body text-err">
                 {error}
               </p>
             )}
@@ -339,7 +339,7 @@ export function Pairing() {
         )}
       </div>
 
-      <p className="mx-auto mt-auto max-w-[340px] pt-8 text-center text-[12.5px] leading-relaxed text-steel">
+      <p className="mx-auto mt-auto max-w-[340px] pt-8 text-center text-caption leading-[22px] text-steel">
         <Icon
           name="shield"
           size={14}
@@ -421,7 +421,7 @@ export function Blocked() {
           strokeWidth={1.6}
         />
       </span>
-      <h1 className="mt-6 text-center text-[24px] leading-tight font-semibold tracking-[-0.02em] text-fg">
+      <h1 className="mt-6 text-center text-heading font-semibold tracking-[-0.02em] text-fg">
         {rate
           ? "Too many attempts"
           : offline
@@ -434,7 +434,7 @@ export function Blocked() {
                   ? "Use Kvistcode's link"
                   : "Something went wrong"}
       </h1>
-      <p className="mx-auto mt-2 max-w-[330px] text-center text-[15px] leading-relaxed text-muted">
+      <p className="mx-auto mt-2 max-w-[330px] text-center text-page leading-[22px] text-muted">
         {rate
           ? (message ?? "Try again in a few minutes.")
           : offline
@@ -451,7 +451,7 @@ export function Blocked() {
       </p>
 
       {unreachable && !offline && (
-        <ul className="mt-7 space-y-3 rounded-2xl border border-line bg-panel p-4 text-[14px] text-fg edge">
+        <ul className="mt-7 space-y-3 rounded-2xl border border-line bg-panel p-4 text-copy text-fg edge">
           {[
             hw("Kvistcode is open and your computer is awake"),
             hw("Remote access is on in Settings → Phone & remote"),
@@ -513,7 +513,7 @@ export function Blocked() {
         </Button>
       </div>
       {copy.retryNote && (
-        <p className="mt-4 text-center text-[12.5px] text-steel" role="status">
+        <p className="mt-4 text-center text-caption text-steel" role="status">
           {copy.retryNote}
         </p>
       )}
@@ -537,7 +537,7 @@ export function Boot() {
       </span>
       <p
         className={cn(
-          "text-[14px] text-muted transition-opacity duration-200",
+          "text-copy text-muted transition-opacity duration-200",
           slow ? "opacity-100" : "opacity-0",
         )}
         role="status"

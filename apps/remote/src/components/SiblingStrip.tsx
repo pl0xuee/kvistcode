@@ -47,7 +47,7 @@ export function SiblingStrip({ agentId, onAdd }: { agentId: string; onAdd?: () =
                 aria-current={current ? "page" : undefined}
                 onClick={() => !current && navigate({ name: "agent", agentId: a.id }, { replace: true })}
                 className={cn(
-                  "press inline-flex h-11 max-w-[13rem] items-center gap-2 rounded-full border pr-3.5 pl-3 text-[13.5px]",
+                  "press inline-flex h-11 max-w-[13rem] items-center gap-2 rounded-full border pr-3.5 pl-3 text-body",
                   current ? "border-accent/55 bg-accent/10 font-semibold text-fg" : "border-line-strong bg-card text-muted",
                 )}
               >

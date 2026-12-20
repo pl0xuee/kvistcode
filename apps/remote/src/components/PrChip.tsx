@@ -75,8 +75,8 @@ export const PrChip = memo(function PrChip({ agent, inline = false }: { agent: A
     </>
   );
   const cls = inline
-    ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-line bg-card px-2 text-[12px] whitespace-nowrap"
-    : "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-line-strong bg-card px-3 text-[12.5px] whitespace-nowrap";
+    ? "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-line bg-card px-2 text-caption whitespace-nowrap"
+    : "inline-flex h-8 shrink-0 items-center gap-2 rounded-full border border-line-strong bg-card px-3 text-caption whitespace-nowrap";
   const extra = inline ? "hover:border-line-strong" : "press hit relative";
   if (actionable)
     return (

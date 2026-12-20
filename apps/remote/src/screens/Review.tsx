@@ -104,7 +104,7 @@ export function Review({ agentId }: { agentId: string }) {
         {missingFocus && (
           <div role="status" className="flex items-center gap-2.5 rounded-2xl border border-line-strong bg-card py-1 pr-1 pl-3.5 edge">
             <Icon name="info" size={17} className="shrink-0 text-steel" />
-            <p className="min-w-0 flex-1 py-2 text-[13.5px] leading-snug text-muted">
+            <p className="min-w-0 flex-1 py-2 text-body text-muted">
               No current changes in <span className="font-mono text-fg" title={missingFocus}>{shortPath(missingFocus, 2)}</span>
             </p>
             <button
@@ -127,15 +127,15 @@ export function Review({ agentId }: { agentId: string }) {
           />
         )}
         <section className="rounded-2xl border border-line bg-panel p-4 edge">
-          <p className="text-[15px] font-semibold text-fg">
+          <p className="text-page font-semibold text-fg">
             {plural(diff.files.length, "file")} changed
             {totals && (
-              <span className="ml-2 font-mono text-[13px] font-normal tabular">
+              <span className="ml-2 font-mono text-body font-normal tabular">
                 <span className="text-ok">+{totals.add}</span> <span className="text-err">−{totals.del}</span>
               </span>
             )}
           </p>
-          <p className="mt-1 text-[13px] text-muted">
+          <p className="mt-1 text-body text-muted">
             {diff.worktree && diff.branch ? (
               <>
                 <span className="font-mono">{diff.branch}</span> → <span className="font-mono">{diff.baseBranch ?? "base"}</span> ·{" "}
@@ -154,19 +154,19 @@ export function Review({ agentId }: { agentId: string }) {
               const content = (
                 <>
                   <span
-                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-[12px] font-bold"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md font-mono text-caption font-bold"
                     style={{ color: badge.color, background: `color-mix(in srgb, ${badge.color} 14%, transparent)` }}
                     aria-label={f.status}
                   >
                     {badge.letter}
                   </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-fg" title={f.path}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-caption text-fg" title={f.path}>
                     {shortPath(f.path, 3)}
                   </span>
                   {idx < 0 ? (
-                    <span className="shrink-0 text-[11.5px] text-steel">No diff shown</span>
+                    <span className="shrink-0 text-micro text-steel">No diff shown</span>
                   ) : (
-                    <span className="shrink-0 font-mono text-[12px] tabular">
+                    <span className="shrink-0 font-mono text-caption tabular">
                       <span className="text-ok">+{f.additions}</span> <span className="text-err">−{f.deletions}</span>
                     </span>
                   )}
@@ -206,7 +206,7 @@ export function Review({ agentId }: { agentId: string }) {
             />
           ))}
           {diff.truncated && (
-            <p className="flex items-start gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 text-[13px] text-muted">
+            <p className="flex items-start gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 text-body text-muted">
               <Icon name="info" size={16} className="mt-px shrink-0" />
               {hw("The patch is too large to show in full here. Review the rest in Kvistcode on your computer.")}
             </p>
@@ -219,15 +219,15 @@ export function Review({ agentId }: { agentId: string }) {
     <div className="flex min-h-dvh flex-col">
       <TopBar left={<IconButton icon="chevronLeft" label="Back" onClick={goBack} />} right={<IconButton icon="refresh" label="Reload changes" onClick={load} />}>
         <div className="min-w-0">
-          <h1 className="truncate text-[17px] leading-tight font-semibold text-fg">Review changes</h1>
-          {agent && <p className="truncate text-[12px] leading-tight text-muted">{agent.title}</p>}
+          <h1 className="truncate text-title font-semibold text-fg">Review changes</h1>
+          {agent && <p className="truncate text-caption text-muted">{agent.title}</p>}
         </div>
       </TopBar>
       <main className="mx-auto w-full max-w-[860px] flex-1 px-safe pt-4 pb-8">{body}</main>
       {agent && diff && (diff.files.length > 0 || diff.ahead > 0) && (
         <div className="chrome sticky bottom-0 z-20 border-t border-line/70 pb-[max(12px,var(--safe-bottom))]">
           <div className="mx-auto w-full max-w-[860px] px-safe pt-3">
-            {blocked && <p className="mb-2 text-center text-[12.5px] text-warn">{blocked}</p>}
+            {blocked && <p className="mb-2 text-center text-caption text-warn">{blocked}</p>}
             <div className={cn("grid gap-2", diff.worktree ? "grid-cols-2" : "grid-cols-1")}>
               <Button variant={diff.worktree ? "secondary" : "primary"} size="lg" disabled={!!blocked || !diff.uncommitted} onClick={() => setSheet("commit")}>
                 Commit

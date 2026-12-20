@@ -16,9 +16,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "hit h-9 px-3 text-[13px] rounded-[10px] gap-1.5",
-  md: "h-11 px-4 text-[14.5px] rounded-xl gap-2",
-  lg: "h-[52px] px-5 text-[15.5px] rounded-[14px] gap-2",
+  sm: "hit h-9 px-3 text-body rounded-[10px] gap-1.5",
+  md: "h-11 px-4 text-copy rounded-xl gap-2",
+  lg: "h-[52px] px-5 text-page rounded-[14px] gap-2",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -73,7 +73,7 @@ export const IconButton = forwardRef<
       {badge ? (
         <span
           className={cn(
-            "absolute top-1 right-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-bold tabular ring-2 ring-base",
+            "absolute top-1 right-0.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-micro font-bold tabular ring-2 ring-base",
             tone === "warn" ? "bg-warn text-warn-fg" : "bg-accent text-accent-fg",
           )}
           aria-hidden

@@ -110,15 +110,15 @@ export function Inbox() {
     body = (
       <div className="space-y-6">
         {swipeHint && (
-          <p className="mb-3 flex items-center justify-center gap-1.5 text-center text-[12.5px] text-steel [@media(pointer:fine)]:hidden">
+          <p className="mb-3 flex items-center justify-center gap-1.5 text-center text-caption text-steel [@media(pointer:fine)]:hidden">
             Swipe right to allow, left to deny
           </p>
         )}
         {sections.map((sec) => (
           <section key={sec.id} aria-labelledby={`needs-${sec.id}`} className="space-y-3">
-            <h2 id={`needs-${sec.id}`} className={cn("flex items-center gap-1.5 px-1 text-[12px] font-semibold tracking-[0.08em] uppercase", sec.id === "blocked" ? "text-warn" : "text-steel")}>
+            <h2 id={`needs-${sec.id}`} className={cn("flex items-center gap-1.5 px-1 text-copy font-semibold", sec.id === "blocked" ? "text-warn" : "text-muted")}>
               {sec.label}
-              <span className="tabular">{sec.entries.length}</span>
+              <span className="font-normal text-steel tabular">{sec.entries.length}</span>
             </h2>
             {sec.entries.map((e) => (
               <QueueEntry
@@ -137,7 +137,7 @@ export function Inbox() {
         {inbox.failed && (
           <div className="flex items-center gap-3 rounded-2xl border border-err/30 bg-err/[0.06] p-3" role="alert">
             <Icon name="alertCircle" size={18} className="shrink-0 text-err" />
-            <p className="min-w-0 flex-1 text-[13.5px] text-fg">Couldn't load the requests.</p>
+            <p className="min-w-0 flex-1 text-body text-fg">Couldn't load the requests.</p>
             <Button size="sm" variant="secondary" onClick={() => void loadPermissions()}>
               Retry
             </Button>
@@ -151,8 +151,8 @@ export function Inbox() {
     <div className="flex min-h-dvh flex-col">
       <TopBar left={<IconButton icon="chevronLeft" label="Back to agents" onClick={goBack} />} right={<ConnectionPill quiet className="mr-2" />}>
         <div className="min-w-0">
-          <h1 className="text-[17px] leading-tight font-semibold text-fg">Needs you</h1>
-          <p className="text-[12px] leading-tight text-muted">{triage.count ? needsYouLabel(triage.count) : "Nothing waiting"}</p>
+          <h1 className="text-title font-semibold text-fg">Needs you</h1>
+          <p className="text-caption text-muted">{triage.count ? needsYouLabel(triage.count) : "Nothing waiting"}</p>
         </div>
       </TopBar>
       <main className="mx-auto w-full max-w-[860px] flex-1 px-safe pt-4 pb-[calc(24px+var(--safe-bottom))]">{body}</main>
@@ -236,8 +236,8 @@ function CardHeader({ agent, ts, now }: { agent: Agent; ts: number; now: number 
     >
       <ProviderBadge agent={agent} size={34} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14.5px] font-semibold text-fg">{agent.title}</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+        <span className="block truncate text-copy font-semibold text-fg">{agent.title}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
           {account ? (
             <>
               <AccountDot color={safeColor(account.color)} size={7} />
@@ -255,7 +255,7 @@ function CardHeader({ agent, ts, now }: { agent: Agent; ts: number; now: number 
         </span>
       </span>
       <span
-        className={cn("inline-flex shrink-0 items-center gap-1 text-[12.5px] tabular", waitingMin >= 5 ? "text-warn" : "text-steel")}
+        className={cn("inline-flex shrink-0 items-center gap-1 text-caption tabular", waitingMin >= 5 ? "text-warn" : "text-steel")}
         aria-label={`Waiting ${relativeTime(ts, now)}`}
       >
         <Icon name="clock" size={14} />
@@ -283,9 +283,9 @@ function QuestionInboxCard({ agent, item, now, onForm }: { agent: Agent; item: Q
               <Icon name="sparkle" size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-[15.5px] leading-snug font-semibold break-words text-fg">{message}</h2>
+              <h2 className="text-page font-semibold break-words text-fg">{message}</h2>
               {(item.source || fields.length > 1) && (
-                <p className="mt-0.5 truncate text-[12.5px] text-muted">
+                <p className="mt-0.5 truncate text-caption text-muted">
                   {[item.source, fields.length > 1 ? (titles.length === fields.length ? titles.join(" · ") : plural(fields.length, "question")) : null]
                     .filter(Boolean)
                     .join(" · ")}
@@ -316,8 +316,8 @@ function PlanInboxCard({ agent, item, now }: { agent: Agent; item: PermissionIte
               <Icon name="bookText" size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-[15.5px] leading-snug font-semibold break-words text-fg">Plan ready for approval</h2>
-              <p className="mt-0.5 line-clamp-2 text-[12.5px] text-muted">{planTitle(item.plan ?? "")}</p>
+              <h2 className="text-page font-semibold break-words text-fg">Plan ready for approval</h2>
+              <p className="mt-0.5 line-clamp-2 text-caption text-muted">{planTitle(item.plan ?? "")}</p>
             </div>
           </div>
           {first && (
@@ -381,7 +381,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
               <span className="mt-px inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn/12 text-warn">
                 <Icon name={item.toolKind ? TOOL_ICON[item.toolKind] : "shield"} size={16} />
               </span>
-              <h2 className="min-w-0 flex-1 pt-0.5 text-[15.5px] leading-snug font-semibold break-words text-fg">{item.title}</h2>
+              <h2 className="min-w-0 flex-1 pt-0.5 text-page font-semibold break-words text-fg">{item.title}</h2>
             </div>
 
             <div data-noswipe className="space-y-2">
@@ -392,16 +392,16 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
                     type="button"
                     onClick={() => setShowDiff((v) => !v)}
                     aria-expanded={showDiff}
-                    className="press-row flex min-h-11 w-full items-center gap-2 rounded-xl border border-line bg-code px-3 text-left text-[13px]"
+                    className="press-row flex min-h-11 w-full items-center gap-2 rounded-xl border border-line bg-code px-3 text-left text-body"
                   >
                     <Icon name="pencil" size={15} className="shrink-0 text-steel" />
                     <span className="min-w-0 flex-1 truncate text-fg">
                       {stats.files === 1 ? basename(item.diffs[0]?.path ?? "1 file") : `${stats.files} files`}
                     </span>
-                    <span className="shrink-0 font-mono text-[12px] tabular">
+                    <span className="shrink-0 font-mono text-caption tabular">
                       <span className="text-ok">+{stats.additions}</span> <span className="text-err">−{stats.deletions}</span>
                     </span>
-                    <span className="shrink-0 text-[12.5px] font-medium text-accent">{showDiff ? "Hide" : "Review"}</span>
+                    <span className="shrink-0 text-caption font-medium text-accent">{showDiff ? "Hide" : "Review"}</span>
                   </button>
                   {showDiff && <PermissionSubject item={{ ...item, command: null }} />}
                 </>
@@ -434,7 +434,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
               <button
                 type="button"
                 onClick={onMore}
-                className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-[13.5px] font-medium text-muted active:text-fg"
+                className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg"
               >
                 <Icon name="more" size={18} />
                 {extra > 0 ? `More options (${extra})` : "More options"}
@@ -442,7 +442,7 @@ const PermissionInboxCard = memo(function PermissionInboxCard({
               <button
                 type="button"
                 onClick={() => navigate({ name: "agent", agentId: agent.id })}
-                className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-[13.5px] font-medium text-muted active:text-fg"
+                className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg"
               >
                 Open agent
                 <Icon name="chevronRight" size={16} />
@@ -501,11 +501,11 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               <Icon name={limited ? "gauge" : "alertCircle"} size={16} />
             </span>
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-[15.5px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
+              <h2 className="text-page font-semibold text-fg">{continues ? WAITING_TITLE : limited ? "This account hit its rate limit" : "The last turn failed"}</h2>
               {continues ? (
-                <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{continues}</p>
+                <p className="mt-0.5 text-body font-medium text-warn">{continues}</p>
               ) : (
-                <p className="mt-0.5 line-clamp-3 text-[13px] leading-snug break-words text-muted">{text}</p>
+                <p className="mt-0.5 line-clamp-3 text-body break-words text-muted">{text}</p>
               )}
             </div>
           </div>
@@ -554,14 +554,14 @@ function CardFooter({ agent, showSwitch, onSwitch }: { agent: Agent; showSwitch?
   return (
     <div className="-mx-2 -mb-2 flex items-center justify-between">
       {showSwitch ? (
-        <button type="button" onClick={onSwitch} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-[13.5px] font-medium text-muted active:text-fg">
+        <button type="button" onClick={onSwitch} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg">
           <Icon name="user" size={16} />
           Switch account
         </button>
       ) : (
         <span />
       )}
-      <button type="button" onClick={() => navigate({ name: "agent", agentId: agent.id })} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-[13.5px] font-medium text-muted active:text-fg">
+      <button type="button" onClick={() => navigate({ name: "agent", agentId: agent.id })} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg">
         Open agent
         <Icon name="chevronRight" size={16} />
       </button>
@@ -581,7 +581,7 @@ function DoneCard({ agent, now }: { agent: Agent; now: number }) {
             <span className="mt-px inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ok/12 text-ok">
               <Icon name="check" size={16} strokeWidth={2.2} />
             </span>
-            <p className="line-clamp-4 min-w-0 flex-1 pt-0.5 text-[14px] leading-[1.5] break-words text-fg/90">{preview}</p>
+            <p className="line-clamp-4 min-w-0 flex-1 pt-0.5 text-copy break-words text-fg/90">{preview}</p>
           </div>
           <div className="button-row">
             <Button size="lg" variant="secondary" icon="chevronRight" onClick={() => navigate({ name: "agent", agentId: agent.id })}>

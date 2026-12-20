@@ -26,10 +26,10 @@ export function DesktopHome() {
     <main className="flex min-h-dvh items-center justify-center px-8">
       <div className="animate-enter flex max-w-[380px] flex-col items-center text-center">
         <AppMark size={56} />
-        <h1 className="mt-6 text-[22px] leading-tight font-semibold tracking-[-0.01em] text-fg">
+        <h1 className="mt-6 text-heading font-semibold tracking-[-0.01em] text-fg">
           {count > 0 ? "Pick an agent" : "No agents yet"}
         </h1>
-        <p className="mt-2 text-[14.5px] leading-relaxed text-muted">
+        <p className="mt-2 text-copy leading-[22px] text-muted">
           {count > 0
             ? `Choose one of your ${plural(count, "agent")} on the left to see its conversation, or start a new one.`
             : "Start your first agent and its conversation shows up here."}

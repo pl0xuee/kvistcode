@@ -42,13 +42,13 @@ export function HoldBody({ agent, hold, compact, onContinued }: { agent: Agent; 
           <Icon name="gauge" size={17} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14.5px] leading-snug font-semibold text-fg">{holdTitle(hold)}</p>
-          <p className="mt-0.5 text-[13px] leading-snug break-words text-muted">
+          <p className="text-copy font-semibold text-fg">{holdTitle(hold)}</p>
+          <p className="mt-0.5 text-body break-words text-muted">
             {holdText(hold, equivalent)} It finished its turn first, so nothing was cut off.
             {queued > 0 && ` ${plural(queued, "queued message")} ${queued === 1 ? "is" : "are"} waiting.`}
           </p>
-          {hold.metric === "cost" && equivalent && <p className="mt-1 text-[12.5px] leading-snug text-steel">{SUBSCRIPTION_HOLD_HINT}</p>}
-          {reach && <p className="mt-1 text-[12.5px] leading-snug text-steel">{reach}</p>}
+          {hold.metric === "cost" && equivalent && <p className="mt-1 text-caption text-steel">{SUBSCRIPTION_HOLD_HINT}</p>}
+          {reach && <p className="mt-1 text-caption text-steel">{reach}</p>}
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">

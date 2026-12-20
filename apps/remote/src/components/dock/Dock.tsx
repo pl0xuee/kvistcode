@@ -131,18 +131,18 @@ function CardHeader({
         <Icon name={icon} size={17} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] leading-4 font-semibold text-warn">{label}</p>
+        <p className="text-body leading-4 font-semibold text-warn">{label}</p>
         {title && (
           <p
             className={cn(
-              "mt-0.5 line-clamp-2 text-[14.5px] leading-snug font-medium break-words text-fg short:[-webkit-line-clamp:1]",
-              mono && "font-mono text-[13px]",
+              "mt-0.5 line-clamp-2 text-copy font-medium break-words text-fg short:[-webkit-line-clamp:1]",
+              mono && "font-mono text-body",
             )}
           >
             {title}
           </p>
         )}
-        {sub && <p className="mt-0.5 truncate font-mono text-[12px] text-steel">{sub}</p>}
+        {sub && <p className="mt-0.5 truncate font-mono text-caption text-steel">{sub}</p>}
       </div>
       {aside}
     </div>
@@ -181,7 +181,7 @@ function DetailsButton({ label, onClick }: { label: string; onClick: () => void 
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="press -mr-1.5 inline-flex h-11 shrink-0 items-center gap-0.5 rounded-xl pr-1 pl-2.5 text-[13.5px] font-medium text-muted active:text-fg"
+      className="press -mr-1.5 inline-flex h-11 shrink-0 items-center gap-0.5 rounded-xl pr-1 pl-2.5 text-body font-medium text-muted active:text-fg"
     >
       Details
       <Icon name="chevronRight" size={16} />
@@ -271,7 +271,7 @@ function useDeskKeys(keys: Record<string, (() => void) | null>) {
 }
 
 function Kbd({ children }: { children: React.ReactNode }) {
-  return <kbd className="ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-current/30 px-1 font-sans text-[10.5px] opacity-80">{children}</kbd>;
+  return <kbd className="ml-1.5 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-current/30 px-1 font-sans text-micro opacity-80">{children}</kbd>;
 }
 
 /** The desktop app's approval bar: the request, then one row of labelled choices with their keys. */
@@ -297,7 +297,7 @@ function DeskPermissionNeed({
     "shift+a": always ? () => void respond(always) : null,
     d: reject ? () => void respond(reject) : null,
   });
-  const btn = "inline-flex h-8 shrink-0 items-center rounded-lg border px-3 text-[12.5px] font-medium transition-colors disabled:opacity-40";
+  const btn = "inline-flex h-8 shrink-0 items-center rounded-lg border px-3 text-caption font-medium transition-colors disabled:opacity-40";
   return (
     <section aria-label="Approval needed" aria-live="polite" className={cn(CARD, "rounded-[14px]")}>
       <div className="flex items-start gap-3 px-4 pt-3 pb-2.5">
@@ -305,17 +305,17 @@ function DeskPermissionNeed({
           <Icon name="shield" size={15} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] leading-4 font-semibold text-warn">{label}</p>
-          <p className={cn("mt-0.5 line-clamp-2 text-[13.5px] leading-snug font-medium break-words text-fg", item.toolKind === "execute" && "font-mono text-[12.5px]")}>
+          <p className="text-caption leading-4 font-semibold text-warn">{label}</p>
+          <p className={cn("mt-0.5 line-clamp-2 text-body font-medium break-words text-fg", item.toolKind === "execute" && "font-mono text-caption")}>
             {item.title}
           </p>
-          {item.command && item.command !== item.title && <p className="mt-0.5 truncate font-mono text-[12px] text-steel">❯ {item.command.split("\n")[0]}</p>}
+          {item.command && item.command !== item.title && <p className="mt-0.5 truncate font-mono text-caption text-steel">❯ {item.command.split("\n")[0]}</p>}
         </div>
         <button
           type="button"
           onClick={() => onSheet("options")}
           aria-label="Show the full request and every option"
-          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted hover:bg-raised hover:text-fg"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-caption text-muted hover:bg-raised hover:text-fg"
         >
           Details
           <Icon name="chevronRight" size={14} />
@@ -449,9 +449,9 @@ function BlockedCard({ agent, block, onSwitchAccount }: { agent: Agent; block: D
           <Icon name={kind === "usage_limit" ? "gauge" : kind === "error" ? "alertCircle" : "info"} size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] leading-snug font-semibold text-fg">{continues ? WAITING_TITLE : block.title}</p>
-          {reset && <p className="mt-0.5 text-[13.5px] leading-snug font-medium text-warn">{reset}</p>}
-          <p className="mt-0.5 line-clamp-2 text-[13px] leading-snug break-words text-muted">
+          <p className="text-copy font-semibold text-fg">{continues ? WAITING_TITLE : block.title}</p>
+          {reset && <p className="mt-0.5 text-body font-medium text-warn">{reset}</p>}
+          <p className="mt-0.5 line-clamp-2 text-body break-words text-muted">
             {!continues && reset && notice ? withoutReset(notice) || detail : detail}
           </p>
         </div>
@@ -544,13 +544,13 @@ function Chips({ agent, sheet, onSheet, quiet }: { agent: Agent; sheet: Sheets; 
             onClick={() => onSheet("chip-plan")}
           >
             <span className="min-w-0 flex-1">
-              <span className="flex items-baseline gap-1.5 text-[13px] leading-tight font-semibold text-fg">
+              <span className="flex items-baseline gap-1.5 text-body font-semibold text-fg">
                 Plan
                 <span className={cn("font-medium tabular", progress.complete ? "text-ok" : "text-muted")}>
                   {progress.complete ? "complete" : `${progress.done} of ${progress.total}`}
                 </span>
               </span>
-              <span className="mt-0.5 block truncate text-[12px] leading-tight text-steel">
+              <span className="mt-0.5 block truncate text-caption text-steel">
                 {progress.complete ? "All steps done" : (progress.current ?? "Working through the steps")}
               </span>
             </span>
@@ -582,11 +582,11 @@ function SubagentChip({ running, onOpen }: { running: ReturnType<typeof useRunni
       onClick={onOpen}
     >
       <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-1.5 text-[13px] leading-tight font-semibold text-fg">
+        <span className="flex items-baseline gap-1.5 text-body font-semibold text-fg">
           <span className="min-w-0 truncate">{subagentHeadline(running)}</span>
           <span className="shrink-0 font-medium text-accent tabular">{formatElapsed(Math.max(0, now - since))}</span>
         </span>
-        <span className="mt-0.5 block truncate text-[12px] leading-tight text-steel">{step ?? "Working…"}</span>
+        <span className="mt-0.5 block truncate text-caption text-steel">{step ?? "Working…"}</span>
       </span>
       <Icon name="chevronRight" size={16} className="shrink-0 text-steel" />
     </button>

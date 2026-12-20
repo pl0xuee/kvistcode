@@ -51,9 +51,12 @@
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "Roboto Mono", Consolas, "Liberation Mono", monospace;
 }
 
-/* The phone's rounded-lg stays 8px until the desktop moves its controls to rounded-md and lg becomes 10px. */
+/* The phone's rounded-lg stays 8px until the desktop moves its controls to rounded-md and lg becomes 10px.
+   `page` is the phone's reading size (the body default), one step between the shared copy and title sizes. */
 @theme {
   --radius-lg: 8px;
+  --text-page: 15px;
+  --text-page--line-height: 22px;
 }
 
 @layer base {
@@ -71,8 +74,8 @@
     background: var(--bg-0);
     color: var(--text-1);
     font-family: var(--font-sans);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: var(--text-page);
+    line-height: var(--text-page--line-height);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;

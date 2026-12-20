@@ -79,11 +79,11 @@ export const LiveStatus = memo(function LiveStatus({
         {step.code && (
           <>
             {" "}
-            <code className="font-mono text-[12.5px] text-muted">{step.code}</code>
+            <code className="font-mono text-caption text-muted">{step.code}</code>
           </>
         )}
       </span>
-      {elapsed >= ELAPSED_AFTER_MS && <span className="shrink-0 text-[12px] tabular">· {formatElapsed(elapsed)}</span>}
+      {elapsed >= ELAPSED_AFTER_MS && <span className="shrink-0 text-caption tabular">· {formatElapsed(elapsed)}</span>}
     </>
   );
 
@@ -97,13 +97,13 @@ export const LiveStatus = memo(function LiveStatus({
             onToggle();
           }}
           aria-expanded={open}
-          className="press-row hit relative -ml-1 flex h-9 w-[calc(100%+0.25rem)] items-center gap-2 rounded-xl pr-1 pl-1.5 text-left text-[13px] text-steel"
+          className="press-row hit relative -ml-1 flex h-9 w-[calc(100%+0.25rem)] items-center gap-2 rounded-xl pr-1 pl-1.5 text-left text-body text-steel"
         >
           {line}
           <Icon name="chevronDown" size={16} className={cn("ml-auto shrink-0 text-steel/80 transition-transform duration-150", !open && "-rotate-90")} />
         </button>
       ) : (
-        <div className="flex h-9 items-center gap-2 pl-0.5 text-[13px] text-steel">{line}</div>
+        <div className="flex h-9 items-center gap-2 pl-0.5 text-body text-steel">{line}</div>
       )}
       {open && expandable && <SubagentList running={running} now={now} inherited={inherited ?? inheritedConfig(agent)} />}
     </div>
@@ -116,11 +116,11 @@ export function SubagentList({ running, now, inherited }: { running: readonly Ru
     <ul className="animate-fade mb-1 ml-[7px] space-y-2.5 border-l border-line pt-0.5 pl-3.5" aria-label="Running sub-agents">
       {running.map((s) => (
         <li key={s.id} className="min-w-0">
-          <div className="flex min-w-0 items-baseline gap-1.5 text-[13px]">
+          <div className="flex min-w-0 items-baseline gap-1.5 text-body">
             <span className="shrink-0 font-medium text-muted">{s.kind}</span>
             <span className="min-w-0 flex-1 truncate text-steel">{s.description}</span>
           </div>
-          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-steel">
+          <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-micro text-steel">
             <SubagentChips chips={subagentChips(s, inherited)} />
             <span className="tabular">
               {formatElapsed(now - s.startedAt)} · {plural(s.toolCalls, "tool call")}

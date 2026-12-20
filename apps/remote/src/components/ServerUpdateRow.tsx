@@ -31,14 +31,14 @@ export function ServerUpdateRow() {
   return (
     <section aria-label="Updates" className="py-3">
       <div className="flex items-baseline justify-between gap-4">
-        <p className="text-[14px] text-muted">Kvistcode server</p>
-        <p className="font-mono text-[13px] text-fg">{u.current}</p>
+        <p className="text-copy text-muted">Kvistcode server</p>
+        <p className="font-mono text-body text-fg">{u.current}</p>
       </div>
-      <p role="status" className="mt-1 text-[13.5px] leading-snug text-fg">
+      <p role="status" className="mt-1 text-body text-fg">
         {line}
       </p>
-      {u.error && !busy && <p className="mt-1 text-[12.5px] leading-snug text-err">{u.error}</p>}
-      {latest && !busy && !u.canInstall && u.reason && <p className="mt-1 text-[12.5px] leading-snug text-warn">{u.reason}</p>}
+      {u.error && !busy && <p className="mt-1 text-caption text-err">{u.error}</p>}
+      {latest && !busy && !u.canInstall && u.reason && <p className="mt-1 text-caption text-warn">{u.reason}</p>}
       <div className="mt-2.5 flex flex-wrap gap-2">
         {latest && u.phase === "idle" && !reconnecting && u.canInstall && (
           <Button variant="primary" size="sm" onClick={() => void installServerUpdate()}>
@@ -56,12 +56,12 @@ export function ServerUpdateRow() {
           </Button>
         )}
         {latest && notesHref && !busy && (
-          <a href={notesHref} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center px-1 text-[13px] text-muted underline underline-offset-2">
+          <a href={notesHref} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center px-1 text-body text-muted underline underline-offset-2">
             What's new
           </a>
         )}
       </div>
-      <p className="mt-2 text-[12.5px] leading-snug text-steel">
+      <p className="mt-2 text-caption text-steel">
         {u.auto ? "Updates install by themselves when no agent is working." : "Automatic updates are off (--no-auto-update)."}
       </p>
     </section>

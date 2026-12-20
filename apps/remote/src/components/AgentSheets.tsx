@@ -52,7 +52,7 @@ export function RenameSheet({ agent, open, onClose }: { agent: Agent; open: bool
           onChange={(e) => setTitle(e.currentTarget.value)}
           autoComplete="off"
           enterKeyHint="done"
-          className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-[16px] text-fg outline-none focus:border-accent/60"
+          className="block h-12 w-full rounded-xl border border-line-strong bg-card px-3.5 text-title text-fg outline-none focus:border-accent/60"
         />
         <div className="grid grid-cols-2 gap-2 pt-1">
           <Button variant="secondary" size="lg" onClick={onClose}>
@@ -102,11 +102,11 @@ export function ShareSheet({ agent, open, onClose }: { agent: Agent; open: boole
     <Sheet open={open} onClose={onClose} title="Share live view" description={agent.title}>
       {!link ? (
         <div className="space-y-4">
-          <p className="text-[14px] leading-5 text-muted">
+          <p className="text-copy leading-5 text-muted">
             Anyone with the link can watch this agent's messages as they come in. They can't see files, diffs or command output, and can't change anything.
           </p>
           <div>
-            <p id="share-hours" className="mb-1.5 text-[13px] font-medium text-muted">
+            <p id="share-hours" className="mb-1.5 text-body font-medium text-muted">
               Link works for
             </p>
             <div role="radiogroup" aria-labelledby="share-hours" className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-panel p-1">
@@ -118,7 +118,7 @@ export function ShareSheet({ agent, open, onClose }: { agent: Agent; open: boole
                   aria-checked={o.hours === hours}
                   onClick={() => setHours(o.hours)}
                   className={cn(
-                    "press h-11 min-w-0 truncate rounded-lg px-2 text-[13.5px] font-medium",
+                    "press h-11 min-w-0 truncate rounded-lg px-2 text-body font-medium",
                     o.hours === hours ? "bg-fg/12 font-semibold text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text-1)_20%,transparent)]" : "text-muted",
                   )}
                 >
@@ -140,8 +140,8 @@ export function ShareSheet({ agent, open, onClose }: { agent: Agent; open: boole
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="selectable rounded-xl border border-line bg-code px-3.5 py-3 font-mono text-[13px] leading-5 break-all text-fg">{url}</p>
-          <p className="px-0.5 text-[13px] leading-5 text-steel">
+          <p className="selectable rounded-xl border border-line bg-code px-3.5 py-3 font-mono text-body leading-5 break-all text-fg">{url}</p>
+          <p className="px-0.5 text-body leading-5 text-steel">
             Works until {clockLabel(link.expiresAt)}, or until the agent is archived or deleted.
           </p>
           <div className={cn("grid gap-2", canShareNatively() && "grid-cols-2")}>
@@ -166,7 +166,7 @@ export function ShareSheet({ agent, open, onClose }: { agent: Agent; open: boole
               Turn off this link
             </Button>
           ) : (
-            <p className="px-0.5 text-[12.5px] leading-5 text-steel">{hw("You can turn it off in Kvistcode on your computer.")}</p>
+            <p className="px-0.5 text-caption leading-5 text-steel">{hw("You can turn it off in Kvistcode on your computer.")}</p>
           )}
         </div>
       )}

@@ -74,7 +74,7 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
                     onClick={() => void load(c.path)}
                     title={c.path}
                     className={cn(
-                      "press h-11 max-w-[12rem] truncate rounded-lg px-1.5 text-[14px]",
+                      "press h-11 max-w-[12rem] truncate rounded-lg px-1.5 text-copy",
                       last ? "font-semibold text-fg" : "text-accent",
                     )}
                   >
@@ -95,7 +95,7 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
           setHidden(!hidden);
           if (here) void load(here.path, !hidden);
         }}
-        className="press mt-1 flex h-11 items-center gap-2 px-1 text-[13.5px] text-muted"
+        className="press mt-1 flex h-11 items-center gap-2 px-1 text-body text-muted"
       >
         <span className={cn("relative inline-flex h-[22px] w-[38px] shrink-0 rounded-full", hidden ? "bg-accent" : "bg-raised border border-line-strong")} aria-hidden>
           <span
@@ -108,7 +108,7 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
 
       <div className="mt-1" aria-busy={loading}>
         {error ? (
-          <div role="alert" className="rounded-2xl border border-err/30 bg-err/[0.06] px-3.5 py-3 text-[13.5px] leading-snug text-fg/90">
+          <div role="alert" className="rounded-2xl border border-err/30 bg-err/[0.06] px-3.5 py-3 text-body text-fg/90">
             <p className="flex items-start gap-2">
               <Icon name="alertCircle" size={16} className="mt-0.5 shrink-0 text-err" />
               {error}
@@ -129,7 +129,7 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
             <Spinner size={20} />
           </div>
         ) : here && here.entries.length === 0 ? (
-          <p className="rounded-2xl border border-line bg-card px-4 py-5 text-center text-[13.5px] text-muted">No folders in here.</p>
+          <p className="rounded-2xl border border-line bg-card px-4 py-5 text-center text-body text-muted">No folders in here.</p>
         ) : here ? (
           <ul className={cn("overflow-hidden rounded-2xl border border-line bg-card transition-opacity", loading && "opacity-60")}>
             {here.entries.map((e, i) => (
@@ -140,9 +140,9 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
                   className={cn("press-row flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-left", i > 0 && "border-t border-line/70")}
                 >
                   <Icon name="folder" size={18} className="shrink-0 text-steel" />
-                  <span className="min-w-0 flex-1 truncate text-[15px] text-fg">{e.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-page text-fg">{e.name}</span>
                   {e.isGitRepo && (
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-strong px-2 py-0.5 text-[11.5px] text-muted">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line-strong px-2 py-0.5 text-micro text-muted">
                       <Icon name="branch" size={12} />
                       git
                     </span>
@@ -153,12 +153,12 @@ export function FolderPicker({ open, start, onClose, onPick }: { open: boolean; 
             ))}
           </ul>
         ) : null}
-        {here?.truncated && <p className="mt-2 px-1 text-[12.5px] text-steel">Showing the first {here.entries.length} folders.</p>}
+        {here?.truncated && <p className="mt-2 px-1 text-caption text-steel">Showing the first {here.entries.length} folders.</p>}
       </div>
 
       <div className="sticky bottom-0 -mx-5 mt-3 border-t border-line/70 bg-panel px-5 pt-3">
         {here && (
-          <p className="mb-2 truncate font-mono text-[12px] text-steel" title={here.path}>
+          <p className="mb-2 truncate font-mono text-caption text-steel" title={here.path}>
             {here.path}
           </p>
         )}

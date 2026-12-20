@@ -45,11 +45,11 @@ export class ErrorBoundary extends Component<Props, State> {
         <span className="mb-5 inline-flex h-16 w-16 items-center justify-center rounded-[14px] border border-err/30 bg-err/10 text-err edge">
           <Icon name="alertCircle" size={28} strokeWidth={1.6} />
         </span>
-        <h1 className="text-[18px] font-semibold text-fg">Something went wrong</h1>
-        <p className="mt-1.5 max-w-[320px] text-[14px] leading-relaxed text-muted">
+        <h1 className="text-title font-semibold text-fg">Something went wrong</h1>
+        <p className="mt-1.5 max-w-[320px] text-copy leading-[22px] text-muted">
           {hw("This screen hit an unexpected error. Your agents on your computer are not affected.")}
         </p>
-        <p className="mt-3 max-w-[340px] truncate font-mono text-[12px] text-steel">{error.message}</p>
+        <p className="mt-3 max-w-[340px] truncate font-mono text-caption text-steel">{error.message}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button variant="secondary" onClick={() => this.setState({ error: null })}>
             Try again

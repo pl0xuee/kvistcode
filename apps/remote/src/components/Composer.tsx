@@ -339,9 +339,9 @@ export const Composer = memo(function Composer({
                   }}
                   className="press-row flex min-h-11 w-full items-baseline gap-2 px-3.5 py-2 text-left"
                 >
-                  <span className="shrink-0 font-mono text-[13.5px] text-accent">/{c.name.replace(/^\//, "")}</span>
-                  {c.hint && <span className="shrink-0 font-mono text-[12px] text-steel">{c.hint}</span>}
-                  {c.description && <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{c.description}</span>}
+                  <span className="shrink-0 font-mono text-body text-accent">/{c.name.replace(/^\//, "")}</span>
+                  {c.hint && <span className="shrink-0 font-mono text-caption text-steel">{c.hint}</span>}
+                  {c.description && <span className="min-w-0 flex-1 truncate text-body text-muted">{c.description}</span>}
                 </button>
               </li>
             ))}
@@ -355,17 +355,17 @@ export const Composer = memo(function Composer({
       />
       {busy && canSend && plan.note && (
         <div className="mx-auto flex w-full max-w-[860px] items-center gap-1 px-safe pt-1.5" role="group" aria-label="How to send while the agent works">
-          <p className="min-w-0 flex-1 truncate pl-1 text-[12.5px] text-steel">{plan.note}</p>
+          <p className="min-w-0 flex-1 truncate pl-1 text-caption text-steel">{plan.note}</p>
           {plan.canToggle && (
             <button
               type="button"
               onClick={() => setChosen(plan.mode === "deliver" ? "queue" : "deliver")}
-              className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2 text-[13px] font-semibold text-accent"
+              className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2 text-body font-semibold text-accent"
             >
               {plan.mode === "deliver" ? "Queue instead" : "Send now"}
             </button>
           )}
-          <button type="button" onClick={() => void stopAndSend()} className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2 text-[13px] font-semibold text-warn">
+          <button type="button" onClick={() => void stopAndSend()} className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2 text-body font-semibold text-warn">
             Stop &amp; send
           </button>
         </div>
@@ -409,7 +409,7 @@ export const Composer = memo(function Composer({
               autoComplete="off"
               autoCorrect="on"
               spellCheck
-              className="block max-h-[168px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[14px] leading-[21px] text-fg outline-none placeholder:text-steel"
+              className="block max-h-[168px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-copy leading-[21px] text-fg outline-none placeholder:text-steel"
             />
             <div className="flex items-center gap-1 px-2 pb-2">
               {/* The agent's settings (Auto first) lead, then attach and templates, as on the desktop app. */}
@@ -495,7 +495,7 @@ export const Composer = memo(function Composer({
               autoComplete="off"
               autoCorrect="on"
               spellCheck
-              className="block max-h-[168px] w-full resize-none bg-transparent text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel"
+              className="block max-h-[168px] w-full resize-none bg-transparent text-title leading-[22px] text-fg outline-none placeholder:text-steel"
             />
           </div>
           {showStop ? (
@@ -547,7 +547,7 @@ function StopButton({ agentId, cancelling, compact = false }: { agentId: string;
       {armed && (
         <span
           aria-hidden
-          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-[13px] leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_var(--pop-shadow)]"
+          className="animate-fade pointer-events-none absolute right-0 bottom-full mb-2 rounded-lg border border-err/40 bg-card px-2.5 py-1 text-body leading-5 font-medium whitespace-nowrap text-err shadow-[0_8px_24px_-12px_var(--pop-shadow)]"
         >
           Tap again to stop
         </span>
@@ -596,7 +596,7 @@ function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt)
         });
         if (ok) void clearQueue(agent.id);
       }}
-      className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2.5 text-[13px] font-semibold text-muted"
+      className="press relative inline-flex h-11 shrink-0 items-center rounded-lg px-2.5 text-body font-semibold text-muted"
     >
       Clear all
     </button>
@@ -608,7 +608,7 @@ function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt)
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={open}
-          className="press-row flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl pr-2 pl-3 text-left text-[13px]"
+          className="press-row flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl pr-2 pl-3 text-left text-body"
         >
           <Icon name="clock" size={15} className="shrink-0 text-steel" />
           <span className="shrink-0 font-semibold text-fg">{count} queued</span>
@@ -627,7 +627,7 @@ function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt)
             type="button"
             onClick={() => void resumeQueue(agent.id)}
             disabled={!!busy[`queue-resume:${agent.id}`]}
-            className="press relative mr-1 inline-flex h-11 shrink-0 items-center rounded-lg px-2.5 text-[13px] font-semibold text-accent disabled:opacity-50"
+            className="press relative mr-1 inline-flex h-11 shrink-0 items-center rounded-lg px-2.5 text-body font-semibold text-accent disabled:opacity-50"
           >
             Resume queue
           </button>
@@ -647,7 +647,7 @@ function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt)
   );
 }
 
-const QUEUE_ACTION = "press relative inline-flex h-11 min-w-0 flex-1 items-center justify-center rounded-lg px-1 text-[13px] font-semibold whitespace-nowrap active:bg-raised disabled:opacity-50";
+const QUEUE_ACTION = "press relative inline-flex h-11 min-w-0 flex-1 items-center justify-center rounded-lg px-1 text-body font-semibold whitespace-nowrap active:bg-raised disabled:opacity-50";
 
 /** One queued message with its labelled actions: Send now, Stop & send, Edit, Remove. */
 function QueueItem({ agent, q, sending, onEdit }: { agent: Agent; q: QueuedPrompt; sending: boolean; onEdit: (q: QueuedPrompt) => void }) {
@@ -664,9 +664,9 @@ function QueueItem({ agent, q, sending, onEdit }: { agent: Agent; q: QueuedPromp
       : "Run next (first in line, read as soon as the current turn ends; nothing is stopped)";
   return (
     <li className="animate-fade rounded-2xl border border-line-strong bg-card px-3.5 pt-2.5 pb-1 edge">
-      <p className="line-clamp-2 text-[14px] leading-[1.35] break-words text-fg">{q.text || "(photos only)"}</p>
+      <p className="line-clamp-2 text-copy break-words text-fg">{q.text || "(photos only)"}</p>
       {q.attachments > 0 && (
-        <span className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-steel">
+        <span className="mt-0.5 inline-flex items-center gap-1 text-caption text-steel">
           <Icon name="image" size={13} />
           {q.attachments === 1 ? "1 photo" : `${q.attachments} photos`}
         </span>

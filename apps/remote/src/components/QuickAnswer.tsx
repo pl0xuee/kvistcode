@@ -63,7 +63,7 @@ export const QuickAnswer = memo(function QuickAnswer({
               }
               className={cn(
                 ROW,
-                bool && "justify-center text-[15.5px] font-semibold",
+                bool && "justify-center text-page font-semibold",
                 on ? "border-accent/60 bg-accent/10" : "border-line-strong bg-raised",
               )}
             >
@@ -79,8 +79,8 @@ export const QuickAnswer = memo(function QuickAnswer({
                 </span>
               )}
               <span className="min-w-0 flex-1">
-                <span className={cn("block leading-snug break-words text-fg", !bool && "text-[15px] font-medium")}>{c.label}</span>
-                {c.description && <span className="mt-0.5 block text-[13px] leading-snug break-words text-muted">{c.description}</span>}
+                <span className={cn("block leading-snug break-words text-fg", !bool && "text-page font-medium")}>{c.label}</span>
+                {c.description && <span className="mt-0.5 block text-body break-words text-muted">{c.description}</span>}
               </span>
             </button>
           );
@@ -104,7 +104,7 @@ export const QuickAnswer = memo(function QuickAnswer({
           onClick={onOpenForm}
           disabled={sending}
           className={cn(
-            "press inline-flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-[13.5px] font-medium text-muted active:text-fg disabled:opacity-60",
+            "press inline-flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg disabled:opacity-60",
             !multi && "ml-auto",
           )}
         >

@@ -74,7 +74,7 @@ export const UserBubble = memo(function UserBubble({
       {text.trim() !== "" && (
       <div
         className={cn(
-          "relative max-w-[86%] rounded-[16px] rounded-br-[6px] border px-3.5 py-2.5 text-[15px] leading-[22px] break-words whitespace-pre-wrap",
+          "relative max-w-[86%] rounded-[16px] rounded-br-[6px] border px-3.5 py-2.5 text-page leading-[22px] break-words whitespace-pre-wrap",
           state === "failed" ? "border-err/40 bg-err/8" : "user-bubble",
           state === "sending" && "opacity-70",
         )}
@@ -85,7 +85,7 @@ export const UserBubble = memo(function UserBubble({
           <button
             type="button"
             onClick={() => toggle(setExpanded)}
-            className="press hit relative mt-1 -mb-1 h-8 text-[13px] font-semibold text-accent"
+            className="press hit relative mt-1 -mb-1 h-8 text-body font-semibold text-accent"
           >
             {expanded ? "Show less" : "Show more"}
           </button>
@@ -93,22 +93,22 @@ export const UserBubble = memo(function UserBubble({
       </div>
       )}
       {midTurn && !state && (
-        <span className="mt-1 mr-1 text-[11.5px] text-steel">{awaiting ? "Sent while it was working · read at its next step" : "Sent while it was working"}</span>
+        <span className="mt-1 mr-1 text-micro text-steel">{awaiting ? "Sent while it was working · read at its next step" : "Sent while it was working"}</span>
       )}
       {state === "sending" &&
         (progress !== null && progress < 1 ? (
-          <span className="mt-1.5 mr-1 flex w-40 flex-col items-end gap-1 text-[11.5px] text-steel" role="status">
+          <span className="mt-1.5 mr-1 flex w-40 flex-col items-end gap-1 text-micro text-steel" role="status">
             Uploading photos… {Math.round(progress * 100)}%
             <span className="h-1 w-full overflow-hidden rounded-full bg-raised" aria-hidden>
               <span className="block h-full w-full origin-left rounded-full bg-accent transition-transform duration-150" style={{ transform: `scaleX(${progress})` }} />
             </span>
           </span>
         ) : (
-          <span className="mt-1 mr-1 text-[11.5px] text-steel">Sending…</span>
+          <span className="mt-1 mr-1 text-micro text-steel">Sending…</span>
         ))}
 
       {state === "failed" && (
-        <div className="mt-1 flex items-center gap-1 text-[12.5px]">
+        <div className="mt-1 flex items-center gap-1 text-caption">
           <span className="inline-flex items-center gap-1 text-err">
             <Icon name="alertCircle" size={14} /> Not delivered
           </span>
@@ -145,7 +145,7 @@ export const AgentMessage = memo(function AgentMessage({
   if (!item.text && !images.length) {
     // The live status line below the timeline already says "Writing…".
     if (streaming) return null;
-    return <p className="text-[12.5px] text-steel italic">No reply (the turn ended before any text).</p>;
+    return <p className="text-caption text-steel italic">No reply (the turn ended before any text).</p>;
   }
   return (
     <div className="min-w-0">
@@ -183,7 +183,7 @@ export const ThoughtRow = memo(function ThoughtRow({ item, streaming, reply = fa
         type="button"
         onClick={() => toggle(setOpen)}
         aria-expanded={open}
-        className="press-row flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left text-[13.5px] text-steel"
+        className="press-row flex min-h-11 w-full items-center gap-2 rounded-xl px-1 text-left text-body text-steel"
       >
         <Icon name="sparkle" size={16} className={cn("shrink-0", streaming && "text-accent")} />
         <span className="font-medium">Thought</span>
@@ -191,7 +191,7 @@ export const ThoughtRow = memo(function ThoughtRow({ item, streaming, reply = fa
         <Icon name="chevronDown" size={16} className={cn("ml-auto shrink-0 transition-transform duration-150", !open && "-rotate-90")} />
       </button>
       {open && (
-        <div className={cn("animate-fade mt-0.5 mb-1 ml-[11px] border-l-2 border-line pl-4 whitespace-pre-wrap", reply ? "text-[15px] leading-[24px] text-fg" : "text-[14px] leading-[1.6] text-muted italic")}>
+        <div className={cn("animate-fade mt-0.5 mb-1 ml-[11px] border-l-2 border-line pl-4 whitespace-pre-wrap", reply ? "text-page leading-[24px] text-fg" : "text-copy text-muted italic")}>
           {item.text}
         </div>
       )}
@@ -254,7 +254,7 @@ export function OutputBlock({ text: raw, label = "Output", live = false }: { tex
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-code">
       <div className="flex h-8 items-center justify-between border-b border-line/70 pr-1 pl-3">
-        <span className="flex items-center gap-1.5 text-[11px] font-medium tracking-wider text-steel uppercase">
+        <span className="eyebrow flex items-center gap-1.5 text-steel">
           {label}
           {live && (
             <span className="inline-flex items-center gap-1 tracking-normal text-accent normal-case">
@@ -272,7 +272,7 @@ export function OutputBlock({ text: raw, label = "Output", live = false }: { tex
             noteUserLayoutChange();
             setPages((p) => p + 1);
           }}
-          className="press-row min-h-11 w-full border-b border-line/70 px-3 text-[12.5px] font-medium text-accent"
+          className="press-row min-h-11 w-full border-b border-line/70 px-3 text-caption font-medium text-accent"
         >
           {formatBytes(hidden)} earlier output hidden · Show {formatBytes(Math.min(hidden, OUTPUT_PAGE))} more
         </button>
@@ -283,7 +283,7 @@ export function OutputBlock({ text: raw, label = "Output", live = false }: { tex
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
-        className="max-h-[min(16rem,40dvh)] overflow-auto px-3 py-2.5 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap break-words text-muted"
+        className="max-h-[min(16rem,40dvh)] overflow-auto px-3 py-2.5 font-mono text-caption whitespace-pre-wrap break-words text-muted"
       >
         {dropped > 0 && !start && <span className="block select-none text-steel">… {dropped.toLocaleString()} earlier characters not shown</span>}
         {shown || " "}
@@ -296,7 +296,7 @@ export function CommandBlock({ command }: { command: string }) {
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-code">
       <div className="flex items-start gap-1 py-1 pr-1 pl-3">
-        <pre className="max-h-32 min-w-0 flex-1 overflow-auto py-1.5 font-mono text-[12.5px] leading-[1.55] whitespace-pre-wrap break-words text-fg">
+        <pre className="max-h-32 min-w-0 flex-1 overflow-auto py-1.5 font-mono text-caption whitespace-pre-wrap break-words text-fg">
           <span className="text-ok select-none">$ </span>
           {command}
         </pre>
@@ -310,7 +310,7 @@ export function CommandBlock({ command }: { command: string }) {
 function DiffStat({ additions, deletions }: { additions: number; deletions: number }) {
   if (!additions && !deletions) return null;
   return (
-    <span className="shrink-0 font-mono text-[11.5px] tabular" aria-label={`${additions} added, ${deletions} removed`}>
+    <span className="shrink-0 font-mono text-micro tabular" aria-label={`${additions} added, ${deletions} removed`}>
       {additions > 0 && <span className="text-ok">+{additions}</span>}
       {additions > 0 && deletions > 0 && " "}
       {deletions > 0 && <span className="text-err">−{deletions}</span>}
@@ -365,14 +365,14 @@ export const ToolRow = memo(function ToolRow({ item, agentLive = true }: { item:
           <Icon name={TOOL_ICON[item.toolKind] ?? "wrench"} size={15} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-[14px] leading-[20px]", isCmd && "font-mono text-[13px]", failed ? "text-fg" : "text-muted")}>
+          <span className={cn("block truncate text-copy leading-[20px]", isCmd && "font-mono text-body", failed ? "text-fg" : "text-muted")}>
             {item.title}
           </span>
-          {tail && <span className="block truncate font-mono text-[11.5px] text-steel">{tail}</span>}
+          {tail && <span className="block truncate font-mono text-micro text-steel">{tail}</span>}
         </span>
         {item.diffs.length > 0 && <DiffStat additions={stats.additions} deletions={stats.deletions} />}
         {exit !== null && (
-          <span className="shrink-0 rounded-md bg-err/10 px-1.5 py-px font-mono text-[11px] font-medium tabular text-err">exit {exit}</span>
+          <span className="shrink-0 rounded-md bg-err/10 px-1.5 py-px font-mono text-micro font-medium tabular text-err">exit {exit}</span>
         )}
         <StatusGlyph status={item.status} paused={paused} />
         {hasDetails && (
@@ -396,7 +396,7 @@ export const ToolRow = memo(function ToolRow({ item, agentLive = true }: { item:
                 <span
                   key={loc}
                   title={loc}
-                  className="inline-flex max-w-full items-center gap-1 truncate rounded-lg border border-line bg-card px-2 py-1 font-mono text-[11.5px] text-muted"
+                  className="inline-flex max-w-full items-center gap-1 truncate rounded-lg border border-line bg-card px-2 py-1 font-mono text-micro text-muted"
                 >
                   {shortPath(loc, 3)}
                 </span>
@@ -445,8 +445,8 @@ export const PlanCard = memo(function PlanCard({ item }: { item: Of<"plan"> }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-line bg-panel edge">
       <div className="flex items-center gap-2 px-4 pt-3 pb-2">
-        <span className="text-[13px] font-semibold text-fg">Plan</span>
-        <span className="text-[12.5px] text-steel tabular">
+        <span className="text-body font-semibold text-fg">Plan</span>
+        <span className="text-caption text-steel tabular">
           {done} of {total} done
         </span>
         <div className="ml-auto h-1.5 w-20 overflow-hidden rounded-full bg-raised" aria-hidden>
@@ -464,7 +464,7 @@ export const PlanCard = memo(function PlanCard({ item }: { item: Of<"plan"> }) {
             </span>
             <span
               className={cn(
-                "min-w-0 flex-1 text-[14px] leading-[1.45]",
+                "min-w-0 flex-1 text-copy",
                 e.status === "completed" ? "text-steel line-through decoration-steel/50" : e.status === "in_progress" ? "font-medium text-fg" : "text-muted",
               )}
             >
@@ -487,7 +487,7 @@ export const NoticeRow = memo(function NoticeRow({ item }: { item: Of<"notice"> 
   const meta = NOTICE[item.level] ?? NOTICE.info;
   if (item.level === "info") {
     return (
-      <div className="flex items-center gap-3 py-1 text-[12.5px] text-steel" role="note">
+      <div className="flex items-center gap-3 py-1 text-caption text-steel" role="note">
         <span className="h-px flex-1 bg-line" />
         <span className="inline-flex max-w-[80%] items-center gap-1.5 text-center">
           <Icon name={meta.icon} size={14} className="shrink-0" />
@@ -500,7 +500,7 @@ export const NoticeRow = memo(function NoticeRow({ item }: { item: Of<"notice"> 
   return (
     <div
       role="note"
-      className="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-[13.5px] leading-snug"
+      className="flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-body"
       style={{
         color: meta.color,
         borderColor: `color-mix(in srgb, ${meta.color} 28%, var(--border))`,

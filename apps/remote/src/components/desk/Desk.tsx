@@ -59,10 +59,10 @@ export function DeskTitleBar() {
     <header className="desk-titlebar fixed inset-x-0 top-0 z-[45] flex h-10 items-center gap-2 bg-panel pr-2 pl-3">
       <button type="button" onClick={() => navigate({ name: "fleet" })} className="flex shrink-0 items-center gap-2 rounded-md">
         <AppMark size={18} />
-        <span className="text-[13px] font-semibold text-fg">Kvistcode</span>
+        <span className="text-body font-semibold text-fg">Kvistcode</span>
       </button>
-      <span className="text-[13px] text-steel">/</span>
-      <span className="min-w-0 truncate text-[13px] text-muted">{crumb}</span>
+      <span className="text-body text-steel">/</span>
+      <span className="min-w-0 truncate text-body text-muted">{crumb}</span>
       <div className="flex flex-1 items-center justify-center gap-1">
         <DeskIcon icon="chevronLeft" label="Back" onClick={() => history.back()} />
         <DeskIcon icon="chevronRight" label="Forward" onClick={() => history.forward()} />
@@ -85,7 +85,7 @@ export function DeskTitleBar() {
             }}
             placeholder={owner ? "Search agents, history…" : "Search agents…"}
             autoComplete="off"
-            className="block h-7 w-full rounded-md border border-line bg-base/60 pr-2 pl-8 text-[12.5px] text-fg outline-none placeholder:text-steel focus:border-accent/50 [&::-webkit-search-cancel-button]:appearance-none"
+            className="block h-7 w-full rounded-md border border-line bg-base/60 pr-2 pl-8 text-caption text-fg outline-none placeholder:text-steel focus:border-accent/50 [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
       </div>
@@ -95,7 +95,7 @@ export function DeskTitleBar() {
           <button
             type="button"
             onClick={() => navigate({ name: "inbox" })}
-            className="inline-flex h-6 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-2.5 text-[12px] font-medium text-warn hover:bg-warn/15"
+            className="inline-flex h-6 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-2.5 text-caption font-medium text-warn hover:bg-warn/15"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
             {triage.count} {triage.count === 1 ? "needs" : "need"} you
@@ -105,13 +105,13 @@ export function DeskTitleBar() {
           <button
             type="button"
             onClick={() => setSettings(true)}
-            className="inline-flex h-6 items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 text-[12px] font-medium text-accent hover:bg-accent/15"
+            className="inline-flex h-6 items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 text-caption font-medium text-accent hover:bg-accent/15"
           >
             Update to {update.latest.version}
           </button>
         )}
         {update && update.phase !== "idle" && update.phase !== "checking" && (
-          <span role="status" className="mr-1 text-[12px] text-muted">
+          <span role="status" className="mr-1 text-caption text-muted">
             {update.phase === "waiting" ? "Update ready" : update.phase === "downloading" ? "Updating…" : "Restarting…"}
           </span>
         )}
@@ -137,7 +137,7 @@ function DeskIcon({ icon, label, onClick, active, badge }: { icon: IconName; lab
     >
       <Icon name={icon} size={16} />
       {!!badge && (
-        <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] font-bold text-warn-fg tabular">
+        <span className="absolute -top-1 -right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-micro font-bold text-warn-fg tabular">
           {badge}
         </span>
       )}
@@ -211,8 +211,8 @@ export function DeskRail() {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 pr-2 pl-4">
-        <span className="text-[13px] font-semibold text-fg">{tab === "projects" ? "Projects" : "Agents"}</span>
-        <span className="rounded-md bg-raised px-1.5 text-[11px] leading-[18px] font-medium text-muted tabular">{tab === "projects" ? projects.length : live.length}</span>
+        <span className="text-body font-semibold text-fg">{tab === "projects" ? "Projects" : "Agents"}</span>
+        <span className="rounded-md bg-raised px-1.5 text-micro leading-[18px] font-medium text-muted tabular">{tab === "projects" ? projects.length : live.length}</span>
         <span className="flex-1" />
         {owner && (
           <button
@@ -220,7 +220,7 @@ export function DeskRail() {
             disabled={offline}
             onClick={() => navigate({ name: "new" })}
             title={offline ? "Offline. Reconnect to start an agent." : "New agent"}
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-[12.5px] font-semibold text-accent-fg hover:brightness-110 disabled:opacity-50"
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-caption font-semibold text-accent-fg hover:brightness-110 disabled:opacity-50"
           >
             <Icon name="plus" size={14} strokeWidth={2.4} />
             New
@@ -236,7 +236,7 @@ export function DeskRail() {
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={cn("h-7 rounded-md text-[12.5px] font-medium capitalize", tab === t ? "desk-raised text-fg" : "text-muted hover:text-fg")}
+              className={cn("h-7 rounded-md text-caption font-medium capitalize", tab === t ? "desk-raised text-fg" : "text-muted hover:text-fg")}
             >
               {t}
             </button>
@@ -255,30 +255,30 @@ export function DeskRail() {
             onKeyDown={(e) => e.key === "Escape" && setQuery("")}
             placeholder={tab === "projects" ? "Filter projects" : "Filter agents"}
             autoComplete="off"
-            className="block h-8 w-full rounded-lg border border-line bg-base/50 pr-2 pl-8 text-[12.5px] text-fg outline-none placeholder:text-steel focus:border-accent/50 [&::-webkit-search-cancel-button]:appearance-none"
+            className="block h-8 w-full rounded-lg border border-line bg-base/50 pr-2 pl-8 text-caption text-fg outline-none placeholder:text-steel focus:border-accent/50 [&::-webkit-search-cancel-button]:appearance-none"
           />
         </div>
       </div>
       <nav aria-label="Agents" className="scroll-thin mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
         {stateStatus === "error" && list.length === 0 ? (
           <div className="space-y-2 px-2 py-6 text-center">
-            <p className="text-[12.5px] text-err">Couldn't load agents</p>
-            {stateError && <p className="text-[12px] text-steel">{stateError}</p>}
+            <p className="text-caption text-err">Couldn't load agents</p>
+            {stateError && <p className="text-caption text-steel">{stateError}</p>}
             <button
               type="button"
               onClick={retryState}
-              className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-[12.5px] font-medium text-fg hover:bg-raised"
+              className="inline-flex h-8 items-center rounded-lg border border-line bg-card px-3 text-caption font-medium text-fg hover:bg-raised"
             >
               Try again
             </button>
           </div>
         ) : stateStatus !== "ready" && list.length === 0 ? (
-          <p className="px-2 py-6 text-center text-[12.5px] text-steel">Loading agents…</p>
+          <p className="px-2 py-6 text-center text-caption text-steel">Loading agents…</p>
         ) : list.length === 0 ? (
-          <p className="px-2 py-6 text-center text-[12.5px] text-steel">No agents yet.</p>
+          <p className="px-2 py-6 text-center text-caption text-steel">No agents yet.</p>
         ) : (
           <>
-            {q && !filtered.length && <p className="px-2 py-3 text-[12.5px] text-muted">No agents match "{q}".</p>}
+            {q && !filtered.length && <p className="px-2 py-3 text-caption text-muted">No agents match "{q}".</p>}
             {tab === "activity" ? (
               <ul className="space-y-0.5">{activity.map((a) => row(a, true))}</ul>
             ) : (
@@ -295,10 +295,10 @@ export function DeskRail() {
                       >
                         <Icon name="chevronDown" size={13} className={cn("shrink-0 text-steel transition-transform", !open && "-rotate-90")} />
                         <Icon name="folder" size={14} className="shrink-0 text-muted" />
-                        <span className="min-w-0 truncate text-[13px] font-semibold text-fg">{p.name}</span>
-                        <span className="shrink-0 text-[12px] text-steel tabular">{p.agents.length}</span>
+                        <span className="min-w-0 truncate text-body font-semibold text-fg">{p.name}</span>
+                        <span className="shrink-0 text-caption text-steel tabular">{p.agents.length}</span>
                         {p.needs > 0 && (
-                          <span className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full border border-warn/40 bg-warn/10 px-1.5 text-[11px] font-semibold text-warn tabular">
+                          <span className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-full border border-warn/40 bg-warn/10 px-1.5 text-micro font-semibold text-warn tabular">
                             <span className="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
                             {p.needs}
                           </span>
@@ -321,7 +321,7 @@ export function DeskRail() {
                   type="button"
                   onClick={() => setShowArchived((v) => !v)}
                   aria-expanded={showArchived}
-                  className="flex h-7 items-center gap-1 px-2 text-[11px] font-semibold tracking-[0.08em] text-steel uppercase hover:text-muted"
+                  className="flex h-7 items-center gap-1 px-2 eyebrow text-steel hover:text-muted"
                 >
                   Archived {archived.length}
                   <Icon name="chevronDown" size={13} className={cn("transition-transform", !showArchived && "-rotate-90")} />
@@ -375,7 +375,7 @@ const DeskAgentRow = memo(function DeskAgentRow({
       className={cn("relative block w-full rounded-lg px-2.5 py-2 text-left transition-colors", selected ? "desk-raised" : "hover:bg-card")}
     >
       {selected && <span className="absolute inset-y-2 -left-1 w-[3px] rounded-full bg-accent" aria-hidden />}
-      <span className="flex items-center gap-1.5 text-[11.5px] leading-4">
+      <span className="flex items-center gap-1.5 text-micro leading-4">
         {showProject && <span className="max-w-[45%] shrink-0 truncate text-steel">{projectName(agent.projectPath)}</span>}
         <StatusDot status={status} size={6} />
         {limited ? (
@@ -390,18 +390,18 @@ const DeskAgentRow = memo(function DeskAgentRow({
         </span>
       </span>
       <span className="mt-0.5 flex items-center gap-2">
-        <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5", agent.unread || needs ? "font-semibold text-fg" : "font-medium text-fg/90")}>
+        <span className={cn("min-w-0 flex-1 truncate text-body leading-5", agent.unread || needs ? "font-semibold text-fg" : "font-medium text-fg/90")}>
           {agent.title}
         </span>
         {pending > 0 ? (
-          <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warn px-1 text-[10px] font-bold text-warn-fg tabular">
+          <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-warn px-1 text-micro font-bold text-warn-fg tabular">
             {pending}
           </span>
         ) : (
           agent.unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-label="Unread" />
         )}
       </span>
-      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-steel">
+      <span className="mt-0.5 flex items-center gap-1.5 text-micro leading-4 text-steel">
         <ProviderBadge agent={agent} size={16} />
         {agent.branch && (
           <>

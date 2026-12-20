@@ -47,7 +47,7 @@ export function ConnectionPill({
     <span
       role="status"
       aria-label={`Connection: ${meta.label}`}
-      className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium", className)}
+      className={cn("inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-caption font-medium", className)}
       style={{
         color: connection === "live" ? "var(--text-2)" : meta.color,
         borderColor: `color-mix(in srgb, ${meta.color} 28%, var(--border))`,
@@ -81,7 +81,7 @@ export function ConnectionBanner() {
   return (
     <div
       className={cn(
-        "animate-fade flex items-center gap-2.5 border-t px-safe py-2 text-[13px]",
+        "animate-fade flex items-center gap-2.5 border-t px-safe py-2 text-body",
         offline ? "border-err/25 bg-err/10 text-[var(--err-text-soft)]" : "border-warn/20 bg-warn/8 text-[var(--warn-text-soft)]",
       )}
       role="status"

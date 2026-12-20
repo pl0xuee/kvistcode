@@ -77,7 +77,7 @@ function ReasonForm({ item, name, open, onClose }: { item: PermissionItem; name:
         void submit();
       }}
     >
-      <label htmlFor="deny-reason" className="mb-1.5 block text-[13px] font-medium text-muted">
+      <label htmlFor="deny-reason" className="mb-1.5 block text-body font-medium text-muted">
         {item.plan ? `What should ${name} change in the plan?` : `Tell ${name} what to do instead`}
       </label>
       <textarea
@@ -87,9 +87,9 @@ function ReasonForm({ item, name, open, onClose }: { item: PermissionItem; name:
         onChange={(e) => update(e.currentTarget.value)}
         rows={4}
         placeholder="e.g. Don't run migrations against the dev DB; generate the SQL file only."
-        className="block w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-3 text-[16px] leading-[22px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
+        className="block w-full resize-y rounded-xl border border-line-strong bg-card px-3.5 py-3 text-title leading-[22px] text-fg outline-none placeholder:text-steel focus:border-accent/60"
       />
-      <p className="mt-2 text-[12.5px] text-steel">
+      <p className="mt-2 text-caption text-steel">
         {item.plan ? "Sends the plan back, then your note as the next message." : "Denies this request, then sends your note as the next message."}
       </p>
       <div className="mt-4 grid grid-cols-2 gap-2">

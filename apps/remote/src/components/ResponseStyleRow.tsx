@@ -14,11 +14,11 @@ export function ResponseStyleRow() {
   const current = RESPONSE_STYLES.find((o) => o.value === style);
   return (
     <div className="py-3">
-      <p id="response-style-label" className="text-[14px] text-muted">
+      <p id="response-style-label" className="text-copy text-muted">
         How agents report
       </p>
       <Segmented labelId="response-style-label" options={RESPONSE_STYLES} value={style} onChange={(v) => void setResponseStyle(v)} />
-      <p className="mt-2 text-[12.5px] leading-snug text-steel">{current?.description}</p>
+      <p className="mt-2 text-caption text-steel">{current?.description}</p>
     </div>
   );
 }

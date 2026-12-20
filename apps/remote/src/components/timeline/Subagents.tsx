@@ -49,7 +49,7 @@ function Result({ text }: { text: string }) {
   const long = text.length > RESULT_CLAMP_CHARS || text.split("\n").length > 8;
   return (
     <div className="border-t border-line/70 px-3 pt-2.5 pb-1">
-      <div className="mb-1 text-[12px] leading-4 font-semibold text-steel">Result</div>
+      <div className="mb-1 text-caption leading-4 font-semibold text-steel">Result</div>
       <div className={cn("min-w-0", long && !full && "max-h-[9.5rem] overflow-hidden [mask-image:linear-gradient(180deg,#000_70%,transparent)]")}>
         <Markdown text={text} interim />
       </div>
@@ -60,7 +60,7 @@ function Result({ text }: { text: string }) {
             noteUserLayoutChange();
             setFull((v) => !v);
           }}
-          className="press hit relative -ml-1 flex h-9 items-center px-1 text-[13px] font-semibold text-accent"
+          className="press hit relative -ml-1 flex h-9 items-center px-1 text-body font-semibold text-accent"
           aria-expanded={full}
         >
           {full ? "Show less" : "Show full result"}
@@ -124,15 +124,15 @@ export const SubagentCard = memo(function SubagentCard({
           <Icon name="bot" size={18} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 font-semibold text-steel">
+          <span className="flex min-w-0 items-center gap-1.5 text-caption leading-4 font-semibold text-steel">
             <span className="shrink-0 whitespace-nowrap">Sub-agent</span>
             {kind ? <span className="truncate font-medium text-muted">· {kind}</span> : null}
           </span>
-          <span className="mt-0.5 line-clamp-2 block text-[14.5px] leading-snug font-medium text-fg">{description}</span>
+          <span className="mt-0.5 line-clamp-2 block text-copy font-medium text-fg">{description}</span>
           <SubagentChips chips={chips} className="mt-1" />
           {/* One line. The latest step is a wrapping flex item that needs ~6rem: when it can't fit beside the
               status it wraps onto a second line that is clipped, instead of showing as a stub ("· R…"). */}
-          <span className="mt-1 flex h-[18px] min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 overflow-hidden text-[12.5px] leading-[18px] text-steel">
+          <span className="mt-1 flex h-[18px] min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 overflow-hidden text-caption leading-[18px] text-steel">
             <span className="shrink-0 whitespace-nowrap">
               {background && <span className={running ? "font-medium text-accent" : "text-steel"}>{running ? "Running in background" : "Background"} · </span>}
               <span className="tabular">{plural(node.total, "tool call")}</span>
@@ -172,18 +172,18 @@ export const SubagentCard = memo(function SubagentCard({
                   noteUserLayoutChange();
                   setShowPrompt((v) => !v);
                 }}
-                className="press hit relative flex h-8 items-center gap-1 text-[12.5px] font-semibold text-steel"
+                className="press hit relative flex h-8 items-center gap-1 text-caption font-semibold text-steel"
                 aria-expanded={showPrompt}
               >
                 Task
                 <Icon name="chevronDown" size={14} className={cn("transition-transform duration-150", !showPrompt && "-rotate-90")} />
               </button>
-              <p className={cn("text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted", !showPrompt && "line-clamp-2")}>{prompt}</p>
+              <p className={cn("text-body leading-[22px] whitespace-pre-wrap text-muted", !showPrompt && "line-clamp-2")}>{prompt}</p>
             </div>
           )}
           {call.images && call.images.length > 0 && <ImageStrip images={call.images} className="px-3 pt-3" />}
           {node.children.length === 0 ? (
-            <p className="px-3 py-3 text-[13px] text-steel">{running ? "Getting started…" : phase === "paused" ? "Paused." : "No tool calls."}</p>
+            <p className="px-3 py-3 text-body text-steel">{running ? "Getting started…" : phase === "paused" ? "Paused." : "No tool calls."}</p>
           ) : (
             <div className="divide-y divide-line/60">
               {node.children.map((c) =>
@@ -233,8 +233,8 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
     <>
       <Icon name="file" size={16} className="shrink-0 text-steel" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] leading-5 text-fg">{plural(files.length, "file")} changed</span>
-        <span className="block truncate font-mono text-[12px] leading-4 text-steel">{fileNames(files)}</span>
+        <span className="block text-copy leading-5 text-fg">{plural(files.length, "file")} changed</span>
+        <span className="block truncate font-mono text-caption leading-4 text-steel">{fileNames(files)}</span>
       </span>
     </>
   );
@@ -245,10 +245,10 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ok/90 text-base">
           <Icon name="check" size={14} strokeWidth={3} />
         </span>
-        <span className="text-[14.5px] leading-6 font-semibold text-fg">Done</span>
-        {duration && <span className="text-[13px] leading-6 whitespace-nowrap text-steel tabular">in {duration}</span>}
+        <span className="text-copy leading-6 font-semibold text-fg">Done</span>
+        {duration && <span className="text-body leading-6 whitespace-nowrap text-steel tabular">in {duration}</span>}
         {workflowRunning && (
-          <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-2 text-[12px] font-medium text-accent">
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-2 text-caption font-medium text-accent">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />
             Workflow still running
           </span>
@@ -277,8 +277,8 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
         <dl className="mt-1 grid border-t border-line/70" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s, i) => (
             <div key={s.label} className={cn("relative px-3 py-2.5 text-center", i > 0 && "border-l border-line/70")}>
-              <dt className="truncate text-[11px] leading-4 text-steel">{s.label}</dt>
-              <dd className="flex items-center justify-center gap-1 text-[14px] leading-5 font-semibold text-fg tabular">
+              <dt className="truncate text-micro leading-4 text-steel">{s.label}</dt>
+              <dd className="flex items-center justify-center gap-1 text-copy leading-5 font-semibold text-fg tabular">
                 {s.value}
                 {s.note && (
                   <button
@@ -300,7 +300,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
           ))}
         </dl>
       )}
-      {costNote && <p className="border-t border-line/70 px-4 py-1.5 text-center text-[12px] leading-4 text-steel">Cost is {EQUIVALENT_NOTE}.</p>}
+      {costNote && <p className="border-t border-line/70 px-4 py-1.5 text-center text-caption leading-4 text-steel">Cost is {EQUIVALENT_NOTE}.</p>}
     </section>
   );
 });

@@ -81,21 +81,21 @@ export function ConversationSearch({ query }: { query: string }) {
 
   return (
     <section aria-labelledby="search-conversations" className="space-y-2">
-      <h2 id="search-conversations" className="flex items-center gap-2 px-1 text-[12px] font-semibold tracking-[0.08em] text-steel uppercase">
+      <h2 id="search-conversations" className="flex items-center gap-2 px-1 text-copy font-semibold text-muted">
         In conversations
         {status === "loading" && <Spinner size={12} />}
       </h2>
       {status === "error" ? (
         <div className="flex items-center gap-3 rounded-2xl border border-err/30 bg-err/[0.06] p-3" role="alert">
           <Icon name="alertCircle" size={18} className="shrink-0 text-err" />
-          <p className="min-w-0 flex-1 text-[13.5px] text-fg">Couldn't search the conversations.</p>
+          <p className="min-w-0 flex-1 text-body text-fg">Couldn't search the conversations.</p>
           <Button size="sm" variant="secondary" onClick={() => setRetry((n) => n + 1)}>
             Retry
           </Button>
         </div>
       ) : (
         <>
-          {status === "ready" && !groups.length && <p className="px-1 text-[14px] text-muted">No conversation mentions "{text}".</p>}
+          {status === "ready" && !groups.length && <p className="px-1 text-copy text-muted">No conversation mentions "{text}".</p>}
           {groups.length > 0 && (
             <ul className="space-y-3" aria-busy={status === "loading"}>
               {groups.map(({ group, agent }) => (
@@ -119,10 +119,10 @@ export function ConversationSearch({ query }: { query: string }) {
                       aria-label={`Open in ${agent.title}: ${splitSnippet(h.snippet).map((p) => p.text).join("")}`}
                       className="press-row block min-h-11 w-full border-t border-line/60 px-3.5 py-2 text-left"
                     >
-                      <span className="line-clamp-2 block text-[13.5px] leading-[1.4] break-words text-fg/90">
+                      <span className="line-clamp-2 block text-body break-words text-fg/90">
                         <Snippet text={h.snippet} />
                       </span>
-                      <span className="mt-0.5 block text-[12px] text-steel">
+                      <span className="mt-0.5 block text-caption text-steel">
                         {kindLabel(h.kind)} · {relativeTime(h.ts, now)}
                       </span>
                     </button>
@@ -131,8 +131,8 @@ export function ConversationSearch({ query }: { query: string }) {
               ))}
             </ul>
           )}
-          {status === "ready" && results?.indexing && <p className="px-1 text-[12.5px] text-steel">Older conversations are still being indexed, so this may be incomplete.</p>}
-          {status === "ready" && results?.truncated && <p className="px-1 text-[12.5px] text-steel">Showing the best matches. Try a more specific search.</p>}
+          {status === "ready" && results?.indexing && <p className="px-1 text-caption text-steel">Older conversations are still being indexed, so this may be incomplete.</p>}
+          {status === "ready" && results?.truncated && <p className="px-1 text-caption text-steel">Showing the best matches. Try a more specific search.</p>}
         </>
       )}
     </section>
@@ -145,8 +145,8 @@ function GroupHeader({ agent, total }: { agent: Agent; total: number }) {
     <span className="flex items-center gap-3 px-3.5 py-2.5">
       <ProviderBadge agent={agent} size={32} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14.5px] font-semibold text-fg">{agent.title}</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+        <span className="block truncate text-copy font-semibold text-fg">{agent.title}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
           {account && <AccountDot color={safeColor(account.color)} size={7} />}
           <span className="truncate">
             {agent.projectPath ? basename(agent.projectPath) : "Agent"}
@@ -154,7 +154,7 @@ function GroupHeader({ agent, total }: { agent: Agent; total: number }) {
           </span>
         </span>
       </span>
-      <span className="shrink-0 text-[12.5px] text-steel tabular">{matchCount(total)}</span>
+      <span className="shrink-0 text-caption text-steel tabular">{matchCount(total)}</span>
     </span>
   );
 }
