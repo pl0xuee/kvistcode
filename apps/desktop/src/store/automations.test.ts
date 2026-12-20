@@ -26,3 +26,13 @@ describe("Automations navigation", () => {
     expect(useUi.getState()).toMatchObject({ view: "schedules", automationsTab: "schedules", schedulePrefill: {} });
   });
 });
+
+describe("New template from the palette", () => {
+  it("opens Settings on Templates and asks for a blank template until the page takes it", () => {
+    useUi.setState({ view: "agents", templateDraft: false });
+    useUi.getState().openNewTemplate();
+    expect(useUi.getState()).toMatchObject({ view: "settings", settingsSection: "templates", templateDraft: true });
+    useUi.getState().clearTemplateDraft();
+    expect(useUi.getState().templateDraft).toBe(false);
+  });
+});

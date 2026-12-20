@@ -14,6 +14,7 @@ import {
   ZoomOut,
   Bell,
   BellOff,
+  BookText,
   GitCompare,
   GitPullRequest,
   Globe,
@@ -71,7 +72,7 @@ import {
 } from "@/lib/actions";
 import { orderedAgents } from "@/lib/agents";
 import { capability, commandAvailable } from "@/lib/capabilities";
-import { PAGE_LABEL, searchSettings } from "@/lib/settingsPages";
+import { NAV_GROUPS, PAGE_LABEL, searchSettings } from "@/lib/settingsPages";
 import { openSettingsEntry } from "@/lib/settingsJump";
 import { EMPTY_LAYOUT } from "@/lib/projectLayout";
 import { api } from "@/lib/api";
@@ -177,8 +178,10 @@ export function CommandPalette() {
   );
 }
 
-/** Settings search results the palette already offers as actions of their own. */
-const SETTINGS_ALREADY_ACTIONS = new Set(["Copy diagnostics", "Show the tour again"]);
+/** Every Settings page, in sidebar order ("Settings: Keyboard"). */
+const SETTINGS_PAGES = NAV_GROUPS.flatMap((g) => g.pages);
+/** Settings search results the palette already offers as actions or pages of their own. */
+const SETTINGS_ALREADY_ACTIONS = new Set(["Copy diagnostics", "Show the tour again", ...Object.values(PAGE_LABEL)]);
 
 /** Escape a string for use inside a RegExp. */
 function escapeRe(t: string) {
@@ -736,6 +739,12 @@ function Palette({
                 keywords={["create", "add", "automation", "event", "webhook", "ci", "github"]}
                 onSelect={() => run(() => ui.openNewTrigger())}
               />
+              <PaletteAction
+                icon={<BookText />}
+                label="New template…"
+                keywords={["create", "add", "prompt", "snippet", "templates"]}
+                onSelect={() => run(() => ui.openNewTemplate())}
+              />
               {commandAvailable("create_account") && (
                 <PaletteAction
                   icon={<UserPlus />}
@@ -887,6 +896,15 @@ function Palette({
                 keywords={["skills", "tools", "skill.md"]}
                 onSelect={() => run(() => openToolkit("skills"))}
               />
+              {SETTINGS_PAGES.map((page) => (
+                <PaletteAction
+                  key={page}
+                  icon={<Settings />}
+                  label={`Settings: ${PAGE_LABEL[page]}`}
+                  keywords={["settings", "preferences"]}
+                  onSelect={() => run(() => ui.openSettings(page))}
+                />
+              ))}
               {settingHits.map((e) => (
                 <PaletteAction
                   key={`${e.page}:${e.label}`}
