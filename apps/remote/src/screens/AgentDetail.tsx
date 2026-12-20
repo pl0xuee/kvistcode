@@ -424,6 +424,9 @@ function AgentView({
     // the conversation must stay above them too.
     const box = document.querySelector("[data-composer]");
     if (box) ro.observe(box);
+    // And the page itself: a row of chips arriving in the header (the pull request's, once it loads) adds
+    // height above the list that neither of the others sees, and would leave the end that much out of view.
+    ro.observe(document.body);
     window.addEventListener("resize", check);
     window.visualViewport?.addEventListener("resize", check);
     // Also straight from the list when it grows: the observer alone would follow a frame late.
