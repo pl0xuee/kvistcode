@@ -6,11 +6,11 @@ const at = (d: number, h: number) => new Date(2026, 9, 14 + d, h, 0, 0).getTime(
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 describe("resumesLabel", () => {
-  it("is 'Resumes 6:00 PM' for a limited agent with a time", () => {
-    expect(resumesLabel({ rateLimited: true, limitResetsAt: at(0, 18) }, NOW)).toBe(`Resumes ${time(at(0, 18))}`);
+  it("is 'Continues 6:00 PM' for a limited agent with a time", () => {
+    expect(resumesLabel({ rateLimited: true, limitResetsAt: at(0, 18) }, NOW)).toBe(`Continues ${time(at(0, 18))}`);
   });
   it("says it is about to when the time has come", () => {
-    expect(resumesLabel({ rateLimited: true, limitResetsAt: NOW - 1000 }, NOW)).toBe("Resuming…");
+    expect(resumesLabel({ rateLimited: true, limitResetsAt: NOW - 1000 }, NOW)).toBe("Continuing…");
   });
   it("is null without a time, or when not limited (older desktops, cancelled, off)", () => {
     expect(resumesLabel({ rateLimited: true, limitResetsAt: null }, NOW)).toBeNull();

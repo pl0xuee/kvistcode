@@ -40,7 +40,8 @@ async function paired(calls: Call[], unpair: () => Promise<Response>) {
   return { unpair: controller.unpair, getState };
 }
 
-describe("unpairing this device", () => {
+// Loading the controller is slow on a busy machine (the whole suite runs in parallel).
+describe("unpairing this device", { timeout: 20_000 }, () => {
   it("signs its own token out on the server, then forgets the pairing", async () => {
     const calls: Call[] = [];
     const { unpair, getState } = await paired(calls, () => Promise.resolve(new Response('{"ok":true}', { status: 200 })));

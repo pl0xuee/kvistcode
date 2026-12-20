@@ -131,6 +131,7 @@ function MergeStep({ agent, pr, onBack, onDone }: { agent: Agent; pr: PhonePr; o
     pr.summary.overall === "failing" && `${pr.summary.failing} ${pr.summary.failing === 1 ? "check is" : "checks are"} failing.`,
     pr.summary.overall === "pending" && "Checks are still running.",
     pr.review === "changes_requested" && "A reviewer asked for changes.",
+    pr.mergeState === "dirty" && `It conflicts with ${base}: GitHub won't merge it until that's fixed.`,
   ].filter((c): c is string => !!c);
   const sha = target !== "loading" && target?.state === "open" ? target.headSha : null;
   return (

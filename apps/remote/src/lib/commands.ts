@@ -70,7 +70,15 @@ export async function askAgentAbout(agent: Agent, what: "ci" | "review"): Promis
   const text = r?.value && typeof r.value.text === "string" ? r.value.text.trim() : "";
   if (!r) return false;
   if (!text) {
-    toastError(what === "ci" ? "Nothing to fix" : "No comments to address", new Error(what === "ci" ? "No check is failing right now." : "The pull request has no open review comments."));
+    // Not a failure: the pull request is fine on this front.
+    pushToast({
+      tone: "info",
+      title: what === "ci" ? "Nothing to fix" : "No comments to address",
+      body: what === "ci" ? "No check is failing right now." : "The pull request has no open review comments.",
+      agentId: null,
+      reason: null,
+      duration: 5_000,
+    });
     return false;
   }
   // Behind the current turn while the agent works, like a message typed in the box.

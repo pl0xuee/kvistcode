@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { cn } from "@/lib/cn";
 import { parseFileDiff, type ParsedDiff } from "@/lib/diff";
 import { shortPath } from "@/lib/format";
@@ -28,12 +28,18 @@ export function FileBlock({
     const n = Number(target?.closest("[data-line]")?.getAttribute("data-line"));
     if (n > 0) onLinePress?.(file.path, n);
   });
-  // A right-click keeps the browser's own menu (copying a line); touch long-presses quote it.
+  // A right-click keeps the browser's own menu (copying a line); touch long-presses quote it. The pointer is the
+  // one last pressed here: Firefox's contextmenu event carries no pointerType.
+  const lastPointer = useRef("");
   const linePress = onLinePress
     ? {
         ...press,
+        onPointerDown: (e: ReactPointerEvent) => {
+          lastPointer.current = e.pointerType;
+          press.onPointerDown(e);
+        },
         onContextMenu: (e: ReactMouseEvent) => {
-          if ((e.nativeEvent as PointerEvent).pointerType !== "mouse") press.onContextMenu(e);
+          if (lastPointer.current === "touch" || lastPointer.current === "pen") press.onContextMenu(e);
         },
       }
     : null;

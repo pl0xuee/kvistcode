@@ -18,7 +18,7 @@ import { ReviewBadge } from "../AutoReview";
 import { openPr, pushAgentBranch, useCan } from "@/lib/commands";
 import { navigate } from "@/lib/router";
 import { accountOf } from "@/lib/selectors";
-import { useStore } from "@/lib/store";
+import { useStore, type State } from "@/lib/store";
 import { Markdown } from "../Markdown";
 import { ToolRow } from "./Items";
 import { SubagentChips } from "./SubagentChips";
@@ -219,6 +219,8 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
     return !!a && costIsEquivalent(a, accountOf(st.accounts, a));
   });
   const files = item.files ?? [];
+  // With "Review & commit" under it, the file line is a summary, not a second button to the same place.
+  const withActions = useStore((st) => latest && files.length > 0 && hasSummaryActions(st, item.agentId));
   const stats: { label: string; value: string; note?: boolean }[] = [];
   if (item.commands > 0) stats.push({ label: item.commands === 1 ? "Command" : "Commands", value: String(item.commands) });
   if (item.toolCalls > 0) stats.push({ label: item.toolCalls === 1 ? "Tool call" : "Tool calls", value: String(item.toolCalls) });
@@ -257,7 +259,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
       </div>
       {files.length > 0 && (
         <div className="px-4 pb-2">
-          {owner ? (
+          {owner && !withActions ? (
             <button
               type="button"
               onClick={review}
@@ -272,7 +274,7 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
           )}
         </div>
       )}
-      {latest && files.length > 0 && <SummaryActions agentId={item.agentId} />}
+      {withActions && <SummaryActions agentId={item.agentId} onReview={review} />}
       {stats.length > 0 && (
         <dl className="mt-1 grid border-t border-line/70" style={{ gridTemplateColumns: `repeat(${stats.length}, minmax(0, 1fr))` }}>
           {stats.map((s, i) => (
@@ -305,12 +307,18 @@ export const TurnSummaryCard = memo(function TurnSummaryCard({ item, latest = fa
   );
 });
 
+/** Whether the latest "Done" card shows its next step (see SummaryActions). */
+function hasSummaryActions(st: State, agentId: string): boolean {
+  if (st.session?.scope !== "owner" || !st.agents[agentId]) return false;
+  const pr = st.prs[agentId];
+  return !(pr?.state === "ok" && pr.pr?.state === "merged");
+}
+
 /**
  * The latest "Done" card's next step (owner only): one main action, the rest in a menu. Nothing once the
  * PR merged (the work landed). Push and Open pull request only where the server runs them (lib/commands).
  */
-function SummaryActions({ agentId }: { agentId: string }) {
-  const owner = useStore((st) => st.session?.scope === "owner");
+function SummaryActions({ agentId, onReview }: { agentId: string; onReview: () => void }) {
   const agent = useStore((st) => st.agents[agentId]);
   const pr = useStore((st) => st.prs[agentId]);
   const busy = useStore((st) => st.busy);
@@ -318,8 +326,7 @@ function SummaryActions({ agentId }: { agentId: string }) {
   const canOpenPr = useCan("create_pr");
   const [sheet, setSheet] = useState<"commit" | "ship" | null>(null);
   const [menu, setMenu] = useState(false);
-  if (!owner || !agent) return null;
-  if (pr?.state === "ok" && pr.pr?.state === "merged") return null;
+  if (!agent) return null;
   const blocked = commitBlocked(agent);
   const branch = !!agent.worktree && !!agent.branch;
   const items: MenuItem[] = [
@@ -331,7 +338,7 @@ function SummaryActions({ agentId }: { agentId: string }) {
   const working = !!busy[`push:${agentId}`] || !!busy[`pr-open:${agentId}`];
   return (
     <div className="flex gap-2 px-4 pt-1 pb-3">
-      <Button size="md" variant="primary" className="flex-1" onClick={() => navigate({ name: "review", agentId })}>
+      <Button size="md" variant="primary" className="flex-1" onClick={onReview}>
         Review & commit
       </Button>
       <Button size="md" variant="secondary" icon={working ? undefined : "more"} loading={working} aria-label="More actions" aria-haspopup="dialog" onClick={() => setMenu(true)} />

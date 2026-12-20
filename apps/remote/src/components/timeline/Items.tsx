@@ -5,6 +5,7 @@ import { cheapStatsAll } from "@/lib/diffStats";
 import { clockTime, formatBytes, shortPath, wordCount } from "@/lib/format";
 import { noteUserLayoutChange } from "@/lib/scroll";
 import { cleanTerminalOutput, exitCodeOf } from "@/lib/terminal";
+import { isLimitNotice } from "@/lib/rows";
 import type { Attachment, PlanEntry, TimelineItem, ToolCallItem, ToolKind, ToolStatus } from "@/lib/types";
 import { CopyButton } from "../CopyButton";
 import { Icon, Spinner, type IconName } from "../Icon";
@@ -484,8 +485,9 @@ const NOTICE: Record<Of<"notice">["level"], { icon: IconName; color: string }> =
 };
 
 export const NoticeRow = memo(function NoticeRow({ item }: { item: Of<"notice"> }) {
-  const meta = NOTICE[item.level] ?? NOTICE.info;
-  if (item.level === "info") {
+  const limit = item.level !== "info" && isLimitNotice(item.text);
+  const meta = limit ? { ...NOTICE.info, icon: "clock" as const } : (NOTICE[item.level] ?? NOTICE.info);
+  if (item.level === "info" || limit) {
     return (
       <div className="flex items-center gap-3 py-1 text-caption text-steel" role="note">
         <span className="h-px flex-1 bg-line" />

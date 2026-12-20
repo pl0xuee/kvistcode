@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { isPlanApproval, planTitle } from "@shared/planApproval";
 import { HoldBody } from "@/components/BudgetHold";
 import { DenyReasonSheet } from "@/components/DenyReasonSheet";
 import { AccountDot, ProviderBadge } from "@/components/Identity";
-import { Icon } from "@/components/Icon";
+import { Icon, Spinner } from "@/components/Icon";
 import { OptionsSheet } from "@/components/OptionsSheet";
 import { QuestionSheet, QuickAnswer } from "@/components/QuickAnswer";
 import { Swipeable } from "@/components/Swipeable";
@@ -529,7 +529,25 @@ function RecoveryCard({ agent, reason, now, onSwitch }: { agent: Agent; reason: 
               Mark done
             </Button>
           </div>
-          <CardFooter agent={agent} showSwitch={!limited && canSwitch} onSwitch={onSwitch} />
+          <CardFooter
+            agent={agent}
+            showSwitch={!limited && canSwitch}
+            onSwitch={onSwitch}
+            left={
+              // Switch account took the main button: stopping the wait moves down here.
+              limited && canSwitch && continues && canCancel ? (
+                <button
+                  type="button"
+                  disabled={cancelling}
+                  onClick={() => void cancelLimitResume(agent.id)}
+                  className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg disabled:opacity-60"
+                >
+                  {cancelling ? <Spinner size={14} /> : <Icon name="x" size={16} />}
+                  Don't resume
+                </button>
+              ) : undefined
+            }
+          />
         </div>
       </article>
     </div>
@@ -550,17 +568,17 @@ function BudgetCard({ agent, hold, now }: { agent: Agent; hold: HoldLike; now: n
   );
 }
 
-function CardFooter({ agent, showSwitch, onSwitch }: { agent: Agent; showSwitch?: boolean; onSwitch?: () => void }) {
+function CardFooter({ agent, showSwitch, onSwitch, left }: { agent: Agent; showSwitch?: boolean; onSwitch?: () => void; left?: ReactNode }) {
   return (
     <div className="-mx-2 -mb-2 flex items-center justify-between">
-      {showSwitch ? (
+      {left ?? (showSwitch ? (
         <button type="button" onClick={onSwitch} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg">
           <Icon name="user" size={16} />
           Switch account
         </button>
       ) : (
         <span />
-      )}
+      ))}
       <button type="button" onClick={() => navigate({ name: "agent", agentId: agent.id })} className="press inline-flex h-11 items-center gap-1 rounded-xl px-2 text-body font-medium text-muted active:text-fg">
         Open agent
         <Icon name="chevronRight" size={16} />
