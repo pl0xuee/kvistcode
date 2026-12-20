@@ -24,16 +24,18 @@ import { SupportMenu } from "./shell/SupportMenu";
 import { VoiceAssistantButton } from "./voice/VoiceAssistantButton";
 import { useSubagentOverview } from "./agent/useSubagents";
 
-/** Below this the right-hand cluster would crowd the search box, so the sub-agents chip drops its label. */
+/** Below this the right-hand cluster would crowd the search box, so Talk drops to one word. */
 const NARROW_TITLEBAR_QUERY = "(max-width: 1499px)";
-/** Below this the Support button is just its icon (the tooltip names it). */
-const SUPPORT_LABEL_QUERY = "(min-width: 1360px)";
+/** Below this the Support button is just its icon (the tooltip names it). It goes first: it says the least. */
+const SUPPORT_LABEL_QUERY = "(min-width: 1500px)";
+/** Below this the sub-agents chip is its icon and count only. */
+const SUBAGENTS_LABEL_QUERY = "(min-width: 1200px)";
 
 const VIEW_LABEL: Record<View, string> = {
   agents: "Projects",
   mission: "Mission Control",
   compare: "Compare",
-  schedules: "Schedules",
+  schedules: "Automations",
   usage: "Usage",
   accounts: "Accounts",
   settings: "Settings",
@@ -52,6 +54,7 @@ export function TitleBar({ bare = false }: { bare?: boolean }) {
   const compact = useMediaQuery(COMPACT_TITLEBAR_QUERY);
   const narrow = useMediaQuery(NARROW_TITLEBAR_QUERY);
   const supportLabel = useMediaQuery(SUPPORT_LABEL_QUERY);
+  const subagentsLabel = useMediaQuery(SUBAGENTS_LABEL_QUERY);
   const connectionLost = useApp((s) => s.connectionLost);
   // With an update pill on top of the sub-agents chip and accounts, the right side crowds out the breadcrumb.
   const crowded = useApp((s) => s.update !== null && !s.updateDismissed);
@@ -132,7 +135,7 @@ export function TitleBar({ bare = false }: { bare?: boolean }) {
 
         <div {...drag} className={cn("flex h-full items-center justify-end", compact ? "gap-2" : "gap-3")}>
           {!bare && <VoiceAssistantButton compact={narrow} />}
-          {!bare && <SubagentsIndicator compact={narrow} />}
+          {!bare && <SubagentsIndicator compact={!subagentsLabel || (crowded && narrow)} />}
           {!bare && <UpdatePill compact={compact} />}
           {!bare && <SupportMenu compact={!supportLabel || crowded} />}
           {!bare && accounts.length > 0 && <AccountsPopover accounts={accounts} stacked={compact} />}
