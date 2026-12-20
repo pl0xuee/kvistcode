@@ -1,4 +1,4 @@
-import { CircleDot, GitMerge, GitPullRequest, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, CircleDot, GitMerge, GitPullRequest, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { toast } from "sonner";
 import { RelTime } from "@/components/RelTime";
@@ -10,13 +10,15 @@ import { Spinner } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { backgroundRow } from "@/lib/background";
 import { projectKey } from "@/lib/projectKey";
 import type { Agent, BoardCard } from "@/lib/types";
 import { basename, cn, errorMessage } from "@/lib/utils";
 import { useApp } from "@/store/app";
+import { useBackgroundIds, useStatusView } from "@/store/background";
 import { usePr, refreshPr } from "@/store/pr";
 import { useUi } from "@/store/ui";
-import { boardColumns, type AgentColumn } from "./columns";
+import { boardColumns, MERGED_RECENT_MS, mergedTime, toAskAbout, type AgentColumn } from "./columns";
 
 const PROJECT_KEY = "kvistcode.boardProject";
 const DRAG_TYPE = "application/x-kvistcode-card";
@@ -71,7 +73,40 @@ function useProjects(): string[] {
   }, [agents, recent]);
 }
 
-/** Backlog → Working → Needs review → Merged for one project. */
+/**
+ * Whether each quiet worktree agent of the project has work to ship, as git says. Asked again when
+ * one of them changes (a new turn, a status), never on a timer. Answers are kept across asks, so a
+ * card stays put until its new answer comes.
+ */
+function useUnsavedWork(agents: Record<string, Agent>, inProject: (a: Agent) => boolean): ReadonlyMap<string, boolean> {
+  const asking = useMemo(() => toAskAbout(Object.values(agents), inProject), [agents, inProject]);
+  const key = asking.map((a) => `${a.id}:${a.status}:${a.lastActivityAt}`).join(",");
+  const [answers, setAnswers] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  useEffect(() => {
+    const ids = key ? key.split(",").map((k) => k.slice(0, k.indexOf(":"))) : [];
+    if (ids.length === 0) return;
+    let live = true;
+    api
+      .agentsWithUnsavedWork(ids)
+      .then((found) => {
+        if (!live) return;
+        const yes = new Set(found);
+        setAnswers((prev) => {
+          const next = new Map(prev);
+          for (const id of ids) next.set(id, yes.has(id));
+          return next;
+        });
+      })
+      // Unknown stays unknown: the card keeps its place under review.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return answers;
+}
+
+/** Backlog → Working → Needs review → Done → Merged for one project. */
 export function BoardPane() {
   const projects = useProjects();
   const agents = useApp((s) => s.agents);
@@ -115,7 +150,21 @@ export function BoardPane() {
   }, [project, load]);
 
   const inProject = useCallback((a: Agent) => projectKey(a.projectPath) === project, [project]);
-  const columns = useMemo(() => boardColumns(Object.values(agents), prs, inProject), [agents, prs, inProject]);
+  const background = useBackgroundIds();
+  const unsaved = useUnsavedWork(agents, inProject);
+  const columns = useMemo(
+    () => boardColumns(Object.values(agents), prs, inProject, unsaved, background),
+    [agents, prs, inProject, unsaved, background],
+  );
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [olderMerged, setOlderMerged] = useState(false);
+  // Merged work from the last two weeks; the rest behind "Show older".
+  const recentMerged = useMemo(() => {
+    const since = Date.now() - MERGED_RECENT_MS;
+    return columns.merged.filter((a) => mergedTime(a) >= since);
+  }, [columns.merged]);
+  const merged = olderMerged ? columns.merged : recentMerged;
+  const older = columns.merged.length - recentMerged.length;
 
   // Merge state comes from the pull request: look once for each agent of this project (cached by the backend).
   const branched = useMemo(
@@ -215,7 +264,7 @@ export function BoardPane() {
           />
         </div>
       </div>
-      <div className="grid min-h-0 flex-1 auto-cols-[minmax(240px,1fr)] grid-flow-col gap-3 overflow-x-auto pb-1">
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
         <Column
           title="Backlog"
           count={cards.length}
@@ -265,13 +314,29 @@ export function BoardPane() {
         </Column>
         <Column title="Needs review" count={columns.review.length} empty="Nothing waiting on you.">
           {columns.review.map((a) => (
-            <AgentCard key={a.id} agent={a} column="review" onOpen={openAgent} />
+            <AgentCard key={a.id} agent={a} column="review" noPr={unsaved.get(a.id) === true} onOpen={openAgent} />
           ))}
         </Column>
-        <Column title="Merged" count={columns.merged.length} empty="Merged work shows up here.">
-          {columns.merged.map((a) => (
+        <Column
+          title="Done"
+          count={columns.done.length}
+          empty="Finished agents with nothing to ship."
+          folded={!doneOpen}
+          onFold={() => setDoneOpen((o) => !o)}
+        >
+          {columns.done.map((a) => (
+            <AgentCard key={a.id} agent={a} column="done" onOpen={openAgent} />
+          ))}
+        </Column>
+        <Column title="Merged" count={merged.length} empty="Merged work shows up here.">
+          {merged.map((a) => (
             <AgentCard key={a.id} agent={a} column="merged" onOpen={openAgent} />
           ))}
+          {older > 0 && (
+            <Button size="xs" variant="ghost" className="self-start" onClick={() => setOlderMerged((o) => !o)}>
+              {olderMerged ? "Show the last 14 days" : `Show older (${older})`}
+            </Button>
+          )}
         </Column>
       </div>
       {editing && (
@@ -296,6 +361,8 @@ function Column({
   empty,
   dropHint,
   onDrop,
+  folded,
+  onFold,
   children,
 }: {
   title: string;
@@ -304,9 +371,29 @@ function Column({
   empty: string;
   dropHint?: string;
   onDrop?: (e: DragEvent) => void;
+  /** A column that can fold into a narrow strip (with `onFold`); folded now. */
+  folded?: boolean;
+  onFold?: () => void;
   children: React.ReactNode;
 }) {
   const [over, setOver] = useState(false);
+  if (onFold && folded)
+    return (
+      <section aria-label={title} className="flex w-11 shrink-0 flex-col rounded-xl border border-line bg-panel/40">
+        <Tooltip content={`Show ${title}`}>
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={onFold}
+            className="flex min-h-0 flex-1 flex-col items-center gap-2 rounded-xl py-3 text-small font-medium text-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent/30"
+          >
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            <span className="rounded-md bg-base/70 px-1 text-micro tabular text-steel">{count}</span>
+            <span className="[writing-mode:vertical-rl]">{title}</span>
+          </button>
+        </Tooltip>
+      </section>
+    );
   return (
     <section
       aria-label={title}
@@ -330,13 +417,25 @@ function Column({
           : undefined
       }
       className={cn(
-        "flex min-h-0 min-w-0 flex-col rounded-xl border border-line bg-panel/40",
+        "flex min-h-0 min-w-[220px] flex-1 basis-0 flex-col rounded-xl border border-line bg-panel/40",
         over && "border-accent/60 bg-accent/5",
       )}
     >
       <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-3">
         <h2 className="flex items-center gap-2 text-small font-medium text-fg">
-          {title}
+          {onFold ? (
+            <button
+              type="button"
+              aria-expanded
+              onClick={onFold}
+              className="-ml-1 flex items-center gap-1 rounded-md px-1 transition-colors hover:text-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent/30"
+            >
+              <ChevronRight className="h-3.5 w-3.5 rotate-90" />
+              {title}
+            </button>
+          ) : (
+            title
+          )}
           <span className="rounded-md bg-base/70 px-1 text-micro tabular text-steel">{count}</span>
         </h2>
         <div className="flex items-center gap-0.5">{action}</div>
@@ -395,18 +494,50 @@ function BacklogCard({
   );
 }
 
-function AgentCard({ agent, column, onOpen }: { agent: Agent; column: AgentColumn; onOpen: (id: string) => void }) {
+function AgentCard({
+  agent,
+  column,
+  noPr = false,
+  onOpen,
+}: {
+  agent: Agent;
+  column: AgentColumn;
+  /** Quiet with work no other branch has, and no pull request for it. */
+  noPr?: boolean;
+  onOpen: (id: string) => void;
+}) {
   const pr = usePr((s) => s.byAgent[agent.id]?.pr);
+  const view = useStatusView(agent);
+  // Merged cards say so with their PR mark; the rest name their state, as the sidebar does.
+  const word = column === "merged" ? null : view.background ? backgroundRow(view.bg) : view.meta.label;
   return (
     <button
       type="button"
       onClick={() => onOpen(agent.id)}
       className="w-full rounded-lg border border-line bg-card p-2.5 text-left edge transition-colors hover:border-line-strong focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent/30"
     >
-      <span className="flex items-start gap-2">
-        <span className="flex h-[19px] shrink-0 items-center">
-          <StatusDot status={agent.status} size={6} />
+      {word && (
+        <span className="mb-1 flex h-4 min-w-0 items-center gap-1.5 text-micro text-steel">
+          <StatusDot status={view.dot} size={6} done={view.done} limited={view.limited} />
+          <span
+            className="min-w-0 truncate"
+            style={{
+              color:
+                !view.done && !view.background && (agent.status === "idle" || agent.status === "stopped")
+                  ? undefined
+                  : view.meta.colorVar,
+            }}
+          >
+            {word}
+          </span>
         </span>
+      )}
+      <span className="flex items-start gap-2">
+        {!word && (
+          <span className="flex h-[19px] shrink-0 items-center">
+            <StatusDot status={agent.status} size={6} />
+          </span>
+        )}
         <span className="min-w-0 flex-1 truncate text-small font-medium text-fg">{agent.title || "Untitled"}</span>
       </span>
       {agent.lastMessage && column !== "merged" && (
@@ -419,7 +550,10 @@ function AgentCard({ agent, column, onOpen }: { agent: Agent; column: AgentColum
             {pr.number}
           </span>
         ) : (
-          agent.branch && <span className="truncate">{agent.branch}</span>
+          agent.branch && <span className="min-w-0 truncate">{agent.branch}</span>
+        )}
+        {!pr && noPr && (
+          <span className="shrink-0 rounded-md border border-line px-1 text-micro text-muted">No PR yet</span>
         )}
         <span className="flex-1" />
         <RelTime ts={agent.lastActivityAt} />

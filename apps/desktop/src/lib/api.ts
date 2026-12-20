@@ -371,6 +371,8 @@ const tauriApi = {
    * null for agents without their own branch.
    */
   baseDrift: (agentId: string) => invoke<BaseDrift | null>("base_drift", { agentId }),
+  /** Of `agentIds`, the worktree agents with uncommitted or unmerged work (git can't tell: counted in). */
+  agentsWithUnsavedWork: (agentIds: string[]) => invoke<string[]>("agents_with_unsaved_work", { agentIds }),
   pushBaseBranch: (agentId: string) => invoke<BaseBranchStatus>("push_base_branch", { agentId }),
   /** `base` defaults to the branch the agent started from; `draft` opens it as a draft. */
   createPr: (agentId: string, title: string, body: string, base?: string, draft?: boolean) =>

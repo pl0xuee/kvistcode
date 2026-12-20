@@ -3451,6 +3451,27 @@ impl Core {
         Ok(self.ctx(agent_id).clear_queue())
     }
 
+    /// What deleting the agent with its worktree would lose, worded as `delete_agent` words it:
+    /// uncommitted changes, or commits that no other branch contains. None when nothing would,
+    /// or when the agent has no worktree of its own (it works in the project's checkout).
+    pub async fn unsaved_work(&self, agent_id: &str) -> Result<Option<String>> {
+        let agent = self.agent(agent_id)?;
+        if !agent.worktree || agent.cwd == agent.project_path {
+            return Ok(None);
+        }
+        // As in `delete_agent`: a helper's or fork's starting snapshot isn't its work.
+        let start = (agent.parent_id.is_some() || agent.forked_from.is_some())
+            .then_some(agent.base_commit.as_deref())
+            .flatten();
+        Ok(git::unsaved_work_past(
+            Path::new(&agent.project_path),
+            Path::new(&agent.cwd),
+            agent.branch.as_deref(),
+            start,
+        )
+        .await)
+    }
+
     /// Deletes the agent and its timeline. With `remove_worktree`, its git worktree
     /// and branch go too — unless that would lose uncommitted changes or unmerged
     /// commits: then nothing is deleted and the error starts with
