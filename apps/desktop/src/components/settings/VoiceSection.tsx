@@ -97,7 +97,7 @@ export function VoiceSection({ settings }: { settings: Settings }) {
   return (
     <div className="space-y-8">
       <SectionHeader
-        title="Voice dictation"
+        title="Voice"
         description={
           <>
             Speak instead of typing: click the mic in a message box, or press{" "}

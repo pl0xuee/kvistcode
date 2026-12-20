@@ -52,6 +52,7 @@ export const PAGE_OF: Record<SettingsSection, SettingsPage> = {
   keyboard: "keyboard",
   notifications: "notifications",
   sounds: "notifications",
+  push: "notifications",
   behavior: "behavior",
   models: "models",
   budgets: "models",
@@ -72,6 +73,7 @@ export const PAGE_OF: Record<SettingsSection, SettingsPage> = {
 /** Ids that land partway down a page. The page marks that spot with `data-settings-anchor`. */
 export const ANCHOR_OF: Partial<Record<SettingsSection, string>> = {
   sounds: "sounds",
+  push: "push",
   budgets: "budgets",
   tools: "tools",
   agents: "agents",
@@ -84,6 +86,7 @@ const WORDS: Record<string, SettingsSection> = {
   theme: "appearance",
   alerts: "notifications",
   sound: "sounds",
+  ntfy: "push",
   shortcuts: "keyboard",
   hotkey: "keyboard",
   "new-agents": "behavior",
@@ -227,7 +230,7 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
     page: "remote",
     keywords: ["phone", "mobile", "lan", "tailscale", "port", "pairing", "qr", "devices", "share links"],
   },
-  { label: "Phone push", page: "remote", anchor: "push", keywords: ["ntfy", "push", "notifications"] },
+  { label: "Phone push", page: "notifications", anchor: "push", keywords: ["ntfy", "push", "notifications"] },
   { label: "Voice dictation", page: "voice", keywords: ["microphone", "speech", "dictate", "whisper"] },
   { label: "Voice assistant", page: "voice", anchor: "assistant", keywords: ["openai", "talk", "wake phrase"] },
   {

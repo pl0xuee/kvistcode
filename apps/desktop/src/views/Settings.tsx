@@ -97,6 +97,7 @@ import { FieldError } from "@/components/settings/FieldError";
 import { fieldErrorId, saveSettingsPatch, useFieldError } from "@/components/settings/settingsErrors";
 import { api } from "@/lib/api";
 import { updateCount } from "@/lib/toolVersions";
+import { clockTime } from "@/lib/format";
 import type { AttentionReason, Settings, SoundPack } from "@/lib/types";
 import { cn, errorMessage, getServerTimeZone, isMac, modKey, scrollBehavior } from "@/lib/utils";
 import { MAX_SCALE, MIN_SCALE, DEFAULT_SCALE, SCALE_PRESETS, SCALE_STEP } from "@/lib/zoom";
@@ -208,9 +209,7 @@ export function SettingsView() {
             {page === "remote" && (
               <>
                 <RemoteSection settings={settings} />
-                <Part id="push">
-                  <PhonePush settings={settings} />
-                </Part>
+                <PhonePushLink />
               </>
             )}
             {page === "voice" && (
@@ -669,6 +668,13 @@ function Sounds({ settings }: { settings: Settings }) {
       />
       <div className="space-y-6">
         <SettingGroup>
+          <SettingRow title="Play sounds" description="Turns every sound below on or off." htmlFor="snd-enabled">
+            <Switch
+              id="snd-enabled"
+              checked={s.enabled}
+              onCheckedChange={(v) => void save({ sounds: { ...s, enabled: v } })}
+            />
+          </SettingRow>
           <SettingRow
             title="Sound pack"
             description={SOUND_PACKS.find((p) => p.value === s.pack)?.description}
@@ -682,13 +688,6 @@ function Sounds({ settings }: { settings: Settings }) {
               disabled={!s.enabled}
               onValueChange={(v) => void choosePack(v as SoundPack)}
               options={SOUND_PACKS}
-            />
-          </SettingRow>
-          <SettingRow title="Play sounds" description="Master switch for all audio cues." htmlFor="snd-enabled">
-            <Switch
-              id="snd-enabled"
-              checked={s.enabled}
-              onCheckedChange={(v) => void save({ sounds: { ...s, enabled: v } })}
             />
           </SettingRow>
           <SettingRow title="Volume" description="Relative to your system volume.">
@@ -750,6 +749,13 @@ function Sounds({ settings }: { settings: Settings }) {
 
 // ---------------------------------------------------------------- Notifications
 
+/** In the user's own clock format, like the time fields beside it. */
+const OVERNIGHT = `Overnight works too, like ${clockAt(22)} to ${clockAt(8)}.`;
+
+function clockAt(hour: number): string {
+  return clockTime(new Date(2000, 0, 1, hour).getTime());
+}
+
 function Notifications({ settings }: { settings: Settings }) {
   const n = settings.notifications;
   const q = settings.quietHours;
@@ -796,7 +802,7 @@ function Notifications({ settings }: { settings: Settings }) {
   return (
     <>
       <SectionHeader
-        title="Notifications"
+        title="Alerts & sounds"
         description="Get pinged when an agent needs you, and stay quiet otherwise."
         right={
           <Button
@@ -899,11 +905,11 @@ function Notifications({ settings }: { settings: Settings }) {
                   </span>
                 ) : isServerHost() ? (
                   <>
-                    Overnight windows (e.g. 22:00 to 08:00) are supported. Pushes and webhooks use the server's
-                    time zone{getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}.
+                    {OVERNIGHT} Pushes and webhooks use the server's time zone
+                    {getServerTimeZone() ? ` (${getServerTimeZone()})` : ""}.
                   </>
                 ) : (
-                  "Overnight windows (e.g. 22:00 to 08:00) are supported."
+                  OVERNIGHT
                 )
               }
             >
@@ -935,6 +941,9 @@ function Notifications({ settings }: { settings: Settings }) {
           </SettingGroup>
         </Spot>
 
+        <Spot id="push">
+          <PhonePush settings={settings} />
+        </Spot>
         <Spot id="webhooks">
           <AlertTargets targets={settings.alertTargets} />
         </Spot>
@@ -943,7 +952,23 @@ function Notifications({ settings }: { settings: Settings }) {
   );
 }
 
-/** Settings → Phone & remote: forwards attention events to a phone with ntfy. */
+/** Settings → Phone & remote points to phone push, which sits with the other alerts. */
+function PhonePushLink() {
+  return (
+    <SettingGroup className="mt-8">
+      <SettingRow
+        title="Phone push"
+        description="Get a push from the free ntfy app when an agent needs you. No pairing needed."
+      >
+        <Button size="sm" variant="secondary" onClick={() => useUi.getState().openSettings("push")}>
+          Set up in Alerts & sounds
+        </Button>
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
+/** Settings → Alerts & sounds: forwards attention events to a phone with ntfy. */
 function PhonePush({ settings }: { settings: Settings }) {
   const keepNtfy = useRef(false);
   // The field keeps what the user typed even when the backend rejects it (so they can fix it).
@@ -985,7 +1010,7 @@ function PhonePush({ settings }: { settings: Settings }) {
   return (
     <SettingGroup
       title="Phone push"
-      description="Optional. Get a push on your phone when an agent needs you, with the free ntfy app. Works without pairing."
+      description="Get a push from the free ntfy app when an agent needs you. No pairing needed."
     >
       <SettingRow
         stack

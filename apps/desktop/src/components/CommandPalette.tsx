@@ -166,7 +166,7 @@ export function CommandPalette() {
 const SETTINGS_SECTIONS: { id: SettingsSection; label: string; keywords: string[] }[] = [
   { id: "appearance", label: "General", keywords: ["theme", "dark", "light", "tray", "updates"] },
   { id: "keyboard", label: "Keyboard", keywords: ["hotkey", "shortcuts", "keys"] },
-  { id: "notifications", label: "Alerts & sounds", keywords: ["notify", "quiet hours", "dnd", "audio", "volume"] },
+  { id: "notifications", label: "Alerts & sounds", keywords: ["notify", "quiet hours", "dnd", "audio", "volume", "ntfy", "push"] },
   { id: "behavior", label: "New agents", keywords: ["permission mode", "worktree", "replies", "helpers"] },
   { id: "models", label: "Models & spending", keywords: ["opus", "sonnet", "save tokens", "failover", "budgets"] },
   { id: "providers", label: "Providers", keywords: ["install", "cli", "claude", "codex", "grok", "gemini", "opencode", "cursor"] },
@@ -178,7 +178,7 @@ const SETTINGS_SECTIONS: { id: SettingsSection; label: string; keywords: string[
     keywords: ["claude.md", "agents.md", "instructions", "permissions", "hooks", "sandbox", "worktrees"],
   },
   { id: "templates", label: "Templates", keywords: ["prompts", "snippets"] },
-  { id: "remote", label: "Phone & remote", keywords: ["phone", "share", "pairing", "lan", "ntfy", "push"] },
+  { id: "remote", label: "Phone & remote", keywords: ["phone", "share", "pairing", "lan"] },
   { id: "voice", label: "Voice", keywords: ["dictation", "microphone", "assistant"] },
   { id: "storage", label: "Storage", keywords: ["disk", "space", "clean", "build files", "worktrees", "node_modules"] },
   { id: "about", label: "About", keywords: ["version", "diagnostics", "tour"] },

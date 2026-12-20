@@ -21,6 +21,7 @@ pub const MAX_TITLE_CHARS: usize = 80;
 pub const SETTINGS_SECTIONS: &[&str] = &[
     "appearance",
     "sounds",
+    "push",
     "notifications",
     "behavior",
     "budgets",
