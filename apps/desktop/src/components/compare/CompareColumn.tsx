@@ -165,7 +165,11 @@ export function CompareColumn({
           </Button>
         )}
         {kept ? (
-          agent.worktree ? (
+          agent.worktree && agent.mergedAt ? (
+            <span className="ml-auto flex items-center gap-1.5 px-2 text-meta text-steel">
+              <GitMerge className="h-3.5 w-3.5" /> Merged into {agent.baseBranch ?? "its base"}
+            </span>
+          ) : agent.worktree ? (
             <Button
               size="sm"
               variant="primary"
