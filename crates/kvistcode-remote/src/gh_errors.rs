@@ -61,6 +61,8 @@ fn common(raw: &str) -> Option<String> {
         "http 401",
         "bad credentials",
     ]) {
+        // The UI offers a sign-in button for any message that starts "Sign in to GitHub first"
+        // (`needsGithubSignIn` in `src/lib/ghError.ts`).
         "Sign in to GitHub first (the GitHub button in an agent's Review panel)."
     } else if has(&["saml"]) {
         "This organization requires single sign-on. Authorize the GitHub CLI for it on GitHub, then try again."
@@ -219,6 +221,13 @@ mod tests {
         for (raw, expect) in cases {
             let text = explain_gh_error(raw.to_string()).to_string();
             assert!(text.contains(expect), "{raw} -> {text}");
+        }
+        for raw in ["gh auth login required", "HTTP 401: Bad credentials"] {
+            let text = explain_gh_error(raw.to_string()).to_string();
+            assert!(
+                text.starts_with("Sign in to GitHub first"),
+                "{raw} -> {text}"
+            );
         }
     }
 

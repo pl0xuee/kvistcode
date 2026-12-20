@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BRANCH_CHANGED_MESSAGE, DETAILS_MARK, detailsText, isBranchChanged, splitDetails } from "./ghError";
+import {
+  BRANCH_CHANGED_MESSAGE,
+  DETAILS_MARK,
+  detailsText,
+  isBranchChanged,
+  needsGithubSignIn,
+  splitDetails,
+} from "./ghError";
 
 describe("gh error text", () => {
   it("splits the sentence from gh's own words", () => {
@@ -18,6 +25,14 @@ describe("gh error text", () => {
     expect(isBranchChanged(`${BRANCH_CHANGED_MESSAGE}${DETAILS_MARK}raw`)).toBe(true);
     expect(isBranchChanged("The base branch changed while you were merging. Try again.")).toBe(false);
     expect(isBranchChanged("")).toBe(false);
+  });
+
+  it("knows when signing in is all that's missing", () => {
+    // The Rust side's words (gh_errors.rs common, github.rs).
+    expect(needsGithubSignIn("Sign in to GitHub first (the GitHub button in an agent's Review panel).")).toBe(true);
+    expect(needsGithubSignIn(`Sign in to GitHub first.${DETAILS_MARK}gh auth login`)).toBe(true);
+    expect(needsGithubSignIn("This organization requires single sign-on. Authorize the GitHub CLI for it on GitHub, then try again.")).toBe(false);
+    expect(needsGithubSignIn(`Couldn't reach GitHub.${DETAILS_MARK}Sign in to GitHub first`)).toBe(false);
   });
 
   it("builds the text 'Copy details' copies", () => {
