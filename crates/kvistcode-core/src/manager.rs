@@ -4965,9 +4965,15 @@ impl Core {
             .filter_map(|r| Path::new(r).canonicalize().ok())
             .any(|r| real.starts_with(r));
         if !in_project {
-            let in_temp = std::env::temp_dir()
-                .canonicalize()
-                .is_ok_and(|t| real.starts_with(t));
+            // The system's temp folder, or the agent's own one (`agent_tmp`).
+            let in_temp = [
+                Some(std::env::temp_dir()),
+                crate::agent_tmp::folder(&self.inner.data_dir, agent_id),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.canonicalize().ok())
+            .any(|t| real.starts_with(t));
             let allowed = outside_image_allowed(in_temp, absolute, input, &real, |needle| {
                 self.timeline_contains(agent_id, needle)
             });

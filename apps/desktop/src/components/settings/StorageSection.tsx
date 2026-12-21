@@ -149,22 +149,20 @@ export function StorageSection({ settings }: { settings: Settings }) {
         <SettingGroup
           title="Disk"
           right={
-            <NeedsCommand command="clear_temp_files">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={cleaning !== null || report.tempBytes === 0}
-                title={
-                  report.tempBytes === 0
-                    ? "No temp files"
-                    : "Remove agents' temp files. Agents that are running keep theirs."
-                }
-                onClick={() => void clearTemp()}
-              >
-                {cleaning === "temp" ? <Spinner className="h-3.5 w-3.5" /> : <Eraser />}
-                Clear temp files
-              </Button>
-            </NeedsCommand>
+            report.tempBytes > 0 && (
+              <NeedsCommand command="clear_temp_files">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={cleaning !== null}
+                  title="Remove agents' temp files. Agents that are running keep theirs."
+                  onClick={() => void clearTemp()}
+                >
+                  {cleaning === "temp" ? <Spinner className="h-3.5 w-3.5" /> : <Eraser />}
+                  Clear temp files
+                </Button>
+              </NeedsCommand>
+            )
           }
         >
           <div className="space-y-2 px-4 py-3.5">

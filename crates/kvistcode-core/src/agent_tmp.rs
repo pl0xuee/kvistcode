@@ -65,14 +65,16 @@ pub fn for_launch(data_dir: &Path, agent_id: &str, sandboxed: bool) -> Option<Pa
     ensure(data_dir, agent_id)
 }
 
+/// Where an agent's temp folder is (made or not). None for an id it can't be named after.
+pub fn folder(data_dir: &Path, agent_id: &str) -> Option<PathBuf> {
+    let name = folder_name(agent_id);
+    (!name.is_empty()).then(|| root(data_dir).join(name))
+}
+
 /// Makes an agent's temp folder (and the folder holding it), private to this user.
 pub fn ensure(data_dir: &Path, agent_id: &str) -> Option<PathBuf> {
-    let name = folder_name(agent_id);
-    if name.is_empty() {
-        return None;
-    }
+    let dir = folder(data_dir, agent_id)?;
     let root = root(data_dir);
-    let dir = root.join(name);
     match make_private(&root).and_then(|()| make_private(&dir)) {
         Ok(()) => Some(dir),
         Err(e) => {
