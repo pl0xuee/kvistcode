@@ -9,7 +9,7 @@ import { emitVoiceBus } from "./voiceBus";
 import { budgetLevel } from "./budget";
 import { searchItems } from "./mock-search";
 import { mockBackgroundTasks } from "./mock-background";
-import { mockCleanBuildFiles, mockRemoveLeftover, mockStorageReport } from "./mock-storage";
+import { mockCleanBuildFiles, mockClearTempFiles, mockRemoveLeftover, mockStorageReport } from "./mock-storage";
 import { mockUsageHistory } from "./mock-usage";
 import { mockWorkflowProgress, mockWorkflowStart } from "./mock-workflow";
 import { pluralize } from "./format";
@@ -2294,6 +2294,10 @@ export const mockApi: KvistcodeApi = {
 
   async cleanBuildFiles(agentIds?: string[]) {
     return delay(mockCleanBuildFiles(db.agents, agentIds), 400);
+  },
+
+  async clearTempFiles() {
+    return delay(mockClearTempFiles(db.agents), 300);
   },
 
   async removeLeftoverWorktree(path: string) {

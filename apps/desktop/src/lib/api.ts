@@ -299,6 +299,8 @@ const tauriApi = {
   storageReport: () => invoke<StorageReport>("storage_report"),
   /** Removes build folders from these agents' worktrees (every idle agent's when omitted). */
   cleanBuildFiles: (agentIds?: string[]) => invoke<CleanResult>("clean_build_files", { agentIds: agentIds ?? null }),
+  /** Removes the temp files of every agent that isn't running. */
+  clearTempFiles: () => invoke<CleanResult>("clear_temp_files"),
   /** Deletes a worktree folder no agent uses. Bytes freed. */
   removeLeftoverWorktree: (path: string) => invoke<number>("remove_leftover_worktree", { path }),
   /** Removes a queued prompt; returns its text and images (null if it already ran). */

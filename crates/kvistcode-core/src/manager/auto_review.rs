@@ -339,7 +339,7 @@ impl Core {
         }
 
         let prompt = auto_review::build_review_prompt(&agent, &snapshot);
-        let outcome = self.invoke_reviewer(&reviewer, &prompt).await;
+        let outcome = self.invoke_reviewer(&agent_id, &reviewer, &prompt).await;
 
         if self.is_shutting_down() || self.agent(&agent_id).is_err() {
             return;
@@ -687,8 +687,13 @@ impl Core {
     }
 
     /// Invokes the chosen reviewer in a fresh isolated temporary directory so it can NEVER
-    /// modify the agent's worktree files.
-    async fn invoke_reviewer(&self, reviewer: &ResolvedReviewer, prompt: &str) -> Result<String> {
+    /// modify the agent's worktree files. Its temp files go in the reviewed agent's temp folder.
+    async fn invoke_reviewer(
+        &self,
+        agent_id: &str,
+        reviewer: &ResolvedReviewer,
+        prompt: &str,
+    ) -> Result<String> {
         let scratch_path = self
             .inner
             .data_dir
@@ -698,6 +703,7 @@ impl Core {
         let _scratch = ScratchDir(scratch_path.clone());
 
         let children_file = self.inner.data_dir.join("children.json");
+        let temp_dir = crate::agent_tmp::for_launch(&self.inner.data_dir, agent_id, false);
 
         let (program, args, env, env_remove, effective_model) = match reviewer.provider {
             Provider::Custom => {
@@ -787,6 +793,7 @@ impl Core {
                     &env,
                     &env_remove,
                     Some(&children_file),
+                    temp_dir.as_deref(),
                     REVIEWER_SYSTEM_PROMPT,
                     effective_model.as_deref(),
                     prompt,
@@ -807,6 +814,7 @@ impl Core {
                     &env,
                     &env_remove,
                     Some(&children_file),
+                    temp_dir.as_deref(),
                     REVIEWER_SYSTEM_PROMPT,
                     effective_model.as_deref(),
                     prompt,

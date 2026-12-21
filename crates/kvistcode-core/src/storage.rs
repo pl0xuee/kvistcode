@@ -112,6 +112,27 @@ pub fn disk_space(path: &Path) -> Option<DiskSpace> {
     (ok != 0).then_some(DiskSpace { free, total })
 }
 
+/// How much room is left on the disk holding the system's temp folder `temp`, when that isn't
+/// the disk holding `data_dir` (watched already). Often a small RAM disk (`/tmp` as tmpfs).
+#[cfg(unix)]
+pub fn temp_disk_space(temp: &Path, data_dir: &Path) -> Option<DiskSpace> {
+    use std::os::unix::fs::MetadataExt;
+    let (temp_meta, data_meta) = (
+        std::fs::metadata(temp).ok()?,
+        std::fs::metadata(data_dir).ok()?,
+    );
+    if temp_meta.dev() == data_meta.dev() {
+        return None;
+    }
+    disk_space(temp)
+}
+
+/// On Windows the temp folder is on the user's own disk, like everything else.
+#[cfg(not(unix))]
+pub fn temp_disk_space(_temp: &Path, _data_dir: &Path) -> Option<DiskSpace> {
+    None
+}
+
 /// `path` with symbolic links resolved as far as it exists, the rest appended as it is: a
 /// sub-folder that is gone for now (a branch without it) still names the same place.
 pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
@@ -400,6 +421,8 @@ pub struct StorageReport {
     pub disk_low: bool,
     pub data_dir: String,
     pub data: Vec<DataPart>,
+    /// Agents' temp files (also among `data`), which "Clear temp files" removes.
+    pub temp_bytes: u64,
     pub agents: Vec<AgentStorage>,
     pub leftovers: Vec<LeftoverWorktree>,
 }
@@ -423,6 +446,7 @@ pub fn data_parts(data_dir: &Path) -> Vec<DataPart> {
         ("Voice models", &["voice"]),
         ("Pictures", &["pictures"]),
         ("Logs", &["logs"]),
+        ("Temp files", &[crate::agent_tmp::DIR]),
     ];
     let mut parts = Vec::new();
     let mut named: Vec<&str> = vec!["worktrees"];
@@ -451,7 +475,7 @@ pub fn data_parts(data_dir: &Path) -> Vec<DataPart> {
     parts
 }
 
-fn entry_size(path: &Path) -> u64 {
+pub(crate) fn entry_size(path: &Path) -> u64 {
     match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => dir_size(path),
         Ok(m) => on_disk(&m),

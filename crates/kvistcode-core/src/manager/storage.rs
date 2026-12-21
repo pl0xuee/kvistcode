@@ -1,6 +1,6 @@
 //! Disk space (Settings → Storage): what agents' worktrees take, removing their build output
 //! (automatically once an agent has been idle a while, on archive, or on request), leftover
-//! worktree folders, and the low-disk alert.
+//! worktree folders, agents' temp files, and the low-disk alert.
 
 use std::sync::atomic::Ordering;
 
@@ -215,16 +215,21 @@ impl Core {
             });
         }
         let dir = data_dir.clone();
-        let (disk, data) = tokio::task::spawn_blocking(move || {
-            (storage::disk_space(&dir), storage::data_parts(&dir))
+        let (disk, data, temp_bytes) = tokio::task::spawn_blocking(move || {
+            (
+                storage::disk_space(&dir),
+                storage::data_parts(&dir),
+                storage::entry_size(&crate::agent_tmp::root(&dir)),
+            )
         })
         .await
-        .unwrap_or((None, Vec::new()));
+        .unwrap_or((None, Vec::new(), 0));
         Ok(StorageReport {
             disk,
             disk_low: disk.is_some_and(|d| d.is_low()),
             data_dir: data_dir.to_string_lossy().into_owned(),
             data,
+            temp_bytes,
             agents,
             leftovers,
         })
@@ -376,6 +381,94 @@ impl Core {
         Ok(size)
     }
 
+    /// Whether an agent, or a side question or review of it, may be using its temp folder.
+    fn uses_temp_folder(&self, agent: &Agent) -> bool {
+        agent.running
+            || agent.status.is_busy()
+            || self.live_driver(&agent.id).is_some()
+            || self
+                .inner
+                .start_locks
+                .lock()
+                .get(&agent.id)
+                .is_some_and(|l| l.try_lock().is_err())
+            || self
+                .inner
+                .side_chats
+                .lock()
+                .get(&agent.id)
+                .is_some_and(|m| !m.is_empty())
+            || self.inner.running_reviews.lock().contains(&agent.id)
+    }
+
+    /// Cleans the agents' temp folders (`agent_tmp`): what nothing has changed for
+    /// `stale_after` (everything for zero) in the folders of agents that aren't running, and
+    /// the folders of agents that are gone. Whether an agent runs is asked right before its
+    /// folder is cleaned.
+    async fn clean_temp(&self, stale_after: std::time::Duration) -> CleanResult {
+        let root = crate::agent_tmp::root(&self.inner.data_dir);
+        let core = self.clone();
+        let cleaned = tokio::task::spawn_blocking(move || {
+            let agents_named = |name: &str| -> Vec<Agent> {
+                core.agents()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|a| crate::agent_tmp::folder_name(&a.id) == name)
+                    .collect()
+            };
+            let in_use = |name: &str| agents_named(name).iter().any(|a| core.uses_temp_folder(a));
+            let owned = |name: &str| !agents_named(name).is_empty();
+            crate::agent_tmp::clean(
+                &root,
+                &in_use,
+                &owned,
+                stale_after,
+                std::time::SystemTime::now(),
+            )
+        })
+        .await
+        .unwrap_or_default();
+        if cleaned.freed_bytes > 0 {
+            tracing::info!(
+                "removed {} MB of agents' temp files",
+                cleaned.freed_bytes / 1_000_000
+            );
+        }
+        CleanResult {
+            freed_bytes: cleaned.freed_bytes,
+            cleaned: cleaned.cleaned,
+            skipped_busy: cleaned.skipped_busy,
+        }
+    }
+
+    /// Settings → Storage: removes the temp files of every agent that isn't running.
+    pub async fn clear_temp_files(&self) -> Result<CleanResult> {
+        Ok(self.clean_temp(std::time::Duration::ZERO).await)
+    }
+
+    /// Removes an agent's temp folder once it is deleted or archived, unless it (or another
+    /// agent whose folder has the same name) still uses it. Runs in the background.
+    pub(crate) fn remove_temp_folder(&self, agent_id: &str) {
+        let name = crate::agent_tmp::folder_name(agent_id);
+        let id = agent_id.to_string();
+        let weak = self.weak();
+        tokio::task::spawn_blocking(move || {
+            let Some(core) = weak.upgrade() else {
+                return;
+            };
+            let shared = core.agents().unwrap_or_default().iter().any(|a| {
+                crate::agent_tmp::folder_name(&a.id) == name
+                    && (a.id != id || core.uses_temp_folder(a))
+            });
+            if !shared {
+                crate::agent_tmp::remove_folder(
+                    &crate::agent_tmp::root(&core.inner.data_dir),
+                    &name,
+                );
+            }
+        });
+    }
+
     /// Archiving an agent removes its worktree's build output (when automatic clean-up is
     /// on). Runs in the background.
     pub(crate) fn clean_on_archive(&self, agent_id: &str) {
@@ -394,12 +487,16 @@ impl Core {
         });
     }
 
-    /// Every few minutes: warns once when the disk is nearly full; now and then, removes
-    /// build output from agents idle longer than the setting.
+    /// Every few minutes: warns once when the disk is nearly full (or the disk holding the
+    /// system's temp folder); at startup and now and then, removes old temp files of agents
+    /// that aren't running, and build output from agents idle longer than the setting.
     pub(super) fn spawn_storage_watch(&self) {
         let weak = self.weak();
         let started = now_ms();
         tokio::spawn(async move {
+            if let Some(core) = weak.upgrade() {
+                core.clean_temp(crate::agent_tmp::STALE_AFTER).await;
+            }
             let mut last_clean = started - CLEAN_EVERY_MS + FIRST_CLEAN_AFTER_MS;
             loop {
                 tokio::time::sleep(DISK_TICK).await;
@@ -412,17 +509,26 @@ impl Core {
                 let settings = core.inner.settings.lock().storage.clone();
                 if now_ms() - last_clean >= CLEAN_EVERY_MS {
                     last_clean = now_ms();
+                    core.clean_temp(crate::agent_tmp::STALE_AFTER).await;
                     if settings.auto_clean {
                         core.clean_idle(settings.clean_after_days).await;
                     }
                 }
                 let dir = core.inner.data_dir.clone();
-                let disk = tokio::task::spawn_blocking(move || storage::disk_space(&dir))
-                    .await
-                    .ok()
-                    .flatten();
+                let temp = std::env::temp_dir();
+                let (disk, temp_disk) = tokio::task::spawn_blocking(move || {
+                    (
+                        storage::disk_space(&dir),
+                        storage::temp_disk_space(&temp, &dir),
+                    )
+                })
+                .await
+                .unwrap_or_default();
                 if let Some(disk) = disk {
                     core.check_disk(disk, settings.low_disk_warning);
+                }
+                if let Some(disk) = temp_disk {
+                    core.check_temp_disk(disk, &std::env::temp_dir(), settings.low_disk_warning);
                 }
             }
         });
@@ -439,18 +545,35 @@ impl Core {
     /// One look at the disk: a `DiskLow` event the first time it is nearly full, and again
     /// only after it had room again.
     pub(crate) fn check_disk(&self, disk: DiskSpace, warn: bool) {
-        if disk.is_recovered() {
-            self.inner.disk_warned.store(false, Ordering::SeqCst);
-            return;
+        if warn_once(&self.inner.disk_warned, disk, warn) {
+            self.emit(KvistcodeEvent::DiskLow {
+                free_bytes: disk.free,
+                total_bytes: disk.total,
+                temp_dir: None,
+            });
         }
-        if !warn || !disk.is_low() || self.inner.disk_warned.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        self.emit(KvistcodeEvent::DiskLow {
-            free_bytes: disk.free,
-            total_bytes: disk.total,
-        });
     }
+
+    /// `check_disk` for the disk holding the system's temp folder `temp` (programs that keep
+    /// temp files there fail once it is full).
+    pub(crate) fn check_temp_disk(&self, disk: DiskSpace, temp: &Path, warn: bool) {
+        if warn_once(&self.inner.temp_disk_warned, disk, warn) {
+            self.emit(KvistcodeEvent::DiskLow {
+                free_bytes: disk.free,
+                total_bytes: disk.total,
+                temp_dir: Some(temp.to_string_lossy().into_owned()),
+            });
+        }
+    }
+}
+
+/// Whether to warn now: the first time `disk` is nearly full since it last had room.
+fn warn_once(warned: &std::sync::atomic::AtomicBool, disk: DiskSpace, warn: bool) -> bool {
+    if disk.is_recovered() {
+        warned.store(false, Ordering::SeqCst);
+        return false;
+    }
+    warn && disk.is_low() && !warned.swap(true, Ordering::SeqCst)
 }
 
 #[cfg(test)]
@@ -505,5 +628,30 @@ mod tests {
         core.check_disk(fine, true);
         core.check_disk(low, true);
         assert_eq!(warnings(&rec), 2);
+    }
+
+    /// The disk holding the temp folder warns on its own, naming the folder.
+    #[test]
+    fn the_temp_folder_warns_apart_from_the_data_disk() {
+        let root = crate::testutil::scratch("disk-warn-temp");
+        let rec = Arc::new(Recorder::default());
+        let core = Core::open(root.join("data"), rec.clone()).unwrap();
+        let low = DiskSpace {
+            free: 300_000_000,
+            total: 8 * GB,
+        };
+        core.check_disk(low, true);
+        core.check_temp_disk(low, Path::new("/tmp"), true);
+        core.check_temp_disk(low, Path::new("/tmp"), true);
+        let temp: Vec<Option<String>> = rec
+            .0
+            .lock()
+            .iter()
+            .filter_map(|e| match e {
+                KvistcodeEvent::DiskLow { temp_dir, .. } => Some(temp_dir.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(temp, [None, Some("/tmp".to_string())]);
     }
 }

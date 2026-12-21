@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, worktreesLine } from "./storage";
+import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, tempSummary, worktreesLine } from "./storage";
 import type { AgentStorage } from "./types";
 
 const row = (id: string, buildBytes: number, bytes: number, busy = false): AgentStorage => ({
@@ -32,6 +32,13 @@ describe("storage page wording", () => {
       "Freed 3.2 GB from 2 worktrees. 1 busy agent left alone.",
     );
     expect(cleanSummary({ freedBytes: 0, cleaned: 0, skippedBusy: 0 })).toBe("Nothing to remove.");
+  });
+
+  it("says what clearing temp files did", () => {
+    expect(tempSummary({ freedBytes: 2.3e8, cleaned: 3, skippedBusy: 2 })).toBe(
+      "Freed 230 MB. 2 running agents left alone.",
+    );
+    expect(tempSummary({ freedBytes: 0, cleaned: 0, skippedBusy: 1 })).toBe("Nothing to remove. 1 running agent left alone.");
   });
 });
 

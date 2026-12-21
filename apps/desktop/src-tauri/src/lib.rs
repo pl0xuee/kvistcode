@@ -87,6 +87,7 @@ macro_rules! handler {
             commands::background_tasks,
             commands::storage_report,
             commands::clean_build_files,
+            commands::clear_temp_files,
             commands::remove_leftover_worktree,
             commands::search_conversations,
             commands::create_agent,

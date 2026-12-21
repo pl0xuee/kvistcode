@@ -145,6 +145,8 @@ pub struct StartOptions<'a> {
     pub session_meta: Option<Value>,
     /// Optional Bubblewrap / Docker sandbox wrapping this agent process.
     pub sandbox: Option<&'a crate::sandbox::LaunchSandbox>,
+    /// The agent's own temp folder (`agent_tmp`), None inside a sandbox.
+    pub temp_dir: Option<&'a Path>,
 }
 
 /// Folders outside `cwd` that git needs when `cwd` is a linked worktree: the repository's
@@ -207,6 +209,7 @@ impl AcpDriver {
             env_remove: opts.env_remove,
             label: opts.label,
             children_file: opts.children_file,
+            temp_dir: opts.temp_dir,
         })?;
         // Registered so Stop/quit/delete can kill a hung handshake right away.
         let generation = ctx.begin_start_with(peer.clone());
@@ -1613,6 +1616,7 @@ pub async fn probe(
         env_remove: &[],
         label: "probe",
         children_file: None,
+        temp_dir: None,
     })?;
     let res = peer
         .request_timeout(
@@ -1657,6 +1661,7 @@ pub async fn one_shot_prompt(
     env: &[(String, String)],
     env_remove: &[String],
     children_file: Option<&Path>,
+    temp_dir: Option<&Path>,
     guidance: &str,
     model: Option<&str>,
     prompt: &str,
@@ -1670,6 +1675,7 @@ pub async fn one_shot_prompt(
         env_remove,
         label: "auto-review-acp",
         children_file,
+        temp_dir,
     })?;
 
     let collected = Arc::new(Mutex::new(String::new()));

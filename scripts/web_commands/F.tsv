@@ -22,4 +22,5 @@ diagnostics	F	served	phone	redacted report; the server status block without its 
 server_status	F	web-only	phone	the server at a glance (About card, `kvistcode-server --status`)
 storage_report	F	served	full	paths of the server's folders
 clean_build_files	F	served	full	deletes build folders
+clear_temp_files	F	served	full	deletes agents' temp files
 remove_leftover_worktree	F	served	full	deletes a folder

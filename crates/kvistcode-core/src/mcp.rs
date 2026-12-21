@@ -118,6 +118,7 @@ async fn test_stdio(server: &McpServer, cwd: &Path) -> anyhow::Result<String> {
         env_remove: &[],
         label: "mcp-test",
         children_file: None,
+        temp_dir: None,
     })?;
     let result = async {
         let init = peer

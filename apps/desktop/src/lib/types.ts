@@ -531,7 +531,8 @@ export type KvistcodeEvent =
   /** A non-interrupting `/btw` side-chat question started, streamed text, or finished. */
   | { type: "side_chat_updated"; entry: SideChatEntry }
   /** The disk Kvistcode keeps its data and worktrees on is nearly full (sent once per episode). */
-  | { type: "disk_low"; freeBytes: number; totalBytes: number };
+  /** `tempDir`: about the disk holding the system's temp folder, not Kvistcode's data. */
+  | { type: "disk_low"; freeBytes: number; totalBytes: number; tempDir?: string };
 
 export type SideChatStatus = "running" | "done" | "error";
 
@@ -772,6 +773,8 @@ export interface StorageReport {
   diskLow: boolean;
   dataDir: string;
   data: DataPart[];
+  /** Agents' temp files (also among `data`), which "Clear temp files" removes. */
+  tempBytes: number;
   agents: AgentStorage[];
   leftovers: LeftoverWorktree[];
 }
