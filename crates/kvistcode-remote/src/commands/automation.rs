@@ -258,6 +258,11 @@ pub async fn clean_build_files(
     core.clean_build_files(agent_ids).await
 }
 
+/// Removes the temp files of every agent that isn't running.
+pub async fn clear_temp_files(core: &Core) -> Result<kvistcode_core::storage::CleanResult> {
+    core.clear_temp_files().await
+}
+
 /// Deletes a worktree folder no agent uses. Bytes freed.
 pub async fn remove_leftover_worktree(core: &Core, path: &str) -> Result<u64> {
     core.remove_leftover_worktree(path).await
@@ -289,6 +294,7 @@ pub(crate) const SERVED: Served = &[
     ("server_status", Phone),
     ("storage_report", Full),
     ("clean_build_files", Full),
+    ("clear_temp_files", Full),
     ("remove_leftover_worktree", Full),
 ];
 
@@ -398,6 +404,7 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let a: CleanArgs = args(a)?;
             to_json(clean_build_files(&core, a.agent_ids).await?)
         }
+        "clear_temp_files" => to_json(clear_temp_files(&core).await?),
         "remove_leftover_worktree" => {
             let a: LeftoverArgs = args(a)?;
             to_json(remove_leftover_worktree(&core, &a.path).await?)

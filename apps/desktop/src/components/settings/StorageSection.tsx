@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { commandState, fullAccessState } from "@/lib/capabilities";
 import { formatBytes, relativeTimeLong } from "@/lib/format";
-import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, worktreesLine } from "@/lib/storage";
+import { cleanSummary, diskLine, diskUsedPercent, idleBuildBytes, sortAgents, tempSummary, worktreesLine } from "@/lib/storage";
 import type { LeftoverWorktree, Settings, StorageReport, StorageSettings } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,19 @@ export function StorageSection({ settings }: { settings: Settings }) {
     }
   };
 
+  const clearTemp = async () => {
+    setCleaning("temp");
+    try {
+      const r = await api.clearTempFiles();
+      toast.success("Temp files removed", { description: tempSummary(r) });
+      await load();
+    } catch (e) {
+      toast.error("Couldn't remove temp files", { description: errorMessage(e) });
+    } finally {
+      setCleaning(null);
+    }
+  };
+
   const removeLeftover = async () => {
     if (!removing) return;
     setRemoveBusy(true);
@@ -97,7 +110,9 @@ export function StorageSection({ settings }: { settings: Settings }) {
             Disk used by agents&rsquo; worktrees and their build folders.
             <LearnMore>
               Agents in their own worktree build their own copy of the project. Build folders (target, node_modules,
-              dist, .venv and the like) are removed here; your code, commits and uncommitted changes stay.
+              dist, .venv and the like) are removed here; your code, commits and uncommitted changes stay. On Linux,
+              agents keep their temp files in Kvistcode&rsquo;s data folder instead of /tmp; ones unused for a day are
+              removed.
             </LearnMore>
           </>
         }
@@ -131,7 +146,25 @@ export function StorageSection({ settings }: { settings: Settings }) {
       )}
 
       {report && (
-        <SettingGroup title="Disk">
+        <SettingGroup
+          title="Disk"
+          right={
+            report.tempBytes > 0 && (
+              <NeedsCommand command="clear_temp_files">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={cleaning !== null}
+                  title="Remove agents' temp files. Agents that are running keep theirs."
+                  onClick={() => void clearTemp()}
+                >
+                  {cleaning === "temp" ? <Spinner className="h-3.5 w-3.5" /> : <Eraser />}
+                  Clear temp files
+                </Button>
+              </NeedsCommand>
+            )
+          }
+        >
           <div className="space-y-2 px-4 py-3.5">
             {report.disk ? (
               <>

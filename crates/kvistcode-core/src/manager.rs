@@ -198,6 +198,8 @@ struct Inner {
     shutting_down: AtomicBool,
     /// The low-disk alert was sent and the disk hasn't had room since (see `storage.rs`).
     disk_warned: AtomicBool,
+    /// The same for the disk holding the system's temp folder.
+    temp_disk_warned: AtomicBool,
     /// Folders an open terminal works in: their build output isn't cleaned (`storage.rs`).
     folder_holds: crate::storage::FolderHolds,
     /// See `CANCEL_WATCHDOG_MS` (adjustable for tests).
@@ -376,6 +378,7 @@ impl Core {
                 running_schedules: Mutex::default(),
                 shutting_down: AtomicBool::new(false),
                 disk_warned: AtomicBool::new(false),
+                temp_disk_warned: AtomicBool::new(false),
                 folder_holds: Default::default(),
                 cancel_watchdog_ms: AtomicU64::new(CANCEL_WATCHDOG_MS),
                 budget: Mutex::new(budgets::BudgetState::load(&budget_dir)),
@@ -1942,6 +1945,8 @@ impl Core {
                 e.unwrap_or_default()
             ));
         }
+        let temp_dir =
+            crate::agent_tmp::for_launch(&self.inner.data_dir, agent_id, launch_sandbox.is_some());
         let started = match agent.provider {
             Provider::Codex | Provider::Local => CodexDriver::start(
                 ctx.clone(),
@@ -1970,6 +1975,7 @@ impl Core {
                     guidance: &guidance,
                     local_models: local_models.as_deref(),
                     sandbox: launch_sandbox.as_ref(),
+                    temp_dir: temp_dir.as_deref(),
                 },
             )
             .await
@@ -1995,6 +2001,7 @@ impl Core {
                     guidance: &guidance,
                     session_meta,
                     sandbox: launch_sandbox.as_ref(),
+                    temp_dir: temp_dir.as_deref(),
                 },
             )
             .await
@@ -3598,6 +3605,7 @@ impl Core {
             agent_id,
         ));
         self.inner.agents.lock().remove(agent_id);
+        self.remove_temp_folder(agent_id);
         self.inner.running_reviews.lock().remove(agent_id);
         self.inner.review_dirty.lock().remove(agent_id);
         self.inner.auto_fix_used.lock().remove(agent_id);
@@ -3630,6 +3638,7 @@ impl Core {
         self.update_agent(agent_id, |a| a.archived = archived)?;
         if archived {
             self.clean_on_archive(agent_id);
+            self.remove_temp_folder(agent_id);
         }
         Ok(())
     }
@@ -4956,9 +4965,15 @@ impl Core {
             .filter_map(|r| Path::new(r).canonicalize().ok())
             .any(|r| real.starts_with(r));
         if !in_project {
-            let in_temp = std::env::temp_dir()
-                .canonicalize()
-                .is_ok_and(|t| real.starts_with(t));
+            // The system's temp folder, or the agent's own one (`agent_tmp`).
+            let in_temp = [
+                Some(std::env::temp_dir()),
+                crate::agent_tmp::folder(&self.inner.data_dir, agent_id),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.canonicalize().ok())
+            .any(|t| real.starts_with(t));
             let allowed = outside_image_allowed(in_temp, absolute, input, &real, |needle| {
                 self.timeline_contains(agent_id, needle)
             });

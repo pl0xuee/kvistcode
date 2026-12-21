@@ -39,3 +39,10 @@ export function cleanSummary(r: CleanResult): string {
   if (r.cleaned === 0) return `Nothing to remove.${busy}`;
   return `Freed ${formatBytes(r.freedBytes)} from ${pluralize(r.cleaned, "worktree")}.${busy}`;
 }
+
+/** What "Clear temp files" did, for its toast. */
+export function tempSummary(r: CleanResult): string {
+  const busy = r.skippedBusy > 0 ? ` ${pluralize(r.skippedBusy, "running agent")} left alone.` : "";
+  if (r.freedBytes === 0) return `Nothing to remove.${busy}`;
+  return `Freed ${formatBytes(r.freedBytes)}.${busy}`;
+}

@@ -1101,10 +1101,13 @@ pub enum KvistcodeEvent {
     SideChatUpdated {
         entry: SideChatEntry,
     },
-    /// The disk holding Kvistcode's data is nearly full (sent once until it has room again).
+    /// The disk holding Kvistcode's data is nearly full (sent once until it has room again),
+    /// or, with `temp_dir`, the disk holding the system's temp folder.
     DiskLow {
         free_bytes: u64,
         total_bytes: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        temp_dir: Option<String>,
     },
 }
 

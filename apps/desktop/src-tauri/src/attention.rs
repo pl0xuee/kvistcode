@@ -130,9 +130,10 @@ impl Attention {
             .on_attention(agent_id, reason, title, body, request_id);
     }
 
-    /// Called (on a blocking thread) when the disk is nearly full.
-    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64) {
-        self.engine.on_disk_low(free_bytes, total_bytes);
+    /// Called (on a blocking thread) when the disk (or the temp folder's, `temp_dir`) is nearly
+    /// full.
+    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64, temp_dir: Option<&str>) {
+        self.engine.on_disk_low(free_bytes, total_bytes, temp_dir);
     }
 
     /// A permission request was answered: stops its escalation and takes its notification

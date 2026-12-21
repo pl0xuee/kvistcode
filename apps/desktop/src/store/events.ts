@@ -67,6 +67,14 @@ function handleUiEvent(e: KvistcodeEvent) {
       useSideChat.getState().upsert(e.entry);
       break;
     case "disk_low":
+      if (e.tempDir) {
+        toast.warning("Temp folder almost full", {
+          id: "temp-disk-low",
+          duration: 20_000,
+          description: `${formatBytes(e.freeBytes)} left of ${formatBytes(e.totalBytes)} in ${e.tempDir}. Programs that write temp files there may start to fail.`,
+        });
+        break;
+      }
       toast.warning("Disk almost full", {
         id: "disk-low",
         duration: 20_000,

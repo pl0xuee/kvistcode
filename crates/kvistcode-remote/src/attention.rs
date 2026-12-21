@@ -274,13 +274,14 @@ impl Engine {
             KvistcodeEvent::DiskLow {
                 free_bytes,
                 total_bytes,
+                temp_dir,
             } => {
                 let this = self.clone();
-                let (free, total) = (*free_bytes, *total_bytes);
+                let (free, total, temp) = (*free_bytes, *total_bytes, temp_dir.clone());
                 let sending = self.webhooks.sending();
                 tokio::task::spawn_blocking(move || {
                     let _sending = sending;
-                    this.on_disk_low(free, total)
+                    this.on_disk_low(free, total, temp.as_deref())
                 });
             }
             _ => {}
@@ -288,14 +289,15 @@ impl Engine {
     }
 
     /// Called (on a blocking thread) for `KvistcodeEvent::DiskLow`: the disk Kvistcode keeps
-    /// its data and worktrees on is nearly full. Not about any one agent; quiet hours apply.
-    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64) -> bool {
+    /// its data and worktrees on is nearly full, or with `temp_dir`, the one holding the
+    /// system's temp folder. Not about any one agent; quiet hours apply.
+    pub fn on_disk_low(&self, free_bytes: u64, total_bytes: u64, temp_dir: Option<&str>) -> bool {
         let settings = self.settings();
         if self.quiet_now(&settings) {
             debug!("disk warning suppressed: quiet hours");
             return false;
         }
-        let (title, body) = disk_low_text(free_bytes, total_bytes);
+        let (title, body) = disk_low_text(free_bytes, total_bytes, temp_dir);
         if settings.alert_targets.iter().any(|t| t.enabled) {
             let event = webhooks::AlertEvent::new(webhooks::Event::Failed, &title, "", &body);
             self.webhooks.dispatch(&settings.alert_targets, &event);
@@ -766,15 +768,27 @@ fn flashes_taskbar(
 
 /// What a phone push says. The ntfy server is third-party, so by default ("minimal")
 /// only generic text goes out; "full" sends the agent's text with secrets scrubbed.
-/// Title and text of the low-disk alert.
-fn disk_low_text(free_bytes: u64, total_bytes: u64) -> (String, String) {
+/// Title and text of the low-disk alert (`temp_dir`: about the system's temp folder).
+fn disk_low_text(free_bytes: u64, total_bytes: u64, temp_dir: Option<&str>) -> (String, String) {
     const GB: f64 = 1_000_000_000.0;
-    let free = free_bytes as f64 / GB;
-    let free = if free < 10.0 {
-        format!("{free:.1} GB")
-    } else {
-        format!("{free:.0} GB")
+    let gb = |bytes: u64| {
+        let n = bytes as f64 / GB;
+        if n < 10.0 {
+            format!("{n:.1} GB")
+        } else {
+            format!("{n:.0} GB")
+        }
     };
+    let free = gb(free_bytes);
+    if let Some(temp) = temp_dir {
+        return (
+            "Temp folder almost full".to_string(),
+            format!(
+                "{free} left of {} in {temp}. Programs that write temp files there may start to fail.",
+                gb(total_bytes)
+            ),
+        );
+    }
     (
         "Disk almost full".to_string(),
         format!(
@@ -963,6 +977,18 @@ mod tests {
         assert!(validate_quiet_hours(&qh).is_err());
         qh.enabled = false;
         assert!(validate_quiet_hours(&qh).is_ok());
+    }
+
+    #[test]
+    fn the_temp_folder_alert_names_the_folder() {
+        let (title, body) = disk_low_text(400_000_000, 7_800_000_000, Some("/tmp"));
+        assert_eq!(title, "Temp folder almost full");
+        assert_eq!(
+            body,
+            "0.4 GB left of 7.8 GB in /tmp. Programs that write temp files there may start to fail."
+        );
+        let (title, _) = disk_low_text(400_000_000, 7_800_000_000, None);
+        assert_eq!(title, "Disk almost full");
     }
 }
 
@@ -1221,6 +1247,7 @@ mod engine_tests {
         r.engine.on_event(&KvistcodeEvent::DiskLow {
             free_bytes: 4_200_000_000,
             total_bytes: 230_000_000_000,
+            temp_dir: None,
         });
         let rx = r.rx;
         let (hook, push, rx) = tokio::task::spawn_blocking(move || {
@@ -1244,7 +1271,7 @@ mod engine_tests {
         s.quiet_hours.start = "11:00".into();
         s.quiet_hours.end = "13:00".into();
         *r.source.settings.lock() = s;
-        assert!(!r.engine.on_disk_low(1, 2));
+        assert!(!r.engine.on_disk_low(1, 2, None));
         assert_eq!(r.surface.toasts.lock().len(), 1);
         drop(rx);
     }

@@ -177,6 +177,8 @@ pub struct SpawnOptions<'a> {
     /// Where to record the child's process group for crash recovery
     /// (`<data>/children.json`); None for short-lived helpers.
     pub children_file: Option<&'a Path>,
+    /// The agent's own temp folder (`agent_tmp`); None leaves the temp folder as it is.
+    pub temp_dir: Option<&'a Path>,
 }
 
 /// Reads `\n`-terminated lines as UTF-8 (lossy for bad bytes, so one bad byte
@@ -297,8 +299,11 @@ impl Peer {
             }
             !unresolved
         });
-        cmd.envs(env.map(|(k, v)| (k.as_str(), v.as_str())))
-            .stdin(Stdio::piped())
+        cmd.envs(env.map(|(k, v)| (k.as_str(), v.as_str())));
+        if let Some(dir) = opts.temp_dir {
+            crate::agent_tmp::apply(&mut cmd, dir, opts.env);
+        }
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -1017,6 +1022,7 @@ mod tests {
             env_remove: &[],
             label: "test",
             children_file: None,
+            temp_dir: None,
         })
         .unwrap();
         // The process exits; stderr is read to its end shortly after stdout closes.
@@ -1053,6 +1059,7 @@ mod tests {
             env_remove: &[],
             label: "test",
             children_file: None,
+            temp_dir: None,
         })
         .unwrap();
         tokio::time::sleep(Duration::from_millis(300)).await; // let sh install its trap

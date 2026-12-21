@@ -113,6 +113,16 @@ pub async fn clean_build_files(
         .map_err(err)
 }
 
+/// Removes the temp files of every agent that isn't running.
+#[tauri::command]
+pub async fn clear_temp_files(
+    core: State<'_, Core>,
+) -> CmdResult<kvistcode_core::storage::CleanResult> {
+    shared::automation::clear_temp_files(&core)
+        .await
+        .map_err(err)
+}
+
 /// Deletes a worktree folder no agent uses. Bytes freed.
 #[tauri::command]
 pub async fn remove_leftover_worktree(core: State<'_, Core>, path: String) -> CmdResult<u64> {

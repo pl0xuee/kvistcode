@@ -34,6 +34,11 @@ def read():
     return json.loads(line)
 
 
+# With MOCK_ENV_LOG set, records the temp folder it was given.
+if os.environ.get("MOCK_ENV_LOG"):
+    with open(os.environ["MOCK_ENV_LOG"], "w") as f:
+        json.dump({k: os.environ.get(k) for k in ("TMPDIR", "CLAUDE_CODE_TMPDIR")}, f)
+
 # An agent that takes a system prompt (claude-agent-acp does) unless MOCK_NO_SYSTEM_PROMPT is set.
 SESSION_CAPS = {"resume": {}}
 if not os.environ.get("MOCK_NO_SYSTEM_PROMPT"):

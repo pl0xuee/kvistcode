@@ -174,6 +174,7 @@ All in the data folder (mode 0700):
 | `server-run.json` | This run's version and start, and how the last one ended (for `--status`). |
 | `resume-after-update.json` | Agents a restart for an update cut off, until the new version has resumed them. |
 | `update-pending.json`, `update-skip` | An update not yet proven to start, and a version that was rolled back. |
+| `tmp/` | Agents' temp files, one folder per agent (mode 0700), given to them as `TMPDIR` and `CLAUDE_CODE_TMPDIR` so they don't fill `/tmp`, which is often a small RAM disk. Kvistcode removes an agent's folder with the agent and, while an agent isn't running, files in its folder untouched for a day. Settings → Storage shows the size and clears it. A `TMPDIR` you set yourself, or a sandbox, is left as it is. |
 
 Back up the whole folder to move the server. Set `KVISTCODE_LOG` (a tracing filter such as `debug`) for more logging.
 

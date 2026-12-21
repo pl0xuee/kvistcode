@@ -120,11 +120,12 @@ fn dispatch(app: &AppHandle, event: KvistcodeEvent) {
                 KvistcodeEvent::DiskLow {
                     free_bytes,
                     total_bytes,
+                    temp_dir,
                 } => {
                     if let Some(att) = app.try_state::<Arc<Attention>>() {
                         let att = att.inner().clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            att.on_disk_low(free_bytes, total_bytes)
+                            att.on_disk_low(free_bytes, total_bytes, temp_dir.as_deref())
                         });
                     }
                 }

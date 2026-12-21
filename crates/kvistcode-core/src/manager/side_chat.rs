@@ -221,6 +221,8 @@ impl Core {
         let prompt = build_side_prompt(context, &entry.question);
         let label = format!("btw:{}", &entry.id[..8.min(entry.id.len())]);
         let children_file = self.inner.data_dir.join("children.json");
+        let temp_dir =
+            crate::agent_tmp::for_launch(&self.inner.data_dir, &agent.id, launch_sandbox.is_some());
         let (peer, rx) = Peer::spawn(SpawnOptions {
             program: &wrapped.program,
             args: &wrapped.args,
@@ -229,6 +231,7 @@ impl Core {
             env_remove: &env_remove,
             label: &label,
             children_file: Some(&children_file),
+            temp_dir: temp_dir.as_deref(),
         })?;
 
         let result = match agent.provider {

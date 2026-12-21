@@ -2,6 +2,7 @@
 //! accounts and local storage. UI-agnostic; the Tauri shell wires it to the window.
 
 pub mod accounts;
+pub mod agent_tmp;
 pub mod app_guide;
 pub mod auto_review;
 pub mod background;
