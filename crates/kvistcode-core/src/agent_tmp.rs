@@ -87,6 +87,8 @@ pub fn ensure(data_dir: &Path, agent_id: &str) -> Option<PathBuf> {
 /// Makes `dir` (its parent exists) with mode 0700, or checks that the one there is a real
 /// folder (not a link) and makes it 0700.
 fn make_private(dir: &Path) -> std::io::Result<()> {
+    // Only Unix changes the builder (its mode); elsewhere `mut` would be unused.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
