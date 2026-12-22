@@ -14,6 +14,8 @@ docs/RELEASING.md).
 - Phone: a message you queue while the agent works goes straight into the queue above the message box. It no longer shows up in the conversation first and then jumps into the queue.
 - Phone: when the connection comes back after a turn ended, the "Idle" status and the agent's last reply now appear together. Before, the "Working…" line could disappear a moment before the reply showed up.
 - Phone: a connection that drops without closing is noticed within 30 seconds instead of 50, so the phone stops showing an old status sooner.
+- Reviewing changes: "This turn" now shows up after a very quick turn too; before, it could be missing.
+- Reviewing changes: deleting a file while the changes were loading no longer makes the review fail with an error.
 
 ## v1.1.8 — 2026-12-21
 
