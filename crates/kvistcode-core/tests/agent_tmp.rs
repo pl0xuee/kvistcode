@@ -37,6 +37,9 @@ fn read_env(path: &Path) -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_gets_its_own_temp_folder_and_it_is_cleaned_up() {
     let root = common::scratch("agent-tmp");
+    // A folder set by whoever runs the tests (an agent shell has one) is kept on purpose; this
+    // test is about the folder Kvistcode makes. The only test in this binary, so this is safe.
+    std::env::remove_var("CLAUDE_CODE_TMPDIR");
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
     let env_log = root.join("env.json");
