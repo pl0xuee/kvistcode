@@ -98,6 +98,34 @@ enum LenField {
     Output,
 }
 
+/// A message sent into the running turn, from `begin_steer` until the agent shows it
+/// read it or the turn ends.
+struct SteerSlot {
+    key: u64,
+    prompt: Prompt,
+    /// Its timeline item, once the agent took the message (`record_steered`).
+    item: Option<String>,
+    /// `Pending` until the agent shows it read it (or it went back to the queue).
+    state: SteerState,
+    /// A tool call finished after it was sent: the agent's next output follows reading it.
+    boundary: bool,
+    /// The agent produced output after it was sent.
+    answered: bool,
+    /// The turn ended before the message was taken (`record_steered`): whether it was
+    /// stopped (`Some(true)`) or ended by itself. Applied once it is.
+    late: Option<bool>,
+}
+
+/// The one-line preview of a message in a notice.
+fn excerpt(text: &str) -> String {
+    let line = text.trim().lines().next().unwrap_or("").trim();
+    let mut out: String = line.chars().take(120).collect();
+    if out.len() < line.len() || text.trim().lines().nth(1).is_some() {
+        out.push('…');
+    }
+    out
+}
+
 /// A queued message as stored in the database (so the queue survives restarts).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct StoredPrompt {
@@ -194,6 +222,9 @@ struct CtxState {
     /// what earlier counts added up to, and the last total seen (None: none yet).
     tokens_base: i64,
     tokens_last: Option<i64>,
+    /// Messages sent into the running turn that the agent hasn't shown it read yet.
+    steers: Vec<SteerSlot>,
+    next_steer_key: u64,
 }
 
 /// See `AgentCtx::begin_answer`. Dropped without the request resolved (the write
@@ -281,6 +312,8 @@ impl AgentCtx {
                 cost_last: 0.0,
                 tokens_base: 0,
                 tokens_last: None,
+                steers: Vec::new(),
+                next_steer_key: 0,
             }),
             settle: Mutex::new(()),
             gate: Mutex::new(()),
@@ -532,6 +565,7 @@ impl AgentCtx {
         self.push(ItemBody::Notice {
             level,
             text: text.into(),
+            resend: None,
         });
     }
 
@@ -1348,6 +1382,7 @@ impl AgentCtx {
                 attachments: prompt.attachments.clone(),
                 mid_turn: false,
                 automatic,
+                steer: None,
             },
         );
         st.last_user_item = Some(id);
@@ -1553,19 +1588,300 @@ impl AgentCtx {
         self.publish_queue();
     }
 
-    /// Shows a message the running turn took in (steering) where it was sent. It
-    /// isn't the turn's own prompt, so checkpoints keep pointing at that.
-    pub fn record_steered(&self, prompt: &Prompt) {
+    /// A message is about to be sent into the running turn: returns the key the
+    /// driver reports its reading under. Follow with `record_steered` once the agent
+    /// took it, or `steer_dropped` if it didn't.
+    pub fn begin_steer(&self, prompt: &Prompt) -> u64 {
         let mut st = self.st.lock();
+        st.next_steer_key += 1;
+        let key = st.next_steer_key;
+        st.steers.push(SteerSlot {
+            key,
+            prompt: prompt.clone(),
+            item: None,
+            state: SteerState::Pending,
+            boundary: false,
+            answered: false,
+            late: None,
+        });
+        key
+    }
+
+    /// The message of `begin_steer` didn't go into the turn (the caller sends or
+    /// queues it some other way).
+    pub fn steer_dropped(&self, key: u64) {
+        self.st.lock().steers.retain(|s| s.key != key);
+    }
+
+    /// Shows a message the running turn took in (steering) where it was sent, as
+    /// waiting to be read until the driver says it was. It isn't the turn's own
+    /// prompt, so checkpoints keep pointing at that.
+    pub fn record_steered(&self, key: u64, prompt: &Prompt) {
+        let mut requeue = None;
+        {
+            let mut st = self.st.lock();
+            let mut pos = st.steers.iter().position(|s| s.key == key);
+            if pos.is_none() {
+                // Not from `begin_steer`: tracked from now on.
+                st.steers.push(SteerSlot {
+                    key,
+                    prompt: prompt.clone(),
+                    item: None,
+                    state: SteerState::Pending,
+                    boundary: false,
+                    answered: false,
+                    late: None,
+                });
+                let n = st.steers.len() - 1;
+                if !st.turn_active {
+                    st.steers[n].late = Some(false);
+                }
+                pos = Some(st.steers.len() - 1);
+            }
+            let (state, late) = pos
+                .map(|i| (st.steers[i].state, st.steers[i].late))
+                .unwrap_or((SteerState::Pending, None));
+            let state = match (state, late) {
+                (SteerState::Pending, Some(true)) => SteerState::NotDelivered,
+                (SteerState::Pending, Some(false)) => SteerState::Requeued,
+                (s, _) => s,
+            };
+            let id = self.push_locked(
+                &mut st,
+                ItemBody::UserMessage {
+                    text: prompt.text.clone(),
+                    attachments: prompt.attachments.clone(),
+                    mid_turn: true,
+                    automatic: false,
+                    steer: Some(state),
+                },
+            );
+            match (state, pos) {
+                (SteerState::Pending, Some(i)) => st.steers[i].item = Some(id),
+                _ => {
+                    if let Some(i) = pos {
+                        st.steers.remove(i);
+                    }
+                    if late.is_some() && state == SteerState::Requeued {
+                        requeue = Some(prompt.clone());
+                    } else if state == SteerState::NotDelivered {
+                        Self::not_delivered_locked(self, &mut st, &id, &prompt.text);
+                    }
+                }
+            }
+        }
+        // The turn it went into ended as it was being sent: it runs after all, on hold.
+        if let Some(prompt) = requeue {
+            self.requeue_paused_at(0, prompt);
+        }
+    }
+
+    fn not_delivered_locked(&self, st: &mut CtxState, item: &str, text: &str) {
         self.push_locked(
-            &mut st,
-            ItemBody::UserMessage {
-                text: prompt.text.clone(),
-                attachments: prompt.attachments.clone(),
-                mid_turn: true,
-                automatic: false,
+            st,
+            ItemBody::Notice {
+                level: NoticeLevel::Warn,
+                text: format!(
+                    "Your message wasn't read before the turn stopped: \u{201c}{}\u{201d}",
+                    excerpt(text)
+                ),
+                resend: Some(item.to_string()),
             },
         );
+    }
+
+    /// Sets what became of a steered message, on its item.
+    fn set_steer_locked(&self, st: &mut CtxState, item: &str, state: SteerState) {
+        self.update_locked(st, item, |b| {
+            if let ItemBody::UserMessage { steer, .. } = b {
+                *steer = Some(state);
+            }
+        });
+    }
+
+    /// Settles the steered message `key` (read, or put back in the queue by the driver).
+    fn settle_steer(&self, key: u64, state: SteerState) {
+        let mut st = self.st.lock();
+        let Some(i) = st.steers.iter().position(|s| s.key == key) else {
+            return;
+        };
+        if st.steers[i].state != SteerState::Pending {
+            return;
+        }
+        match st.steers[i].item.clone() {
+            Some(item) => {
+                st.steers.remove(i);
+                self.set_steer_locked(&mut st, &item, state);
+            }
+            // Not shown yet: `record_steered` shows it this way.
+            None => st.steers[i].state = state,
+        }
+    }
+
+    /// The agent showed it read the steered message `key`.
+    pub fn steer_read(&self, key: u64) {
+        self.settle_steer(key, SteerState::Read);
+    }
+
+    /// The agent refused the steered message `key`, which went back to the queue.
+    pub fn steer_requeued(&self, key: u64) {
+        self.settle_steer(key, SteerState::Requeued);
+    }
+
+    fn read_where_locked(&self, st: &mut CtxState, f: impl Fn(&SteerSlot) -> bool) {
+        let mut read = Vec::new();
+        st.steers.retain(|s| match &s.item {
+            Some(item) if s.state == SteerState::Pending && f(s) => {
+                read.push(item.clone());
+                false
+            }
+            _ => true,
+        });
+        for item in read {
+            self.set_steer_locked(st, &item, SteerState::Read);
+        }
+    }
+
+    /// A tool call finished: messages sent before it are read with the agent's next output.
+    pub fn steer_boundary(&self) {
+        let mut st = self.st.lock();
+        for s in st.steers.iter_mut().filter(|s| s.item.is_some()) {
+            s.boundary = true;
+        }
+    }
+
+    /// The agent produced output: the messages it took in at a step boundary are read.
+    pub fn steer_output(&self) {
+        let mut st = self.st.lock();
+        if st.steers.is_empty() {
+            return;
+        }
+        self.read_where_locked(&mut st, |s| s.boundary);
+        for s in st.steers.iter_mut().filter(|s| s.item.is_some()) {
+            s.answered = true;
+        }
+    }
+
+    /// The turn completed answering the messages sent into it (all of them, or with
+    /// `require_output` the ones the agent produced output after).
+    pub fn steers_answered(&self, require_output: bool) {
+        let mut st = self.st.lock();
+        self.read_where_locked(&mut st, |s| !require_output || s.answered);
+    }
+
+    /// The agent recorded a user message with `text` (Codex): the oldest steered
+    /// message it matches is read.
+    pub fn steer_read_matching(&self, text: &str) {
+        let mut st = self.st.lock();
+        let text = text.trim();
+        let hit = st.steers.iter().find(|s| {
+            s.item.is_some()
+                && s.state == SteerState::Pending
+                && !s.prompt.text.trim().is_empty()
+                && text.contains(s.prompt.text.trim())
+        });
+        if let Some(key) = hit.map(|s| s.key) {
+            self.read_where_locked(&mut st, |s| s.key == key);
+        }
+    }
+
+    /// The turn is over: messages sent into it that the agent never read go back to the
+    /// front of the queue, in the order sent (`stopped`: the user stopped it, so they
+    /// are marked not delivered instead, with a notice to send them again). Messages
+    /// still being sent are settled when they are taken (`record_steered`).
+    fn sweep_steers_locked(&self, st: &mut CtxState, stopped: bool) {
+        let mut requeue = Vec::new();
+        let mut lost = Vec::new();
+        for mut s in std::mem::take(&mut st.steers) {
+            match s.item.take() {
+                None => {
+                    if s.state == SteerState::Pending {
+                        s.late = Some(stopped);
+                    }
+                    st.steers.push(s);
+                }
+                Some(item) if s.state == SteerState::Pending => {
+                    if stopped {
+                        lost.push((item, s.prompt.text));
+                    } else {
+                        requeue.push((item, s.prompt));
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        for (i, (item, prompt)) in requeue.into_iter().enumerate() {
+            self.set_steer_locked(st, &item, SteerState::Requeued);
+            let at = i.min(st.queue.len());
+            st.queue
+                .insert(at, (uuid::Uuid::new_v4().to_string(), prompt));
+        }
+        for (item, text) in lost {
+            self.set_steer_locked(st, &item, SteerState::NotDelivered);
+            self.not_delivered_locked(st, &item, &text);
+        }
+    }
+
+    /// After a restart: messages sent into a turn that ended with the old process,
+    /// never read, go back to the front of the queue, on hold (`items`: their timeline
+    /// items, oldest first).
+    pub(crate) fn requeue_unread_from_before(&self, items: Vec<TimelineItem>) {
+        let mut n = 0;
+        {
+            let mut st = self.st.lock();
+            for mut item in items {
+                let ItemBody::UserMessage {
+                    text,
+                    attachments,
+                    steer,
+                    ..
+                } = &mut item.body
+                else {
+                    continue;
+                };
+                if *steer != Some(SteerState::Pending) {
+                    continue;
+                }
+                *steer = Some(SteerState::Requeued);
+                let prompt = Prompt {
+                    text: text.clone(),
+                    attachments: attachments.clone(),
+                    token: 0,
+                };
+                st.queue
+                    .insert(n, (uuid::Uuid::new_v4().to_string(), prompt));
+                n += 1;
+                self.persist_and_emit(&item);
+            }
+            if n > 0 {
+                st.queue_paused = true;
+            }
+        }
+        if n == 0 {
+            return;
+        }
+        self.publish_queue();
+        self.notice(
+            NoticeLevel::Info,
+            if n == 1 {
+                "A message you sent while it was working wasn't read before Kvistcode closed. It's back in the queue, on hold.".to_string()
+            } else {
+                format!("{n} messages you sent while it was working weren't read before Kvistcode closed. They're back in the queue, on hold.")
+            },
+        );
+    }
+
+    /// Sets what became of a steered message from an earlier turn (`item`: as stored).
+    pub(crate) fn set_stored_steer(&self, mut item: TimelineItem, state: SteerState) {
+        let mut st = self.st.lock();
+        if st.items.contains_key(&item.id) {
+            self.set_steer_locked(&mut st, &item.id, state);
+            return;
+        }
+        if let ItemBody::UserMessage { steer, .. } = &mut item.body {
+            *steer = Some(state);
+        }
+        self.persist_and_emit(&item);
     }
 
     /// Whether the queue is on hold (after a stop or an error).
@@ -1835,6 +2151,11 @@ impl AgentCtx {
                 Vec::new()
             };
             turn_tree = st.turn_tree.take();
+            // Messages sent into the turn that it never read: the user stopped it, or they
+            // run next.
+            let stopped = matches!(outcome, TurnOutcome::Cancelled)
+                && (st.cancel_requested || advance_on_cancel);
+            self.sweep_steers_locked(&mut st, stopped);
             let normal = !matches!(outcome, TurnOutcome::Failed(_) | TurnOutcome::Cancelled);
             let advance =
                 normal || (matches!(outcome, TurnOutcome::Cancelled) && advance_on_cancel);
@@ -1965,6 +2286,7 @@ impl AgentCtx {
                                 text: format!(
                                     "Compacting automatically: the context is {pct}% full"
                                 ),
+                                resend: None,
                             },
                         );
                     }
@@ -2198,6 +2520,12 @@ impl AgentCtx {
             st.turn_active = false;
             Self::next_token_locked(&mut st);
             self.end_stream_locked(&mut st);
+            // On a shutdown they stay waiting to be read: the next start puts them back.
+            if intent == ExitIntent::Shutdown {
+                st.steers.clear();
+            } else {
+                self.sweep_steers_locked(&mut st, true);
+            }
             let dropped = Self::pause_queue_locked(&mut st);
             (
                 st.pending_permissions.iter().cloned().collect::<Vec<_>>(),

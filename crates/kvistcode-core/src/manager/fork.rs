@@ -226,6 +226,7 @@ mod tests {
                 attachments: vec![],
                 automatic: false,
                 mid_turn: false,
+                steer: None,
             },
         }
     }

@@ -50,6 +50,12 @@ struct Extras {
     /// Which of them (by send order) the agent refused and went back to the queue, so
     /// they go back in the order they were sent whatever order the refusals came in.
     refused: Vec<usize>,
+    /// Their steer keys (see `AgentCtx::begin_steer`), in send order.
+    keys: Vec<u64>,
+    /// The prompt before message `n` was answered: the agent's next output shows it
+    /// took message `n` in (claude-agent-acp answers the previous prompt as the next
+    /// one starts, or runs it right after).
+    armed: Option<usize>,
 }
 
 /// The more serious of two outcomes (the earlier one on a tie).
@@ -616,7 +622,14 @@ impl AcpDriver {
                     .await;
                 let mut gone = false;
                 let outcome = match res {
-                    Ok(v) => me.reply_outcome(&v),
+                    Ok(v) => {
+                        let outcome = me.reply_outcome(&v);
+                        if me.queueing() && !matches!(outcome, TurnOutcome::Cancelled) {
+                            let seq = me.extras.lock().turn_seq;
+                            me.arm_extra(seq, 0).await;
+                        }
+                        outcome
+                    }
                     // Some agents answer a cancelled prompt with an error.
                     Err(_) if me.ctx.cancel_was_requested() => TurnOutcome::Cancelled,
                     Err(e) => {
@@ -633,6 +646,16 @@ impl AcpDriver {
                 };
                 // Messages delivered into the turn may still be being worked on.
                 let outcome = me.settle_extras(outcome).await;
+                // A turn that answered a steer (the extension settles only then) read it;
+                // Grok's, if it said anything after.
+                if matches!(
+                    outcome,
+                    TurnOutcome::Completed | TurnOutcome::CompletedWithNote(_)
+                ) && !me.queueing()
+                {
+                    me.ctx
+                        .steers_answered(!me.steering.load(std::sync::atomic::Ordering::Relaxed));
+                }
                 // The prompt reply overtakes queued updates; let the timeline catch up
                 // so the turn ends after its last message.
                 me.sync_events().await;
@@ -761,6 +784,55 @@ impl AcpDriver {
         st.outcome = None;
         st.sent = 0;
         st.refused.clear();
+        st.keys.clear();
+        st.armed = None;
+    }
+
+    /// The prompt before message `n` of this turn (`seq`) was answered: once the
+    /// events read so far are handled, the agent's next output is message `n`'s.
+    async fn arm_extra(&self, seq: u64, n: usize) {
+        self.sync_events().await;
+        let mut st = self.extras.lock();
+        if st.turn_seq == seq && !st.closed {
+            st.armed = Some(n);
+        }
+    }
+
+    /// What an update says about the messages sent into the turn: output after the
+    /// prompt before one was answered (queueing agents), or after a tool call finished
+    /// (the steering extension, Grok), shows the agent read it.
+    fn note_steer_progress(&self, u: &Value) {
+        let kind = u["sessionUpdate"].as_str().unwrap_or("");
+        let output = matches!(
+            kind,
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "plan"
+        );
+        if self.queueing() {
+            if !(output || kind == "tool_call_update") {
+                return;
+            }
+            let key = {
+                let mut st = self.extras.lock();
+                match st.armed {
+                    Some(n) if n < st.keys.len() => {
+                        st.armed = None;
+                        Some(st.keys[n])
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(key) = key {
+                self.ctx.steer_read(key);
+            }
+            return;
+        }
+        if output {
+            self.ctx.steer_output();
+        } else if kind == "tool_call_update"
+            && matches!(u["status"].as_str(), Some("completed" | "failed"))
+        {
+            self.ctx.steer_boundary();
+        }
     }
 
     /// The turn's own prompt was answered. Waits for the messages delivered into it
@@ -801,7 +873,7 @@ impl AcpDriver {
     /// next step (after the tool call in flight), without stopping anything.
     /// `_session/steering` is no substitute here: claude-agent-acp delivers it at
     /// priority `now`, which aborts the response being generated.
-    async fn deliver_next(self: &Arc<Self>, prompt: &Prompt) -> anyhow::Result<Steer> {
+    async fn deliver_next(self: &Arc<Self>, prompt: &Prompt, key: u64) -> anyhow::Result<Steer> {
         let (seq, nth) = {
             let mut st = self.extras.lock();
             if st.closed {
@@ -844,10 +916,27 @@ impl AcpDriver {
                 return Err(e);
             }
         };
+        let at = {
+            let mut st = self.extras.lock();
+            (st.turn_seq == seq).then(|| {
+                st.keys.push(key);
+                st.keys.len() - 1
+            })
+        };
         tokio::spawn(async move {
             let res = reply.await;
             let outcome = match res {
-                Ok(v) => me.reply_outcome(&v),
+                Ok(v) => {
+                    let outcome = me.reply_outcome(&v);
+                    // Answered: the agent read it, and the next one is up.
+                    if !matches!(outcome, TurnOutcome::Cancelled) {
+                        me.ctx.steer_read(key);
+                        if let Some(at) = at {
+                            me.arm_extra(seq, at + 1).await;
+                        }
+                    }
+                    outcome
+                }
                 Err(_) if me.ctx.cancel_was_requested() => TurnOutcome::Cancelled,
                 Err(e) => {
                     // The agent answered that it won't take it: keep it in the queue (on hold)
@@ -868,6 +957,7 @@ impl AcpDriver {
                             }
                         };
                         me.ctx.requeue_paused_at(at, prompt);
+                        me.ctx.steer_requeued(key);
                     }
                     TurnOutcome::Failed(format!("{:#}", auth_hint(me.peer.with_stderr(e, mark))))
                 }
@@ -896,9 +986,9 @@ impl AcpDriver {
     /// prompt where the agent has that (see `deliver_next`), else through the
     /// steering extension (the agent reads it at its next step; a tool still running
     /// moves to the background).
-    pub async fn steer(self: &Arc<Self>, prompt: &Prompt) -> anyhow::Result<Steer> {
+    pub async fn steer(self: &Arc<Self>, prompt: &Prompt, key: u64) -> anyhow::Result<Steer> {
         if self.queueing() {
-            return self.deliver_next(prompt).await;
+            return self.deliver_next(prompt, key).await;
         }
         if !self.steerable() {
             return Ok(Steer::Unsupported);
@@ -1128,6 +1218,9 @@ impl AcpDriver {
         let from_subagent = extract_parent_tool_call_id(u).is_some();
         if !ctx.replaying() {
             apply_meta_usage(ctx, params_meta);
+            if !from_subagent {
+                self.note_steer_progress(u);
+            }
         }
         match u["sessionUpdate"].as_str().unwrap_or("") {
             "agent_message_chunk" | "agent_thought_chunk" if from_subagent => {}

@@ -69,12 +69,14 @@ pub fn project_item(item: &TimelineItem, roots: &[String]) -> Option<TimelineIte
             text,
             mid_turn,
             automatic,
+            steer,
             ..
         } => ItemBody::UserMessage {
             text: redact_secrets(text).into_owned(),
             attachments: Vec::new(),
             mid_turn: *mid_turn,
             automatic: *automatic,
+            steer: *steer,
         },
         // A reply that is only a picture: nothing for a viewer to see.
         ItemBody::AgentMessage { text, images } if text.is_empty() && !images.is_empty() => {
@@ -306,6 +308,7 @@ mod tests {
             attachments: vec![],
             mid_turn: false,
             automatic: false,
+            steer: None,
         });
         assert!(project_item(&user, &r).is_some());
     }
@@ -347,6 +350,7 @@ mod tests {
             ItemBody::Notice {
                 level: kvistcode_core::NoticeLevel::Info,
                 text: "/home/me/proj failed".into(),
+                resend: None,
             },
         ];
         for body in dropped {

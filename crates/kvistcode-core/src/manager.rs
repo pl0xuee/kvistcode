@@ -103,10 +103,10 @@ impl Driver {
             Driver::Codex(d) => d.steerable(),
         }
     }
-    async fn steer(&self, prompt: &Prompt) -> Result<Steer> {
+    async fn steer(&self, prompt: &Prompt, key: u64) -> Result<Steer> {
         match self {
-            Driver::Acp(d) => d.steer(prompt).await,
-            Driver::Codex(d) => d.steer(prompt).await,
+            Driver::Acp(d) => d.steer(prompt, key).await,
+            Driver::Codex(d) => d.steer(prompt, key).await,
         }
     }
     async fn respond_question(
@@ -393,6 +393,7 @@ impl Core {
             }),
         };
         core.restore_queues();
+        core.requeue_unread_steers();
         core.spawn_search_backfill();
         Ok(core)
     }
@@ -418,6 +419,62 @@ impl Core {
             }
             self.ctx(&agent_id).restore_queue(prompts);
         }
+    }
+
+    /// Messages sent into a turn that ended with the previous run (a crash, a quit
+    /// mid-turn) and were never read go back to the front of their queue, on hold.
+    fn requeue_unread_steers(&self) {
+        let items = match self.inner.db.unread_steers() {
+            Ok(items) => items,
+            Err(e) => {
+                tracing::warn!("reading unread messages: {e:#}");
+                return;
+            }
+        };
+        let mut by_agent: Vec<(String, Vec<TimelineItem>)> = Vec::new();
+        for item in items {
+            match by_agent.last_mut() {
+                Some((id, list)) if *id == item.agent_id => list.push(item),
+                _ => by_agent.push((item.agent_id.clone(), vec![item])),
+            }
+        }
+        for (agent_id, items) in by_agent {
+            if self.agent(&agent_id).is_ok() {
+                self.ctx(&agent_id).requeue_unread_from_before(items);
+            }
+        }
+    }
+
+    /// Sends again a message that the turn it went into never read before it was
+    /// stopped (its notice's Resend): into the running turn if there is one, else as
+    /// the next message. False if it was already sent again.
+    pub async fn resend_message(&self, agent_id: &str, item_id: &str) -> Result<bool> {
+        let item = self
+            .inner
+            .db
+            .item(agent_id, item_id)?
+            .ok_or_else(|| anyhow!("That message is gone"))?;
+        let ItemBody::UserMessage {
+            text,
+            attachments,
+            steer,
+            ..
+        } = &item.body
+        else {
+            bail!("That message is gone");
+        };
+        if *steer != Some(crate::model::SteerState::NotDelivered) {
+            return Ok(false);
+        }
+        let (text, attachments) = (text.clone(), attachments.clone());
+        // Marked first, so a second tap doesn't send it twice.
+        let ctx = self.ctx(agent_id);
+        ctx.set_stored_steer(item.clone(), crate::model::SteerState::Resent);
+        if let Err(e) = self.deliver_prompt(agent_id, &text, attachments).await {
+            ctx.set_stored_steer(item, crate::model::SteerState::NotDelivered);
+            return Err(e);
+        }
+        Ok(true)
     }
 
     /// True once `shutdown` has begun; the scheduler should not start anything.
@@ -2942,9 +2999,14 @@ impl Core {
                         attachments: attachments.clone(),
                         token: 0,
                     };
-                    match driver.steer(&prompt).await {
+                    let key = ctx.begin_steer(&prompt);
+                    let res = driver.steer(&prompt, key).await;
+                    if !matches!(res, Ok(Steer::Injected)) {
+                        ctx.steer_dropped(key);
+                    }
+                    match res {
                         Ok(Steer::Injected) => {
-                            ctx.record_steered(&prompt);
+                            ctx.record_steered(key, &prompt);
                             self.update_agent(agent_id, |a| {
                                 a.unread = false;
                                 a.last_activity_at = now_ms();
@@ -3392,9 +3454,14 @@ impl Core {
                     .is_some_and(|t| t.trim_start().starts_with('/'));
                 if driver.steerable() && !command {
                     if let Some((pos, prompt)) = ctx.take_queued_for_steer(queued_id) {
-                        match driver.steer(&prompt).await {
+                        let key = ctx.begin_steer(&prompt);
+                        let res = driver.steer(&prompt, key).await;
+                        if !matches!(res, Ok(Steer::Injected)) {
+                            ctx.steer_dropped(key);
+                        }
+                        match res {
                             Ok(Steer::Injected) => {
-                                ctx.record_steered(&prompt);
+                                ctx.record_steered(key, &prompt);
                                 return Ok(());
                             }
                             // The turn ended meanwhile, or this agent can't take it
@@ -5267,6 +5334,7 @@ mod tests {
                 ItemBody::Notice {
                     level: NoticeLevel::Error,
                     text: "The agent stopped.\nlast line of stderr".into(),
+                    resend: None,
                 },
             ),
         ];

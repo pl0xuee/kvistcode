@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { openGroupKeys } from "@/lib/activity";
 import { tasksRunning, tasksSentence } from "@/lib/background";
 import { discardPrompt, loadOlder, sendPrompt } from "@/lib/controller";
+import { resendMessage } from "@/lib/commands";
 import { useBackground } from "@/lib/selectors";
 import { isHelperTaskLaunch, useInheritedConfig, runningSubagents, useHeld, useSubagentState, WAITING_HOLD_MS, type InheritedConfig } from "@/lib/subagents";
 import { useStore } from "@/lib/store";
@@ -17,7 +18,7 @@ import { ActivityGroup } from "./ActivityGroup";
 import { AgentMessage, NoticeRow, PlanCard, ThoughtRow, ToolGroup, UserBubble } from "./Items";
 import { LiveStatus } from "./LiveStatus";
 import { isPlanApproval } from "@shared/planApproval";
-import { midTurnAwaiting } from "@shared/sendNow";
+import { canResend, midTurnAwaiting } from "@shared/sendNow";
 import { PermissionCard } from "./Permission";
 import { PlanApprovalCard } from "./PlanApproval";
 import { QuestionCard } from "./Question";
@@ -36,6 +37,7 @@ const TimelineRow = memo(
     latest,
     role,
     awaiting,
+    resendable,
     agentLive,
     bgRunning,
     inherited,
@@ -50,6 +52,8 @@ const TimelineRow = memo(
     role: MessageRole;
     /** A mid-turn message the agent hasn't answered yet. */
     awaiting: boolean;
+    /** A notice whose message (never read by the stopped turn) can still be sent again. */
+    resendable: boolean;
     /** The agent process is running (false: interrupted / stopped, so unfinished calls are paused). */
     agentLive: boolean;
     bgRunning: ReadonlySet<string>;
@@ -71,7 +75,9 @@ const TimelineRow = memo(
     const it = row.item;
     switch (it.kind) {
       case "user_message":
-        return <UserBubble text={it.text} ts={it.ts} attachments={it.attachments} midTurn={it.midTurn} awaiting={awaiting} />;
+        return (
+          <UserBubble text={it.text} ts={it.ts} attachments={it.attachments} midTurn={it.midTurn} awaiting={awaiting} steer={it.steer} />
+        );
       case "agent_message":
         return <AgentMessage item={it} streaming={streaming} role={role} />;
       case "thought":
@@ -83,7 +89,7 @@ const TimelineRow = memo(
       case "plan":
         return <PlanCard item={it} />;
       case "notice":
-        return <NoticeRow item={it} />;
+        return <NoticeRow item={it} onResend={resendable && it.resend ? () => void resendMessage(it.agentId, it.resend!) : undefined} />;
       case "turn_summary":
         return <TurnSummaryCard item={it} latest={latest} />;
       default:
@@ -96,6 +102,7 @@ const TimelineRow = memo(
     a.latest === b.latest &&
     a.role === b.role &&
     a.awaiting === b.awaiting &&
+    a.resendable === b.resendable &&
     a.agentLive === b.agentLive &&
     a.bgRunning === b.bgRunning &&
     a.inherited === b.inherited &&
@@ -225,6 +232,7 @@ export const Timeline = memo(function Timeline({
         latest={row.key === latestSummary}
         role={roleOf(row)}
         awaiting={row.kind === "item" && row.item.kind === "user_message" && midTurnWaiting.has(row.item.id)}
+        resendable={!readOnly && row.kind === "item" && row.item.kind === "notice" && canResend(items, row.item.resend)}
         agentLive={agentLive}
         bgRunning={bgRunning}
         inherited={inherited}
@@ -233,7 +241,7 @@ export const Timeline = memo(function Timeline({
         onToggleGroup={toggleGroup}
       />
     ),
-    [streamingId, readOnly, latestSummary, roleOf, midTurnWaiting, agentLive, bgRunning, inherited, liveGroup, openGroups, toggleGroup],
+    [streamingId, readOnly, latestSummary, roleOf, midTurnWaiting, items, agentLive, bgRunning, inherited, liveGroup, openGroups, toggleGroup],
   );
 
   const focusKey = useMemo(() => (focus ? rowKeyForItem(rows, focus.itemId, focus.seq) : null), [rows, focus]);

@@ -20,6 +20,7 @@ pub(super) fn seed_timeline(ctx: &AgentCtx, seed: &ImportSeed) {
                 attachments: Vec::new(),
                 mid_turn: false,
                 automatic: false,
+                steer: None,
             },
             Role::Assistant => ItemBody::AgentMessage {
                 text: m.text.clone(),

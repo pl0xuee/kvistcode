@@ -1,7 +1,7 @@
 // What "Send now" on a queued message does, so the words on the button, its tooltip and the note
 // afterwards always match what the backend will really do. It never stops the running turn:
 // stopping is the separate, explicitly labelled "Stop & send".
-import type { Agent, TimelineItem } from "./types";
+import type { Agent, SteerState, TimelineItem } from "./types";
 
 /** `run`: the agent is idle, so it just runs. `deliver`: into the running turn. `front`: first in line. */
 export type SendNowMode = "run" | "deliver" | "front";
@@ -79,4 +79,38 @@ export function midTurnAwaiting(items: readonly TimelineItem[]): Set<string> {
     }
   }
   return ids;
+}
+
+/**
+ * The note under a message sent while the agent worked, from what became of it. Messages from before Kvistcode
+ * tracked that (no `steer`) fall back to `awaiting` (see `midTurnAwaiting`): `legacyAwaiting` is the wording then.
+ */
+export function steerNote(steer: SteerState | undefined, awaiting: boolean, legacyAwaiting: string): string {
+  switch (steer) {
+    case "pending":
+      return "Waiting to be read";
+    case "requeued":
+      return "Not read in time · moved to the queue";
+    case "notDelivered":
+      return "Not delivered";
+    case "resent":
+      return "Not delivered · sent again";
+    case "read":
+      return "Sent while it was working";
+    default:
+      return awaiting ? legacyAwaiting : "Sent while it was working";
+  }
+}
+
+/**
+ * Whether a notice's Resend (`id`: its message) still applies: the message wasn't sent again. One that isn't
+ * loaded counts as not sent again; the backend refuses a second send.
+ */
+export function canResend(items: readonly TimelineItem[], id: string | undefined): boolean {
+  if (!id) return false;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it.id === id) return it.kind !== "user_message" || !it.steer || it.steer === "notDelivered";
+  }
+  return true;
 }

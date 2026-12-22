@@ -2,7 +2,7 @@
 Modes: normal, die, badstderr, slowinit, hanginit, replay, noresume, flood, steer, queue, hangconfig.
 (queue: like claude-agent-acp, a session/prompt sent while a turn waits is queued and read by that turn;
 _session/steering is advertised too but would abort the response, so using it shows as "!steered".)
-Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), STEERHANG (steer mode: a steer is taken but never answered), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW, GROKQ, GROKLATE, GROKENV, GROKNOID."""
+Prompt keywords: BOUNCE (queue mode: a prompt sent mid-turn is refused), STEERFAIL (steer mode: a steer is refused), STEERHANG (steer mode: a steer is taken but never answered), CRASH, PERM, HANG, CANCELERR, LATEPERM, NOOPTS, EXITLATER, COST, ECHO, ASK, LATEQ, PIC, SHOTS, WITHDRAW, GROKQ, GROKLATE, GROKENV, GROKNOID, SILENT (after its approval, the turn ends with no reply: what was sent into it goes unread)."""
 import json, sys, os, time
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
 # Agents that take another `session/prompt` mid-turn (Claude, Antigravity).
@@ -253,6 +253,10 @@ while True:
                 queued.clear()
                 send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "cancelled"}})
                 continue
+        if "SILENT" in text:
+            steered.clear()
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+            continue
         if steered:
             text = text + " +steered " + ", ".join(steered)
             steered.clear()

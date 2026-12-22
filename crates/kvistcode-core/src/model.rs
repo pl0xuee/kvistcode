@@ -764,6 +764,22 @@ pub enum NoticeLevel {
     Error,
 }
 
+/// What became of a message sent into the running turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SteerState {
+    /// Sent; the agent hasn't shown it took it in yet.
+    Pending,
+    /// The agent took it in.
+    Read,
+    /// The turn ended before the agent read it: it went back to the queue.
+    Requeued,
+    /// The turn was stopped before the agent read it (see the notice to resend it).
+    NotDelivered,
+    /// Not delivered, then sent again.
+    Resent,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -781,6 +797,10 @@ pub enum ItemBody {
         /// Sent by Kvistcode, not typed: the "continue" after a usage limit reset.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         automatic: bool,
+        /// A `mid_turn` message: whether the agent has read it yet (None: sent by an
+        /// older Kvistcode, which didn't track it).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        steer: Option<SteerState>,
     },
     AgentMessage {
         text: String,
@@ -848,6 +868,10 @@ pub enum ItemBody {
     Notice {
         level: NoticeLevel,
         text: String,
+        /// The message this notice offers to send again (a mid-turn message the
+        /// stopped turn never read).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resend: Option<String>,
     },
     /// What a finished turn did: the "review" shown when an agent is done.
     TurnSummary {

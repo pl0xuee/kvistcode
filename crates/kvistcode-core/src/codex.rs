@@ -800,7 +800,9 @@ impl CodexDriver {
 
     /// Sends a message into the running turn (`turn/steer`): Codex reads it at its
     /// next step and keeps going instead of the turn being interrupted.
-    pub async fn steer(&self, prompt: &Prompt) -> anyhow::Result<Steer> {
+    /// Codex records the message in the turn when it reads it (a `userMessage` item,
+    /// see `on_item_body`); `_key` isn't needed for that.
+    pub async fn steer(&self, prompt: &Prompt, _key: u64) -> anyhow::Result<Steer> {
         if !self.steerable() {
             return Ok(Steer::Unsupported);
         }
@@ -1049,7 +1051,23 @@ impl CodexDriver {
     fn on_item_body(&self, item: &Value, completed: bool, id: &str) {
         let ctx = &self.ctx;
         match item["type"].as_str().unwrap_or("") {
-            "userMessage" | "hookPrompt" | "contextCompaction" => {}
+            // A message sent into the turn shows up here once Codex took it in.
+            "userMessage" => {
+                let text: String = item["content"]
+                    .as_array()
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .unwrap_or_default();
+                if !text.is_empty() {
+                    ctx.steer_read_matching(&text);
+                }
+            }
+            "hookPrompt" | "contextCompaction" => {}
             "agentMessage" => {
                 if completed {
                     ctx.finish_text(StreamKind::Message, id, item["text"].as_str().unwrap_or(""));

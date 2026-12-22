@@ -62,7 +62,7 @@ import { isPlanApproval } from "@/lib/planApproval";
 import { PlanApprovalCard } from "./PlanApprovalCard";
 import { latestPending, usePermissionKeys } from "./usePermissionKeys";
 import { latestPendingQuestion } from "@/lib/question";
-import { midTurnAwaiting } from "@/lib/sendNow";
+import { canResend, midTurnAwaiting } from "@/lib/sendNow";
 import { markdownPictureCount, picturesHeight } from "@/lib/pictureSize";
 
 /** Within this distance of the bottom counts as "following" the stream. */
@@ -999,6 +999,7 @@ export function Timeline({
                       bgRunningIds,
                       lastPrompt: lastPrompt?.kind === "user_message" ? lastPrompt : null,
                       midTurnWaiting,
+                      list,
                       pendingId,
                       questionId,
                       reasonFor,
@@ -1443,6 +1444,8 @@ function renderItem(
     bgRunningIds: ReadonlySet<string>;
     lastPrompt: UserItem | null;
     midTurnWaiting: ReadonlySet<string>;
+    /** The timeline's items (a notice's Resend looks up its message). */
+    list: readonly TimelineItem[];
     pendingId: string | null;
     questionId: string | null;
     reasonFor: string | null;
@@ -1522,7 +1525,15 @@ function renderItem(
     case "plan":
       return <PlanCard item={it} />;
     case "notice":
-      return <NoticeBanner item={it} agent={agent} lastPrompt={ctx.lastPrompt} isLatest={it.id === view.lastErrorId} />;
+      return (
+        <NoticeBanner
+          item={it}
+          agent={agent}
+          lastPrompt={ctx.lastPrompt}
+          isLatest={it.id === view.lastErrorId}
+          resendable={canResend(ctx.list, it.resend)}
+        />
+      );
     case "turn_summary":
       return it.id === view.lastSummaryId ? (
         <TurnSummaryCard item={it} agent={agent} turnPromptId={ctx.turnPromptId} background={ctx.background} />

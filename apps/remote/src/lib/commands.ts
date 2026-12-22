@@ -155,6 +155,20 @@ export async function pushBaseBranch(agentId: string): Promise<BaseBranchStatus 
   return r?.value && typeof r.value.branch === "string" ? r.value : null;
 }
 
+/**
+ * Sends again a message the stopped turn never read (its notice's Resend). A desktop app too old to do that gets
+ * the text as a new message.
+ */
+export async function resendMessage(agentId: string, itemId: string): Promise<boolean> {
+  if (!canRun(getState().invokable, "resend_message")) {
+    const t = getState().timelines[agentId]?.items.find((i) => i.id === itemId);
+    return t?.kind === "user_message" ? sendPrompt(agentId, t.text, [], undefined, "deliver") : false;
+  }
+  const r = await runCommand<boolean>("resend_message", { agentId, itemId }, { busyKey: `resend:${itemId}`, failTitle: "Couldn't send it again" });
+  if (r && !r.value) ok("Already sent again");
+  return !!r?.value;
+}
+
 /** Kvistcode won't continue this agent when its limit resets; the agent stays as it is. */
 export async function cancelLimitResume(agentId: string): Promise<boolean> {
   const r = await runCommand<unknown>("cancel_limit_resume", { agentId }, { busyKey: `limit-cancel:${agentId}`, failTitle: "Couldn't change that" });

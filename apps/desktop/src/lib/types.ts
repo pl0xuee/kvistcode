@@ -409,6 +409,13 @@ export interface PlanEntry {
   priority: "high" | "medium" | "low" | null;
 }
 
+/**
+ * What became of a message sent while the agent worked: `pending` until the agent shows it read it, `requeued`
+ * when the turn ended first (it went back to the queue), `notDelivered` when the turn was stopped first, `resent`
+ * once sent again.
+ */
+export type SteerState = "pending" | "read" | "requeued" | "notDelivered" | "resent";
+
 interface ItemBase {
   id: string;
   agentId: string;
@@ -418,7 +425,15 @@ interface ItemBase {
 
 export type TimelineItem = ItemBase &
   (
-    | { kind: "user_message"; text: string; attachments?: Attachment[]; midTurn?: boolean; automatic?: boolean }
+    | {
+        kind: "user_message";
+        text: string;
+        attachments?: Attachment[];
+        midTurn?: boolean;
+        automatic?: boolean;
+        /** A `midTurn` message: whether the agent read it yet (absent on messages from older versions). */
+        steer?: SteerState;
+      }
     | {
         kind: "agent_message";
         text: string;
@@ -474,7 +489,13 @@ export type TimelineItem = ItemBase &
         answers?: QuestionAnswers | null;
       }
     | { kind: "plan"; entries: PlanEntry[] }
-    | { kind: "notice"; level: "info" | "warn" | "error"; text: string }
+    | {
+        kind: "notice";
+        level: "info" | "warn" | "error";
+        text: string;
+        /** The id of a message the stopped turn never read: the notice offers to send it again. */
+        resend?: string;
+      }
     | {
         /** Pushed after a completed turn that used tools. */
         kind: "turn_summary";

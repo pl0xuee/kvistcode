@@ -9,6 +9,7 @@ cancel_turn	B	served	phone
 remove_queued	B	served	phone
 send_queued_now	B	served	phone
 resume_queue	B	served	phone
+resend_message	B	served	phone
 clear_queue	B	served	phone
 respond_permission	B	served	phone
 answer_question	B	served	phone
