@@ -4,6 +4,7 @@ import { memo, useId, useMemo, useState } from "react";
 import type { TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { toolTitle } from "@/lib/toolTitle";
 import { agentHelpers } from "@/lib/agentHelpers";
 import { useApp } from "@/store/app";
 import { Markdown } from "../Markdown";
@@ -206,7 +207,7 @@ function LatestChild({ item }: { item: ToolItem }) {
     <div className="flex h-8 items-center gap-2 border-b border-line/60 px-3 text-caption" aria-live="polite">
       <span className="ml-[22px] h-full w-px bg-line-strong" aria-hidden />
       <Icon className="h-3.5 w-3.5 shrink-0 text-steel" />
-      <span className={cn("min-w-0 flex-1 truncate", running ? "text-fg/90" : "text-muted")}>{item.title}</span>
+      <span className={cn("min-w-0 flex-1 truncate", running ? "text-fg/90" : "text-muted")}>{toolTitle(item)}</span>
       {running ? (
         <Spinner className="h-3.5 w-3.5" />
       ) : (

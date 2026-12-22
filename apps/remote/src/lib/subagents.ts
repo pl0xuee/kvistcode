@@ -10,6 +10,7 @@ import { isBusy } from "./meta";
 import { isLauncher, startsTurn } from "./rows";
 import { useStore } from "./store";
 import type { Agent, ConfigOption, SubagentInfo, TimelineItem, ToolCallItem } from "./types";
+import { toolTitle } from "./toolTitle";
 
 export interface SubagentRun {
   itemId: string;
@@ -299,7 +300,7 @@ export function runningSubagents(items: readonly TimelineItem[], runs: readonly 
     const kids = byParent.get(toolCallId);
     const last = kids?.[kids.length - 1];
     if (!last) return null;
-    return (last.subagent && !last.subagent.control ? newest(last.toolCallId, seen) : null) ?? stepLabel(last.title);
+    return (last.subagent && !last.subagent.control ? newest(last.toolCallId, seen) : null) ?? stepLabel(toolTitle(last));
   };
   const out: RunningSubagent[] = [];
   for (const it of items) {

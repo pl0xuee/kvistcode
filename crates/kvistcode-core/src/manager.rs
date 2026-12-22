@@ -856,7 +856,7 @@ impl Core {
 
     /// The agent's ctx if it still has one. For work that may outlive a delete: unlike
     /// `ctx`, this never brings a deleted agent's state back.
-    fn existing_ctx(&self, agent_id: &str) -> Option<Arc<AgentCtx>> {
+    pub(crate) fn existing_ctx(&self, agent_id: &str) -> Option<Arc<AgentCtx>> {
         self.inner.ctxs.lock().get(agent_id).cloned()
     }
 

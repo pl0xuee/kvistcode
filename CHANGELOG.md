@@ -5,6 +5,11 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Steps no longer show a bare "Working…": a running command shows the command from the start, on the desktop and the phone (where "Working…" used to flash up first). A step the agent kept running while you sent a message stays one row and finishes properly, instead of leaving a second untitled row and the first one spinning forever.
+- A step that has run for more than 30 seconds shows how long ("2m 14s"), and says "no output for 2m" when a running command has printed nothing for 2 minutes.
+
 ## v1.1.8 — 2026-12-21
 
 - On Linux, agents now keep their temp files in Kvistcode's data folder instead of /tmp, so a small /tmp can no longer fill up and break Claude Code. A temp folder you set yourself is left alone, and sandboxed agents keep their own private /tmp.

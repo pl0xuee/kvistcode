@@ -6,6 +6,7 @@
 import { basename, plural } from "./format";
 import { isPictureOnly, isRunning, startsTurn } from "./rows";
 import { workingLabel } from "./thinking";
+import { toolTitle, untitled } from "./toolTitle";
 import type { TimelineItem, ToolCallItem } from "./types";
 
 export interface LiveStep {
@@ -51,7 +52,8 @@ function describeTools(calls: ToolCallItem[]): LiveStep {
   const files = new Set(calls.flatMap((c) => c.locations.map((l) => basename(l) || l)));
   const fileCount = Math.max(files.size, n);
   const file = last.locations[0] ? basename(last.locations[0]) || last.locations[0] : "";
-  const title = firstLine(last.title);
+  // An untitled call ("Working…" from the core) reads as empty: each kind says it in its own words.
+  const title = untitled(last.title, last.toolKind) ? "" : firstLine(last.title);
   switch (last.toolKind) {
     case "execute": {
       if (n > 1) return { kind: "command", text: `Running ${plural(n, "command")}` };
@@ -80,7 +82,7 @@ function describeTools(calls: ToolCallItem[]): LiveStep {
     case "think":
       return { kind: "thought", text: "Thinking…" };
     default:
-      return { kind: "tool", text: title || "Working…" };
+      return { kind: "tool", text: title || toolTitle(last) };
   }
 }
 
