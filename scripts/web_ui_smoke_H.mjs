@@ -21,7 +21,7 @@
 // node scripts/web_ui_smoke_H.mjs [server port=48260] [cdp port=48261] [shot=target/web-ui-H.png]
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { root, startStack } from "./web_ui_smoke_lib.mjs";
+import { needsFullChrome, patience, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48260", cdpPort = "48261", shotPath = join(root, "target/web-ui-H.png")] = process.argv.slice(2);
 const stack = await startStack({ name: "H", serverPort, cdpPort, chromeArgs: ["--autoplay-policy=no-user-gesture-required"] });
@@ -113,7 +113,7 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
@@ -239,11 +239,15 @@ if (!(await js("document.body.innerText.includes('Smart mute')"))) {
   await clickLabel("Alerts & sounds");
 }
 await waitFor("the Notifications section", "document.body.innerText.includes('Smart mute')");
-check(await js("document.body.innerText.includes('Allow notifications')"), "asks to allow notifications before they are allowed");
-await send("Browser.grantPermissions", { origin, permissions: ["notifications"] });
-await clickLabel("Allow notifications");
-await waitFor("the permission to show as allowed", "document.body.innerText.includes('Allowed')");
-check(true, "after Allow notifications the row says Allowed");
+// The headless shell denies notifications whatever is granted: the notification checks need full Chrome.
+const noNotes = needsFullChrome("browser notifications: allow, Send test, an agent's alerts");
+if (!noNotes) {
+  check(await js("document.body.innerText.includes('Allow notifications')"), "asks to allow notifications before they are allowed");
+  await send("Browser.grantPermissions", { origin, permissions: ["notifications"] });
+  await clickLabel("Allow notifications");
+  await waitFor("the permission to show as allowed", "document.body.innerText.includes('Allowed')");
+  check(true, "after Allow notifications the row says Allowed");
+}
 await sleep(800); // the Settings menu highlight slides into place
 if (await js("document.body.innerText.includes('Quick tour')")) {
   await clickLabel("Skip tour");
@@ -253,9 +257,11 @@ if (await js("document.body.innerText.includes('Quick tour')")) {
 const notifShot = shotPath.replace(/\.png$/, "-notifications.png");
 writeFileSync(notifShot, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
 step(`screenshot: ${notifShot}`);
-await clickLabel("Send test");
-await waitFor("the test notification", "window.__notes.some(n => n.title === 'Kvistcode')");
-check(true, "Send test shows a browser notification");
+if (!noNotes) {
+  await clickLabel("Send test");
+  await waitFor("the test notification", "window.__notes.some(n => n.title === 'Kvistcode')");
+  check(true, "Send test shows a browser notification");
+}
 
 // ---- alerts from an agent ------------------------------------------------------------------
 step("an agent asks, then finishes, while Settings is on screen");
@@ -278,20 +284,32 @@ const created = await invoke("create_agent", {
 check(created.status === 200, `create_agent (${created.status})`);
 const agentId = created.body?.id;
 const projectName = project.split("/").filter(Boolean).pop();
-await waitFor("the permission notification", "window.__notes.some(n => n.tag.endsWith(':permission'))", 30000);
-const permNote = await js("window.__notes.find(n => n.tag.endsWith(':permission'))");
-check(permNote.title.includes(projectName), `the permission notification names the project ("${permNote.title}")`);
+const pendingPerm = async () => {
+  const items = (await invoke("list_items", { agentId, beforeSeq: null, limit: null })).body ?? [];
+  return (Array.isArray(items) ? items : items.items ?? []).find((i) => i.kind === "permission" && !i.resolution);
+};
+if (!noNotes) {
+  await waitFor("the permission notification", "window.__notes.some(n => n.tag.endsWith(':permission'))", 30000);
+  const permNote = await js("window.__notes.find(n => n.tag.endsWith(':permission'))");
+  check(permNote.title.includes(projectName), `the permission notification names the project ("${permNote.title}")`);
+} else {
+  for (const end = Date.now() + 30000 * patience; !(await pendingPerm()) && Date.now() < end; ) await sleep(300);
+}
 const badged = "document.title.startsWith('(1)') && document.querySelector('link[rel~=icon]').href.startsWith('data:image/png')";
 await waitFor("the tab badge", badged, 5000).catch(() => null);
 check(await js(badged), `the tab's title and icon show 1 agent needs you (${await js("document.title")})`);
-const items = (await invoke("list_items", { agentId, beforeSeq: null, limit: null })).body ?? [];
-const perm = (Array.isArray(items) ? items : items.items ?? []).find((i) => i.kind === "permission" && !i.resolution);
+const perm = await pendingPerm();
 const answered = perm ? await invoke("respond_permission", { agentId, requestId: perm.requestId, optionId: "yes" }) : { status: 0 };
 check(answered.status === 200, `answered the permission request (${answered.status})`);
-await waitFor("the permission notification to close", "window.__notes.find(n => n.tag.endsWith(':permission')).closed", 15000);
-check(true, "the permission notification closed once answered");
-await waitFor("the finished notification", "window.__notes.some(n => n.tag.endsWith(':done'))", 30000);
-check(true, "a finished turn shows a notification");
+if (!noNotes) {
+  await waitFor("the permission notification to close", "window.__notes.find(n => n.tag.endsWith(':permission')).closed", 15000);
+  check(true, "the permission notification closed once answered");
+  await waitFor("the finished notification", "window.__notes.some(n => n.tag.endsWith(':done'))", 30000);
+  check(true, "a finished turn shows a notification");
+} else {
+  const idle = async () => (await invoke("get_state")).body.agents.find((a) => a.id === agentId)?.status === "idle";
+  for (const end = Date.now() + 30000 * patience; !(await idle()) && Date.now() < end; ) await sleep(300);
+}
 await waitFor("the sound to load", "window.__sounds.length > 0 && window.__decoded > 0", 10000).catch(() => null);
 check(await js("window.__sounds.length > 0 && window.__decoded > 0"), `alert sounds fetched and decoded (${await js("JSON.stringify(window.__sounds)")})`);
 
@@ -299,9 +317,18 @@ check(await js("window.__sounds.length > 0 && window.__decoded > 0"), `alert sou
 step("export the conversation from the command palette");
 // Clicking the "finished" notification opens that agent (the palette's agent actions are for the
 // agent on screen).
-await js("window.__noteObjs.find(n => n.tag.endsWith(':done')).onclick?.(new Event('click'))");
-await waitFor("the agent to open", "document.body.innerText.includes('Please list the files')", 5000);
-check(!(await js("!!document.querySelector('nav[aria-label=\"Settings sections\"]')")), "clicking the notification opens the agent");
+if (!noNotes) {
+  await js("window.__noteObjs.find(n => n.tag.endsWith(':done')).onclick?.(new Event('click'))");
+  await waitFor("the agent to open", "document.body.innerText.includes('Please list the files')", 5000);
+  check(!(await js("!!document.querySelector('nav[aria-label=\"Settings sections\"]')")), "clicking the notification opens the agent");
+} else {
+  await key("Escape", "Escape", 27);
+  await waitFor(
+    "Smoke H in the sidebar",
+    `(() => { const e = [...document.querySelectorAll('aside *, nav *')].find(e => e.children.length === 0 && e.textContent.trim() === 'Smoke H'); if (!e) return false; e.click(); return true; })()`,
+  );
+  await waitFor("the agent to open", "document.body.innerText.includes('Please list the files')", 10000);
+}
 await sleep(500);
 if (await js("document.body.innerText.includes('Quick tour')")) {
   await clickLabel("Skip tour");
@@ -310,15 +337,25 @@ if (await js("document.body.innerText.includes('Quick tour')")) {
 await key("k", "KeyK", 75, 2);
 await waitFor("the command palette", "!!document.querySelector('[cmdk-input], [role=dialog] input')");
 await send("Input.insertText", { text: "Export conversation" });
-await sleep(300);
+// The list filters as it is typed into: Enter once the export is the one picked.
+await waitFor(
+  "the export action to be picked",
+  "/Export conversation/.test(document.querySelector('[cmdk-item][data-selected=true], [cmdk-item][aria-selected=true]')?.innerText ?? '')",
+  5000,
+).catch(() => {});
 const picked = await js("document.querySelector('[cmdk-item][data-selected=true], [cmdk-item][aria-selected=true]')?.innerText ?? '(none)'");
 await key("Enter", "Enter", 13);
-const end = Date.now() + 10000;
+const end = Date.now() + 10000 * patience;
 const hasFile = () => readdirSync(env.DOWNLOADS).some((f) => f.endsWith(".md"));
 while (!(downloads.length && hasFile()) && Date.now() < end) await sleep(200);
 if (!downloads.length) step(`picked "${picked}"; page clicked: ${await js("JSON.stringify(window.__dl ?? [])")}; problems: ${problems.join(' / ')}; toasts: ${await js("[...document.querySelectorAll('[data-sonner-toast]')].map(t => t.innerText).join(' / ')")}; files: ${readdirSync(env.DOWNLOADS).join(', ')}`);
 check(downloads.some((d) => d.endsWith(".md")), `the export downloads (${downloads.join(", ") || "nothing"})`);
-await sleep(500);
+// Chrome writes the file under a temporary name first: wait for the finished one.
+const savedText = () => {
+  const f = readdirSync(env.DOWNLOADS).find((f) => f.endsWith(".md"));
+  return f ? readFileSync(`${env.DOWNLOADS}/${f}`, "utf8") : "";
+};
+for (const end = Date.now() + 5000 * patience; !savedText().includes("Please list the files") && Date.now() < end; ) await sleep(200);
 const saved = readdirSync(env.DOWNLOADS).find((f) => f.endsWith(".md"));
 check(!!saved && readFileSync(`${env.DOWNLOADS}/${saved}`, "utf8").includes("Please list the files"), "the downloaded file holds the transcript");
 

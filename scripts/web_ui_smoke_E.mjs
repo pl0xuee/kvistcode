@@ -9,19 +9,22 @@
 // Over the Chrome DevTools Protocol with Node 22+'s WebSocket, like scripts/web_ui_smoke.mjs.
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const shotPath = resolve(process.argv[2] ?? join(root, "target/web-ui-E.png"));
 const SERVER_PORT = 48200;
 const CDP_PORT = 48201;
 const server = join(root, "target/debug/kvistcode-server");
-const chrome = process.env.CHROME ?? "google-chrome-stable";
+const chrome = findChrome();
 
-const scratch = mkdtempSync(join(tmpdir(), "kvistcode-smoke-e-"));
+// A short path, as the other scripts: Chrome's lock socket (TMPDIR/.org.chromium.*/SingletonSocket)
+// must fit the 107-byte Unix socket limit, which the runner's TMPDIR plus this name overflowed.
+mkdirSync(join(homedir(), ".cache"), { recursive: true });
+const scratch = mkdtempSync(join(homedir(), ".cache", "kvt-smoke-E-"));
 const home = join(scratch, "home");
 const bin = join(scratch, "bin");
 const data = join(scratch, "data");
@@ -113,7 +116,7 @@ process.on("unhandledRejection", (e) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (s) => console.log(`- ${s}`);
 async function until(what, fn, ms = 30000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await fn().catch(() => null);
     if (v) return v;
@@ -306,7 +309,7 @@ const streamed = await js(`(async () => {
     body: JSON.stringify({ provider: 'cursor' }),
   }).then(r => r.json());
   let text = '';
-  const end = Date.now() + 15000;
+  const end = Date.now() + ${15000 * patience};
   while (Date.now() < end && !text.includes('"terminal_exit"')) {
     const { value, done } = await reader.read();
     if (done) break;

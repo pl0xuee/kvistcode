@@ -8,7 +8,7 @@
 // node scripts/web_ui_smoke.mjs [server port=48080] [cdp port=48081] [screenshot=target/web-ui-base.png]
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { root, startStack } from "./web_ui_smoke_lib.mjs";
+import { patience, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48080", cdpPort = "48081", shotPath = join(root, "target/web-ui-base.png")] = process.argv.slice(2);
 const stack = await startStack({ name: "base", serverPort, cdpPort });
@@ -50,7 +50,7 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;

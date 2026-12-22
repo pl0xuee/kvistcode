@@ -11,6 +11,9 @@ name: CI
 #                     Cargo.toml has no tag yet: builds and signs the installers into a draft
 #                     GitHub release. Publishing the draft creates the tag.
 # Changes go straight to main; Dependabot's pull requests run steps 1-3.
+# Docs-only changes (Markdown, docs/, screenshots) run only linux's quick checks (release notes,
+# contract, docs...); scripts/ci_changes.py decides, and says why in the "What changed" step.
+# A push to main while the version is untagged always runs everything, so it can still release.
 on:
   push:
     branches: [main]
@@ -40,10 +43,22 @@ jobs:
     name: linux
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Docs only, or code too? The steps after the quick checks, and the other jobs, need code.
+      - name: What changed
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
 
       # Bumping the version needs a CHANGELOG.md section for it (the release notes).
       - name: Release notes for this version
@@ -68,6 +83,7 @@ jobs:
         run: python3 scripts/check_docs.py
 
       - name: Install Linux system dependencies
+        if: steps.changes.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -76,6 +92,7 @@ jobs:
             libxdo-dev libssl-dev libasound2-dev libdbus-1-dev libclang-dev patchelf
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.code == 'true'
         with:
           node-version: 22
           cache: npm
@@ -84,20 +101,24 @@ jobs:
             apps/remote/package-lock.json
 
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.changes.outputs.code == 'true'
         with:
           toolchain: stable
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changes.outputs.code == 'true'
         with:
           workspaces: ". -> target"
           shared-key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Formatting
+        if: steps.changes.outputs.code == 'true'
         run: cargo fmt --all --check
 
       - name: Test and build mobile companion
+        if: steps.changes.outputs.code == 'true'
         working-directory: apps/remote
         run: |
           npm ci
@@ -105,6 +126,7 @@ jobs:
           npm test
 
       - name: Test and build desktop UI
+        if: steps.changes.outputs.code == 'true'
         working-directory: apps/desktop
         run: |
           npm ci
@@ -113,6 +135,7 @@ jobs:
 
       # The Preview page script is committed prebuilt (src-tauri embeds it).
       - name: Preview page script matches its source
+        if: steps.changes.outputs.code == 'true'
         working-directory: apps/desktop
         run: |
           npm run build:preview-agent
@@ -122,14 +145,17 @@ jobs:
           }
 
       - name: Clippy
+        if: steps.changes.outputs.code == 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test
+        if: steps.changes.outputs.code == 'true'
         run: cargo test --workspace --locked
 
   native:
     name: ${{ matrix.name }}
     needs: linux
+    if: needs.linux.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -171,6 +197,7 @@ jobs:
   e2e:
     name: e2e
     needs: linux
+    if: needs.linux.outputs.code == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -232,6 +259,7 @@ jobs:
   web-ui:
     name: web UI smoke
     needs: linux
+    if: needs.linux.outputs.code == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:

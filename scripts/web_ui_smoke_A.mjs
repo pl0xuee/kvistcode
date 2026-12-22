@@ -8,12 +8,12 @@
 //
 // node scripts/web_ui_smoke_A.mjs [server binary] [screenshot dir]
 // Defaults: target/debug/kvistcode-server (after `npm run build:web` in apps/desktop) and target/.
-// Ports 48100 (server) and 48101 (Chrome). Needs google-chrome-stable or chromium on PATH.
+// Ports 48100 (server) and 48101 (Chrome). Needs google-chrome-stable, chromium or $CHROME.
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir, retry } from "./web_ui_smoke_lib.mjs";
 
 const repo = resolve(import.meta.dirname, "..");
 const bin = resolve(process.argv[2] ?? join(repo, "target/debug/kvistcode-server"));
@@ -58,7 +58,7 @@ const check = (ok, what) => {
 };
 
 async function until(what, fn, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await Promise.resolve()
       .then(fn)
@@ -106,15 +106,7 @@ async function main() {
   // `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
   await until("the admin socket", () => existsSync(join(dataDir, "admin.sock")));
 
-  const chrome = ["google-chrome-stable", "chromium", "chromium-browser"].find((c) => {
-    try {
-      execFileSync("which", [c], { stdio: "ignore" });
-      return true;
-    } catch {
-      return false;
-    }
-  });
-  if (!chrome) throw new Error("no Chrome or Chromium on PATH");
+  const chrome = findChrome();
   const browser = spawn(
     chrome,
     [
@@ -202,28 +194,35 @@ async function main() {
   await send("Page.navigate", { url: fullLink });
   await waitFor("setup", "location.pathname === '/desktop/' && document.body.innerText.includes('Skip setup')");
   check(true, "setup shows on a fresh server");
-  await clickLabel("Get started");
-  await waitFor("the providers step", "document.body.innerText.includes('Your AI tools')");
+  // Each step slides in: a click that lands while it is still moving (or the old step is still
+  // inert) does nothing. Click the way on again, only while the next step isn't there yet.
+  const onTo = async (label, scope, what, next) => {
+    const there = `document.body.innerText.includes(${JSON.stringify(next)})`;
+    const act = async () => (await js(there).catch(() => false)) || (await clickLabel(label, scope));
+    if (!(await retry(act, () => js(there), { what }))) await waitFor(what, there);
+  };
+  await onTo("Get started", "document", "the providers step", "Your AI tools");
   const providerGreyed = await greyed();
   step(`providers step, greyed: ${JSON.stringify(providerGreyed)}`);
   await shot("web-ui-A-setup-providers.png");
   // Move on without installing: "Skip for now" (install not served) or the step's own way on.
   const footer = "document.querySelector('footer')";
-  const onward = await js(`(() => { const bs = [...${footer}.querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled && !b.closest('[inert]') && !/Back/.test(b.innerText) && !/Install/.test(b.innerText));
-      const b = bs[bs.length - 1]; if (!b) return null; b.click(); return b.innerText.trim(); })()`);
+  const accountsStep = "document.body.innerText.includes('Sign in once')";
+  let onward = null;
+  const pressOnward = async () =>
+    (await js(accountsStep).catch(() => false)) ||
+    (onward = await js(`(() => { const bs = [...${footer}.querySelectorAll('button')].filter(b => b.offsetParent && !b.disabled && !b.closest('[inert]') && !/Back/.test(b.innerText) && !/Install/.test(b.innerText));
+      const b = bs[bs.length - 1]; if (!b) return null; b.click(); return b.innerText.trim(); })()`) ?? onward);
+  const movedOn = await retry(pressOnward, () => js(accountsStep), { what: "the accounts step" });
   step(`providers step: pressed "${onward}"`);
-  await waitFor("the accounts step", "document.body.innerText.includes('Sign in once')");
+  if (!movedOn) await waitFor("the accounts step", accountsStep);
   step(`accounts step, greyed: ${JSON.stringify(await greyed())}`);
-  await clickLabel("Continue", footer);
-  await waitFor("the agents step", "document.body.innerText.includes('How much can agents do on their own?')");
+  await onTo("Continue", footer, "the agents step", "How much can agents do on their own?");
   step(`agents step, greyed: ${JSON.stringify(await greyed())}`);
-  await clickLabel("Continue", footer);
-  await waitFor("the alerts step", "document.body.innerText.includes('Attention, not babysitting')");
+  await onTo("Continue", footer, "the alerts step", "Attention, not babysitting");
   step(`alerts step, greyed: ${JSON.stringify(await greyed())}`);
-  await clickLabel("Continue", footer);
-  await waitFor("the last step", "document.body.innerText.includes('Launch Kvistcode')");
-  await clickLabel("Launch Kvistcode");
-  await waitFor("the desktop UI", "document.body.innerText.includes('New agent')");
+  await onTo("Continue", footer, "the last step", "Launch Kvistcode");
+  await onTo("Launch Kvistcode", "document", "the desktop UI", "New agent");
   const state = await pageInvoke("get_state");
   check(state.body?.settings?.onboarded === true, "finishing setup saved onboarded on the server");
   // The quick tour follows setup (after a moment): skip it.

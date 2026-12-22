@@ -16,8 +16,14 @@ import { join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dirname, "..");
 export const mockAcp = join(root, "crates/kvistcode-core/tests/mock_acp.py");
+/**
+ * How many times longer than their own timeout the scripts' waits may take: a shared CI runner is
+ * several times slower than a laptop. SMOKE_PATIENCE sets it; the default is 2 on CI, 1 elsewhere.
+ */
+export const patience = Number(process.env.SMOKE_PATIENCE) > 0 ? Number(process.env.SMOKE_PATIENCE) : process.env.CI ? 2 : 1;
 
-function findChrome() {
+/** $CHROME, else the first of google-chrome-stable, google-chrome, chromium, chromium-browser on PATH. */
+export function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
   for (const c of ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]) {
     try {
@@ -28,6 +34,25 @@ function findChrome() {
     }
   }
   throw new Error("no Chrome or Chromium on PATH (set CHROME)");
+}
+
+/**
+ * True (after printing "skipped: needs full Chrome (<what>)") when the browser is Playwright's
+ * chrome-headless-shell, which can't do <what> (it denies notification permission and runs a
+ * sandboxed frame without a target of its own), so those checks are skipped, not failed. On CI
+ * (google-chrome) it is always false: there the checks run for real. web_ui_smoke_all.sh shows
+ * the skip in its table.
+ */
+export function needsFullChrome(what) {
+  let chrome = "";
+  try {
+    chrome = findChrome();
+  } catch {
+    return false;
+  }
+  if (process.env.CI || !/headless[-_]shell/i.test(chrome.split("/").pop())) return false;
+  console.log(`  skipped: needs full Chrome (${what})`);
+  return true;
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,7 +87,7 @@ const alive = (pid) => {
 };
 
 async function until(what, fn, ms = 30000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await Promise.resolve()
       .then(fn)
@@ -227,6 +252,26 @@ export async function startStack(opts) {
 }
 
 /** Prints the end of the server's log (call on failure). */
+/**
+ * Does `act` (a click, usually) until `done()` holds, up to `tries` times, waiting `ms` (times
+ * patience) after each: on a slow machine a click can land where a moving row was a moment ago,
+ * or before the view is ready to take it. False when it never held: follow with the script's own
+ * wait for the same thing, so a failure still shows what was on screen.
+ */
+export async function retry(act, done, { tries = 3, ms = 5000, what = "it" } = {}) {
+  for (let i = 1; i <= tries; i++) {
+    await act();
+    const end = Date.now() + ms * patience;
+    for (;;) {
+      if (await Promise.resolve().then(done).catch(() => false)) return true;
+      if (Date.now() > end) break;
+      await sleep(200);
+    }
+    if (i < tries) console.log(`  (${what}: not yet after try ${i}, trying again)`);
+  }
+  return false;
+}
+
 export function serverLogTail(stack, lines = 30) {
   try {
     const text = execFileSync("tail", ["-n", String(lines), stack.serverLog], { encoding: "utf8" });

@@ -10,7 +10,7 @@
 // The webhook listener goes on <hook port>.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mockAcp, root, startStack } from "./web_ui_smoke_lib.mjs";
+import { mockAcp, patience, retry, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48221", cdpPort = "48222", hookPort = "48223", shotPath = join(root, "target/web-ui-F.png")] = process.argv.slice(2);
 const stack = await startStack({ name: "F", serverPort, cdpPort, env: { KVISTCODE_CLAUDE_COMMAND: `python3 ${mockAcp}` } });
@@ -55,13 +55,13 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
     if (Date.now() > end) {
       const seen = await js("[...document.querySelectorAll('[data-sonner-toast], [role=dialog]')].map(e => e.innerText.replace(/\\s+/g, ' ').slice(0, 400)).join(' | ') || location.pathname + ': ' + document.body.innerText.replace(/\\s+/g, ' ').slice(0, 600)").catch(() => "");
-      throw new Error(`timed out waiting for ${what}; on screen: ${seen}\n${problems.join("\n")}`);
+      throw new Error(`timed out waiting for ${what}; at ${await js("location.href").catch(() => "?")}; on screen: ${seen}\n${problems.join("\n")}`);
     }
     await sleep(250);
   }
@@ -124,6 +124,14 @@ async function call(token, command, args = {}) {
   } catch {}
   return { status: res.status, body };
 }
+/**
+ * Clicks `label` until `ready` holds (it is clicked only while it doesn't): on a slow runner the
+ * button can be there before its view takes clicks, or a tab still be switching.
+ */
+async function clickUntil(label, ready, what) {
+  const act = async () => (await js(ready).catch(() => false)) || (await clickLabel(label));
+  if (!(await retry(act, () => js(ready), { what }))) await waitFor(what, ready);
+}
 async function openView(label, ready) {
   if (!(await mouseAt(`document.querySelector('nav[aria-label=Primary] [aria-label=${JSON.stringify(label)}]')`))) {
     await clickLabel(label);
@@ -138,10 +146,10 @@ await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] }).catch(() => {});
 
-// The quick tour would cover the page: mark it seen first (its own key, lib/tour.ts).
-await send("Page.navigate", { url: `${origin}/` });
-await waitFor("the server's page", `location.origin === ${JSON.stringify(origin)}`);
-await js("localStorage.setItem('kvistcode.tour.v1', '1')");
+// The quick tour would cover the page: mark it seen before any page loads (its own key,
+// lib/tour.ts). Opening "/" first and then the link is only a hash change on a page that may not
+// have moved on yet: the pairing never ran in the headless shell.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
 step(`open ${fullLink.replace(/#pair=.*/, "#pair=…")} (full access)`);
 await send("Page.navigate", { url: fullLink });
 // A fresh server starts with setup (onboarding): skip it.
@@ -184,8 +192,7 @@ step("imported agent shows in the sidebar");
 step("Schedules: new schedule");
 // Wait for the page's own Schedules/Triggers switch: the rail button's tooltip also says "Automations".
 await openView("Automations", "!!document.querySelector('[role=radiogroup][aria-label=Automations]') && !document.querySelector('[aria-label=\"Loading schedules\"]')");
-await clickLabel("New schedule");
-await waitFor("the schedule dialog", dialogOpen);
+await clickUntil("New schedule", dialogOpen, "the schedule dialog");
 await typeInto("#sch-name", "Nightly dependency audit");
 await typeInto("#sch-project", "");
 await clickLabel("Browse…");
@@ -200,14 +207,15 @@ check(schedules.length === 1 && schedules[0].projectPath === project, `list_sche
 
 // ---- Triggers: the listener, a webhook trigger and its address ----
 step("Triggers: incoming webhooks on port " + hookPort);
-await clickLabel("Triggers");
-await waitFor("the Triggers tab", "!!document.querySelector('[aria-label=\"Incoming webhooks port\"]')");
+await clickUntil("Triggers", "!!document.querySelector('[aria-label=\"Incoming webhooks port\"]')", "the Triggers tab");
 await typeInto("[aria-label='Incoming webhooks port']", hookPort);
-await mouseAt("document.querySelector('[aria-label=\"Incoming webhooks\"]')");
-await waitFor("the listener to run", "document.body.innerText.includes('Taking webhooks at') || document.body.innerText.includes('Listening on the server only')");
+// Turned on once: a click only while it is still off (a second one would turn it off again).
+const listening = "document.body.innerText.includes('Taking webhooks at') || document.body.innerText.includes('Listening on the server only')";
+const listenerOn = "document.querySelector('[aria-label=\"Incoming webhooks\"]')?.getAttribute('aria-checked') === 'true'";
+const switchOn = async () => (await js(`${listenerOn} || (${listening})`)) || (await mouseAt("document.querySelector('[aria-label=\"Incoming webhooks\"]')"));
+if (!(await retry(switchOn, () => js(listening), { what: "the listener" }))) await waitFor("the listener to run", listening);
 step(`listener: ${await js("[...document.querySelectorAll('section[aria-label=\"Triggers\"] span')].map(s => s.innerText).find(t => t.startsWith('Taking webhooks') || t.startsWith('Listening on'))")}`);
-await clickLabel("New trigger");
-await waitFor("the trigger dialog", dialogOpen);
+await clickUntil("New trigger", dialogOpen, "the trigger dialog");
 await typeInto("#trg-name", "Deploy hook");
 await js(`[...document.querySelectorAll('[role=dialog] [aria-label="Event source"] [role=radio]')].find(e => e.innerText.trim() === 'Webhook').click()`);
 await clickLabel("Browse…");
@@ -215,8 +223,7 @@ await chooseFolder(project, "#trg-project");
 await typeInto("[role=dialog] textarea", "A deploy finished; check the logs.");
 await clickLabel("Create trigger");
 await waitFor("the trigger to be saved", `${dialogClosed} && document.body.innerText.includes('Deploy hook')`);
-await clickLabel("Edit Deploy hook");
-await waitFor("the trigger dialog", dialogOpen);
+await clickUntil("Edit Deploy hook", dialogOpen, "the trigger dialog");
 await clickLabel("Show address and secret");
 const hookUrl = await waitFor("the webhook address", "[...document.querySelectorAll('[role=dialog] *')].map(e => e.childElementCount === 0 ? e.innerText : '').find(t => /^https?:\\/\\/.*\\/hook\\//.test(t ?? ''))");
 step(`webhook address: ${hookUrl.replace(/\/hook\/.*/, "/hook/…")}`);
@@ -238,10 +245,8 @@ await waitFor("the dialog to close", dialogClosed);
 // ---- Mission Control board ----
 step("Mission Control: board card");
 await openView("Mission Control", "!!document.querySelector('[aria-label=\"Mission Control\"][role=radiogroup]')");
-await clickLabel("Board");
-await waitFor("the board", "!!document.querySelector('[aria-label=\"New card\"]')");
-await clickLabel("New card");
-await waitFor("the card dialog", dialogOpen);
+await clickUntil("Board", "!!document.querySelector('[aria-label=\"New card\"]')", "the board");
+await clickUntil("New card", dialogOpen, "the card dialog");
 await typeInto("#card-title", "Upgrade the test runner");
 await typeInto("#card-notes", "Vitest 4, then fix what breaks.");
 await clickLabel("Add card");
@@ -291,14 +296,12 @@ await send("Page.navigate", { url: `${origin}/desktop/` });
 await waitFor("the desktop UI (phone level)", "location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
 if (await bodyHas("Quick tour")) await clickLabel("Skip tour");
 await openView("Automations", "!!document.querySelector('[role=radiogroup][aria-label=Automations]') && document.body.innerText.includes('Nightly dependency audit')");
-await clickLabel("Triggers");
-await waitFor("the Triggers tab", "!!document.querySelector('[aria-label=\"Incoming webhooks\"]')");
+await clickUntil("Triggers", "!!document.querySelector('[aria-label=\"Incoming webhooks\"]')", "the Triggers tab");
 const listenerGreyed = await js("!!document.querySelector('[aria-label=\"Incoming webhooks\"]')?.closest('[aria-disabled=true]')");
 check(listenerGreyed, "phone: the incoming webhooks switch is greyed out");
 step(`its reason: ${await js("document.querySelector('[aria-label=\"Incoming webhooks\"]')?.closest('[aria-disabled=true]')?.getAttribute('aria-label')")}`);
-await clickLabel("Schedules");
-await clickLabel("New schedule");
-await waitFor("the schedule dialog", dialogOpen);
+await clickUntil("Schedules", "!document.querySelector('section[aria-label=Triggers]')", "the Schedules tab");
+await clickUntil("New schedule", dialogOpen, "the schedule dialog");
 const phoneAuto = await js(skipAskingDisabled);
 check(phoneAuto === false, "phone: \"Run without asking\" can be chosen");
 const phoneNote = await js("[...document.querySelectorAll('[role=dialog] p')].some(p => p.innerText.includes('--pair --full'))");
