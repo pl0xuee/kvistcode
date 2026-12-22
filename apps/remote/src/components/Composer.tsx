@@ -16,6 +16,7 @@ import {
   filterCommands,
   insertCommand,
   pickPlaceholder,
+  queueSending,
   SEND_HOLD_MS,
   showResumeQueue,
   slashQuery,
@@ -35,13 +36,15 @@ import { backgroundActive, tasksRunning, tasksSentence, withSubagents } from "@/
 import { useAgentAsking, useBackground } from "@/lib/selectors";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { storage } from "@/lib/storage";
-import { getState, useStore } from "@/lib/store";
+import { getState, useStore, type PendingPrompt } from "@/lib/store";
 import type { Agent, Attachment, QueuedPrompt } from "@/lib/types";
 import { AttachButton, AttachmentTray, usePhotoPicker } from "./Attachments";
 import { Icon, Spinner } from "./Icon";
 import { TemplateSheet } from "./TemplateSheet";
 
 const MAX_HEIGHT = 168;
+const NO_QUEUE: QueuedPrompt[] = [];
+const NO_PENDING: PendingPrompt[] = [];
 
 export function loadDraft(agentId: string) {
   const draft = storage.get(draftKey(agentId)) ?? "";
@@ -573,7 +576,16 @@ function StopButton({ agentId, cancelling, compact = false }: { agentId: string;
 
 /** Messages waiting behind the current turn: one row (count, state) that opens into the list with labelled actions. */
 function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt) => void }) {
-  const queue = agent.queue ?? [];
+  const server = agent.queue ?? NO_QUEUE;
+  const pending = useStore((s) => s.pendingPrompts[agent.id] ?? NO_PENDING);
+  // Messages just queued from here wait in the list at once (with their actions off) until Kvistcode lists them,
+  // so a send lands where it stays instead of passing through the conversation first.
+  const sending = useMemo(() => queueSending(pending, server), [pending, server]);
+  const queue = useMemo(
+    () => (sending.length ? [...server, ...sending.map((p): QueuedPrompt => ({ id: p.id, text: p.text, attachments: p.attachments.length }))] : server),
+    [server, sending],
+  );
+  const unsent = useMemo(() => new Set(sending.map((p) => p.id)), [sending]);
   const [expanded, setExpanded] = useState(false);
   const busy = useStore((s) => s.busy);
   const count = queue.length;
@@ -639,7 +651,7 @@ function QueueStack({ agent, onEdit }: { agent: Agent; onEdit: (q: QueuedPrompt)
         <div className="animate-fade mt-1.5">
           <ul className="max-h-[min(30dvh,260px)] space-y-1.5 overflow-y-auto overscroll-contain">
             {queue.map((q) => (
-              <QueueItem key={q.id} agent={agent} q={q} sending={!!busy[`queue:${q.id}`]} onEdit={onEdit} />
+              <QueueItem key={q.id} agent={agent} q={q} sending={unsent.has(q.id) || !!busy[`queue:${q.id}`]} onEdit={onEdit} />
             ))}
           </ul>
           {count >= 2 && agent.queuePaused && clearAll}

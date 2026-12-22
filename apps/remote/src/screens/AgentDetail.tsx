@@ -29,6 +29,7 @@ import { goBack, navigate } from "@/lib/router";
 import { isProgrammaticScroll, isUserLayoutChange, onTimelineGrew } from "@/lib/scroll";
 import { accountOf, useBackground, useCostIsEquivalent } from "@/lib/selectors";
 import { hasChanges } from "@/lib/changes";
+import { conversationPending } from "@/lib/composerLogic";
 import { EQUIVALENT_NOTE } from "@/lib/cost";
 import { useBackgroundSubagentCount } from "@/lib/subagents";
 import { useStore, type PendingPrompt, type Timeline as TimelineState } from "@/lib/store";
@@ -45,7 +46,9 @@ export function AgentDetail({ agentId }: { agentId: string }) {
   const stateStatus = useStore((s) => s.stateStatus);
   const stateError = useStore((s) => s.stateError);
   const scope = useStore((s) => s.session?.scope ?? "viewer");
-  const pending = useStore((s) => s.pendingPrompts[agentId] ?? NO_PENDING);
+  const all = useStore((s) => s.pendingPrompts[agentId] ?? NO_PENDING);
+  // Queued sends show in the queue above the box (Composer), not in the conversation.
+  const pending = useMemo(() => conversationPending(all), [all]);
   const readOnly = scope !== "owner";
 
   if (!agent) {

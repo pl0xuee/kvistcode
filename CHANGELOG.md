@@ -11,6 +11,8 @@ docs/RELEASING.md).
 - If a turn ends by itself before the agent reads your message, the message goes back to the front of the queue and runs next. The same happens to messages left unread when Kvistcode closed: they come back in the queue, on hold.
 - Steps no longer show a bare "Working…": a running command shows the command from the start, on the desktop and the phone (where "Working…" used to flash up first). A step the agent kept running while you sent a message stays one row and finishes properly, instead of leaving a second untitled row and the first one spinning forever.
 - A step that has run for more than 30 seconds shows how long ("2m 14s"), and says "no output for 2m" when a running command has printed nothing for 2 minutes.
+- Phone: a message you queue while the agent works goes straight into the queue above the message box. It no longer shows up in the conversation first and then jumps into the queue.
+- Phone: when the connection comes back after a turn ended, the "Idle" status and the agent's last reply now appear together. Before, the "Working…" line could disappear a moment before the reply showed up.
 
 ## v1.1.8 — 2026-12-21
 

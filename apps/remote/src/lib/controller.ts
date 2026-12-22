@@ -738,8 +738,20 @@ export async function resync() {
   }
   resyncInFlight = gen;
   resyncAgain = false;
+  // The open conversation refetches alongside the state and the two land in the same frame: a turn that ended
+  // while the stream was down never shows as over ("Idle", no "Working…" line) above a reply that isn't in yet.
+  const route = getRoute();
+  const open = route.name === "agent" ? route.agentId : null;
+  let landed = () => {};
+  let itemsFetched: Promise<unknown> | undefined;
+  const joint = !!open && getState().timelines[open]?.status === "ready" && !itemsInFlight.has(open);
+  if (joint) {
+    const stateIn = new Promise<void>((resolve) => (landed = resolve));
+    void loadTimeline(open, { fetched: (p) => (itemsFetched = p), after: stateIn });
+  }
   try {
-    await refreshState();
+    await refreshState(itemsFetched, landed);
+    landed();
     if (gen !== generation) return;
     // Events may have been missed (lost stream, `resync`, polling), and item
     // changes don't necessarily touch the agent's timestamps, so every cached
@@ -748,13 +760,14 @@ export async function resync() {
     setState((s) => {
       const timelines: Record<string, Timeline> = {};
       for (const [id, t] of Object.entries(s.timelines))
-        timelines[id] = t.status === "ready" ? { ...t, stale: true } : t;
+        timelines[id] = t.status === "ready" && !(joint && id === open) ? { ...t, stale: true } : t;
       return { timelines };
     });
-    const route = getRoute();
-    if (route.name === "agent") ensureTimeline(route.agentId);
+    const now = getRoute();
+    if (now.name === "agent" && !(joint && now.agentId === open)) ensureTimeline(now.agentId);
     void loadPermissions();
   } finally {
+    landed();
     if (resyncInFlight === gen) {
       resyncInFlight = null;
       if (resyncAgain && gen === generation) {
@@ -765,7 +778,14 @@ export async function resync() {
   }
 }
 
-export async function refreshState() {
+/** How long the state waits for the open conversation's refetch to land with it (see `resync`). */
+const JOINT_WAIT_MS = 3_000;
+
+/**
+ * `wait`: apply the snapshot no sooner than this settles (the open conversation's refetch, see `resync`), or `JOINT_WAIT_MS`;
+ * `landed` is called as soon as it is applied.
+ */
+export async function refreshState(wait?: Promise<unknown>, landed?: () => void) {
   const b = backend;
   if (!b) return;
   // One at a time per connection; a request from an older connection is ignored
@@ -783,6 +803,13 @@ export async function refreshState() {
   try {
     const snap = (await api.state(b)) as StateSnapshot | null;
     if (gen !== generation) return;
+    if (wait) {
+      // Not for long: a conversation that is slow to come doesn't hold up the whole app.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([wait.catch(() => {}), new Promise<void>((r) => (timer = setTimeout(r, JOINT_WAIT_MS)))]);
+      clearTimeout(timer);
+      if (gen !== generation) return;
+    }
     if (!snap || !Array.isArray(snap.agents) || !Array.isArray(snap.accounts)) {
       throw new ApiError(
         502,
@@ -847,6 +874,7 @@ export async function refreshState() {
       };
     });
     for (const a of Object.values(agents)) reconcile(a.id, []);
+    landed?.();
   } catch (e) {
     if (gen !== generation) return;
     if (handleAuthError(e)) return;
@@ -903,7 +931,11 @@ function setTimeline(agentId: string, t: Timeline) {
   setState((s) => ({ timelines: { ...s.timelines, [agentId]: t } }));
 }
 
-export async function loadTimeline(agentId: string) {
+export async function loadTimeline(
+  agentId: string,
+  /** `fetched` gets the request; the result is applied no sooner than `after` settles (see `resync`). */
+  opts?: { fetched?: (request: Promise<unknown>) => void; after?: Promise<unknown> },
+) {
   const b = backend;
   if (!b) return;
   if (itemsInFlight.has(agentId)) {
@@ -924,7 +956,10 @@ export async function loadTimeline(agentId: string) {
   }
   try {
     // The tail only; older pages load when the reader scrolls up.
-    const raw = await api.items(b, agentId, PAGE_SIZE);
+    const request = api.items(b, agentId, PAGE_SIZE);
+    opts?.fetched?.(request);
+    const raw = await request;
+    if (opts?.after) await opts.after;
     if (gen !== generation) return;
     if (!Array.isArray(raw))
       throw new ApiError(
