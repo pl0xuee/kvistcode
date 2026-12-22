@@ -534,9 +534,21 @@ async function main() {
     req: { provider: "grok", accountId: account.id, projectPath: solo, prompt: "", title: "Ship it", worktree: true, model: null, groupId: null },
   });
   if (!soloAgent.id) throw new Error(`create_agent: ${JSON.stringify(soloAgent)}`);
-  await click("Ship it,", "the second agent in the sidebar");
   // The header, not the sidebar (which lists it already): a slow runner still shows the last agent.
-  await waitFor("the agent view", "[...document.querySelectorAll('h1')].some(h => h.innerText.trim() === 'Ship it')");
+  const shipItOpen = "[...document.querySelectorAll('h1')].some(h => h.innerText.trim() === 'Ship it')";
+  // The sidebar is still settling (the new agent just arrived, the form just closed): a click can
+  // land where the row was a moment ago. Settle, click, and try again if the view didn't switch.
+  for (let attempt = 1; ; attempt++) {
+    await settled();
+    await click("Ship it,", "the second agent in the sidebar");
+    try {
+      await waitFor("the agent view", shipItOpen, attempt < 3 ? 5000 : 20000);
+      break;
+    } catch (e) {
+      if (attempt >= 3) throw e;
+      step(`the agent view didn't open (try ${attempt}); clicking again`);
+    }
+  }
   await sleep(300);
   await click("All changes");
   await waitFor("the review sheet", `!!${visible("[role=dialog] button", "More actions")}`);
