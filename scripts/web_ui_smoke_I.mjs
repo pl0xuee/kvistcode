@@ -15,12 +15,12 @@ import { createHash, X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const [serverPort = "48281", cdpPort = "48282", shotPath = join(root, "target/web-ui-I.png")] = process.argv.slice(2);
 const bin = join(root, "target/debug/kvistcode-server");
-const chrome = process.env.CHROME ?? "google-chrome-stable";
+const chrome = findChrome();
 const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "kvt-web-I-"));
 const data = join(scratch, "data");
 const home = join(scratch, "home");
@@ -147,7 +147,7 @@ const js = async (expr) => {
   return r.result.value;
 };
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;

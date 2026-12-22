@@ -13,7 +13,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir, retry } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const [
@@ -81,7 +81,8 @@ async function finish(code) {
 }
 // A failed top-level await may exit without finish(): never leave the server or Chrome running.
 process.on("exit", () => {
-  for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
+  for (const c of children)
+    if (c.exitCode === null && c.signalCode === null) c.kill("SIGKILL");
   removeDir(scratch);
 });
 
@@ -129,7 +130,7 @@ const pairLink = (full) => {
 };
 
 const chrome = spawn(
-  "google-chrome-stable",
+  findChrome(),
   [
     "--headless=new",
     `--remote-debugging-port=${cdpPort}`,
@@ -149,7 +150,7 @@ for (let i = 0; ; i++) {
     .then((r) => r.json())
     .catch(() => null);
   if (list?.some((t) => t.type === "page")) break;
-  if (i > 100) throw new Error("Chrome didn't start");
+  if (i > 100 * patience) throw new Error("Chrome didn't start");
   await sleep(100);
 }
 
@@ -208,7 +209,7 @@ const js = async (expr) => {
   return r.result.value;
 };
 async function waitFor(what, expr, ms = 20000, soft = false) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
@@ -221,7 +222,7 @@ async function waitFor(what, expr, ms = 20000, soft = false) {
 }
 /** Polls `check` (in Node) until it is truthy. */
 async function until(what, check, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await check().catch(() => null);
     if (v) return v;
@@ -344,7 +345,9 @@ await send("Runtime.enable");
 await send("Page.enable");
 // The first-run tour opens a moment after load (later on a slow machine): mark it seen so it
 // never covers the flow.
-await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
+await send("Page.addScriptToEvaluateOnNewDocument", {
+  source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}",
+});
 await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", {
@@ -389,23 +392,34 @@ await openAgent(main.id, "Main agent");
 await waitFor("the mode chip", `!!${byLabel("Permissions: ")}`);
 
 // The composer's mode menu: Run without asking (set_agent_config, full device).
-await mouseAt(byLabel("Permissions: "));
-await waitFor("the mode menu", `!!${menuItem("Run without asking")}`);
-await mouseAt(menuItem("Run without asking"));
-await waitFor(
-  "the mode to change",
-  `(${byLabel("Permissions: ")}?.getAttribute('aria-label')||'').includes('Run without asking')`,
-);
+// On a slow runner the menu may still be closing from the last pick, so a click on
+// the chip can miss or close it: open it only while it is shut, click the item once
+// it is there, and go round again until the chip says so.
+const modeIs = (mode) =>
+  `(${byLabel("Permissions: ")}?.getAttribute('aria-label')||'').includes(${JSON.stringify(mode)})`;
+async function pickMode(mode, what) {
+  await retry(
+    async () => {
+      if (!(await js(`!!${menuItem(mode)}`))) {
+        await mouseAt(byLabel("Permissions: "));
+        await retry(
+          async () => {},
+          () => js(`!!${menuItem(mode)}`),
+          { tries: 1, ms: 3000, what: "the mode menu" },
+        );
+      }
+      await mouseAt(menuItem(mode));
+    },
+    () => js(modeIs(mode)),
+    { tries: 4, ms: 3000, what },
+  );
+  await waitFor(what, modeIs(mode));
+}
+await pickMode("Run without asking", "the mode to change");
 step(
   `mode menu: ${await js(`${byLabel("Permissions: ")}.getAttribute('aria-label')`)}`,
 );
-await mouseAt(byLabel("Permissions: "));
-await waitFor("the mode menu", `!!${menuItem("Ask first")}`);
-await mouseAt(menuItem("Ask first"));
-await waitFor(
-  "the mode to change back",
-  `(${byLabel("Permissions: ")}?.getAttribute('aria-label')||'').includes('Ask first')`,
-);
+await pickMode("Ask first", "the mode to change back");
 
 // A first prompt, so the agent is busy (the mock waits for a permission answer) and has a session.
 await js("document.querySelector('textarea').focus()");

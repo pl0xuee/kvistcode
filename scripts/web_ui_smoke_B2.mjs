@@ -11,7 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { root, startStack } from "./web_ui_smoke_lib.mjs";
+import { patience, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48140", cdpPort = "48141", shotPath = join(root, "target/web-ui-B2.png")] = process.argv.slice(2);
 const stack = await startStack({ name: "B2", serverPort, cdpPort });
@@ -39,6 +39,8 @@ await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
 let id = 0;
 const pending = new Map();
 const problems = [];
+const failed = new Map(); // requestId -> index in problems
+let stepNow = "start"; // which step a problem came from
 const send = (method, params = {}) =>
   new Promise((resolve, reject) => {
     const n = ++id;
@@ -55,7 +57,15 @@ ws.onmessage = (e) => {
   } else if (m.method === "Runtime.consoleAPICalled" && m.params.type === "error") {
     problems.push(`console.error: ${m.params.args.map((a) => a.value ?? a.description).join(" ")}`);
   } else if (m.method === "Network.responseReceived" && m.params.response.url.includes("/api/invoke/") && m.params.response.status >= 400) {
-    problems.push(`${m.params.response.status} ${m.params.response.url.split("/api/invoke/")[1]}`);
+    const at = problems.push(`${m.params.response.status} ${m.params.response.url.split("/api/invoke/")[1]} (in: ${stepNow})`) - 1;
+    failed.set(m.params.requestId, at);
+  } else if (m.method === "Network.loadingFinished" && failed.has(m.params.requestId)) {
+    // Say what the server answered.
+    const at = failed.get(m.params.requestId);
+    failed.delete(m.params.requestId);
+    send("Network.getResponseBody", { requestId: m.params.requestId })
+      .then((b) => (problems[at] += `: ${b.body.slice(0, 300)}`))
+      .catch(() => {});
   }
 };
 const js = async (expr) => {
@@ -65,7 +75,7 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
@@ -81,14 +91,17 @@ async function waitFor(what, expr, ms = 20000) {
   }
 }
 async function until(what, check, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     if (check()) return;
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(250);
   }
 }
-const step = (s) => console.log(`- ${s}`);
+const step = (s) => {
+  stepNow = s;
+  console.log(`- ${s}`);
+};
 const failures = [];
 const expect = (ok, what) => {
   console.log(`  ${ok ? "ok" : "FAIL"}: ${what}`);
@@ -123,15 +136,16 @@ await send("Network.enable");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
 
+// The first-run tour opens a moment after load (later on a slow machine): mark it seen first so it
+// never covers the flow.
+await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('kvistcode.tour.v1', '1') } catch {}" });
+
 step("pair with full access");
 await send("Page.navigate", { url: fullLink });
 // A fresh server starts with setup (onboarding): skip it.
 await waitFor("the desktop UI or setup", "location.pathname === '/desktop/' && /New agent|Skip setup/.test(document.body.innerText)");
 if (await js("document.body.innerText.includes('Skip setup')")) await clickLabel("Skip setup");
 await waitFor("the desktop UI","location.pathname === '/desktop/' && document.body.innerText.includes('New agent')");
-// The tour opens a moment later on a first visit; this check is not about it.
-await js("localStorage.setItem('kvistcode.tour.v1', '1')");
-await sleep(1500);
 if (await js("document.body.innerText.includes('Quick tour')")) {
   await clickLabel("Skip tour");
   await waitFor("the tour to close", "!document.body.innerText.includes('Quick tour')");
@@ -192,15 +206,29 @@ expect(true, "main has the agent's commit");
 await clickWhenThere("Push to origin");
 await until("the push", () => git(join(project, "..", "remote.git"), "rev-parse", "main") === git(project, "rev-parse", "main"));
 expect(true, "the bare remote's main matches");
-await clickLabel("Close review");
+await clickWhenThere("Close review");
 
 step("a turn's diff and restoring its checkpoint (a turn that ends by itself)");
-await js("document.querySelector('textarea').focus()");
+// Back on the agent (its header), the review gone, and the composer empty and ready: on a slow
+// runner the sheet is still closing a moment after the click.
+await waitFor(
+  "the agent view after the review",
+  `!document.querySelector('[aria-label="Commit message"]') && [...document.querySelectorAll('h1')].some(h => h.innerText.trim() === 'Browser check') && !!document.querySelector('main textarea:not([disabled])')`,
+);
+await js("document.querySelector('main textarea:not([disabled])').focus()");
 await send("Input.insertText", { text: "SUBAGENT" });
-await sleep(200);
+await waitFor("the prompt in the composer", "document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.value === 'SUBAGENT'");
 await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
 await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-await waitFor("the turn to end", `!!${findButton("This turn")}`, 30000);
+await waitFor("the turn to end", `!!${findButton("This turn")}`, 30000).catch(async (e) => {
+  // Whose side is it on: the server's checkpoints and the turn's prompt, as the page sees them.
+  const cps = await invoke("list_checkpoints", { agentId: agent.id });
+  const items = await invoke("list_items", { agentId: agent.id, beforeSeq: null, limit: null });
+  const list = Array.isArray(items.body) ? items.body : (items.body?.items ?? []);
+  console.log(`checkpoints: ${JSON.stringify(cps.body?.checkpoints?.map((c) => [c.kind, c.itemId]))} available ${cps.body?.available}`);
+  console.log(`items: ${JSON.stringify(list.map((i) => [i.kind, i.id]))}`);
+  throw e;
+});
 writeFileSync(join(cwd, "a.txt"), "after the turn\n");
 await clickLabel("This turn");
 await waitFor("the turn's diff", "([...document.querySelectorAll('[role=dialog]')].pop()?.innerText ?? '').includes('after the turn')");

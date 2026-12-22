@@ -15,6 +15,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, ftruncateSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { findChrome, patience } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const port = Number(process.argv[2] ?? 48301);
@@ -80,7 +81,7 @@ async function finish(code) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (s) => console.log(`- ${s}`);
 async function until(what, fn, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await fn().catch(() => null);
     if (v) return v;
@@ -145,7 +146,7 @@ step(`unpaired voice_start: ${unpaired}; phone voice_status ready, voice_start $
 
 // ---- the browser --------------------------------------------------------------------------
 const chrome = spawn(
-  process.env.CHROME ?? "google-chrome-stable",
+  findChrome(),
   [
     "--headless=new",
     `--remote-debugging-port=${cdpPort}`,

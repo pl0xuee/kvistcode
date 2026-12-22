@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mockAcp, root, startStack } from "./web_ui_smoke_lib.mjs";
+import { mockAcp, needsFullChrome, patience, retry, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48340", cdpPort = "48341", shotPath = join(root, "target/web-ui-followups.png")] = process.argv.slice(2);
 const stack = await startStack({
@@ -73,7 +73,7 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
@@ -176,12 +176,13 @@ const page = "<!doctype html><html><body style=\"margin:0\"><div id=box style=\"
 await js("document.querySelector('textarea').focus()");
 await send("Input.insertText", { text: "Show this:\n```html\n" + page + "\n```" });
 await key("Enter", "Enter", 13);
-for (let i = 0; i < 40; i++) {
+// Allow what it asks for until its preview is there (a slow runner may not even have started the
+// turn a second or two in).
+for (let i = 0; i < 60 * patience && !(await js("!!document.querySelector('iframe[title=Preview]')")); i++) {
   const a = await agentState();
   if (a?.pendingPermissions) {
     await mouseAt(visible("button", "Allow"));
   }
-  if (a?.status !== "working" && i > 2) break;
   await sleep(500);
 }
 await waitFor("the preview frame", "!!document.querySelector('iframe[title=Preview]')", 30000);
@@ -197,7 +198,12 @@ const measured = await waitFor(
 check(measured === 300, `the preview sized itself to its page (${measured}px)`);
 /** Evaluates in the preview frame (sandboxed, so Chrome runs it in a process of its own: its own target). */
 async function inPreview(expression) {
-  const t = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.url.includes("/desktop/artifact.html"));
+  // Its target shows up in the list a moment after the frame does (later on a slow machine).
+  let t = null;
+  for (const end = Date.now() + 10000 * patience; !t && Date.now() < end; ) {
+    t = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.url.includes("/desktop/artifact.html"));
+    if (!t) await sleep(250);
+  }
   if (!t) return null;
   const w = new WebSocket(t.webSocketDebuggerUrl);
   await new Promise((r, j) => ((w.onopen = r), (w.onerror = j)));
@@ -212,13 +218,16 @@ async function inPreview(expression) {
   return r;
 }
 const ran = await inPreview("document.getElementById('box')?.textContent");
-check(ran === "script ran", `the agent's script ran inside the preview (${ran})`);
-// The frame sits in a white box: unstyled text is dark, whatever the system theme.
-await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
-const color = await inPreview("getComputedStyle(document.getElementById('box')).color");
-check(color === "rgb(0, 0, 0)", `unstyled text in the preview is dark (${color})`);
-const previewOrigin = await inPreview("self.origin");
-check(previewOrigin === "null", `the preview runs on an opaque origin, away from the site's token (${previewOrigin})`);
+// The headless shell runs the sandboxed frame without a target of its own: nothing to look inside.
+if (ran !== null || !needsFullChrome("looking inside the preview frame: its script, colours, origin")) {
+  check(ran === "script ran", `the agent's script ran inside the preview (${ran})`);
+  // The frame sits in a white box: unstyled text is dark, whatever the system theme.
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  const color = await inPreview("getComputedStyle(document.getElementById('box')).color");
+  check(color === "rgb(0, 0, 0)", `unstyled text in the preview is dark (${color})`);
+  const previewOrigin = await inPreview("self.origin");
+  check(previewOrigin === "null", `the preview runs on an opaque origin, away from the site's token (${previewOrigin})`);
+}
 const csp = (await fetch(`${origin}/desktop/artifact.html`)).headers.get("content-security-policy") ?? "";
 check(csp.includes("default-src 'none'") && !csp.includes("connect-src"), "the preview page allows no network");
 await shot(shotPath);
@@ -264,9 +273,15 @@ step(`toasts: ${JSON.stringify(shown)}`);
 check(shown.some((t) => t.includes("On the server at") && t.includes(other) && t.includes("Copy path")), "a folder outside every agent's folder: where it is, with Copy path");
 check(!shown.some((t) => /couldn't/i.test(t)), "no error for it");
 await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
-await mouseAt(visible("[data-sonner-toast] button", "Copy path"));
-await sleep(300);
-const pasted = await js("navigator.clipboard.readText().catch(e => 'error: ' + e.message)");
+// The toast may still be sliding in, so a click can land beside the button: click again
+// until the path is on the clipboard (or give up and report what is there).
+const readClip = () => js("navigator.clipboard.readText().catch(e => 'error: ' + e.message)");
+await retry(
+  () => mouseAt(visible("[data-sonner-toast] button", "Copy path")),
+  async () => (await readClip()) === other,
+  { tries: 3, ms: 2000, what: "Copy path" },
+);
+const pasted = await readClip();
 check(pasted === other, `Copy path copies it (${pasted})`);
 await escape();
 
@@ -275,10 +290,21 @@ step("export: Markdown, then JSON from the toast");
 await openAgent("Claude mock");
 await waitFor("the agent view", "!!document.querySelector('textarea')");
 await js("window.__dl = []; if (!window.__dlHooked) { window.__dlHooked = 1; const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl.push(this.download); return c.call(this); }; }");
-await click("More actions", "the agent's More menu");
-await click("Export conversation", "Export conversation…", "[role=menuitem]");
+// The menu opens with an animation; if the click on its item missed, open it again.
+await retry(
+  async () => {
+    if (!(await js(`!!${visible("[role=menuitem]", "Export conversation")}`))) await click("More actions", "the agent's More menu");
+    await click("Export conversation", "Export conversation…", "[role=menuitem]");
+  },
+  () => js("window.__dl.some(n => n.endsWith('.md'))"),
+  { tries: 3, ms: 5000, what: "the Markdown download" },
+);
 await waitFor("the Markdown download", "window.__dl.some(n => n.endsWith('.md'))", 10000);
-await click("Download JSON", "the toast's Download JSON", "[data-sonner-toast] button");
+await retry(
+  () => click("Download JSON", "the toast's Download JSON", "[data-sonner-toast] button"),
+  () => js("window.__dl.some(n => n.endsWith('.json'))"),
+  { tries: 3, ms: 3000, what: "the JSON download" },
+);
 await waitFor("the JSON download", "window.__dl.some(n => n.endsWith('.json'))", 10000).catch(() => null);
 const dl = await js("window.__dl");
 check(dl.some((n) => n.endsWith(".md")) && dl.some((n) => n.endsWith(".json")), `downloads: ${dl.join(", ")}`);

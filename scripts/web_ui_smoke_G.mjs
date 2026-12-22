@@ -11,7 +11,7 @@
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { root, startStack } from "./web_ui_smoke_lib.mjs";
+import { patience, retry, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48240", cdpPort = "48241", devPort = "48242", shotPath = join(root, "target/web-ui-G.png")] = process.argv.slice(2);
 const stack = await startStack({ name: "G", serverPort, cdpPort });
@@ -63,7 +63,7 @@ const js = async (expr) => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;
@@ -180,12 +180,25 @@ step("agent started and replied");
 await showTerminalPanel();
 await waitFor("a terminal", "!!document.querySelector('.xterm .xterm-rows')", 20000);
 await waitFor("the shell prompt", "document.querySelector('.xterm .xterm-rows').innerText.trim().length > 0", 20000);
+// A loaded machine is still starting the shell when its first prompt shows (it draws it again,
+// and what was typed before that can be lost): wait until the screen holds still for a second.
+const termText = () => js("document.querySelector('.xterm .xterm-rows').innerText");
+for (let seen = await termText(), since = Date.now(), end = Date.now() + 10000 * patience; Date.now() - since < 1000 && Date.now() < end; ) {
+  await sleep(200);
+  const now = await termText();
+  if (now !== seen) [seen, since] = [now, Date.now()];
+}
 await mouseAt("document.querySelector('.xterm .xterm-screen')");
 await sleep(200);
 await js("document.querySelector('.xterm-helper-textarea').focus()");
 await send("Input.insertText", { text: "echo hello-from-$((6*7)) && pwd && ls" });
-await key("Enter", "Enter", 13, { text: "\r" });
 const t0 = Date.now();
+// Enter again if the line is still waiting (a lost Enter, as above); the output is checked below.
+await retry(
+  () => key("Enter", "Enter", 13, { text: "\r" }),
+  async () => (await termText()).includes("hello-from-42"),
+  { tries: 2, ms: 8000, what: "the command's output" },
+);
 await waitFor("the command's output", "document.querySelector('.xterm .xterm-rows').innerText.includes('hello-from-42')", 15000).catch(async (e) => {
   console.log(`terminal shows:\n${await js("document.querySelector('.xterm .xterm-rows').innerText")}\nterminal calls: ${termCalls.join("; ")}\nactive: ${await js("document.activeElement?.outerHTML.slice(0, 200) + ' | ' + document.activeElement?.innerText")}\nproblems: ${problems.join("; ")}`);
   throw e;

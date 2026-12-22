@@ -12,32 +12,20 @@
 // Needs `npm ci` in apps/remote and google-chrome-stable, chromium or $CHROME.
 //
 //   node scripts/web_ui_smoke_phonescroll.mjs [port=48330]
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { findChrome, patience } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const port = Number(process.argv[2] ?? 48330);
 const cdpPort = port + 1;
 const SAMPLE_MS = 12000;
 
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  for (const c of ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]) {
-    try {
-      execFileSync("which", [c], { stdio: "ignore" });
-      return c;
-    } catch {
-      // not this one
-    }
-  }
-  throw new Error("no Chrome or Chromium on PATH (set CHROME)");
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, ms = 60000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     try {
       const v = await fn();
@@ -168,19 +156,32 @@ if (hops.length) {
   throw new Error(`FAIL the working line hopped ${hops.length} times while pinned to the end`);
 }
 
+/** Resolves in the page once its height and scroll have stayed put for `ms` (at most `cap` ms): settled, however slow the machine. */
+const settled = (ms, cap = 15000 * patience) => `(async () => {
+  const t0 = performance.now();
+  const at = () => document.documentElement.scrollHeight + ":" + Math.round(scrollY);
+  let was = at(), since = performance.now();
+  while (performance.now() - since < ${ms} && performance.now() - t0 < ${cap}) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (at() !== was) { was = at(); since = performance.now(); }
+  }
+  return true;
+})()`;
+
 // A finished agent opens at its end: the Done card's last line sits right above the composer, also when
 // something above the conversation (the pull request chip in the header) arrives after the first scroll.
 for (const agent of ["a5", "a12"]) {
   await cdp("Page.navigate", { url: `http://127.0.0.1:${port}/?mock=1#/agent/${agent}` });
   await until(`${agent}'s conversation`, () => evaluate(`!!document.querySelector("[role=log] [data-vkey]") && document.documentElement.scrollHeight > innerHeight + 200`));
-  await sleep(3000);
+  // Everything that arrives after the first scroll (the pull request chip) has arrived.
+  await evaluate(settled(2000));
   const gap = await evaluate(`Math.round(document.documentElement.scrollHeight - (scrollY + innerHeight))`);
   console.log(`${agent} opens ${gap}px from the end`);
   if (gap > 1) throw new Error(`FAIL ${agent} opened ${gap}px short of the end`);
 }
 // The same late growth above the conversation, made on purpose: a 45px row added to the header.
 await evaluate(`document.querySelector("header").insertAdjacentHTML("beforeend", '<div style="height:45px"></div>')`);
-await sleep(800);
+await evaluate(settled(800));
 const late = await evaluate(`Math.round(document.documentElement.scrollHeight - (scrollY + innerHeight))`);
 if (late > 1) throw new Error(`FAIL the header grew and left the end ${late}px out of view`);
 console.log("phone scroll ok");

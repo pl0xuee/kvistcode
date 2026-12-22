@@ -9,32 +9,20 @@
 // Needs `npm ci` in apps/remote and google-chrome-stable, chromium or $CHROME.
 //
 //   node scripts/web_ui_smoke_loadearlier.mjs [port=48332]
-import { execFileSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { findChrome, patience } from "./web_ui_smoke_lib.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const port = Number(process.argv[2] ?? 48332);
 const cdpPort = port + 1;
 const TOLERANCE = 10;
 
-function findChrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  for (const c of ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]) {
-    try {
-      execFileSync("which", [c], { stdio: "ignore" });
-      return c;
-    } catch {
-      // not this one
-    }
-  }
-  throw new Error("no Chrome or Chromium on PATH (set CHROME)");
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, ms = 60000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     try {
       const v = await fn();
@@ -144,16 +132,27 @@ for (let round = 0; round < 8; round++) {
     await sleep(2500);
     scrollTo(0, 0);
     await sleep(300);
-    const row = [...document.querySelectorAll("[data-vkey]")].filter((e) => { const b = e.getBoundingClientRect(); return b.top > 150 && b.top < 650; }).at(-1);
+    // The list draws the rows for the new place a few frames after the scroll (until then it still
+    // shows the old ones, far above; longer on a slow machine): wait for one on screen.
+    const onScreen = () => [...document.querySelectorAll("[data-vkey]")].filter((e) => { const b = e.getBoundingClientRect(); return b.top > 150 && b.top < 650; }).at(-1);
+    for (const end = performance.now() + 5000 * ${patience}; !onScreen() && performance.now() < end; ) await sleep(50);
+    const row = onScreen();
     if (!row) return null;
     const key = row.dataset.vkey;
     const h0 = document.documentElement.scrollHeight;
     const frames = [];
     const t0 = performance.now();
-    while (performance.now() - t0 < 4500) {
+    // 4.5 s, or on a slow machine as long as it takes the page to land, and a second more.
+    let landedAt = null;
+    for (;;) {
+      const t = performance.now() - t0;
+      if (t >= 4500 && landedAt !== null && t - landedAt >= 1000) break;
+      if (t >= 4500 + 15000 * ${patience}) break;
       await new Promise((r) => requestAnimationFrame(() => { const ch = new MessageChannel(); ch.port1.onmessage = r; ch.port2.postMessage(0); }));
       const el = document.querySelector('[data-vkey="' + CSS.escape(key) + '"]');
-      if (el) frames.push({ top: Math.round(el.getBoundingClientRect().top), grown: document.documentElement.scrollHeight !== h0 });
+      const grown = document.documentElement.scrollHeight !== h0;
+      if (grown && landedAt === null) landedAt = performance.now() - t0;
+      if (el) frames.push({ top: Math.round(el.getBoundingClientRect().top), grown });
     }
     // Where it was the frame before the older page landed, and where it settled.
     const landed = frames.findIndex((f) => f.grown);

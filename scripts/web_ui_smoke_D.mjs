@@ -18,14 +18,14 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir } from "./web_ui_smoke_lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SERVER_PORT = 48180;
 const CDP_PORT = 48181;
 const shotPath = resolve(process.argv[2] ?? join(ROOT, "target/web-ui-D.png"));
 const SERVER = join(ROOT, "target/debug/kvistcode-server");
-const CHROME = process.env.CHROME ?? "google-chrome-stable";
+const CHROME = findChrome();
 
 mkdirSync(join(homedir(), ".cache"), { recursive: true });
 const scratch = mkdtempSync(join(homedir(), ".cache", "kvt-smoke-D-"));
@@ -86,7 +86,7 @@ server.stderr.on("data", (b) => (serverOut += b));
 const base = `http://127.0.0.1:${SERVER_PORT}`;
 for (let i = 0; ; i++) {
   if (await fetch(`${base}/api/session`).then(() => true, () => false)) break;
-  if (i > 100 || server.exitCode !== null) throw new Error(`the server didn't start:\n${serverOut}`);
+  if (i > 100 * patience || server.exitCode !== null) throw new Error(`the server didn't start:\n${serverOut}`);
   await sleep(200);
 }
 function pairLink(full) {
@@ -139,7 +139,7 @@ let targets;
 for (let i = 0; ; i++) {
   targets = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`).then((r) => r.json(), () => null);
   if (targets?.some((t) => t.type === "page")) break;
-  if (i > 100) throw new Error("Chrome didn't start");
+  if (i > 100 * patience) throw new Error("Chrome didn't start");
   await sleep(200);
 }
 const ws = new WebSocket(targets.find((t) => t.type === "page").webSocketDebuggerUrl);
@@ -175,7 +175,7 @@ const js = async (expr) => {
   return r.result.value;
 };
 async function waitFor(what, expr, ms = 20000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms * patience;
   for (;;) {
     const v = await js(expr).catch(() => null);
     if (v) return v;

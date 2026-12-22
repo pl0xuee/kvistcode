@@ -21,23 +21,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { removeDir } from "./web_ui_smoke_lib.mjs";
+import { findChrome, patience, removeDir } from "./web_ui_smoke_lib.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = 48160;
 const CDP = 48161;
 const keep = process.argv.includes("--keep");
 const SERVER = join(ROOT, "target/debug/kvistcode-server");
-const CHROME = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"].find((c) => {
-  try {
-    execFileSync("which", [c], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-});
+const CHROME = findChrome();
 if (!existsSync(SERVER)) throw new Error("build target/debug/kvistcode-server first");
-if (!CHROME) throw new Error("no Chrome/Chromium found");
 
 const cacheDir = join(homedir(), ".cache");
 mkdirSync(cacheDir, { recursive: true });
@@ -211,13 +203,13 @@ async function main() {
       await fetch(`http://127.0.0.1:${PORT}/`);
       break;
     } catch {
-      if (i > 100) throw new Error("the server didn't start");
+      if (i > 100 * patience) throw new Error("the server didn't start");
       await sleep(200);
     }
   }
   // `--pair` talks to the server over data/admin.sock, which it opens just after the HTTP port.
   for (let i = 0; !existsSync(join(scratch, "data", "admin.sock")); i++) {
-    if (i > 100) throw new Error("the server never opened its admin socket");
+    if (i > 100 * patience) throw new Error("the server never opened its admin socket");
     await sleep(200);
   }
   const pairLink = (full) => {
@@ -282,7 +274,7 @@ async function main() {
     } catch {
       // not up yet
     }
-    if (i > 100) throw new Error("Chrome didn't start");
+    if (i > 100 * patience) throw new Error("Chrome didn't start");
     await sleep(200);
   }
 
@@ -319,7 +311,7 @@ async function main() {
     return r.result.value;
   };
   async function waitFor(what, expr, ms = 20000) {
-    const end = Date.now() + ms;
+    const end = Date.now() + ms * patience;
     for (;;) {
       const v = await js(expr).catch(() => null);
       if (v) return v;
@@ -505,7 +497,7 @@ async function main() {
   // Issues: the list, and starting an agent from one.
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-  await sleep(300);
+  await settled();
   // The project row's buttons fade in on hover or focus: focus it (as Tab would), then click.
   const issuesButton = `document.querySelector('[aria-label="GitHub issues of hello"]')`;
   await js(`${issuesButton}.focus()`);
@@ -549,7 +541,7 @@ async function main() {
       step(`the agent view didn't open (try ${attempt}); clicking again`);
     }
   }
-  await sleep(300);
+  await settled();
   await click("All changes");
   await waitFor("the review sheet", `!!${visible("[role=dialog] button", "More actions")}`);
   await sheetMenu("GitHub…");

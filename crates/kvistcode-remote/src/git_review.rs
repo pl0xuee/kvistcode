@@ -877,19 +877,7 @@ async fn diff_worktree_with(
         .filter(|p| !p.contains('\u{FFFD}'))
         .cloned()
         .collect();
-    if !untracked.is_empty() {
-        git.run_input(
-            &[
-                "--literal-pathspecs",
-                "add",
-                "-N",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            Some(nul_joined(&untracked)),
-        )
-        .await?;
-    }
+    intent_to_add(&git, &top, untracked).await?;
 
     let mut meta_args = vec!["--raw", "--numstat", "-z", &base];
     meta_args.extend(&pathspec);
@@ -1043,6 +1031,38 @@ fn parse_lfs_pointer(blob: &[u8]) -> Option<LfsPointer> {
 
 /// LFS pointer blobs are ~130 bytes; anything bigger isn't one.
 const MAX_POINTER_BYTES: u64 = 1024;
+
+/// Intent-to-adds `untracked` (paths from the repository root `top`) in `git`'s index. A file
+/// listed a moment ago can be deleted before this runs, and git then fails the whole add: the
+/// ones that are gone are left out and it tries once more.
+async fn intent_to_add(
+    git: &ReadOnlyGit<'_>,
+    top: &Path,
+    mut untracked: Vec<String>,
+) -> anyhow::Result<()> {
+    if untracked.is_empty() {
+        return Ok(());
+    }
+    let args = [
+        "--literal-pathspecs",
+        "add",
+        "-N",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+    ];
+    let Err(e) = git.run_input(&args, Some(nul_joined(&untracked))).await else {
+        return Ok(());
+    };
+    let listed = untracked.len();
+    untracked.retain(|p| std::fs::symlink_metadata(top.join(p)).is_ok());
+    if untracked.len() == listed {
+        return Err(e);
+    }
+    if !untracked.is_empty() {
+        git.run_input(&args, Some(nul_joined(&untracked))).await?;
+    }
+    Ok(())
+}
 
 /// What `lfs_scan` found.
 #[derive(Default)]
@@ -4655,5 +4675,30 @@ mod tests {
             .output()
             .unwrap();
         assert!(String::from_utf8_lossy(&status.stdout).trim().is_empty());
+    }
+
+    /// A file deleted between listing the untracked files and adding them (the user deleted it
+    /// while the diff ran) is left out instead of failing the whole diff.
+    #[tokio::test]
+    async fn intent_to_add_skips_a_file_deleted_meanwhile() {
+        let repo = Repo::new();
+        repo.write("a.txt", "one\n");
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-q", "-m", "init"]);
+        repo.write("new.txt", "fresh\n");
+        let mut git = ReadOnlyGit::new(&repo.dir).await.unwrap();
+        let index = TempIndex::copy_of(&git).await.unwrap();
+        git.index = Some(index.0.clone());
+        intent_to_add(&git, &repo.dir, vec![".env".into(), "new.txt".into()])
+            .await
+            .unwrap();
+        let patch = git.run(&["diff", "HEAD"]).await.unwrap();
+        assert!(patch.contains("+fresh"), "{patch}");
+        // Every listed file gone: nothing to add, no error.
+        intent_to_add(&git, &repo.dir, vec!["gone.txt".into()])
+            .await
+            .unwrap();
+        git.index = None;
+        drop(index);
     }
 }
