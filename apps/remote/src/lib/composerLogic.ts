@@ -25,6 +25,34 @@ export function reconcilePending(pending: PendingPrompt[], items: TimelineItem[]
   return remaining.length === pending.length ? pending : remaining;
 }
 
+/**
+ * A message sent to wait behind the turn is shown where it will wait: in the queue above the box, not as a
+ * bubble in the conversation that hops down into the queue once Kvistcode confirms it. One that failed stays
+ * in the conversation, with its Retry.
+ */
+export const waitsInQueue = (p: PendingPrompt) => p.mode === "queue" && !p.failed;
+
+/** The optimistic messages the conversation shows (see `waitsInQueue`). Returns the same array when none wait. */
+export function conversationPending(pending: PendingPrompt[]): PendingPrompt[] {
+  return pending.some(waitsInQueue) ? pending.filter((p) => !waitsInQueue(p)) : pending;
+}
+
+/**
+ * Queued sends not in the agent's queue yet. The queue usually reaches the phone (live event) before the reply
+ * to the send does, so one already there by its text isn't counted twice.
+ */
+export function queueSending(pending: PendingPrompt[], queue: QueuedPrompt[] | undefined): PendingPrompt[] {
+  const waiting = pending.filter(waitsInQueue);
+  if (!waiting.length) return waiting;
+  const there = (queue ?? []).map((q) => q.text.trim());
+  return waiting.filter((p) => {
+    const at = there.indexOf(p.text.trim());
+    if (at < 0) return true;
+    there.splice(at, 1);
+    return false;
+  });
+}
+
 /** The command being typed: text is "/" + name with no whitespace yet. */
 export function slashQuery(text: string): string | null {
   const m = /^\/([^\s/]*)$/.exec(text);
