@@ -522,7 +522,9 @@ interface ConnectionHandle {
   nudge(reason: "visible" | "online"): void;
 }
 
-const WATCHDOG_MS = 50_000; // server heartbeats every 20 s
+// The server sends a heartbeat every 10 s (servers before 1.1.9: every 20 s), so a stream that
+// went silent without closing is noticed within 30 s.
+const WATCHDOG_MS = 30_000;
 const STALE_AFTER_HIDDEN_MS = 25_000;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_MAX_MS = 30_000;

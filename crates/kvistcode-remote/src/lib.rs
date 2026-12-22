@@ -4254,7 +4254,7 @@ async fn events(
         let msg = s.next().await?;
         Some((Ok(Event::default().data(msg)), s))
     });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(10))))
 }
 
 #[cfg(test)]

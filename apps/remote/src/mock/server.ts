@@ -299,7 +299,7 @@ export class MockBackend implements Backend {
       onMessage(JSON.stringify(e));
     };
     this.listeners.add(listener);
-    const heartbeat = setInterval(onActivity, 20_000);
+    const heartbeat = setInterval(onActivity, 10_000);
     if (this.s.toast) setTimeout(() => this.attention(this.s.toast === "permission" ? "a2" : "a5", this.s.toast!), 300);
     await new Promise<void>((resolve) => {
       signal.addEventListener("abort", () => resolve(), { once: true });

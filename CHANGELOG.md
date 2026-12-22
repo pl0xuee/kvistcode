@@ -13,6 +13,7 @@ docs/RELEASING.md).
 - A step that has run for more than 30 seconds shows how long ("2m 14s"), and says "no output for 2m" when a running command has printed nothing for 2 minutes.
 - Phone: a message you queue while the agent works goes straight into the queue above the message box. It no longer shows up in the conversation first and then jumps into the queue.
 - Phone: when the connection comes back after a turn ended, the "Idle" status and the agent's last reply now appear together. Before, the "Working…" line could disappear a moment before the reply showed up.
+- Phone: a connection that drops without closing is noticed within 30 seconds instead of 50, so the phone stops showing an old status sooner.
 
 ## v1.1.8 — 2026-12-21
 
