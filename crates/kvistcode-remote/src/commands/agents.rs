@@ -115,6 +115,11 @@ pub async fn resume_queue(core: &Core, agent_id: &str) -> Result<()> {
     core.resume_queue(agent_id).await
 }
 
+/// Sends again a message the stopped turn never read; false if it was already sent again.
+pub async fn resend_message(core: &Core, agent_id: &str, item_id: &str) -> Result<bool> {
+    core.resend_message(agent_id, item_id).await
+}
+
 /// Drops every queued message; returns how many were removed.
 pub fn clear_queue(core: &Core, agent_id: &str) -> Result<usize> {
     core.clear_queue(agent_id)
@@ -336,6 +341,7 @@ pub(crate) const SERVED: Served = &[
     ("remove_queued", Phone),
     ("send_queued_now", Phone),
     ("resume_queue", Phone),
+    ("resend_message", Phone),
     ("clear_queue", Phone),
     ("respond_permission", Phone),
     ("answer_question", Phone),
@@ -398,6 +404,13 @@ struct PromptArgs {
     text: String,
     attachments: Option<Vec<Attachment>>,
     deliver: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemArgs {
+    agent_id: String,
+    item_id: String,
 }
 
 #[derive(Deserialize)]
@@ -641,6 +654,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
             let a: AgentArg = args(a)?;
             resume_queue(&core, &a.agent_id).await?;
             Ok(UNIT)
+        }
+        "resend_message" => {
+            let a: ItemArgs = args(a)?;
+            to_json(resend_message(&core, &a.agent_id, &a.item_id).await?)
         }
         "clear_queue" => {
             let a: AgentArg = args(a)?;

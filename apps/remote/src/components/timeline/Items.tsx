@@ -7,6 +7,8 @@ import { noteUserLayoutChange } from "@/lib/scroll";
 import { cleanTerminalOutput, exitCodeOf } from "@/lib/terminal";
 import { isLimitNotice } from "@/lib/rows";
 import type { Attachment, PlanEntry, TimelineItem, ToolCallItem, ToolKind, ToolStatus } from "@/lib/types";
+import type { SteerState } from "@shared/types";
+import { steerNote } from "@shared/sendNow";
 import { CopyButton } from "../CopyButton";
 import { Icon, Spinner, type IconName } from "../Icon";
 import { ImageStrip } from "../Images";
@@ -51,6 +53,7 @@ export const UserBubble = memo(function UserBubble({
   progress = null,
   midTurn = false,
   awaiting = false,
+  steer,
   onRetry,
   onEdit,
 }: {
@@ -64,6 +67,8 @@ export const UserBubble = memo(function UserBubble({
   midTurn?: boolean;
   /** ...and the agent hasn't produced anything since: it reads it at its next step. */
   awaiting?: boolean;
+  /** What became of it (absent on messages from older versions: `awaiting` says then). */
+  steer?: SteerState;
   onRetry?: () => void;
   onEdit?: () => void;
 }) {
@@ -94,7 +99,9 @@ export const UserBubble = memo(function UserBubble({
       </div>
       )}
       {midTurn && !state && (
-        <span className="mt-1 mr-1 text-micro text-steel">{awaiting ? "Sent while it was working · read at its next step" : "Sent while it was working"}</span>
+        <span className={cn("mt-1 mr-1 text-micro", steer === "notDelivered" ? "text-warn" : "text-steel")}>
+          {steerNote(steer, awaiting, "Sent while it was working · read at its next step")}
+        </span>
       )}
       {state === "sending" &&
         (progress !== null && progress < 1 ? (
@@ -484,7 +491,8 @@ const NOTICE: Record<Of<"notice">["level"], { icon: IconName; color: string }> =
   error: { icon: "alertCircle", color: "var(--err)" },
 };
 
-export const NoticeRow = memo(function NoticeRow({ item }: { item: Of<"notice"> }) {
+/** `onResend`: the notice's message, never read by the stopped turn, can still be sent again. */
+export const NoticeRow = memo(function NoticeRow({ item, onResend }: { item: Of<"notice">; onResend?: () => void }) {
   const limit = item.level !== "info" && isLimitNotice(item.text);
   const meta = limit ? { ...NOTICE.info, icon: "clock" as const } : (NOTICE[item.level] ?? NOTICE.info);
   if (item.level === "info" || limit) {
@@ -511,6 +519,15 @@ export const NoticeRow = memo(function NoticeRow({ item }: { item: Of<"notice"> 
     >
       <Icon name={meta.icon} size={17} className="mt-px shrink-0" />
       <span className="min-w-0 flex-1 text-fg/90">{item.text}</span>
+      {onResend && item.resend && (
+        <button
+          type="button"
+          onClick={onResend}
+          className="press hit relative -my-1.5 h-9 shrink-0 rounded-lg px-2 font-semibold text-accent"
+        >
+          Resend
+        </button>
+      )}
     </div>
   );
 });

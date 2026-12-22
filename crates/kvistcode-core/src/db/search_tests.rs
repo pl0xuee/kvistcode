@@ -31,6 +31,7 @@ fn user(agent: &str, seq: i64, text: &str) -> TimelineItem {
             attachments: vec![],
             mid_turn: false,
             automatic: false,
+            steer: None,
         },
     )
 }

@@ -229,6 +229,7 @@ mod tests {
                 }],
                 mid_turn: false,
                 automatic: false,
+                steer: None,
             },
         }
     }

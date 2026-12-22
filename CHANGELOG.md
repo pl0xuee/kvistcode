@@ -5,6 +5,11 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Messages you send while an agent is working are no longer lost if you stop the turn before the agent reads them. Until the agent reads one, it shows "Waiting to be read". If you stop the turn first, the message is marked "Not delivered" and a note lets you send it again with Resend, on desktop and on the phone.
+- If a turn ends by itself before the agent reads your message, the message goes back to the front of the queue and runs next. The same happens to messages left unread when Kvistcode closed: they come back in the queue, on hold.
+
 ## v1.1.8 — 2026-12-21
 
 - On Linux, agents now keep their temp files in Kvistcode's data folder instead of /tmp, so a small /tmp can no longer fill up and break Claude Code. A temp folder you set yourself is left alone, and sandboxed agents keep their own private /tmp.

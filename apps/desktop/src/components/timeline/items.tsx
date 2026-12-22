@@ -64,6 +64,7 @@ import { AttachmentStrip } from "../AttachmentStrip";
 import { CopyButton } from "../CopyButton";
 import { insertAttachments, insertIntoDraft } from "../agent/drafts";
 import { quoteBlock } from "@/lib/composerExtras";
+import { steerNote } from "@/lib/sendNow";
 import { DiffStat, FileDiffView } from "../DiffView";
 import { Markdown } from "../Markdown";
 import { PlanChecklist } from "./PlanChecklist";
@@ -138,10 +139,16 @@ export const UserBubble = memo(function UserBubble({
             )}
           </div>
         )}
-        {awaiting && (
-          <div className="mt-1 flex items-center justify-end gap-1 text-micro text-steel">
+        {(item.steer || awaiting) && (
+          <div
+            className={cn(
+              "mt-1 flex items-center justify-end gap-1 text-micro",
+              item.steer === "notDelivered" ? "text-warn" : "text-steel",
+            )}
+            data-testid="steer-note"
+          >
             <CornerDownRight className="h-3 w-3" aria-hidden />
-            Sent while it was working · it reads this at its next step
+            {steerNote(item.steer, awaiting, "Sent while it was working · it reads this at its next step")}
           </div>
         )}
         <div className="absolute right-0 top-full z-[1] flex gap-1 pt-0.5 text-micro text-steel opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -1135,6 +1142,7 @@ export const NoticeBanner = memo(function NoticeBanner({
   agent,
   lastPrompt,
   isLatest,
+  resendable = false,
 }: {
   item: Item<"notice">;
   agent?: Agent;
@@ -1142,9 +1150,24 @@ export const NoticeBanner = memo(function NoticeBanner({
   lastPrompt?: { text: string; attachments?: Attachment[] } | null;
   /** Only the newest error offers recovery actions. */
   isLatest?: boolean;
+  /** The notice's message (`item.resend`) can still be sent again. */
+  resendable?: boolean;
 }) {
   const Icon = item.level === "error" ? CircleX : item.level === "warn" ? TriangleAlert : Info;
   const [retrying, setRetrying] = useState(false);
+  const [resending, setResending] = useState(false);
+  const resend = async () => {
+    if (!agent || !item.resend || resending) return;
+    setResending(true);
+    try {
+      if (!agent.running) await api.resumeAgent(agent.id, false);
+      if (!(await api.resendMessage(agent.id, item.resend))) toast("That message was already sent again");
+    } catch (e) {
+      toast.error("Couldn't send it again", { description: errorMessage(e) });
+    } finally {
+      setResending(false);
+    }
+  };
   // A usage-limit failure is handled by the single limit card above the composer.
   const limitCard =
     item.level === "error" &&
@@ -1188,6 +1211,14 @@ export const NoticeBanner = memo(function NoticeBanner({
         <span className="selectable">{item.text}</span>
         <RelTime ts={item.ts} className="ml-auto shrink-0 text-micro text-steel" />
       </div>
+      {item.resend && agent && resendable && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-warn/20 px-2 py-1.5">
+          <Button size="xs" variant="ghost" className="text-fg" disabled={resending} onClick={() => void resend()}>
+            {resending ? <Spinner className="h-3 w-3" /> : <RotateCcw className="!h-3 !w-3" />}
+            Resend
+          </Button>
+        </div>
+      )}
       {recover && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-err/20 px-2 py-1.5">
           {lastPrompt && (

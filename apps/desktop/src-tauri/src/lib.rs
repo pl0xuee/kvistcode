@@ -99,6 +99,7 @@ macro_rules! handler {
             commands::remove_queued,
             commands::send_queued_now,
             commands::resume_queue,
+            commands::resend_message,
             commands::clear_queue,
             commands::respond_permission,
             commands::answer_question,

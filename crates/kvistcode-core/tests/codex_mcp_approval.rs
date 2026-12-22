@@ -344,6 +344,7 @@ async fn codex_mcp_tool_approvals_show_cards_and_reply_in_ask_and_auto_modes() {
                 ItemBody::Notice {
                     level: NoticeLevel::Warn,
                     text,
+                    ..
                 } => Some(text.clone()),
                 _ => None,
             })

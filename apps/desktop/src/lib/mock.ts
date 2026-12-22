@@ -1747,7 +1747,19 @@ export const mockApi: KvistcodeApi = {
     // turn right away (shown in the timeline, marked mid-turn). Otherwise messages sent mid-turn queue
     // (outside the timeline) and run after it; slash commands and a paused queue always queue.
     if (BUSY.has(a.status) && deliver && a.steerable && !a.queuePaused && !text.trimStart().startsWith("/")) {
-      addItem(agentId, { kind: "user_message", text, midTurn: true, ...(attachments?.length ? { attachments } : {}) });
+      const sent = addItem(agentId, {
+        kind: "user_message",
+        text,
+        midTurn: true,
+        steer: "pending",
+        ...(attachments?.length ? { attachments } : {}),
+      });
+      // The agent takes it in at its next step, unless the turn is stopped first.
+      setTimeout(() => {
+        const it = itemsOf(agentId).find((i) => i.id === sent.id);
+        if (it?.kind === "user_message" && it.steer === "pending" && BUSY.has(getAgent(agentId).status))
+          updateItem(agentId, sent.id, { steer: "read" });
+      }, 1500);
       return delay(undefined, 40);
     }
     if (BUSY.has(a.status)) {
@@ -1836,6 +1848,14 @@ export const mockApi: KvistcodeApi = {
     return delay({ text: q.text, attachments: images }, 60);
   },
 
+  async resendMessage(agentId, itemId) {
+    const it = itemsOf(agentId).find((i) => i.id === itemId);
+    if (it?.kind !== "user_message" || it.steer !== "notDelivered") return delay(false, 40);
+    updateItem(agentId, itemId, { steer: "resent" });
+    await mockApi.sendPrompt(agentId, it.text, it.attachments, true);
+    return true;
+  },
+
   async resumeQueue(agentId) {
     const a = getAgent(agentId);
     patchAgent(agentId, { queuePaused: false });
@@ -1902,6 +1922,18 @@ export const mockApi: KvistcodeApi = {
     for (const it of itemsOf(agentId)) {
       if (it.kind === "tool_call" && (it.status === "in_progress" || it.status === "pending")) {
         updateItem(agentId, it.id, { status: "failed" });
+      }
+    }
+    // Messages sent into the turn that it never read: not delivered, with a notice to send them again.
+    for (const it of itemsOf(agentId)) {
+      if (it.kind === "user_message" && it.steer === "pending") {
+        updateItem(agentId, it.id, { steer: "notDelivered" });
+        addItem(agentId, {
+          kind: "notice",
+          level: "warn",
+          text: `Your message wasn't read before the turn stopped: \u201c${it.text.split("\n")[0].slice(0, 120)}\u201d`,
+          resend: it.id,
+        });
       }
     }
     addItem(agentId, { kind: "notice", level: "info", text: "Turn cancelled" });

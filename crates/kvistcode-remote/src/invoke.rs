@@ -149,6 +149,7 @@ const PHONE_APP: &[&str] = &[
     "dismiss_auto_review_finding",
     "send_auto_review_findings",
     "remote_status",
+    "resend_message",
 ];
 
 /// Whether this server is the headless one (it serves every command).

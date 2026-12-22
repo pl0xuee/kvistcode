@@ -308,6 +308,8 @@ const tauriApi = {
     invoke<{ text: string; attachments: Attachment[] } | null>("remove_queued", { agentId, queuedId }),
   /** Unpauses the queue and runs its head if the agent is idle. */
   resumeQueue: (agentId: string) => invoke<void>("resume_queue", { agentId }),
+  /** Sends again a message the stopped turn never read (its notice's Resend); false if it already was. */
+  resendMessage: (agentId: string, itemId: string) => invoke<boolean>("resend_message", { agentId, itemId }),
   /** Removes every queued message; returns how many were removed. */
   clearQueue: (agentId: string) => invoke<number>("clear_queue", { agentId }),
   /** Interrupts the running turn and runs this queued prompt next. */

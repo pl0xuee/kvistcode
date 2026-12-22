@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS items_agent_seq ON items(agent_id, seq);
 CREATE INDEX IF NOT EXISTS items_pending_perm ON items(agent_id) WHERE kind = 'permission';
 CREATE INDEX IF NOT EXISTS items_pending_question ON items(agent_id) WHERE kind = 'question';
+CREATE INDEX IF NOT EXISTS items_unread_steer ON items(agent_id)
+    WHERE kind = 'user_message' AND instr(data, '"steer":"pending"') > 0;
 CREATE TABLE IF NOT EXISTS schedules (
     id   TEXT PRIMARY KEY,
     data TEXT NOT NULL
@@ -655,6 +657,7 @@ impl Db {
                         body: ItemBody::Notice {
                             level: NoticeLevel::Warn,
                             text: UNREADABLE_ITEM_TEXT.into(),
+                            resend: None,
                         },
                     });
                 }
@@ -674,6 +677,46 @@ impl Db {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
         })?;
         Db::rows_to_items(agent_id, rows)
+    }
+
+    /// Messages sent into a running turn that the agent never read (`"steer":"pending"`),
+    /// every agent's, oldest first.
+    pub fn unread_steers(&self) -> anyhow::Result<Vec<TimelineItem>> {
+        let conn = self.reader.lock();
+        let mut stmt = conn.prepare(
+            "SELECT data FROM items
+             WHERE kind = 'user_message' AND instr(data, '\"steer\":\"pending\"') > 0
+             ORDER BY agent_id, seq",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            if let Ok(item) = serde_json::from_str::<TimelineItem>(&row?) {
+                if matches!(
+                    item.body,
+                    ItemBody::UserMessage {
+                        steer: Some(crate::model::SteerState::Pending),
+                        ..
+                    }
+                ) {
+                    out.push(item);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// One timeline item.
+    pub fn item(&self, agent_id: &str, id: &str) -> anyhow::Result<Option<TimelineItem>> {
+        let conn = self.reader.lock();
+        let data: Option<String> = conn
+            .query_row(
+                "SELECT data FROM items WHERE id = ?1 AND agent_id = ?2",
+                params![id, agent_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
     }
 
     /// One agent's approvals and questions still waiting for an answer, oldest first,
@@ -1215,6 +1258,7 @@ mod tests {
                 attachments: Vec::new(),
                 mid_turn,
                 automatic: false,
+                steer: None,
             },
         };
         for (seq, mid) in [(1, false), (2, true), (3, false), (4, false)] {

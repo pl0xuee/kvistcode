@@ -227,6 +227,18 @@ pub async fn resume_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<
         .map_err(err)
 }
 
+/// Sends again a message the stopped turn never read; false if it was already sent again.
+#[tauri::command]
+pub async fn resend_message(
+    core: State<'_, Core>,
+    agent_id: String,
+    item_id: String,
+) -> CmdResult<bool> {
+    shared::agents::resend_message(&core, &agent_id, &item_id)
+        .await
+        .map_err(err)
+}
+
 /// Drops every queued message; returns how many were removed.
 #[tauri::command]
 pub async fn clear_queue(core: State<'_, Core>, agent_id: String) -> CmdResult<usize> {
