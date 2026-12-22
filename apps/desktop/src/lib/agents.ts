@@ -3,6 +3,7 @@ import { nestHelpers } from "./helpers";
 import { arrange } from "./projectLayout";
 import { projectKey } from "./projectKey";
 import { basename } from "./utils";
+import { toolTitle } from "./toolTitle";
 
 export { projectKey };
 
@@ -180,7 +181,7 @@ export function lastAction(items: TimelineItem[] | undefined): string | null {
   if (!items) return null;
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i];
-    if (it.kind === "tool_call") return it.title;
+    if (it.kind === "tool_call") return toolTitle(it);
     if (it.kind === "permission" && it.resolution === null) return `Waiting: ${it.title}`;
     if (it.kind === "question" && it.resolution === null) return `Asking: ${it.message}`;
   }

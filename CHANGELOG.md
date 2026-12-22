@@ -9,6 +9,8 @@ docs/RELEASING.md).
 
 - Messages you send while an agent is working are no longer lost if you stop the turn before the agent reads them. Until the agent reads one, it shows "Waiting to be read". If you stop the turn first, the message is marked "Not delivered" and a note lets you send it again with Resend, on desktop and on the phone.
 - If a turn ends by itself before the agent reads your message, the message goes back to the front of the queue and runs next. The same happens to messages left unread when Kvistcode closed: they come back in the queue, on hold.
+- Steps no longer show a bare "Working…": a running command shows the command from the start, on the desktop and the phone (where "Working…" used to flash up first). A step the agent kept running while you sent a message stays one row and finishes properly, instead of leaving a second untitled row and the first one spinning forever.
+- A step that has run for more than 30 seconds shows how long ("2m 14s"), and says "no output for 2m" when a running command has printed nothing for 2 minutes.
 
 ## v1.1.8 — 2026-12-21
 

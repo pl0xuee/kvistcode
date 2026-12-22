@@ -58,6 +58,9 @@ import { LocationThumb } from "../LocalImage";
 import { useIdentity } from "@/hooks/useIdentity";
 import { useTerminal } from "@/hooks/useLook";
 import { useSingleKeys } from "@/hooks/useSingleKeys";
+import { useVisibleInterval } from "@/hooks/useVisibleInterval";
+import { outputChangedAt, toolClock, toolTitle } from "@/lib/toolTitle";
+import { formatElapsed } from "./thinking";
 import { PICTURE_FRAME } from "@/lib/pictureSize";
 import { AttachmentImg } from "../AttachmentImg";
 import { AttachmentStrip } from "../AttachmentStrip";
@@ -681,6 +684,24 @@ const TermTitle = memo(function TermTitle({ title, kind }: { title: string; kind
   );
 });
 
+/**
+ * "· 2m 14s" on a tool that has run a while, and "· no output for 2m" when its output stopped changing.
+ * Ticks once a second only while the window is visible; tabular digits so the row never shifts.
+ */
+function ToolClock({ id, since, outputLen }: { id: string; since: number; outputLen: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useVisibleInterval(() => setNow(Date.now()), 1000);
+  const outputAt = outputChangedAt(id, outputLen, Date.now());
+  const { elapsed, quiet } = toolClock(since, outputAt, now, formatElapsed);
+  if (!elapsed && !quiet) return null;
+  return (
+    <span className="shrink-0 whitespace-nowrap text-micro tabular-nums text-steel">
+      {elapsed && `· ${elapsed}`}
+      {quiet && ` · ${quiet}`}
+    </span>
+  );
+}
+
 export const ToolCallCard = memo(function ToolCallCard({
   item,
   agentId,
@@ -715,6 +736,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   const failed = item.status === "failed";
   const exit = isCmd && failed ? exitCodeOf(item.output) : null;
   const terminal = useTerminal();
+  const title = toolTitle(item);
 
   return (
     <div
@@ -731,7 +753,7 @@ export const ToolCallCard = memo(function ToolCallCard({
         disabled={!hasBody}
         onClick={() => setOpen(!expanded)}
         aria-expanded={hasBody ? expanded : undefined}
-        title={item.title}
+        title={title}
         className={cn(
           "group/row flex w-full items-center gap-2 px-1.5 text-left text-steel transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 disabled:cursor-default",
           nested ? "h-7" : "h-8 minimal:h-7",
@@ -746,11 +768,12 @@ export const ToolCallCard = memo(function ToolCallCard({
           )}
         >
           {terminal ? (
-            <TermTitle title={item.title} kind={item.toolKind} />
+            <TermTitle title={title} kind={item.toolKind} />
           ) : (
-            <StepTitle title={item.title} kind={item.toolKind} running={running} />
+            <StepTitle title={title} kind={item.toolKind} running={running} />
           )}
         </span>
+        {running && <ToolClock id={item.id} since={item.ts} outputLen={item.output.length} />}
         {hasDiffs && <DiffStat additions={stats.additions} deletions={stats.deletions} />}
         {exit !== null && (
           <span className="shrink-0 rounded-md bg-err/10 px-1.5 text-micro font-medium tabular-nums text-err">

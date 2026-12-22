@@ -2017,6 +2017,34 @@ fn raw_command(raw: &Value) -> Option<String> {
     }
 }
 
+/// A title for a tool call that came without one: its command, else the file, pattern,
+/// address or query it works on (with the tool's name when there is one).
+fn title_from_input(command: Option<&str>, input: &Value, tool: Option<&str>) -> Option<String> {
+    if let Some(c) = command.map(str::trim).filter(|c| !c.is_empty()) {
+        return Some(c.to_string());
+    }
+    let target = non_empty_str(
+        input,
+        &[
+            "file_path",
+            "filePath",
+            "path",
+            "notebook_path",
+            "pattern",
+            "url",
+            "query",
+            "description",
+        ],
+    )
+    .map(|t| short_line(t, 120));
+    match (tool.map(str::trim).filter(|t| !t.is_empty()), target) {
+        (Some(t), Some(x)) => Some(format!("{t} {x}")),
+        (None, Some(x)) => Some(x),
+        (Some(t), None) => Some(t.to_string()),
+        (None, None) => None,
+    }
+}
+
 fn collect_diffs(content: &Value, out: &mut Vec<FileDiff>) {
     if let Some(list) = content.as_array() {
         for c in list {
@@ -2289,10 +2317,10 @@ fn apply_tool_fields(b: &mut ItemBody, u: &Value) {
             tool_kind,
         );
     }
-    if let Some(t) = u["title"].as_str() {
+    if let Some(t) = u["title"].as_str().filter(|t| !t.trim().is_empty()) {
         *title = t.to_string();
     }
-    if let Some(k) = u["kind"].as_str() {
+    if let Some(k) = u["kind"].as_str().filter(|k| !k.is_empty()) {
         *tool_kind = ToolKind::parse(k);
     }
     if let Some(s) = u["status"].as_str() {
@@ -2307,8 +2335,17 @@ fn apply_tool_fields(b: &mut ItemBody, u: &Value) {
             }
         }
     }
-    if let Some(cmd) = raw_command(&u["rawInput"]) {
+    if let Some(cmd) = raw_command(&u["rawInput"]).filter(|c| !c.trim().is_empty()) {
         *command = Some(cmd);
+    }
+    // No title given (yet): say what the call does from its input.
+    if title.trim().is_empty() || title == crate::session::TOOL_PLACEHOLDER {
+        if let Some(t) = title_from_input(command.as_deref(), &u["rawInput"], tool_name) {
+            *title = t;
+        }
+    }
+    if *tool_kind == ToolKind::Other && command.is_some() {
+        *tool_kind = ToolKind::Execute;
     }
     if let Some(content) = u["content"].as_array() {
         collect_diffs(&u["content"], diffs);

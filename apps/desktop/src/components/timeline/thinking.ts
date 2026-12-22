@@ -2,6 +2,7 @@ import type { AgentStatus, ConfigOption, TimelineItem } from "@/lib/types";
 import { pluralize } from "@/lib/format";
 import { startsTurn } from "@/lib/agents";
 import { BACKGROUND_FINISHED } from "@/lib/background";
+import { toolTitle, untitled } from "@/lib/toolTitle";
 
 /** With no new event for this long, the line says it is waiting for the agent instead of "Thinking…". */
 export const QUIET_AFTER_MS = 20_000;
@@ -50,7 +51,9 @@ function shortPath(p: string): string {
 type ToolItem = Extract<TimelineItem, { kind: "tool_call" }>;
 
 function stepOf(calls: ToolItem[]): LiveStep {
-  const c = calls[calls.length - 1];
+  const last = calls[calls.length - 1];
+  // An untitled call reads as empty here: each kind then says it in its own words.
+  const c = untitled(last.title, last.toolKind) ? { ...last, title: "" } : last;
   const n = calls.length;
   const plain = (lead: string, detail: string | null = null): LiveStep => ({ lead, detail, mono: false });
   switch (c.toolKind) {
@@ -88,7 +91,7 @@ function stepOf(calls: ToolItem[]): LiveStep {
     case "think":
       return plain("Thinking…");
     default:
-      return plain(c.title.trim() || "Working…");
+      return plain(toolTitle(last));
   }
 }
 

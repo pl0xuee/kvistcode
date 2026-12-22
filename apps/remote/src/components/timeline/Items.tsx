@@ -6,6 +6,9 @@ import { clockTime, formatBytes, shortPath, wordCount } from "@/lib/format";
 import { noteUserLayoutChange } from "@/lib/scroll";
 import { cleanTerminalOutput, exitCodeOf } from "@/lib/terminal";
 import { isLimitNotice } from "@/lib/rows";
+import { useNow } from "@/lib/hooks";
+import { formatElapsed } from "@/lib/thinking";
+import { outputChangedAt, toolClock, toolTitle } from "@/lib/toolTitle";
 import type { Attachment, PlanEntry, TimelineItem, ToolCallItem, ToolKind, ToolStatus } from "@/lib/types";
 import type { SteerState } from "@shared/types";
 import { steerNote } from "@shared/sendNow";
@@ -338,6 +341,21 @@ export function liveTail(output: string): string {
   return "";
 }
 
+/**
+ * "2m 14s" on a tool that has run a while, "no output for 2m" once its output stopped changing. Ticks
+ * once a second, and not at all while the page is hidden; tabular digits so the row never shifts.
+ */
+function ToolClock({ id, since, outputLen }: { id: string; since: number; outputLen: number }) {
+  const now = useNow(1000);
+  const { elapsed, quiet } = toolClock(since, outputChangedAt(id, outputLen, Date.now()), now, formatElapsed);
+  if (!elapsed && !quiet) return null;
+  return (
+    <span className="shrink-0 text-right text-micro leading-[16px] whitespace-nowrap tabular text-steel">
+      {quiet ?? elapsed}
+    </span>
+  );
+}
+
 export const ToolRow = memo(function ToolRow({ item, agentLive = true }: { item: ToolCallItem; agentLive?: boolean }) {
   const hasDetails = !!(item.command || item.output || item.diffs.length || item.locations.length);
   const unfinished = item.status === "pending" || item.status === "in_progress";
@@ -374,10 +392,11 @@ export const ToolRow = memo(function ToolRow({ item, agentLive = true }: { item:
         </span>
         <span className="min-w-0 flex-1">
           <span className={cn("block truncate text-copy leading-[20px]", isCmd && "font-mono text-body", failed ? "text-fg" : "text-muted")}>
-            {item.title}
+            {toolTitle(item)}
           </span>
           {tail && <span className="block truncate font-mono text-micro text-steel">{tail}</span>}
         </span>
+        {running && <ToolClock id={item.id} since={item.ts} outputLen={item.output.length} />}
         {item.diffs.length > 0 && <DiffStat additions={stats.additions} deletions={stats.deletions} />}
         {exit !== null && (
           <span className="shrink-0 rounded-md bg-err/10 px-1.5 py-px font-mono text-micro font-medium tabular text-err">exit {exit}</span>

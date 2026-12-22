@@ -91,6 +91,9 @@ const STREAM_FLUSH_EVERY: Duration = Duration::from_millis(1000);
 /// Full re-sends of a tool call that keeps changing are limited to this rate.
 const TOOL_EMIT_EVERY: Duration = Duration::from_millis(100);
 const MAX_OUTPUT: usize = 64 * 1024;
+/// Title of a tool call that hasn't said what it does (yet). Clients show their own
+/// wording for it (from the kind or input), never this text.
+pub const TOOL_PLACEHOLDER: &str = "Working…";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum LenField {
@@ -147,6 +150,8 @@ struct CtxState {
     last_flush: Instant,
     /// Tool calls changed since their last full `ItemUpserted` (throttled).
     unsent: HashSet<String>,
+    /// A timed send of `unsent` is scheduled.
+    unsent_timer: bool,
     last_emit: HashMap<String, Instant>,
     turn_active: bool,
     /// Identifies the current turn; bumped whenever a turn is submitted, ends or
@@ -274,6 +279,7 @@ impl AgentCtx {
                 dirty: HashSet::new(),
                 last_flush: Instant::now(),
                 unsent: HashSet::new(),
+                unsent_timer: false,
                 last_emit: HashMap::new(),
                 turn_active: false,
                 turn_epoch: 0,
@@ -730,28 +736,33 @@ impl AgentCtx {
         if st.replaying.is_some() {
             return;
         }
-        let (id, created) = match st.ext.get(ext_id).cloned() {
-            Some(id) if st.items.contains_key(&id) => (id, false),
+        let id = match st.ext.get(ext_id).cloned() {
+            Some(id) if st.items.contains_key(&id) => id,
             _ => {
+                // The first report already carries the title, kind and input: apply it
+                // before the item is shown, so it is never sent as a bare placeholder
+                // (the throttle would hold the real title back until the next event).
+                let mut body = ItemBody::ToolCall {
+                    tool_call_id: ext_id.to_string(),
+                    title: TOOL_PLACEHOLDER.into(),
+                    tool_kind: ToolKind::Other,
+                    status: ToolStatus::Pending,
+                    locations: Vec::new(),
+                    diffs: Vec::new(),
+                    output: String::new(),
+                    command: None,
+                    images: Vec::new(),
+                    subagent: None,
+                    parent_tool_call_id: None,
+                };
+                patch(&mut body);
+                if let ItemBody::ToolCall { output, .. } = &mut body {
+                    truncate_output(output);
+                }
                 self.end_stream_locked(&mut st);
-                let id = self.push_locked(
-                    &mut st,
-                    ItemBody::ToolCall {
-                        tool_call_id: ext_id.to_string(),
-                        title: "Working…".into(),
-                        tool_kind: ToolKind::Other,
-                        status: ToolStatus::Pending,
-                        locations: Vec::new(),
-                        diffs: Vec::new(),
-                        output: String::new(),
-                        command: None,
-                        images: Vec::new(),
-                        subagent: None,
-                        parent_tool_call_id: None,
-                    },
-                );
-                st.ext.insert(ext_id.to_string(), id.clone());
-                (id, true)
+                let id = self.push_locked(&mut st, body);
+                st.ext.insert(ext_id.to_string(), id);
+                return;
             }
         };
         let Some(item) = st.items.get_mut(&id) else {
@@ -787,13 +798,9 @@ impl AgentCtx {
         let same_shape = before == after;
         // Was the old output a prefix of the new one? (Only then is a delta exact.)
         let extends = same_shape && appended.is_some() && !st.unsent.contains(&id);
-        if extends && !created && !terminal {
+        if extends && !terminal {
             let delta = appended.unwrap_or_default();
             self.emit_output_delta_locked(&mut st, &id, old_len, &delta);
-            return;
-        }
-        if created && same_shape && appended.is_none() {
-            // Nothing beyond the creation that was just sent.
             return;
         }
         let recent = st
@@ -805,7 +812,38 @@ impl AgentCtx {
         } else {
             st.dirty.insert(id.clone());
             st.unsent.insert(id);
+            self.schedule_unsent_locked(&mut st);
         }
+    }
+
+    /// Sends held-back tool calls once the throttle window has passed, so a change
+    /// never waits for the tool's next event (which can be minutes away).
+    fn schedule_unsent_locked(&self, st: &mut CtxState) {
+        if st.unsent_timer {
+            return;
+        }
+        let (Some(core), Ok(rt)) = (self.core.upgrade(), tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        st.unsent_timer = true;
+        let agent_id = self.agent_id.clone();
+        // Weak: a pending send never keeps a closing core alive.
+        let weak = core.weak();
+        drop(core);
+        drop(rt.spawn(async move {
+            tokio::time::sleep(TOOL_EMIT_EVERY).await;
+            if let Some(ctx) = weak.upgrade().and_then(|c| c.existing_ctx(&agent_id)) {
+                ctx.send_unsent();
+            }
+        }));
+    }
+
+    /// Sends the tool calls the throttle held back.
+    pub(crate) fn send_unsent(&self) {
+        let mut st = self.st.lock();
+        st.unsent_timer = false;
+        self.send_unsent_locked(&mut st);
     }
 
     /// Sends `delta` (appended at byte `old_len` of the output) as a text delta.
@@ -1971,18 +2009,29 @@ impl AgentCtx {
             // Persist anything still buffered before dropping it from memory.
             self.flush_locked(&mut st);
             self.end_stream_locked(&mut st);
-            // Earlier turns are finished: drop their in-memory bookkeeping.
+            // Earlier turns are finished: drop their in-memory bookkeeping. Not a tool
+            // call still running (the agent carries on with it into this turn, e.g. one
+            // it started on its own): forgotten, its next report would start a second,
+            // untitled row and leave this one running forever.
             let pending: HashSet<String> = st.pending_permissions.clone();
             st.items.retain(|_, item| match &item.body {
                 ItemBody::Permission { request_id, .. } | ItemBody::Question { request_id, .. } => {
                     pending.contains(request_id)
                 }
+                ItemBody::ToolCall { status, .. } => {
+                    matches!(status, ToolStatus::Pending | ToolStatus::InProgress)
+                }
                 _ => false,
             });
-            st.ext.retain(|k, _| {
-                k.strip_prefix("perm:")
+            let CtxState { items, ext, .. } = &mut *st;
+            ext.retain(|k, id| {
+                if let Some(req) = k
+                    .strip_prefix("perm:")
                     .or_else(|| k.strip_prefix("question:"))
-                    .is_some_and(|req| pending.contains(req))
+                {
+                    return pending.contains(req);
+                }
+                matches!(items.get(id), Some(i) if matches!(i.body, ItemBody::ToolCall { .. }))
             });
             st.lens.clear();
             st.last_emit.clear();
@@ -3382,6 +3431,11 @@ mod tests {
         ctx.append_text(StreamKind::Message, None, "hello");
         ctx.tool_call("t1", |_| {});
         ctx.append_tool_output("t1", "out");
+        ctx.tool_call("t1", |b| {
+            if let ItemBody::ToolCall { status, .. } = b {
+                *status = ToolStatus::Completed;
+            }
+        });
         ctx.permission_requested("p1", "x".into(), None, None, vec![], vec![]);
         ctx.permission_resolved("p1", "yes");
         assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
@@ -3390,6 +3444,49 @@ mod tests {
         assert!(st.lens.is_empty());
         assert!(st.ext.is_empty(), "{:?}", st.ext);
         assert!(st.items.is_empty());
+    }
+
+    /// A tool call still running when the next turn begins stays one row: its later
+    /// reports (which carry only what changed) update it instead of starting an
+    /// untitled second one.
+    #[test]
+    fn a_tool_still_running_carries_over_into_the_next_turn() {
+        let ctx = ctx();
+        run(&ctx, "one");
+        ctx.tool_call("t1", |b| {
+            if let ItemBody::ToolCall {
+                title,
+                tool_kind,
+                command,
+                ..
+            } = b
+            {
+                *title = "sleep 600".into();
+                *tool_kind = ToolKind::Execute;
+                *command = Some("sleep 600".into());
+            }
+        });
+        assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
+        run(&ctx, "two");
+        ctx.tool_call("t1", |b| {
+            if let ItemBody::ToolCall { status, output, .. } = b {
+                *status = ToolStatus::Completed;
+                *output = "done".into();
+            }
+        });
+        let st = ctx.st.lock();
+        let calls: Vec<_> = st
+            .items
+            .values()
+            .filter_map(|i| match &i.body {
+                ItemBody::ToolCall { title, status, .. } => Some((title.clone(), *status)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            vec![("sleep 600".to_string(), ToolStatus::Completed)]
+        );
     }
 
     /// M2: the finished turn's summary and notes come before the queued prompt
