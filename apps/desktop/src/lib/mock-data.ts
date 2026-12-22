@@ -377,7 +377,7 @@ export function seedSettings(onboarded: boolean): Settings {
     defaultLanguage: "",
     agentProblemReports: false,
     helperDefaults: { provider: null, accountId: null, customAgentId: null, model: null },
-    dailyBudgetUsd: 15,
+    dailyBudgetUsd: 25,
     agentBudgetUsd: 3,
     budgetAction: "notify",
     dailyBudgetTokens: null,
@@ -1247,6 +1247,38 @@ const AUTH_TEST_UNIFIED = `--- a/test/auth.test.ts
 +    expect(b).toBe("a2");
 +  });
  });
+`;
+
+const TOTALS_UNIFIED = `@@ -1,17 +1,19 @@
+-import { roundHalfUp, roundHalfEven } from "./rounding";
++import { Money } from "./money";
+ import type { Order, LineItem } from "./types";
+ 
+-export function lineTotal(item: LineItem): number {
+-  return roundHalfUp(item.price * item.qty, 2);
++export function lineTotal(item: LineItem): Money {
++  return Money.fromCents(item.priceCents).times(item.qty);
+ }
+ 
+-export function orderTotal(order: Order): number {
+-  const subtotal = order.items.reduce((sum, item) => sum + lineTotal(item), 0);
+-  const tax = roundHalfEven(subtotal * order.taxRate, 2);
+-  const discount = order.discountRate ? (subtotal + tax) * order.discountRate : 0;
+-  return roundHalfUp(subtotal + tax - discount, 2);
++export function orderTotal(order: Order): Money {
++  const subtotal = Money.sum(order.items.map(lineTotal));
++  // Discounts apply before tax, as on the invoice PDF.
++  const discounted = subtotal.minus(subtotal.times(order.discountRate ?? 0));
++  // Tax rounds once per order, half-even.
++  const tax = discounted.times(order.taxRate).roundHalfEven();
++  return discounted.plus(tax);
+ }
+ 
+-export function formatTotal(total: number): string {
+-  return "$" + total.toFixed(2);
++export function formatTotal(total: Money): string {
++  return total.format("USD");
+ }
 `;
 
 const STRIPE_UNIFIED = `@@ -18,22 +18,27 @@ export class BillingService {
@@ -2283,7 +2315,7 @@ export function seedItems(): Record<string, TimelineItem[]> {
       toolKind: "edit",
       status: "completed",
       locations: ["src/billing/totals.ts"],
-      diffs: [],
+      diffs: [{ path: "src/billing/totals.ts", oldText: null, newText: null, unified: TOTALS_UNIFIED }],
       output: "",
       command: null,
     },
