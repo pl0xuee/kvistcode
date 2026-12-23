@@ -6,7 +6,7 @@ import { clearLaunched } from "@/lib/draftRestore";
 import { launchAgents, needsWorktree, resolveLaunch, type ResolvedLaunch } from "@/lib/launchDefaults";
 import { choicesFor } from "@/lib/modelGuide";
 import { CUSTOM_ACCOUNT_ID, PROVIDER_ORDER, PROVIDERS } from "@/lib/providers";
-import { basename, cn, errorMessage, prettyPath } from "@/lib/utils";
+import { basename, cn, errorMessage, keyboardOnScreen, prettyPath } from "@/lib/utils";
 import { pickFolder } from "@/lib/window";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
@@ -68,7 +68,7 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
   }, [prompt]);
 
   useLayoutEffect(() => {
-    if (autoFocus) ref.current?.focus();
+    if (autoFocus && !keyboardOnScreen()) ref.current?.focus();
   }, [autoFocus]);
 
   // Dictated text goes in at the caret. Never auto-starts an agent, whatever the setting.

@@ -1767,6 +1767,8 @@ impl Core {
         }
 
         let agent = self.agent(agent_id)?;
+        // From here on Stop calls the start off at once instead of waiting for it.
+        let _preparing = self.ctx(agent_id).begin_prepare();
         let account = self.account(&agent.account_id)?;
         if account.provider != agent.provider {
             bail!("Account provider doesn't match the agent");
@@ -2004,6 +2006,9 @@ impl Core {
         }
         let temp_dir =
             crate::agent_tmp::for_launch(&self.inner.data_dir, agent_id, launch_sandbox.is_some());
+        if ctx.prepare_cancelled() {
+            return Err(StartCancelled.into());
+        }
         let started = match agent.provider {
             Provider::Codex | Provider::Local => CodexDriver::start(
                 ctx.clone(),
@@ -2483,6 +2488,10 @@ impl Core {
             if core.is_shutting_down() {
                 // Kept as interrupted work; it comes back paused next start.
                 ctx.end_turn_early(ExitIntent::Shutdown);
+                return;
+            }
+            // Stopped before this task ran: don't start a process for it.
+            if !ctx.prompt_is_current(prompt.token) {
                 return;
             }
             match core.ensure_running(&id).await {

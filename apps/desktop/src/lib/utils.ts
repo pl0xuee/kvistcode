@@ -91,6 +91,11 @@ export function prettyPath(path: string): string {
   return path.replace(/^\/(home|Users)\/[^/]+/, "~").replace(/^[A-Z]:\\Users\\[^\\]+/i, "~");
 }
 
+/** Focusing a text box raises the on-screen keyboard here (a phone or tablet), so only do it when the user asked to type. */
+export function keyboardOnScreen(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
+}
+
 /** Smooth scrolling from script, unless the user asked for reduced motion (CSS can't reach scrollTo). */
 export function scrollBehavior(): ScrollBehavior {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches

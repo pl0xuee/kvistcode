@@ -219,6 +219,11 @@ impl AcpDriver {
         })?;
         // Registered so Stop/quit/delete can kill a hung handshake right away.
         let generation = ctx.begin_start_with(peer.clone());
+        if ctx.start_cancelled(generation) {
+            peer.kill().await;
+            ctx.end_start(generation);
+            return Err(StartCancelled.into());
+        }
         let result = Self::connect(
             ctx.clone(),
             &opts,

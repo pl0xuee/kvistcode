@@ -9,7 +9,7 @@ import { QueueRecall } from "@/lib/queueRecall";
 import { isSlashCommand } from "@/lib/sendNow";
 import { commandRank, expandCommandShortcut } from "@/lib/slashCommands";
 import type { Agent, SlashCommand, Attachment } from "@/lib/types";
-import { cn, errorMessage, modKey } from "@/lib/utils";
+import { cn, errorMessage, keyboardOnScreen, modKey } from "@/lib/utils";
 import { useDebounced } from "@/hooks/useDebounced";
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useIdentity } from "@/hooks/useIdentity";
@@ -289,13 +289,14 @@ function ComposerImpl({
   );
 
   // Focus the composer on open, except while an approval is pending: then Y/A/N go to the
-  // approval card (keyboard approvals), so keep focus off the textarea.
+  // approval card (keyboard approvals), so keep focus off the textarea. Not on a phone either:
+  // switching agents would raise the keyboard every time.
   const focusedForTick = useRef(focusTick);
   useEffect(() => {
     const explicit = focusTick !== focusedForTick.current;
     focusedForTick.current = focusTick;
     if (!focused) return;
-    if (blocked && !explicit) return;
+    if ((blocked || keyboardOnScreen()) && !explicit) return;
     ref.current?.focus();
   }, [agent.id, focusTick, focused]);
 

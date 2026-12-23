@@ -39,6 +39,17 @@ impl std::fmt::Display for StartCancelled {
 
 impl std::error::Error for StartCancelled {}
 
+/// A start being prepared (`AgentCtx::begin_prepare`), over when dropped.
+pub struct Preparing(Arc<AgentCtx>);
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        let mut st = self.0.st.lock();
+        st.preparing = false;
+        st.cancelled_preparing = false;
+    }
+}
+
 /// What the user asked for: text plus optional images.
 #[derive(Debug, Clone)]
 pub struct Prompt {
@@ -215,6 +226,10 @@ struct CtxState {
     /// The current process is still in its handshake (start errors are reported
     /// by the starter, not by the exit handler).
     starting: bool,
+    /// A start is being prepared: its process doesn't exist yet.
+    preparing: bool,
+    /// Stop/cancel arrived while the start was being prepared.
+    cancelled_preparing: bool,
     /// The process of this generation is mid-handshake; killing it aborts the start.
     start_peer: Option<(u64, Arc<Peer>)>,
     /// Stop/cancel arrived while this generation was starting: don't keep it.
@@ -311,6 +326,8 @@ impl AgentCtx {
                 up_at: 0,
                 exit_intent: ExitIntent::None,
                 starting: false,
+                preparing: false,
+                cancelled_preparing: false,
                 start_peer: None,
                 cancelled_start: None,
                 cost_gen: 0,
@@ -1156,6 +1173,21 @@ impl AgentCtx {
 
     // ---- process lifecycle ----------------------------------------------------
 
+    /// A start was asked for and is being prepared (its process comes later, see
+    /// `begin_start`). Until then, or until the returned guard is dropped,
+    /// `request_cancel_start` can call it off.
+    pub fn begin_prepare(self: &Arc<Self>) -> Preparing {
+        let mut st = self.st.lock();
+        st.preparing = true;
+        st.cancelled_preparing = false;
+        Preparing(self.clone())
+    }
+
+    /// Whether the start being prepared was called off.
+    pub fn prepare_cancelled(&self) -> bool {
+        self.st.lock().cancelled_preparing
+    }
+
     /// A new adapter process is starting. Returns its generation.
     pub fn begin_start(&self) -> u64 {
         let _gate = self.gate.lock();
@@ -1165,6 +1197,11 @@ impl AgentCtx {
         st.starting = true;
         st.replaying = None;
         st.start_peer = None;
+        // Called off just before its process was there to be killed.
+        st.preparing = false;
+        if std::mem::take(&mut st.cancelled_preparing) {
+            st.cancelled_start = Some(st.generation);
+        }
         st.generation
     }
 
@@ -1251,7 +1288,10 @@ impl AgentCtx {
         if st.starting {
             st.cancelled_start = Some(st.generation);
         }
-        st.starting
+        if st.preparing {
+            st.cancelled_preparing = true;
+        }
+        st.starting || st.preparing
     }
 
     /// Whether the start of `generation` was abandoned (stop/cancel/delete).
@@ -3061,6 +3101,27 @@ mod tests {
         let p = ctx.submit_prompt(text, vec![]).expect("runs now");
         assert!(ctx.begin_turn(p.token));
         p
+    }
+
+    #[test]
+    fn a_start_can_be_called_off_before_its_process_exists() {
+        let ctx = Arc::new(ctx());
+        assert!(!ctx.request_cancel_start());
+        let preparing = ctx.begin_prepare();
+        assert!(!ctx.prepare_cancelled());
+        assert!(ctx.request_cancel_start());
+        assert!(ctx.prepare_cancelled());
+        // The process was spawned at that very moment: it counts as called off too.
+        let generation = ctx.begin_start();
+        assert!(ctx.start_cancelled(generation));
+        ctx.end_start(generation);
+        // Up: from here on Stop has a process to shut down.
+        assert!(!ctx.request_cancel_start());
+        drop(preparing);
+        // The next start isn't affected.
+        let _preparing = ctx.begin_prepare();
+        assert!(!ctx.prepare_cancelled());
+        assert!(!ctx.start_cancelled(ctx.begin_start()));
     }
 
     /// The CI failure: stop, then a new prompt is accepted before the killed

@@ -1545,6 +1545,32 @@ async fn stop_then_new_prompt_during_start_runs_only_the_new_one() {
     env.core.shutdown().await;
 }
 
+/// Stop pressed before the agent's process even exists doesn't wait for it to start, and
+/// the next prompt still gets the stopped one as history.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stop_right_after_creating_an_agent_is_immediate() {
+    for (i, wait) in [0, 5, 20, 60].into_iter().enumerate() {
+        let mut env = setup(&format!("early-stop-{i}"), mode("slowinit")).await;
+        let agent = env.core.create_agent(request(&env, "A")).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        let started = std::time::Instant::now();
+        env.core.stop_agent(&agent.id).await.unwrap();
+        // The handshake alone takes 3 s.
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(2500), "{wait} ms: {took:?}");
+        assert_eq!(
+            env.core.agent(&agent.id).unwrap().status,
+            AgentStatus::Stopped
+        );
+        env.core.send_prompt(&agent.id, "B", vec![]).await.unwrap();
+        wait_for(&mut env.rx, 20, |e| is_attention(e, AttentionReason::Done))
+            .await
+            .expect("B runs");
+        assert_only_b_ran(&agent_texts(&env, &agent.id));
+        env.core.shutdown().await;
+    }
+}
+
 /// M1: "Stop and send" while the agent is still starting cancels the waiting prompt
 /// and runs the chosen one (instead of leaving the agent stuck "working").
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

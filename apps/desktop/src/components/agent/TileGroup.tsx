@@ -3,7 +3,7 @@ import { m } from "motion/react";
 import { Fragment, startTransition, useEffect, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { planTiles, resizeTiles, TILE_MIN_WIDTH, TILE_ROW_FLOOR, tileGrid, tilePlacement } from "@/lib/helpers";
-import { cn, modKey } from "@/lib/utils";
+import { cn, keyboardOnScreen, modKey } from "@/lib/utils";
 import { useElementSize } from "@/hooks/useElementWidth";
 import { useApp } from "@/store/app";
 import { readTileWeights, saveTileWeights, useUi } from "@/store/ui";
@@ -275,7 +275,7 @@ function OverflowStrip({ hidden }: { hidden: string[] }) {
   });
   const open = (id: string) => {
     useUi.getState().openAgent(id);
-    useUi.getState().focusComposer();
+    if (!keyboardOnScreen()) useUi.getState().focusComposer();
   };
   const tabs = rows.slice(0, rows.length > 3 ? 2 : 3);
   const more = rows.slice(tabs.length);
