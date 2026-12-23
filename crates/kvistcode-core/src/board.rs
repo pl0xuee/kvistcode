@@ -88,6 +88,25 @@ impl Db {
         Ok(card)
     }
 
+    /// Puts a deleted card back as it was, where it was. One that is still there is left alone.
+    pub fn restore_board_card(&self, card: &BoardCard) -> Result<()> {
+        self.write_conn().execute(
+            "INSERT OR IGNORE INTO board_cards
+             (id, project_path, title, notes, position, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                card.id,
+                card.project_path,
+                card.title,
+                card.notes,
+                card.position,
+                card.created_at,
+                card.updated_at
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn update_board_card(&self, id: &str, title: &str, notes: &str) -> Result<()> {
         let (title, notes) = clean(title, notes)?;
         let n = self.write_conn().execute(
@@ -124,6 +143,10 @@ impl crate::manager::Core {
 
     pub fn update_board_card(&self, id: &str, title: &str, notes: &str) -> Result<()> {
         self.db().update_board_card(id, title, notes)
+    }
+
+    pub fn restore_board_card(&self, card: &BoardCard) -> Result<()> {
+        self.db().restore_board_card(card)
     }
 
     pub fn delete_board_card(&self, id: &str) -> Result<()> {
@@ -167,6 +190,23 @@ mod tests {
         db.delete_board_card(&c.id).unwrap();
         db.delete_board_card(&c.id).unwrap();
         assert!(db.board_cards("/p").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_restored_card_is_back_where_it_was() {
+        let (db, _dir) = db("restore");
+        db.add_board_card("/p", "First", "").unwrap();
+        let mid = db.add_board_card("/p", "Middle", "why").unwrap();
+        db.add_board_card("/p", "Last", "").unwrap();
+        let before = db.board_cards("/p").unwrap();
+        db.delete_board_card(&mid.id).unwrap();
+        db.restore_board_card(&mid).unwrap();
+        assert_eq!(db.board_cards("/p").unwrap(), before);
+        // One that is there keeps what the user wrote since.
+        db.update_board_card(&mid.id, "Edited", "").unwrap();
+        db.restore_board_card(&mid).unwrap();
+        let cards = db.board_cards("/p").unwrap();
+        assert_eq!((cards.len(), cards[1].title.as_str()), (3, "Edited"));
     }
 
     #[test]

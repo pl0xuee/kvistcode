@@ -16,32 +16,41 @@ mod live;
 pub mod live_protocol;
 #[cfg(test)]
 mod live_tests;
+mod log;
+#[cfg(test)]
+mod loop_tests;
 mod news;
+mod prompts;
 pub mod protocol;
 mod screen;
 pub mod session;
+mod snapshot;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod turns;
+mod undo;
+mod work;
 
-use std::future::Future;
-use std::path::Path;
-use std::pin::Pin;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kvistcode_core::{accounts, Agent, AuthKind, Core, Provider};
+use kvistcode_core::{
+    accounts, AuthKind, Core, Provider, SideChatEntry, SideChatStatus, VoiceAssistantSettings,
+};
 use parking_lot::Mutex;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tracing::warn;
 
-use crate::pr_status::PrStatus;
+use crate::pr_status::PrCache;
 pub use audio::{AudioDevices, AudioIo, SpeakerBuffer};
 pub use cost::MonthUsage;
+pub use log::LogEntry;
 pub use screen::ScreenContext;
+pub use session::{ActionLog, VaEvent, VaState};
 use session::{ApiKey, Control, EndReason, SessionConfig, VaSink};
-pub use session::{VaEvent, VaState};
 
 pub const EVENT: &str = "va-event";
 /// Most agents of the window's order that are kept (more than a person has open).
@@ -49,11 +58,6 @@ const MAX_REPORTED_AGENTS: usize = 200;
 /// Where OpenAI's voice API is (tests point a session elsewhere).
 const REALTIME_BASE_URL_ENV: &str = "KVISTCODE_REALTIME_URL";
 
-/// Looks up an agent's pull request (the host's cache), for the agent detail tool.
-pub type PrLookup =
-    Arc<dyn Fn(Agent) -> Pin<Box<dyn Future<Output = Option<PrStatus>> + Send>> + Send + Sync>;
-
-/// Where a session's events go: the desktop window, or the server's browsers.
 pub type Emit = Arc<dyn Fn(VaEvent) + Send + Sync>;
 
 #[derive(Default)]
@@ -64,18 +68,40 @@ pub struct VoiceAssistant {
     news: Arc<Mutex<news::Feed>>,
     /// The live session is paused (its microphone is closed).
     paused: Arc<AtomicBool>,
+    /// What the tools remember between sessions (numbers, what can be undone).
+    memory: Arc<host::HostMemory>,
+    /// The conversation so far; outlives a session.
+    log: Arc<Mutex<log::ConversationLog>>,
+    /// The live session as the panel should show it now.
+    snapshot: Arc<Mutex<snapshot::Snapshot>>,
+    /// Where the last session's events go, for what is undone after it ended.
+    emit: Mutex<Option<Emit>>,
 }
 
 impl VoiceAssistant {
     /// Core says an agent finished, needs the user or failed: remember it for the live
     /// session. Only the kind and the id are kept, never what the agent wrote.
-    pub fn on_attention(&self, agent_id: &str, reason: kvistcode_core::AttentionReason) {
-        if self.active() {
-            self.news.lock().record(
-                agent_id,
-                news::Kind::from_reason(reason),
-                std::time::Instant::now(),
-            );
+    /// `body` tells apart what one reason can mean; it is not kept.
+    pub fn on_attention(
+        &self,
+        agent_id: &str,
+        reason: kvistcode_core::AttentionReason,
+        body: &str,
+    ) {
+        if !self.active() {
+            return;
+        }
+        if let Some(kind) = news::Kind::from_attention(reason, body) {
+            self.news
+                .lock()
+                .record(agent_id, kind, std::time::Instant::now());
+        }
+    }
+
+    /// A side question the assistant asked an agent has an answer (or failed).
+    pub fn on_side_chat(&self, entry: &SideChatEntry) {
+        if self.active() && entry.status != SideChatStatus::Running {
+            self.news.lock().side_answer(entry);
         }
     }
 
@@ -141,6 +167,49 @@ impl VoiceAssistant {
         });
     }
 
+    /// What the user typed in the panel: answered like speech. A paused session listens
+    /// again. `false` when no session is running (start one with it as the request).
+    pub fn say(&self, text: String) -> bool {
+        let slot = self.control.lock();
+        let (Some(tx), Some(text)) = (slot.as_ref(), clean_text(text, MAX_TYPED_CHARS)) else {
+            return false;
+        };
+        tx.send(Control::Typed(text)).is_ok()
+    }
+
+    /// Go on past the maximum session length.
+    pub fn extend(&self) {
+        self.send(Control::Extend);
+    }
+
+    /// The browser that carried the audio went away.
+    pub fn lost(&self) {
+        self.send(Control::Lost);
+    }
+
+    /// The conversation so far, oldest first.
+    pub fn log(&self) -> Vec<LogEntry> {
+        self.log.lock().entries()
+    }
+
+    /// What a window that missed the events needs to show the running session; empty: none.
+    pub fn snapshot(&self) -> Vec<VaEvent> {
+        self.snapshot.lock().events()
+    }
+
+    /// Takes back an action the panel shows; works after the session ended too.
+    pub async fn undo(&self, core: &Core, id: &str) -> Result<ActionLog, String> {
+        let action = undo::undo(core, &self.memory.undo, Some(id)).await?;
+        self.log
+            .lock()
+            .record(&VaEvent::Action(action.clone()), now_ms());
+        let emit = self.emit.lock().clone();
+        if let Some(emit) = emit {
+            emit(VaEvent::Action(action.clone()));
+        }
+        Ok(action)
+    }
+
     /// The user's answer to a confirmation card.
     pub fn confirm(&self, id: String, accept: bool) {
         self.send(Control::Confirm { id, accept });
@@ -183,7 +252,7 @@ impl VoiceAssistant {
         request: Option<String>,
         emit: Emit,
         devices: Box<dyn AudioDevices>,
-        pr: PrLookup,
+        pr: PrCache,
     ) -> Result<(), String> {
         let cfg = build_config(core, core.data_dir(), request)?;
         let (ctl_tx, ctl_rx) = unbounded_channel();
@@ -193,11 +262,31 @@ impl VoiceAssistant {
         *self.screen.lock() = ScreenContext::default();
         self.news.lock().clear();
         self.paused.store(false, Ordering::Relaxed);
+        *self.snapshot.lock() = Default::default();
+        *self.emit.lock() = Some(emit.clone());
+        {
+            let now = now_ms();
+            let mut log = self.log.lock();
+            // Nothing to go on with: numbers and "undo that" from back then mean nothing now.
+            if log.history(now).is_none() {
+                self.memory.clear();
+            }
+            log.session_began(now);
+        }
 
+        let daily_limit = core
+            .settings()
+            .ok()
+            .and_then(|s| daily_limit(&s.voice_assistant));
         let sink: Arc<dyn VaSink> = Arc::new(Sink {
             emit,
             ledger: Mutex::new(cost::SessionLedger::new(core.data_dir())),
             paused: self.paused.clone(),
+            log: self.log.clone(),
+            snapshot: self.snapshot.clone(),
+            data_dir: core.data_dir().to_path_buf(),
+            daily_limit,
+            over_limit: AtomicBool::new(false),
         });
         let guard = SessionGuard {
             slot: self.control.clone(),
@@ -211,6 +300,7 @@ impl VoiceAssistant {
             sink.clone(),
             self.screen.clone(),
             self.news.clone(),
+            self.memory.clone(),
         ));
         tokio::spawn(async move {
             let end = session::run(cfg, sink.clone(), host, devices, ctl_rx).await;
@@ -234,7 +324,8 @@ impl VoiceAssistant {
         Ok(())
     }
 
-    /// Ends an active session and waits (at most 2 s) for its usage to be recorded.
+    /// Ends an active session and waits (at most 2 s) for its usage to be recorded. (It writes
+    /// down what it knows before it says goodbye to OpenAI, so little is missing if that takes longer.)
     pub async fn shutdown(&self) {
         if !self.active() {
             return;
@@ -310,6 +401,12 @@ struct Sink {
     emit: Emit,
     ledger: Mutex<cost::SessionLedger>,
     paused: Arc<AtomicBool>,
+    log: Arc<Mutex<log::ConversationLog>>,
+    snapshot: Arc<Mutex<snapshot::Snapshot>>,
+    data_dir: PathBuf,
+    /// What voice may cost a day, in US dollars.
+    daily_limit: Option<f64>,
+    over_limit: AtomicBool,
 }
 
 impl VaSink for Sink {
@@ -322,14 +419,46 @@ impl VaSink for Sink {
             VaEvent::Ended { .. } => self.paused.store(false, Ordering::Relaxed),
             _ => {}
         }
+        self.log.lock().record(&event, now_ms());
+        self.snapshot.lock().record(&event);
         (self.emit)(event);
+    }
+
+    fn history(&self) -> Option<String> {
+        self.log.lock().history(now_ms())
+    }
+
+    fn over_limit(&self) -> Option<String> {
+        let limit = self
+            .daily_limit
+            .filter(|_| self.over_limit.load(Ordering::Relaxed))?;
+        Some(limit_reached(limit))
     }
 
     fn checkpoint_usage(&self, elapsed_secs: u64, cost_usd: f64) {
         if let Err(e) = self.ledger.lock().checkpoint(elapsed_secs, cost_usd) {
             warn!("could not record voice assistant usage: {e}");
         }
+        if let Some(limit) = self.daily_limit {
+            let over = cost::cost_today(&self.data_dir) >= limit;
+            self.over_limit.store(over, Ordering::Relaxed);
+        }
     }
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// What voice may cost a day, when the user set a limit.
+fn daily_limit(s: &VoiceAssistantSettings) -> Option<f64> {
+    s.daily_limit_usd.filter(|l| l.is_finite() && *l > 0.0)
+}
+
+fn limit_reached(limit: f64) -> String {
+    format!(
+        "Voice has reached your limit of ${limit:.2} for today. You can change it in Settings \u{2192} Voice."
+    )
 }
 
 /// The model name goes into a URL; keep it to what model ids look like.
@@ -340,50 +469,19 @@ fn valid_model(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
 }
 
-/// With confirmations off the instructions above (which describe a confirmation card) are
-/// corrected, so the assistant doesn't tell the user to press a button that isn't there.
-fn with_auto_confirm(instructions: String, auto: bool) -> String {
-    if auto {
-        format!(
-            "{instructions}\n- The user has turned confirmations off: start_agent, send_message and the \
-other actions run at once, with no card to press. Say in a few words what you are doing, and \
-never say they need to confirm on screen."
-        )
-    } else {
-        instructions
-    }
-}
-
-/// The user's default language, as one more line of the assistant's instructions (the model
-/// speaks it, and understands them in any language).
-fn with_language(instructions: String, language_note: &str) -> String {
-    if language_note.is_empty() {
-        instructions
-    } else {
-        format!("{instructions}\n- {language_note}")
-    }
-}
-
-/// With the wake phrase on, a paused assistant can be woken by voice after all.
-fn with_wake_phrase(instructions: String, phrase: Option<&str>) -> String {
-    match phrase {
-        Some(phrase) => format!(
-            "{instructions}\n- Exception: the user has a wake phrase, \u{201c}{phrase}\u{201d}. While you are \
-paused, Kvistcode listens on this computer for it and wakes you when they say it, so you may tell \
-them they can say \u{201c}{phrase}\u{201d} to wake you."
-        ),
-        None => instructions,
-    }
-}
-
 /// What the user said after the wake phrase, as the first thing to answer.
 fn clean_request(request: Option<String>) -> Option<String> {
-    let text = request?.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text: String = text.chars().take(MAX_REQUEST_CHARS).collect();
+    clean_text(request?, MAX_TYPED_CHARS)
+}
+
+fn clean_text(text: String, max: usize) -> Option<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = text.chars().take(max).collect();
     (!text.is_empty()).then_some(text)
 }
 
-const MAX_REQUEST_CHARS: usize = 500;
+/// Typed or said with the wake phrase: room for a pasted error message.
+const MAX_TYPED_CHARS: usize = 4000;
 
 /// The address for `model`: OpenAI's, unless a test points it at a fake server (debug
 /// builds only, so a release can never be sent elsewhere with the user's key).
@@ -441,6 +539,9 @@ fn build_config(
     if !s.enabled {
         return Err("The voice assistant is off. Turn it on in Settings → Voice.".into());
     }
+    if let Some(limit) = daily_limit(&s).filter(|l| cost::cost_today(data_dir) >= *l) {
+        return Err(limit_reached(limit));
+    }
     let account_id = s
         .account_id
         .ok_or("Pick the OpenAI API key account to use in Settings → Voice.".to_string())?;
@@ -465,25 +566,27 @@ fn build_config(
     } else {
         "marin".into()
     };
-    let complete = |instructions: String| {
-        with_wake_phrase(
-            with_auto_confirm(with_language(instructions, &language), s.auto_confirm),
-            wake_phrase.as_deref(),
-        )
+    let setup = prompts::Setup {
+        auto_confirm: s.auto_confirm,
+        wake_phrase: wake_phrase.as_deref(),
+        language: &language,
+        style: &s.speaking_style,
+        notes: &s.notes,
+        speak_up: s.speak_up,
     };
     let live = live_protocol::is_live_model(&model);
     Ok(SessionConfig {
         url: session_url(&model),
         api_key: ApiKey(key.trim().to_string()),
         voice,
-        instructions: complete(if live {
-            tools::live_instructions(&model)
+        instructions: if live {
+            prompts::live_instructions(&model, &setup)
         } else {
-            tools::instructions()
-        }),
-        live_backend: live.then(|| complete(tools::backend_instructions())),
+            prompts::instructions(&setup)
+        },
+        live_backend: live.then(|| prompts::backend_instructions(&setup)),
         model,
-        tools: tools::tool_schemas(),
+        tools: tools::tool_schemas(s.auto_confirm),
         max_secs: u64::from(s.max_session_mins.clamp(1, 60)) * 60,
         silence_secs: u64::from(s.silence_timeout_secs.clamp(10, 600)),
         reconnect_delay: Duration::from_millis(1200),

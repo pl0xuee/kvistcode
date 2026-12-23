@@ -430,6 +430,12 @@ export function seedSettings(onboarded: boolean): Settings {
       hotkey: "",
       wakeWord: false,
       wakePhrase: DEFAULT_WAKE_PHRASE,
+      speakingStyle: "",
+      speakUp: "mine",
+      agentMode: "ask",
+      sounds: true,
+      dailyLimitUsd: null,
+      notes: ["The user calls the storefront project “the shop”", "Write replies to customers in Danish"],
     },
     customAgents: [
       {

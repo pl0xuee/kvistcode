@@ -811,9 +811,10 @@ struct Entry {
     failures: u32,
 }
 
-#[derive(Default)]
+/// Clones share the same cache.
+#[derive(Default, Clone)]
 pub struct PrCache {
-    entries: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Entry>>>>,
+    entries: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<Entry>>>>>,
 }
 
 fn ttl(status: &PrStatus, failures: u32) -> Duration {

@@ -62,6 +62,12 @@ export function isBackgroundLaunch(it: ToolCallItem): boolean {
   return ASYNC_LAUNCH_RE.test(out) || /"conversationId"\s*:/.test(out);
 }
 
+/**
+ * A fork (Claude's copy of the main agent) ends with a plain message, never a SubagentHandback, so
+ * nothing in the timeline says it is done: only its own calls tell that it still works.
+ */
+const isFork = (it: ToolCallItem) => it.subagent?.kind?.trim().toLowerCase() === "fork";
+
 export function hasBackgroundSubagent(items: TimelineItem[] | undefined): boolean {
   return !!items && items.some((it) => isLauncher(it) && isBackgroundLaunch(it));
 }
@@ -162,6 +168,7 @@ export function clockExpiry(items: TimelineItem[] | undefined): number {
  * and ANY of: (a) busy and the call is after the last user message; (b) a child call is
  * unfinished or the latest child activity is within SUBAGENT_ACTIVE_WINDOW_MS; (c) it launched
  * within SUBAGENT_LAUNCH_GRACE_MS. Without a `clock` only (a) applies.
+ * With a clock, (a) does not apply to a fork (see `isFork`).
  */
 export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, clock?: SubagentClock): SubagentRun[] {
   if (!items) return [];
@@ -198,12 +205,12 @@ export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, c
       const openTs = openChildTs.get(it.toolCallId);
       running =
         clock.live &&
-        (running ||
+        ((running && !isFork(it)) ||
           (openTs !== undefined && (busy || clock.now - openTs < SUBAGENT_STALE_CHILD_MS)) ||
           (lastTs !== undefined && clock.now - lastTs < SUBAGENT_ACTIVE_WINDOW_MS) ||
           clock.now - it.ts < SUBAGENT_LAUNCH_GRACE_MS ||
           // Sub-agents here report when done, so one that hasn't is only quiet.
-          (handedBack.size > 0 && clock.now - Math.max(lastTs ?? 0, it.ts) < SUBAGENT_STALE_CHILD_MS));
+          (handedBack.size > 0 && !isFork(it) && clock.now - Math.max(lastTs ?? 0, it.ts) < SUBAGENT_STALE_CHILD_MS));
     }
     if (reported || (id !== undefined && stopped.has(id)) || (bg && i < killedAllBefore)) running = false;
     if (!running && i <= turnStartIdx) continue;

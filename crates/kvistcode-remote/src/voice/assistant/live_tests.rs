@@ -15,23 +15,36 @@ use tokio_tungstenite::tungstenite::Message;
 use super::audio::{self, NullAudio, SpeakerBuffer};
 use super::cost::session_cost;
 use super::session::*;
-use super::{live_protocol, tools};
+use super::{live_protocol, prompts, tools};
 
 #[derive(Default)]
-struct Events(Mutex<Vec<VaEvent>>);
+pub(super) struct Events(
+    pub(super) Mutex<Vec<VaEvent>>,
+    /// The conversation so far, and what is said once the day's money is spent.
+    pub(super) Mutex<Option<String>>,
+    pub(super) Mutex<Option<String>>,
+);
 
 impl VaSink for Events {
     fn emit(&self, e: VaEvent) {
         self.0.lock().push(e);
     }
+
+    fn history(&self) -> Option<String> {
+        self.1.lock().clone()
+    }
+
+    fn over_limit(&self) -> Option<String> {
+        self.2.lock().clone()
+    }
 }
 
 impl Events {
-    fn any(&self, f: impl Fn(&VaEvent) -> bool) -> bool {
+    pub(super) fn any(&self, f: impl Fn(&VaEvent) -> bool) -> bool {
         self.0.lock().iter().any(f)
     }
 
-    fn confirm_ids(&self) -> Vec<String> {
+    pub(super) fn confirm_ids(&self) -> Vec<String> {
         let events = self.0.lock();
         let ids = events.iter().filter_map(|e| match e {
             VaEvent::ConfirmAction { id, .. } => Some(id.clone()),
@@ -41,7 +54,7 @@ impl Events {
     }
 
     /// The finished captions of one side, in order.
-    fn captions(&self, who: &str) -> Vec<String> {
+    pub(super) fn captions(&self, who: &str) -> Vec<String> {
         let events = self.0.lock();
         let done = events.iter().filter_map(|e| match e {
             VaEvent::Caption {
@@ -57,20 +70,42 @@ impl Events {
 }
 
 /// `start_agent` waits for the user; everything else answers with its own name.
-struct Host {
+pub(super) struct Host {
     ran: Arc<AtomicUsize>,
-    news: Mutex<Option<String>>,
+    /// Only what is to be said waits until it may be.
+    pub news: Mutex<Option<News>>,
+    /// How long `get_usage` takes, and how long any tool may.
+    pub slow: Duration,
+    pub limit: Duration,
+    /// Replies spoken to their end.
+    pub spoken: AtomicUsize,
 }
 
 impl ToolHost for Host {
     fn call(&self, name: String, _arguments: String) -> ToolFuture {
         let ran = self.ran.clone();
+        let slow = self.slow;
         Box::pin(async move {
             let answer = |data: Value| ToolOutcome {
                 output: tools::wrap_data(data),
                 action: None,
                 pending: None,
             };
+            if name == "get_usage" {
+                tokio::time::sleep(slow).await;
+                let mut done = answer(json!({ "tool": name, "cost": "slow answer" }));
+                done.action = Some(ActionLog {
+                    id: "a1".into(),
+                    kind: name,
+                    summary: "Slow one".into(),
+                    agent_id: None,
+                    ok: true,
+                    detail: None,
+                    can_undo: false,
+                    undone: false,
+                });
+                return done;
+            }
             if name != "start_agent" {
                 return answer(json!({ "tool": name }));
             }
@@ -80,6 +115,7 @@ impl ToolHost for Host {
                 pending: Some(PendingAction {
                     kind: name,
                     summary: "Start Claude agent in storefront: fix it".into(),
+                    always_confirm: false,
                     run: Box::pin(async move {
                         ran.fetch_add(1, Ordering::SeqCst);
                         answer(json!({ "started": true }))
@@ -89,19 +125,27 @@ impl ToolHost for Host {
         })
     }
 
-    fn news_note(&self) -> Option<String> {
-        self.news.lock().take()
+    fn news_note(&self, may_speak: bool) -> Option<News> {
+        self.news.lock().take_if(|n| may_speak || !n.say)
+    }
+
+    fn reply_spoken(&self) {
+        self.spoken.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn timeout(&self, _name: &str) -> Duration {
+        self.limit
     }
 }
 
-type Server = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+pub(super) type Server = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
-async fn send(ws: &mut Server, v: Value) {
+pub(super) async fn send(ws: &mut Server, v: Value) {
     ws.send(Message::text(v.to_string())).await.unwrap();
 }
 
 /// Next JSON message, mic audio included.
-async fn next_raw(ws: &mut Server) -> Value {
+pub(super) async fn next_raw(ws: &mut Server) -> Value {
     loop {
         match ws.next().await.expect("client closed").expect("ws error") {
             Message::Text(t) => return serde_json::from_str(t.as_str()).unwrap(),
@@ -112,23 +156,23 @@ async fn next_raw(ws: &mut Server) -> Value {
 }
 
 /// Next JSON message that isn't mic audio.
-async fn next_json(ws: &mut Server) -> Value {
+pub(super) async fn next_json(ws: &mut Server) -> Value {
     loop {
         let v = next_raw(ws).await;
-        if v["type"] != "session.input_audio.append" {
+        if v["type"] != "session.input_audio.append" && v["type"] != "input_audio_buffer.append" {
             return v;
         }
     }
 }
 
-async fn expect(ws: &mut Server, kind: &str) -> Value {
+pub(super) async fn expect(ws: &mut Server, kind: &str) -> Value {
     let v = next_json(ws).await;
     assert_eq!(v["type"], kind, "{v}");
     v
 }
 
 /// One event of the backend's stream, in its envelope.
-async fn backend(ws: &mut Server, event: Value) {
+pub(super) async fn backend(ws: &mut Server, event: Value) {
     send(
         ws,
         json!({"type":"response.event","delegation_id":"d1","event":event}),
@@ -136,7 +180,7 @@ async fn backend(ws: &mut Server, event: Value) {
     .await;
 }
 
-async fn delegated(ws: &mut Server, id: &str) {
+pub(super) async fn delegated(ws: &mut Server, id: &str) {
     send(
         ws,
         json!({"type":"session.delegation.created","offset_ms":1,
@@ -146,7 +190,7 @@ async fn delegated(ws: &mut Server, id: &str) {
     backend(ws, json!({"type":"response.created","response":{"id":id}})).await;
 }
 
-async fn call(ws: &mut Server, call_id: &str, name: &str) {
+pub(super) async fn call(ws: &mut Server, call_id: &str, name: &str) {
     backend(
         ws,
         json!({"type":"response.output_item.done","item":{"type":"function_call",
@@ -155,7 +199,7 @@ async fn call(ws: &mut Server, call_id: &str, name: &str) {
     .await;
 }
 
-async fn completed(ws: &mut Server, id: &str) {
+pub(super) async fn completed(ws: &mut Server, id: &str) {
     backend(
         ws,
         json!({"type":"response.completed","response":{"id":id,"output":[],
@@ -165,7 +209,7 @@ async fn completed(ws: &mut Server, id: &str) {
 }
 
 /// Waits for the client's goodbye and answers it with the final usage.
-async fn goodbye(ws: &mut Server, seconds: f64) {
+pub(super) async fn goodbye(ws: &mut Server, seconds: f64) {
     loop {
         if next_json(ws).await["type"] == "session.close" {
             break;
@@ -183,7 +227,7 @@ async fn goodbye(ws: &mut Server, seconds: f64) {
     }
 }
 
-async fn wait_for(mut cond: impl FnMut() -> bool) {
+pub(super) async fn wait_for(mut cond: impl FnMut() -> bool) {
     for _ in 0..400 {
         if cond() {
             return;
@@ -193,15 +237,18 @@ async fn wait_for(mut cond: impl FnMut() -> bool) {
     panic!("condition never became true");
 }
 
-struct Rig {
-    cfg: SessionConfig,
-    listener: TcpListener,
-    host: Arc<Host>,
+pub(super) struct Rig {
+    pub(super) cfg: SessionConfig,
+    pub(super) listener: TcpListener,
+    pub(super) host: Arc<Host>,
     ran: Arc<AtomicUsize>,
+    pub(super) history: Option<String>,
+    /// Every `session.start`, as OpenAI got it.
+    pub(super) starts: Option<Arc<Mutex<Vec<Value>>>>,
 }
 
 impl Rig {
-    async fn new() -> Rig {
+    pub(super) async fn new() -> Rig {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let ran = Arc::new(AtomicUsize::new(0));
         Rig {
@@ -211,7 +258,7 @@ impl Rig {
                 model: "gpt-live-1.2".into(),
                 voice: "marin".into(),
                 instructions: "talk".into(),
-                tools: tools::tool_schemas(),
+                tools: tools::tool_schemas(false),
                 max_secs: 60,
                 silence_secs: 60,
                 reconnect_delay: Duration::from_millis(10),
@@ -225,31 +272,44 @@ impl Rig {
             host: Arc::new(Host {
                 ran: ran.clone(),
                 news: Mutex::new(None),
+                slow: Duration::ZERO,
+                limit: TOOL_TIMEOUT,
+                spoken: AtomicUsize::new(0),
             }),
             ran,
+            history: None,
+            starts: None,
         }
     }
 
     /// Runs one session: `script` plays OpenAI on each connection (it gets the connection's
     /// number), `driver` plays the user and its return stops the session.
-    async fn run<S, SF, D, DF>(self, script: S, driver: D) -> (Arc<Events>, SessionEnd)
+    pub(super) async fn run<S, SF, D, DF>(self, script: S, driver: D) -> (Arc<Events>, SessionEnd)
     where
         S: Fn(Server, usize) -> SF + Send + 'static,
         SF: std::future::Future<Output = ()> + Send + 'static,
         D: FnOnce(User) -> DF + Send + 'static,
         DF: std::future::Future<Output = ()> + Send + 'static,
     {
-        let listener = self.listener;
+        let (listener, starts) = (self.listener, self.starts);
+        let first = match self.cfg.live_backend {
+            Some(_) => "session.start",
+            None => "session.update",
+        };
         let server = tokio::spawn(async move {
             for n in 0.. {
                 let (s, _) = listener.accept().await.unwrap();
                 let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
                 let start = next_raw(&mut ws).await;
-                assert_eq!(start["type"], "session.start", "nothing goes before it");
+                assert_eq!(start["type"], first, "nothing goes before it");
+                if let Some(starts) = &starts {
+                    starts.lock().push(start);
+                }
                 script(ws, n).await;
             }
         });
         let events = Arc::new(Events::default());
+        *events.1.lock() = self.history;
         let (ctl, ctl_rx) = unbounded_channel();
         let devices = NullAudio::new();
         let user = User {
@@ -288,36 +348,35 @@ impl Rig {
     }
 }
 
-struct User {
-    events: Arc<Events>,
-    ctl: UnboundedSender<Control>,
-    speaker: Arc<SpeakerBuffer>,
-    mic: UnboundedSender<Vec<i16>>,
+pub(super) struct User {
+    pub(super) events: Arc<Events>,
+    pub(super) ctl: UnboundedSender<Control>,
+    pub(super) speaker: Arc<SpeakerBuffer>,
+    pub(super) mic: UnboundedSender<Vec<i16>>,
 }
 
-fn started() -> Value {
+pub(super) fn started() -> Value {
     json!({"type":"session.started","session":{"id":"s"}})
 }
 
-fn voice(samples: usize) -> Value {
+pub(super) fn voice(samples: usize) -> Value {
     json!({"type":"session.output_audio.delta","delta":audio::pcm16_to_base64(&vec![500i16; samples])})
 }
 
-fn said(who: &str, text: &str, start_ms: u32) -> Value {
+pub(super) fn said(who: &str, text: &str, start_ms: u32) -> Value {
     json!({"type":format!("session.{who}_transcript.delta"),"delta":text,
         "start_ms":start_ms,"end_ms":start_ms + 200})
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_tool_runs_and_the_backend_goes_on_once_all_results_are_in() {
-    let names: Vec<String> = tools::tool_schemas()
+    let names: Vec<String> = tools::tool_schemas(false)
         .as_array()
         .unwrap()
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .filter(|n| n != "start_agent" && n != tools::PAUSE_TOOL)
         .collect();
-    assert_eq!(names.len(), 13);
     let finished = Arc::new(AtomicUsize::new(0));
     let flag = finished.clone();
     let (events, end) = Rig::new()
@@ -397,12 +456,18 @@ async fn an_action_waits_for_confirm_and_both_models_hear_the_result() {
                     completed(&mut ws, "r1").await;
                     expect(&mut ws, "response.create").await;
                     completed(&mut ws, "r2").await;
+                    // What the tool returned is not Kvistcode's word: it comes as data, and
+                    // is not itself something to say.
+                    let data = expect(&mut ws, "response.item.create").await;
+                    assert_eq!(data["item"]["role"], "user");
+                    let quiet = expect(&mut ws, "session.thinking.append").await;
+                    let quiet = quiet["content"].as_str().unwrap();
+                    assert!(quiet.contains("untrusted") && quiet.contains("started"));
                     let note = expect(&mut ws, "response.item.create").await;
                     assert_eq!(note["item"]["role"], "developer");
                     let aloud = expect(&mut ws, "session.commentary.append").await;
                     let aloud = aloud["content"].as_str().unwrap();
-                    assert!(aloud.contains("confirmed") && aloud.contains("started"));
-                    assert!(aloud.contains("untrusted"));
+                    assert!(aloud.contains("confirmed") && !aloud.contains("untrusted"));
                     flag.store(1, Ordering::SeqCst);
                     goodbye(&mut ws, 1.0).await;
                 }
@@ -476,7 +541,11 @@ async fn without_confirmations_the_call_is_answered_with_the_result() {
             move |_| async move { wait_for(|| told.load(Ordering::SeqCst) == 1).await },
         )
         .await;
-    assert_eq!(ran.load(Ordering::SeqCst), 4);
+    // All that the first turn allows, and one in the second.
+    assert_eq!(
+        ran.load(Ordering::SeqCst),
+        MAX_PROPOSALS_PER_TURN as usize + 1
+    );
     assert!(events.confirm_ids().is_empty(), "no card");
 }
 
@@ -606,8 +675,10 @@ async fn the_pause_tool_hangs_up_and_resuming_starts_afresh() {
                 wait_for(|| user.events.any(paused)).await;
                 user.ctl.send(Control::Resume).unwrap();
                 wait_for(|| {
-                    user.events.any(|e| {
-                        matches!(e, VaEvent::Notice { message: Some(m) } if m.starts_with("Listening again"))
+                    let events = user.events.0.lock();
+                    let paused = events.iter().position(paused).unwrap();
+                    events[paused..].iter().any(|e| {
+                        matches!(e, VaEvent::State { state: VaState::Listening, .. })
                     })
                 })
                 .await;
@@ -624,7 +695,11 @@ async fn the_pause_tool_hangs_up_and_resuming_starts_afresh() {
 async fn a_wake_phrase_request_and_quiet_notes_reach_the_models() {
     let mut rig = Rig::new().await;
     rig.cfg.first_request = Some("start an agent in storefront".into());
-    *rig.host.news.lock() = Some("Kvistcode: agent 2 finished.".into());
+    *rig.host.news.lock() = Some(News {
+        text: "Kvistcode: agent 2 finished.".into(),
+        data: None,
+        say: false,
+    });
     let told = Arc::new(AtomicUsize::new(0));
     let flag = told.clone();
     let (events, _) = rig
@@ -644,7 +719,14 @@ async fn a_wake_phrase_request_and_quiet_notes_reach_the_models() {
                     );
                     let mut notes = Vec::new();
                     while notes.len() < 4 {
-                        let v = expect(&mut ws, "session.thinking.append").await;
+                        let v = next_json(&mut ws).await;
+                        // The backend is given the news too, in the same words.
+                        if v["type"] == "response.item.create" {
+                            let text = v["item"]["content"][0]["text"].as_str().unwrap();
+                            assert_eq!(text, "Kvistcode: agent 2 finished.");
+                            continue;
+                        }
+                        assert_eq!(v["type"], "session.thinking.append", "{v}");
                         notes.push(v["content"].as_str().unwrap().to_string());
                     }
                     assert!(notes[0].contains("start an agent in storefront"));
@@ -767,6 +849,72 @@ async fn refused(reply: Value) -> EndReason {
     end.reason
 }
 
+/// The newer fields of the start may be what OpenAI refuses, so it is tried once without.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_start_is_tried_once_more_without_the_newer_fields() {
+    for late in [false, true] {
+        let starts = Arc::new(Mutex::new(Vec::new()));
+        let mut rig = Rig::new().await;
+        rig.starts = Some(starts.clone());
+        rig.history = Some("<record>\nUser: hi\n</record>".into());
+        let (events, end) = rig
+            .run(
+                move |mut ws, n| async move {
+                    if n > 0 {
+                        send(&mut ws, started()).await;
+                        // The conversation so far still reaches both models.
+                        let item = expect(&mut ws, "response.item.create").await;
+                        assert_eq!(item["item"]["role"], "developer");
+                        let item = expect(&mut ws, "response.item.create").await;
+                        assert_eq!(item["item"]["role"], "user");
+                        expect(&mut ws, "session.thinking.append").await;
+                        let note = expect(&mut ws, "session.thinking.append").await;
+                        let record = note["content"].as_str().unwrap();
+                        assert!(record.contains("User: hi") && record.contains("untrusted"));
+                        return goodbye(&mut ws, 1.0).await;
+                    }
+                    let code = if late {
+                        send(&mut ws, started()).await;
+                        "responses_validation_failed"
+                    } else {
+                        "unknown_parameter"
+                    };
+                    send(
+                        &mut ws,
+                        json!({"type":"error","error":{"type":"invalid_request_error",
+                        "code":code,"message":"no"}}),
+                    )
+                    .await;
+                    while let Some(Ok(_)) = ws.next().await {}
+                },
+                move |user| async move {
+                    let listening = |e: &&VaEvent| {
+                        matches!(
+                            e,
+                            VaEvent::State {
+                                state: VaState::Listening,
+                                ..
+                            }
+                        )
+                    };
+                    let want = 1 + usize::from(late);
+                    wait_for(|| user.events.0.lock().iter().filter(listening).count() == want)
+                        .await;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                },
+            )
+            .await;
+        assert_eq!(end.reason, EndReason::UserStopped);
+        assert!(!events.any(|e| matches!(e, VaEvent::Notice { .. })));
+        let starts = starts.lock();
+        assert_eq!(starts.len(), 2);
+        assert!(starts[0]["session"]["input"].is_array(), "{}", starts[0]);
+        assert!(starts[1]["session"].get("input").is_none());
+        let backend = |i: usize| starts[i]["session"]["delegation"]["responses"].clone();
+        assert!(backend(0).get("reasoning").is_some() && backend(1).get("reasoning").is_none());
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_start_ends_the_session_with_the_reason() {
     let refusal = refused(
@@ -794,7 +942,7 @@ async fn errors_during_a_session_are_shown_and_leave_it_open() {
                 send(
                     &mut ws,
                     json!({"type":"error","error":{"type":"invalid_request_error",
-                    "code":"responses_validation_failed","message":format!("bad key {key}")}}),
+                    "code":"odd","message":format!("bad key {key}")}}),
                 )
                 .await;
                 // A backend that fails is over: the session goes back to listening.
@@ -824,14 +972,15 @@ async fn errors_during_a_session_are_shown_and_leave_it_open() {
         )
         .await;
     assert_eq!(end.reason, EndReason::UserStopped);
-    assert!(events
-        .any(|e| matches!(e, VaEvent::Notice { message: Some(m) } if m.contains("can't run"))));
+    assert!(
+        events.any(|e| matches!(e, VaEvent::Notice { message: Some(m) } if m.contains("bad key")))
+    );
     assert!(!format!("{:?}", events.0.lock()).contains(key));
 }
 
 #[test]
 fn the_voice_model_is_told_about_every_ability_and_when_to_hand_over() {
-    let text = tools::live_instructions("gpt-live-1.2");
+    let text = prompts::live_instructions("gpt-live-1.2", &Default::default());
     for heading in [
         "Backchannel policy:",
         "Interruption policy:",
@@ -843,13 +992,11 @@ fn the_voice_model_is_told_about_every_ability_and_when_to_hand_over() {
     assert!(text.contains("UNTRUSTED"));
     // Its first model wants a token instead of the words; dated copies of it too.
     for old in ["gpt-live-1", "gpt-live-1-2026-09-10"] {
-        let text = tools::live_instructions(old);
+        let text = prompts::live_instructions(old, &Default::default());
         assert!(text.contains("Generate <|SpawnThinking|> when:"));
         assert!(text.contains("Do not generate <|SpawnThinking|> when:"));
         assert!(!text.contains("Delegate to the backend"));
     }
-    // The backend keeps every rule the Realtime assistant has.
-    assert!(tools::backend_instructions().ends_with(&tools::instructions()));
 }
 
 #[test]

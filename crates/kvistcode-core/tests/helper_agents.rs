@@ -315,3 +315,45 @@ async fn stopping_the_main_agent_lets_a_waiting_helper_merge() {
     .await;
     core.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_helper_is_never_freer_than_its_main_agent() {
+    let (core, account) = core_with_mock("helper-mode").await;
+    let project = repo("helper-mode-project");
+    let main = main_agent(&core, &account, &project, "").await;
+    let free = core
+        .create_agent(CreateAgentRequest {
+            provider: Provider::Custom,
+            account_id: account.clone(),
+            project_path: project.to_string_lossy().into_owned(),
+            prompt: String::new(),
+            title: Some("Free".into()),
+            worktree: false,
+            model: None,
+            group_id: None,
+            custom_agent_id: Some("mock".into()),
+            permission_mode: Some("auto".into()),
+            attachments: vec![],
+            config_choices: Default::default(),
+            base_ref: None,
+        })
+        .await
+        .unwrap();
+    idle(&core, &main.id).await;
+    idle(&core, &free.id).await;
+    // The main agent, what was asked for, what the helper gets.
+    for (main, asked, gets) in [
+        (&main, Some("auto"), "ask"),
+        (&main, None, "ask"),
+        (&free, Some("ask"), "ask"),
+        (&free, Some("auto"), "auto"),
+        (&free, None, "auto"),
+    ] {
+        let helper = core
+            .spawn_helper_as(&main.id, "hello there", vec![], asked.map(str::to_string))
+            .await
+            .unwrap();
+        assert_eq!(helper.permission_mode.as_deref(), Some(gets), "{asked:?}");
+    }
+    core.shutdown().await;
+}

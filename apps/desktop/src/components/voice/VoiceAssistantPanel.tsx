@@ -1,5 +1,5 @@
-import { ArrowUpRight, Check, Mic, MicOff, RefreshCw, RotateCcw, ShieldQuestion, Square, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Check, Mic, MicOff, RefreshCw, RotateCcw, ShieldQuestion, Square, X } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AssistantBilling } from "@/components/usage/BillingSummary";
@@ -7,22 +7,34 @@ import { inTerminal } from "@/hooks/useGlobalShortcuts";
 import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { describeScreen } from "@/lib/describeScreen";
 import { tileIdsFor } from "@/lib/helpers";
-import { formatCost, formatElapsed, isLive, PHASE_LABEL } from "@/lib/voiceAssistant";
+import {
+  endedText,
+  endingLabel,
+  formatCost,
+  formatElapsed,
+  isLive,
+  modelName,
+  PHASE_LABEL,
+} from "@/lib/voiceAssistant";
 import { cn, isEditableTarget } from "@/lib/utils";
-import { vaSessionHere } from "@/lib/voiceBus";
 import {
   answerVaConfirm,
   connectVoiceAssistant,
   escapeVoiceAssistant,
+  extendVoiceAssistant,
   resyncScreen,
   setVaMuted,
+  startVoiceAssistant,
   stopVoiceAssistant,
+  talkHere,
   useVa,
 } from "@/store/voiceAssistant";
 import { useApp } from "@/store/app";
 import { useUi } from "@/store/ui";
-import { connectWakeStatus } from "@/store/wake";
+import { connectWakeStatus, useWake } from "@/store/wake";
+import { VoiceLog } from "./VoiceLog";
 import { TONE, VoiceOrb } from "./VoiceOrb";
+import { VoiceType } from "./VoiceType";
 import { usePanelDrag } from "./usePanelDrag";
 
 /** Floating voice-assistant panel (bottom right). Mount once; it also owns the event subscription. */
@@ -31,34 +43,40 @@ export function VoiceAssistantPanel() {
   // The wake phrase status is shared (the title-bar button and Settings show it): follow it from here too.
   useEffect(() => connectWakeStatus(), []);
   const visible = useVa((s) => s.visible);
+  return visible ? <PanelBody /> : null;
+}
+
+/** The orb with the live level: apart, so that a new level (every 60 ms) redraws nothing else. */
+function LiveOrb() {
   const phase = useVa((s) => s.phase);
-  if (!visible) return null;
-  return <PanelBody key={phase === "error" ? "error" : "live"} />;
+  const level = useVa((s) => (s.phase === "speaking" ? s.outputLevel : s.inputLevel));
+  return <VoiceOrb phase={phase} level={level} size={48} />;
 }
 
 function PanelBody() {
   const phase = useVa((s) => s.phase);
   const message = useVa((s) => s.message);
-  const inputLevel = useVa((s) => s.inputLevel);
-  const outputLevel = useVa((s) => s.outputLevel);
-  const captions = useVa((s) => s.captions);
-  const actions = useVa((s) => s.actions);
+  const working = useVa((s) => s.working);
+  const ending = useVa(endingLabel);
+  const endedReason = useVa((s) => s.endedReason);
+  const here = useVa((s) => s.here);
+  const needsClick = useVa((s) => s.needsClick);
+  const empty = useVa((s) => s.log.length === 0);
   const elapsed = useVa((s) => s.elapsedSecs);
   const cost = useVa((s) => s.costUsd);
+  const model = useVa((s) => s.model);
   const notice = useVa((s) => s.notice);
   const confirms = useVa((s) => s.confirms);
   const dismiss = useVa((s) => s.dismiss);
-  const openAgent = useUi((s) => s.openAgent);
   const live = isLive({ phase });
   const paused = phase === "paused";
-  const level = phase === "speaking" ? outputLevel : inputLevel;
-  const logRef = useRef<HTMLDivElement>(null);
   const { wrapRef, moved, reset, dragArea, gripKeys } = usePanelDrag();
   const confirming = live && confirms.length > 0;
   // The top edge takes the phase colour (a static fill: never animated).
   const tone = confirming ? TONE.listening : TONE[phase];
 
   const voiceShortcut = useShortcutCaps("voice")?.join("+");
+  const wakePhrase = useWake((s) => (s.status?.state === "listening" ? s.status.phrase : null));
   const firstConfirm = confirms[0]?.id ?? null;
 
   // Enter confirms and Esc cancels the pending action; otherwise Esc ends the session
@@ -70,6 +88,8 @@ function PanelBody() {
       // Typing somewhere keeps its keys, except in an empty field where they'd do nothing (never a terminal).
       const t = e.target;
       if (inTerminal(t)) return;
+      // The assistant's own text field: neither key may answer a card from there.
+      if (t instanceof Element && t.closest("[data-va-type]")) return;
       const emptyField = (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) && t.value === "";
       if (isEditableTarget(t) && !(firstConfirm && emptyField)) return;
       // When a confirmation card is elevated above a modal (e.g. ReviewSheet), Enter/Esc answer it
@@ -96,10 +116,6 @@ function PanelBody() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [firstConfirm]);
-
-  useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
-  }, [captions, actions]);
 
   return (
     <div
@@ -155,20 +171,21 @@ function PanelBody() {
               </Tooltip>
             )}
           </div>
-          <div className="flex items-center gap-3 px-4 pb-3.5 pt-0.5">
-            <VoiceOrb phase={phase} level={level} size={48} />
+          <div className={cn("flex items-center gap-3 px-4 pt-0.5 max-[400px]:gap-2", live ? "pb-1.5" : "pb-3.5")}>
+            <LiveOrb />
             <div className="min-w-0 flex-1">
               <div
-                className={cn("text-copy font-medium leading-[20px]", phase === "error" ? "text-err" : "text-fg")}
+                className={cn(
+                  "whitespace-nowrap text-copy font-medium leading-[20px]",
+                  phase === "error" ? "text-err" : "text-fg",
+                )}
                 role="status"
                 aria-live="polite"
               >
                 {confirming ? "Needs your OK" : phase === "off" ? "Ended" : PHASE_LABEL[phase]}
               </div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-meta leading-[16px] text-steel">
-                {paused ? (
-                  <span>Not listening. Nothing is sent.</span>
-                ) : live ? (
+              <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-meta leading-[16px] text-steel">
+                {live || elapsed > 0 ? (
                   <>
                     <span className="tabular">{formatElapsed(elapsed)}</span>
                     <span aria-hidden="true">·</span>
@@ -176,24 +193,39 @@ function PanelBody() {
                       content="Estimate from the usage OpenAI reports. Your OpenAI bill is what counts."
                       side="top"
                     >
-                      <span className="tabular cursor-help">~{formatCost(cost)} est.</span>
+                      <span className="tabular cursor-help">
+                        ~{formatCost(cost)}
+                        {!paused && " est."}
+                      </span>
                     </Tooltip>
                   </>
-                ) : (
-                  <span className="truncate">{message ?? "Session ended"}</span>
-                )}
+                ) : null}
               </div>
             </div>
-            {live ? (
+            {live && !here ? (
+              <div className="flex items-center gap-1">
+                <Button variant="primary" size="sm" onClick={talkHere}>
+                  <Mic /> Talk here
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Hide"
+                  onClick={() => useVa.setState({ visible: false })}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : live ? (
               <div className="flex items-center gap-1">
                 {paused ? (
                   <Button variant="warn" size="sm" onClick={() => setVaMuted(false)}>
-                    <MicOff /> Unmute
+                    <MicOff className="max-[400px]:hidden" /> Unmute
                   </Button>
                 ) : (
                   <Tooltip content="Mute (pause listening)" side="top">
                     <Button variant="ghost" size="sm" aria-label="Mute microphone" onClick={() => setVaMuted(true)}>
-                      <Mic /> Mute
+                      <Mic className="max-[400px]:hidden" /> Mute
                     </Button>
                   </Tooltip>
                 )}
@@ -204,16 +236,35 @@ function PanelBody() {
                     aria-label="End voice assistant"
                     onClick={() => void stopVoiceAssistant()}
                   >
-                    <Square className="!size-3 fill-current" /> End
+                    <Square className="!size-3 fill-current max-[400px]:hidden" /> End
                   </Button>
                 </Tooltip>
               </div>
             ) : (
-              <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={dismiss}>
-                <X />
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button variant="outline" size="sm" onClick={() => void startVoiceAssistant()}>
+                  <Mic /> Talk again
+                </Button>
+                <Button variant="ghost" size="icon-sm" aria-label="Dismiss" onClick={dismiss}>
+                  <X />
+                </Button>
+              </div>
             )}
           </div>
+          {/* Always there while live, so the panel doesn't jump when work starts. */}
+          {live && (
+            <div className="h-7 truncate px-4 text-meta leading-[16px] text-steel">
+              {paused ? (
+                "Nothing is sent to OpenAI."
+              ) : working ? (
+                <span data-va-working className="text-fg" title={working}>
+                  {working}…
+                </span>
+              ) : (
+                model && <span title={`Model: ${model}`}>{modelName(model)}</span>
+              )}
+            </div>
+          )}
         </div>
 
         {confirming && (
@@ -231,7 +282,7 @@ function PanelBody() {
                 <p className="selectable max-h-[120px] overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-accent/70 pl-2.5 text-body leading-[19px] text-fg">
                   {c.summary}
                 </p>
-                <div className="mt-3 flex items-center gap-2">
+                <div className="max-[400px]:[&_kbd]:hidden mt-3 flex items-center gap-2">
                   <Button variant="outline" size="lg" className="flex-1" onClick={() => answerVaConfirm(c.id, false)}>
                     Cancel
                     {i === 0 && <Kbd>Esc</Kbd>}
@@ -250,92 +301,55 @@ function PanelBody() {
             ))}
           </div>
         )}
-        {notice && live && (
+        {!live && (message || endedReason !== "ended") && (
           <p
-            role="status"
-            className="border-t border-warn/25 bg-warn/[0.06] px-4 py-2 text-caption leading-[18px] text-warn"
+            className={cn(
+              "selectable break-words border-t px-4 py-2 text-caption leading-[18px]",
+              phase === "error" ? "border-err/25 bg-err/[0.06] text-err" : "border-line text-muted",
+            )}
           >
-            {notice}
+            {message ?? endedText(endedReason)}
           </p>
         )}
-        {live && vaSessionHere() && <SeesRow />}
-        {live && <AssistantBilling className="border-t border-line px-4 py-2.5" />}
-        {(captions.length > 0 || actions.length > 0) && (
-          <div
-            ref={logRef}
-            className="selectable max-h-[240px] space-y-1 overflow-y-auto border-t border-line bg-base/30 px-3.5 py-3"
-          >
-            {captions.map((c, i) => {
-              const mine = c.role === "user";
-              const first = i === 0 || captions[i - 1].role !== c.role;
-              return (
-                <div
-                  key={`${c.role}-${c.itemId}`}
-                  className={cn("flex flex-col", mine ? "items-end" : "items-start", first && i > 0 && "pt-1.5")}
-                >
-                  {first && <span className="mb-0.5 px-1 eyebrow text-steel">{mine ? "You" : "Kvistcode"}</span>}
-                  <p
-                    className={cn(
-                      "max-w-[90%] break-words rounded-2xl border px-3 py-1.5 text-small leading-[18px]",
-                      mine
-                        ? "rounded-br-md border-accent/25 bg-accent/12 text-fg"
-                        : "rounded-bl-md border-line bg-card text-fg",
-                      !c.done && "opacity-80",
-                    )}
-                  >
-                    {c.text}
-                  </p>
-                </div>
-              );
-            })}
-            {actions.length > 0 && (
-              <ul className="space-y-1 pt-2" aria-label="Actions taken">
-                {actions.map((a) => (
-                  <li
-                    key={a.id}
-                    className="flex items-start gap-2 rounded-lg border border-line bg-panel/80 px-2.5 py-1.5 text-caption leading-[18px] text-muted"
-                  >
-                    <span
-                      className={cn(
-                        "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full",
-                        a.ok ? "bg-ok/15 text-ok" : "bg-err/15 text-err",
-                      )}
-                    >
-                      {a.ok ? (
-                        <Check className="size-2.5" strokeWidth={3} />
-                      ) : (
-                        <X className="size-2.5" strokeWidth={3} />
-                      )}
-                      <span className="sr-only">{a.ok ? "Done" : "Failed"}</span>
-                    </span>
-                    <span className="min-w-0 flex-1 break-words">{a.summary}</span>
-                    {a.agentId && (
-                      <button
-                        type="button"
-                        onClick={() => openAgent(a.agentId!)}
-                        className="inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded-full bg-accent/12 px-2 text-micro font-medium leading-[16px] text-accent transition-colors hover:bg-accent/20"
-                      >
-                        Open <ArrowUpRight className="size-3" />
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        {live && !here && <Strip>This conversation is in another window.</Strip>}
+        {live && here && needsClick && (
+          <Strip>Click anywhere to continue. Your browser keeps the sound off until then.</Strip>
         )}
+        {live && ending && (
+          <Strip>
+            <span className="min-w-0 flex-1">{ending}</span>
+            <Button variant="outline" size="sm" onClick={extendVoiceAssistant}>
+              Keep going
+            </Button>
+          </Strip>
+        )}
+        {notice && live && <Strip>{notice}</Strip>}
+        {live && here && <SeesRow />}
+        {live && <AssistantBilling className="border-t border-line px-4 py-2.5" />}
+        <VoiceLog />
         {paused && (
           <p className="border-t border-line px-4 py-2.5 text-caption leading-[18px] text-steel">
-            Press Unmute{voiceShortcut ? ` or ${voiceShortcut}` : ""} to listen again. Kvistcode can't hear you while
-            paused, so waking by voice isn't possible yet.
+            {wakePhrase
+              ? `Say “${wakePhrase}” or press Unmute to go on.`
+              : `Press Unmute${voiceShortcut ? ` or ${voiceShortcut}` : ""} to go on.`}
           </p>
         )}
-        {live && captions.length === 0 && phase === "listening" && (
+        {live && empty && phase === "listening" && (
           <p className="border-t border-line px-4 py-2.5 text-caption leading-[18px] text-steel">
             Try “what are my agents doing?” or “start an agent in storefront to fix the flaky test”.
           </p>
         )}
+        <VoiceType live={live} />
       </section>
+    </div>
+  );
+}
+
+/** One line that wants attention, across the panel. */
+function Strip({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 border-t border-warn/25 bg-warn/[0.06] px-4 py-2 text-caption leading-[18px] text-warn">
+      {children}
     </div>
   );
 }

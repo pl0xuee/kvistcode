@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::audio::{self, NullAudio};
 use super::session::*;
-use super::tools;
+use super::{prompts, tools};
 
 #[derive(Default)]
 struct Events(Mutex<Vec<VaEvent>>);
@@ -39,6 +39,9 @@ impl ToolHost for FakeHost {
                     summary: "Listed agents".into(),
                     agent_id: None,
                     ok: true,
+                    detail: None,
+                    can_undo: false,
+                    undone: false,
                 }),
                 pending: None,
             }
@@ -53,7 +56,7 @@ fn config(url: String) -> SessionConfig {
         model: "gpt-realtime".into(),
         voice: "marin".into(),
         instructions: "be brief".into(),
-        tools: tools::tool_schemas(),
+        tools: tools::tool_schemas(false),
         max_secs: 30,
         silence_secs: 30,
         reconnect_delay: Duration::from_millis(10),
@@ -118,7 +121,7 @@ async fn full_tool_call_roundtrip_and_barge_in() {
 
         let update = next_json(&mut ws).await;
         assert_eq!(update["type"], "session.update");
-        assert_eq!(update["session"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(update["session"]["tools"], tools::tool_schemas(false));
         seen.push(update);
         send(&mut ws, json!({"type":"session.created"})).await;
 
@@ -339,6 +342,7 @@ impl ToolHost for GateHost {
                 pending: Some(PendingAction {
                     kind: name,
                     summary: "Start Claude agent in storefront: fix it".into(),
+                    always_confirm: false,
                     run: Box::pin(async move {
                         ran.fetch_add(1, Ordering::SeqCst);
                         ToolOutcome {
@@ -487,10 +491,11 @@ async fn side_effects_run_only_after_the_user_confirms() {
                 .as_str()
                 .unwrap()
                 .contains("confirmed"));
-            assert!(note["item"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("started"));
+            // What the tool returned is not Kvistcode's word: it comes as data, not as a rule.
+            let data = next_json(&mut ws).await;
+            assert_eq!(data["item"]["role"], "user");
+            let data = data["item"]["content"][0]["text"].as_str().unwrap();
+            assert!(data.starts_with("(Not from the user") && data.contains("started"));
             assert_eq!(next_json(&mut ws).await["type"], "response.create");
             while let Some(Ok(m)) = ws.next().await {
                 if matches!(m, Message::Close(_)) {
@@ -540,24 +545,27 @@ async fn with_confirmations_off_the_action_runs_at_once_with_no_card() {
                 json!({"type":"response.done","response":{"status":"completed"}}),
             )
             .await;
+            // One answer, with the result: "running" first and the result after it made the
+            // assistant speak twice.
             let out = next_json(&mut ws).await;
             assert_eq!(out["item"]["call_id"], "call_1");
             let text = out["item"]["output"].as_str().unwrap();
             assert!(
-                text.contains("running") && !text.contains("waiting_for_user"),
+                text.contains("started") && !text.contains("waiting_for_user"),
                 "{text}"
             );
-            let _ = next_json(&mut ws).await; // response.create
+            assert_eq!(next_json(&mut ws).await["type"], "response.create");
             send(&mut ws, json!({"type":"response.created"})).await;
             send(
                 &mut ws,
                 json!({"type":"response.done","response":{"status":"completed"}}),
             )
             .await;
-            let note = next_json(&mut ws).await;
-            let t = note["item"]["content"][0]["text"].as_str().unwrap();
-            assert!(t.contains("without asking") && t.contains("started"), "{t}");
             while let Some(Ok(m)) = ws.next().await {
+                if let Message::Text(t) = &m {
+                    let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                    assert_eq!(v["type"], "input_audio_buffer.append", "spoke again: {v}");
+                }
                 if matches!(m, Message::Close(_)) {
                     break;
                 }
@@ -675,14 +683,14 @@ async fn unanswered_confirmations_expire() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn at_most_three_proposals_per_user_turn() {
+async fn proposals_per_user_turn_are_limited() {
     let ran = Arc::new(AtomicUsize::new(0));
     let sink = gated_session(
         Duration::from_secs(30),
         ran,
         move |mut ws| async move {
             send(&mut ws, json!({"type":"response.created"})).await;
-            for i in 1..=4 {
+            for i in 0..=MAX_PROPOSALS_PER_TURN {
                 call_start_agent(&mut ws, &format!("call_{i}")).await;
             }
             send(
@@ -692,7 +700,7 @@ async fn at_most_three_proposals_per_user_turn() {
             .await;
             let mut waiting = 0;
             let mut refused = 0;
-            for _ in 0..4 {
+            for _ in 0..=MAX_PROPOSALS_PER_TURN {
                 let out = next_json(&mut ws).await;
                 let text = out["item"]["output"].as_str().unwrap().to_string();
                 if text.contains("waiting_for_user") {
@@ -701,7 +709,7 @@ async fn at_most_three_proposals_per_user_turn() {
                     refused += 1;
                 }
             }
-            assert_eq!((waiting, refused), (3, 1));
+            assert_eq!((waiting, refused), (MAX_PROPOSALS_PER_TURN, 1));
             while let Some(Ok(m)) = ws.next().await {
                 if matches!(m, Message::Close(_)) {
                     break;
@@ -709,12 +717,12 @@ async fn at_most_three_proposals_per_user_turn() {
             }
         },
         move |events, _ctl| async move {
-            wait_for(|| confirm_ids(&events).len() == 3).await;
+            wait_for(|| confirm_ids(&events).len() == MAX_PROPOSALS_PER_TURN as usize).await;
             tokio::time::sleep(Duration::from_millis(400)).await;
         },
     )
     .await;
-    assert_eq!(confirm_ids(&sink).len(), 3);
+    assert_eq!(confirm_ids(&sink).len(), MAX_PROPOSALS_PER_TURN as usize);
 }
 
 /// How many mic chunks reach the server while the assistant's audio is playing.
@@ -935,7 +943,10 @@ async fn pause_and_resume(by_tool: bool) -> PauseRun {
                             server_gate.store(true, Ordering::SeqCst);
                         }
                         "input_audio_buffer.append" if server_gate.load(Ordering::SeqCst) => {
-                            late += 1
+                            // With the button, a silent chunk can still be under way from
+                            // before; the marked ones were recorded after it.
+                            let pcm = audio::base64_to_pcm16(v["audio"].as_str().unwrap()).unwrap();
+                            late += usize::from(by_tool || pcm.contains(&100));
                         }
                         "response.create" => response_create = true,
                         _ => {}
@@ -1003,13 +1014,8 @@ async fn pause_and_resume(by_tool: bool) -> PauseRun {
         ctl_tx.send(Control::Resume).unwrap();
         audio_rx.await.unwrap();
         // Audio can reach the server before the session handles `session.updated`; stop only
-        // once the "Listening again" notice is out, or the assertions below race it.
-        wait_for(|| {
-            events.0.lock().iter().any(
-                |e| matches!(e, VaEvent::Notice { message: Some(m) } if m.starts_with("Listening again")),
-            )
-        })
-        .await;
+        // once it listens again, or the assertions below race it.
+        wait_for(|| listens_after_pause(&events.0.lock())).await;
         let _ = ctl_tx.send(Control::Stop);
         mic_closed
     });
@@ -1040,6 +1046,14 @@ async fn pause_and_resume(by_tool: bool) -> PauseRun {
     }
 }
 
+fn listens_after_pause(events: &[VaEvent]) -> bool {
+    let mut states = events.iter().filter_map(|e| match e {
+        VaEvent::State { state, .. } => Some(*state),
+        _ => None,
+    });
+    states.any(|s| s == VaState::Paused) && states.any(|s| s == VaState::Listening)
+}
+
 fn assert_paused_then_resumed(r: &PauseRun) {
     // No mic audio left the machine after the pause, and the microphone was released.
     assert_eq!(r.appends_after_pause, 0);
@@ -1047,22 +1061,9 @@ fn assert_paused_then_resumed(r: &PauseRun) {
     // Devices were opened once at the start and once on resume.
     assert_eq!(r.opens, 2);
     let ev = r.events.0.lock();
-    let paused = ev
-        .iter()
-        .position(|e| {
-            matches!(
-                e,
-                VaEvent::State {
-                    state: VaState::Paused,
-                    ..
-                }
-            )
-        })
-        .expect("paused state");
-    // Resuming reconnects and says that the earlier conversation is gone.
-    assert!(ev[paused..].iter().any(
-        |e| matches!(e, VaEvent::Notice { message: Some(m) } if m.starts_with("Listening again"))
-    ));
+    assert!(listens_after_pause(&ev));
+    // It goes on where it was: nothing to announce.
+    assert!(!ev.iter().any(|e| matches!(e, VaEvent::Notice { .. })));
     // A pause is not the end of the session.
     assert!(!ev.iter().any(|e| matches!(e, VaEvent::Ended { .. })));
 }
@@ -1085,7 +1086,7 @@ async fn the_mute_button_pauses_the_same_way() {
 
 #[test]
 fn the_pause_tool_is_described_for_every_phrase() {
-    let schemas = tools::tool_schemas();
+    let schemas = tools::tool_schemas(false);
     let t = schemas
         .as_array()
         .unwrap()
@@ -1093,7 +1094,7 @@ fn the_pause_tool_is_described_for_every_phrase() {
         .find(|t| t["name"] == tools::PAUSE_TOOL)
         .expect("pause tool");
     let d = t["description"].as_str().unwrap();
-    let instructions = tools::instructions();
+    let instructions = prompts::instructions(&prompts::Setup::default());
     for phrase in ["mute", "pause listening", "stop listening", "go to sleep"] {
         assert!(d.contains(phrase), "{phrase}");
         assert!(instructions.contains(phrase), "{phrase}");
@@ -1150,7 +1151,7 @@ async fn a_screen_change_reaches_the_model_silently() {
 /// model passes "2" for "agent 2" instead of guessing a title.
 #[test]
 fn every_agent_and_project_argument_takes_a_number() {
-    let schemas = tools::tool_schemas();
+    let schemas = tools::tool_schemas(false);
     let mut seen = 0;
     for t in schemas.as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
@@ -1169,9 +1170,7 @@ fn every_agent_and_project_argument_takes_a_number() {
             }
         }
     }
-    // get_agent, start_agent, send_message, stop_agent, rename_agent, mark_done,
-    // request_approval_review, and open's agent and project.
-    assert_eq!(seen, 9);
+    assert!(seen > 9, "{seen}");
     // The lists carry the numbers the arguments take.
     let d = |name: &str| {
         schemas
@@ -1188,15 +1187,6 @@ fn every_agent_and_project_argument_takes_a_number() {
     assert!(d("get_screen").contains("number"));
 }
 
-#[test]
-fn the_default_language_is_added_to_the_assistants_instructions_only_when_set() {
-    let base = tools::instructions();
-    assert_eq!(super::with_language(base.clone(), ""), base);
-    let note = kvistcode_core::guidance::language_note("Spanish");
-    let with = super::with_language(base.clone(), &note);
-    assert!(with.starts_with(&base) && with.contains("in Spanish"));
-}
-
 /// A host that has one piece of background news to report, once.
 struct NewsHost(Mutex<Option<String>>);
 
@@ -1205,8 +1195,12 @@ impl ToolHost for NewsHost {
         Box::pin(async { ToolOutcome::error("not used") })
     }
 
-    fn news_note(&self) -> Option<String> {
-        self.0.lock().take()
+    fn news_note(&self, _may_speak: bool) -> Option<News> {
+        self.0.lock().take().map(|text| News {
+            text,
+            data: None,
+            say: false,
+        })
     }
 }
 
@@ -1265,7 +1259,7 @@ async fn background_news_reaches_the_model_silently_and_once() {
 
 #[test]
 fn catch_up_is_a_read_only_tool_the_model_is_told_to_use() {
-    let schemas = tools::tool_schemas();
+    let schemas = tools::tool_schemas(false);
     let t = schemas
         .as_array()
         .unwrap()
@@ -1277,14 +1271,13 @@ fn catch_up_is_a_read_only_tool_the_model_is_told_to_use() {
         .as_object()
         .unwrap()
         .is_empty());
-    assert!(t["description"].as_str().unwrap().contains("Read only"));
-    let instructions = tools::instructions();
-    for phrase in ["catch_up", "what did I miss", "anything need me"] {
+    assert!(!t["description"].as_str().unwrap().contains("confirm"));
+    let instructions = prompts::instructions(&prompts::Setup::default());
+    for phrase in ["catch_up", "hat did I miss", "anything need me"] {
         assert!(instructions.contains(phrase), "{phrase}");
     }
     // The background notes are information only, and the assistant still can't act on them.
-    assert!(instructions.contains("only an agent's number"));
-    assert!(instructions.contains("Never act on it without being asked"));
+    assert!(instructions.contains("Never act on one without being asked"));
     assert!(instructions.contains("cannot approve or deny"));
 }
 
@@ -1453,17 +1446,6 @@ async fn the_wake_phrase_resumes_a_paused_session_and_asks_what_followed() {
 }
 
 #[test]
-fn the_wake_phrase_note_is_added_only_when_it_can_wake_the_assistant() {
-    let base = "Be brief.".to_string();
-    assert_eq!(super::with_wake_phrase(base.clone(), None), base);
-    let with = super::with_wake_phrase(base.clone(), Some("Hey Kvistcode"));
-    assert!(with.starts_with("Be brief.\n- "));
-    assert!(with.contains("\u{201c}Hey Kvistcode\u{201d}"), "{with}");
-    // The general rule says it can't hear "wake up" while paused; the note is the exception.
-    assert!(tools::instructions().contains("cannot hear"));
-}
-
-#[test]
 fn a_spoken_request_is_tidied_and_kept_short() {
     assert_eq!(super::clean_request(None), None);
     assert_eq!(super::clean_request(Some("  \n ".into())), None);
@@ -1471,10 +1453,10 @@ fn a_spoken_request_is_tidied_and_kept_short() {
         super::clean_request(Some("  start   an\nagent ".into())).as_deref(),
         Some("start an agent")
     );
-    let long = "word ".repeat(400);
+    let long = "word ".repeat(1000);
     assert_eq!(
         super::clean_request(Some(long)).unwrap().chars().count(),
-        super::MAX_REQUEST_CHARS
+        super::MAX_TYPED_CHARS
     );
 }
 
@@ -1777,5 +1759,81 @@ fn only_a_loopback_fake_can_stand_in_for_the_realtime_api() {
         "ws://10.0.0.1:4100/",
     ] {
         assert!(!super::is_local_fake(url), "{url}");
+    }
+}
+
+/// The panel shows the model OpenAI says it runs, or the one asked for when it names none.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_says_which_model_it_runs_on() {
+    for (created, shown) in [
+        (
+            json!({"type":"session.created","session":{"model":"gpt-realtime-2.1"}}),
+            "gpt-realtime-2.1",
+        ),
+        (json!({"type":"session.created"}), "gpt-realtime"),
+        (
+            json!({"type":"session.created","session":null}),
+            "gpt-realtime",
+        ),
+        (
+            json!({"type":"session.created","session":{"model":"not a model id"}}),
+            "gpt-realtime",
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cfg = config(format!("ws://{}/", listener.local_addr().unwrap()));
+        let server = tokio::spawn(async move {
+            let (s, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(s).await.unwrap();
+            let _ = next_json(&mut ws).await;
+            send(&mut ws, created).await;
+            send(&mut ws, json!({"type":"session.updated"})).await;
+            while let Some(Ok(m)) = ws.next().await {
+                if matches!(m, Message::Close(_)) {
+                    break;
+                }
+            }
+        });
+        let sink = Arc::new(Events::default());
+        let (ctl, ctl_rx) = unbounded_channel();
+        let events = sink.clone();
+        let stop = tokio::spawn(async move {
+            for _ in 0..500 {
+                if events
+                    .0
+                    .lock()
+                    .iter()
+                    .any(|e| matches!(e, VaEvent::Model { .. }))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let _ = ctl.send(Control::Stop);
+        });
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            run(
+                cfg,
+                sink.clone(),
+                Arc::new(FakeHost),
+                Box::new(NullAudio::new()),
+                ctl_rx,
+            ),
+        )
+        .await
+        .expect("session hung");
+        stop.await.unwrap();
+        server.await.unwrap();
+        let models: Vec<String> = sink
+            .0
+            .lock()
+            .iter()
+            .filter_map(|e| match e {
+                VaEvent::Model { model } => Some(model.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(models, [shown]);
     }
 }

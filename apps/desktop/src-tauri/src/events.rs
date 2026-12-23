@@ -93,6 +93,11 @@ fn dispatch(app: &AppHandle, event: KvistcodeEvent) {
                         }
                     }
                 }
+                KvistcodeEvent::SideChatUpdated { entry } => {
+                    if let Some(va) = app.try_state::<crate::voice_assistant::VoiceAssistant>() {
+                        va.on_side_chat(&entry);
+                    }
+                }
                 KvistcodeEvent::Attention {
                     agent_id,
                     reason,
@@ -101,7 +106,7 @@ fn dispatch(app: &AppHandle, event: KvistcodeEvent) {
                     request_id,
                 } => {
                     if let Some(va) = app.try_state::<crate::voice_assistant::VoiceAssistant>() {
-                        va.on_attention(&agent_id, reason);
+                        va.on_attention(&agent_id, reason, &body);
                     }
                     if let Some(att) = app.try_state::<Arc<Attention>>() {
                         let att = att.inner().clone();

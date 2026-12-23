@@ -5,6 +5,35 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.1.11 — 2026-12-23
+
+**Voice assistant: a colleague who keeps an eye on your projects**
+
+- Ask "what did I miss?" or "how is the shop project doing?" and it tells you what needs you first.
+- It can do much more by voice: answer an agent's question, send a message now or after the current turn, sort out the queue, change an agent's model, hand work to another agent, start a helper, ask an agent about its work without interrupting it, and look at what an agent changed.
+- It can work with reviews, checks, GitHub issues, the backlog and automations: run a review, send failing checks or review comments back to the agent, start an agent on an issue, run or pause an automation.
+- It says what really happened: whether a message was read, queued or put on hold, and what a new agent is waiting for.
+- "Undo that" takes back the last thing it did, if it can be taken back. The panel has an Undo button too.
+- During a session it can tell you when an agent you use by voice finishes, fails or needs you. Choose which agents, or turn it off, under Settings > Voice > Speaks up by itself.
+- Say "remember that…" and it knows it in every later session. Ask it to talk a certain way ("slower", "keep it short") and it keeps doing so; say "just for now" if it should not be saved. Both are listed in Settings, where you can change or remove them.
+- It still can't approve what agents ask permission for, delete or archive agents, merge, or raise a spending limit.
+- When you ask about an agent's code changes, parts of them are sent to OpenAI.
+
+**Voice panel and sound**
+
+- In a browser, the assistant's voice no longer crackles. It played in short pieces with too little slack between them; now it is one unbroken stream.
+- With "Run actions without asking" on, the GPT-Realtime models no longer speak twice for every action.
+- On speakers in a browser, the assistant no longer hears the end of its own voice and answers it.
+- What you say right after the wake phrase is no longer lost while the session starts.
+- The panel shows which model the session runs on and what the assistant is working on. The conversation stays readable after a session ends, and you can type instead of talk.
+- A dropped connection picks up where it was, with the conversation so far. If you had just asked something, it is asked again; if an action was still waiting for you, the assistant says it was not done. In a browser, a session also survives a reload, and "Talk here" moves it to another window.
+- You get a warning a minute before a session reaches its maximum length, with a "Keep going" button.
+- New settings: whether agents it starts ask first or use your default mode, short tones, and a daily limit for what voice may cost. The Usage page shows the voice cost.
+
+**Sub-agents**
+
+- A copy of the main agent working in the background (shown as "Fork") no longer stays on "working" for up to half an hour after it has finished.
+
 ## v1.1.10 — 2026-12-22
 
 - Voice assistant: you can now pick GPT-Live, OpenAI's newest kind of voice model, under Settings > Voice > Model. It keeps listening while it talks, and it can do everything in Kvistcode the other two models can. OpenAI bills it at about $0.05 for every minute a session is open. The default model has not changed.

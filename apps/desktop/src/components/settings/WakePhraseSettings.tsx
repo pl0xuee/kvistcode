@@ -42,7 +42,7 @@ export function WakePhraseGroup({
     >
       <SettingRow
         title="Start with a wake phrase"
-        description="Say the phrase to start the assistant, or to wake it when it is paused. It listens on this computer; nothing is sent until it hears the phrase."
+        description="Say the phrase to start the assistant, or to wake it when it is paused. Kvistcode itself listens for it; nothing goes to OpenAI until it hears the phrase."
         htmlFor="va-wake"
       >
         <Switch id="va-wake" checked={va.wakeWord} onCheckedChange={(on) => void update({ wakeWord: on })} />

@@ -272,6 +272,12 @@ export function isBackgroundLaunch(it: ToolItem): boolean {
   return ASYNC_LAUNCH_RE.test(out) || /"conversationId"\s*:/.test(out);
 }
 
+/**
+ * A fork (Claude's copy of the main agent) ends with a plain message, never a SubagentHandback, so
+ * nothing in the timeline says it is done: only its own calls tell that it still works.
+ */
+const isFork = (it: ToolItem) => it.subagent?.kind?.trim().toLowerCase() === "fork";
+
 /** The wall clock and liveness an agent's background sub-agents are judged by. */
 export interface SubagentClock {
   now: number;
@@ -296,6 +302,7 @@ export function isSubagentLive(status: Agent["status"]): boolean {
  * SUBAGENT_ACTIVE_WINDOW_MS; (c) it launched within SUBAGENT_LAUNCH_GRACE_MS. Without a clock only (a) applies.
  * Where the timeline shows sub-agents reporting back (SubagentHandback), that is the finish signal:
  * one that hasn't reported yet stays running through quiet spells, up to SUBAGENT_STALE_CHILD_MS.
+ * A fork never reports that way, so with a clock only (b) and (c) apply to it.
  * A sub-agent resumed with SendMessage after reporting is running again.
  */
 export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, clock?: SubagentClock): SubagentRun[] {
@@ -364,12 +371,12 @@ export function subagentRuns(items: TimelineItem[] | undefined, busy: boolean, c
       const openTs = openChildTs.get(it.toolCallId);
       running =
         clock.live &&
-        (running ||
+        ((running && !isFork(it)) ||
           (openTs !== undefined && (busy || clock.now - openTs < SUBAGENT_STALE_CHILD_MS)) ||
           (lastTs !== undefined && clock.now - lastTs < SUBAGENT_ACTIVE_WINDOW_MS) ||
           clock.now - it.ts < SUBAGENT_LAUNCH_GRACE_MS ||
           // Sub-agents here report when done, so one that hasn't is only quiet.
-          (handedBack.size > 0 && clock.now - Math.max(lastTs ?? 0, it.ts) < SUBAGENT_STALE_CHILD_MS));
+          (handedBack.size > 0 && !isFork(it) && clock.now - Math.max(lastTs ?? 0, it.ts) < SUBAGENT_STALE_CHILD_MS));
     }
     if (reported || (launchId !== undefined && stopped.has(launchId)) || (bg && i < killedAllBefore)) running = false;
     if (!running && i <= turnStartIdx) continue;

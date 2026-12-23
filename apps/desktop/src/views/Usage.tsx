@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   Bot,
   CalendarDays,
   ChartColumn,
@@ -20,6 +21,7 @@ import { StatusDot } from "@/components/StatusDot";
 import { EmptyPane } from "@/components/ui/emptyPane";
 import { Segmented } from "@/components/ui/segmented";
 import { BarList, ShareBar, type BarDatum } from "@/components/usage/BarList";
+import { useAssistantMonth } from "@/components/usage/BillingSummary";
 import { BudgetBar } from "@/components/usage/BudgetBar";
 import { DailyBars } from "@/components/usage/DailyBars";
 import { TokenInsights } from "@/components/usage/TokenInsights";
@@ -478,6 +480,8 @@ export function UsageView() {
             </Panel>
           )}
 
+          <VoicePanel />
+
           <Panel
             title="Where it goes"
             icon={<Layers />}
@@ -622,6 +626,28 @@ export function UsageView() {
 
 function capitalize(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** The voice assistant's month. It isn't an agent, so none of it is in the numbers above. */
+function VoicePanel() {
+  const month = useAssistantMonth();
+  if (!month?.sessions) return null;
+  return (
+    <Panel title="Voice assistant" icon={<AudioLines />}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-body text-fg">
+        <span className="tabular">
+          {Math.round(month.seconds / 60)} min in {month.sessions} {month.sessions === 1 ? "session" : "sessions"} this
+          month
+        </span>
+        <span className="tabular">
+          ~{formatCost(month.costUsd)} <span className="text-steel">estimate</span>
+        </span>
+      </div>
+      <p className="mt-2 text-meta text-steel">
+        Billed to your OpenAI API key. Not part of the agents' totals here or of the daily budget.
+      </p>
+    </Panel>
+  );
 }
 
 function Panel({

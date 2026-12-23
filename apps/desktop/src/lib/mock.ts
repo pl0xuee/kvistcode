@@ -6,6 +6,7 @@ import { LANGUAGES } from "./languages";
 import type { ScreenContext } from "./screenContext";
 import type { KvistcodeApi } from "./api";
 import { emitVoiceBus } from "./voiceBus";
+import type { VaEvent, VaLogEntry } from "./voiceAssistant";
 import { budgetLevel } from "./budget";
 import { searchItems } from "./mock-search";
 import { mockBackgroundTasks } from "./mock-background";
@@ -4100,50 +4101,67 @@ export const mockApi: KvistcodeApi = {
   // ---- voice assistant (simulated session: states, captions, one sample action)
   async vaStart(request) {
     if (mockVa.timers.length > 0) throw new Error("The voice assistant is already running.");
-    const bus = (e: unknown) => emitVoiceBus("va-event", e);
     const at = (ms: number, fn: () => void) => mockVa.timers.push(setTimeout(fn, ms));
-    const t0 = Date.now();
-    bus({ type: "state", state: "connecting", message: null });
-    at(600, () => bus({ type: "state", state: "listening", message: null }));
-    // Said in the same breath as the wake phrase: the first thing the user asked.
-    if (request) at(900, () => bus({ type: "caption", role: "user", itemId: "u0", text: request, done: true }));
+    let elapsedMs = 0;
+    const phase = (p: typeof mockVa.phase) => {
+      if (mockVa.phase === "paused") return;
+      mockVa.phase = p;
+      vaBus({ type: "state", state: p, message: null });
+    };
+    mockVa.log.push({ id: `s${++mockVa.seq}`, at: Date.now(), kind: "session", text: "" });
+    mockVa.limitSecs = db.settings.voiceAssistant.maxSessionMins * 60;
+    mockVa.warned = false;
+    vaBus({ type: "state", state: "connecting", message: null });
+    at(600, () => {
+      vaBus({ type: "model", model: db.settings.voiceAssistant.model });
+      vaBus({ type: "state", state: "listening", message: null });
+    });
     const tick = setInterval(() => {
       // Paused: nothing is heard or counted.
       if (mockVa.phase === "paused") return;
+      elapsedMs += 80;
       const speaking = mockVa.phase === "speaking";
-      bus({
+      vaBus({
         type: "level",
         input: speaking ? 0 : Math.random() * 0.7,
         output: speaking ? 0.2 + Math.random() * 0.6 : 0,
       });
-      bus({
-        type: "usage",
-        elapsedSecs: Math.round((Date.now() - t0) / 1000),
-        costUsd: ((Date.now() - t0) / 60000) * 0.12,
-      });
+      const elapsedSecs = Math.round(elapsedMs / 1000);
+      vaBus({ type: "usage", elapsedSecs, costUsd: (elapsedMs / 60000) * 0.12 });
+      const left = mockVa.limitSecs - elapsedSecs;
+      if (left <= 0) mockVaEnd("maximum session length reached");
+      else if (left <= 60 && !mockVa.warned) {
+        mockVa.warned = true;
+        vaBus({ type: "ending_soon", secs: left });
+      }
     }, 80);
     mockVa.timers.push(tick as unknown as ReturnType<typeof setTimeout>);
-    const phase = (p: string) => {
-      if (mockVa.phase === "paused") return;
-      mockVa.phase = p;
-      bus({ type: "state", state: p, message: null });
-    };
+    // Typed, or said in the same breath as the wake phrase: the first thing the user asked.
+    if (request) {
+      at(900, () => mockVaAnswer(request));
+      return;
+    }
+    const itemId = `u${++mockVa.seq}`;
     at(1800, () =>
-      bus({ type: "caption", role: "user", itemId: "u1", text: "Start an agent in storefront", done: false }),
+      vaBus({ type: "caption", role: "user", itemId, text: "Start an agent in storefront", done: false }),
     );
     at(2600, () =>
-      bus({
+      vaBus({
         type: "caption",
         role: "user",
-        itemId: "u1",
+        itemId,
         text: "Start an agent in storefront to fix the flaky checkout test.",
         done: true,
       }),
     );
-    at(2700, () => phase("thinking"));
+    at(2700, () => {
+      phase("thinking");
+      vaBus({ type: "working", label: "Preparing an agent in storefront" });
+    });
     // The assistant only proposes; the user confirms on screen (see vaConfirm).
     at(3600, () => {
-      bus({
+      vaBus({ type: "working", label: null });
+      vaBus({
         type: "confirm_action",
         id: "confirm1",
         kind: "start_agent",
@@ -4151,18 +4169,12 @@ export const mockApi: KvistcodeApi = {
       });
       phase("listening");
     });
-    at(5000, () => bus({ type: "notice", message: "Reconnected \u2014 earlier context was lost" }));
-    at(13000, () => bus({ type: "notice", message: null }));
+    at(5000, () => vaBus({ type: "notice", message: "Reconnected" }));
+    at(13000, () => vaBus({ type: "notice", message: null }));
   },
 
   async vaStop() {
-    for (const t of mockVa.timers) {
-      clearTimeout(t);
-      clearInterval(t);
-    }
-    mockVa.timers = [];
-    mockVa.phase = "listening";
-    emitVoiceBus("va-event", { type: "ended", reason: "ended", error: false });
+    mockVaEnd("ended");
   },
 
   // Mute is the same state as "pause listening" / "go to sleep": paused until unmuted.
@@ -4173,32 +4185,55 @@ export const mockApi: KvistcodeApi = {
   async vaSetMuted(muted: boolean) {
     if (mockVa.timers.length === 0) return;
     mockVa.phase = muted ? "paused" : "listening";
-    emitVoiceBus("va-event", { type: "state", state: mockVa.phase, message: null });
+    vaBus({ type: "state", state: mockVa.phase, message: null });
   },
   async vaConfirm(id, accept) {
-    const bus = (e: unknown) => emitVoiceBus("va-event", e);
-    bus({ type: "confirm_done", id, status: accept ? "confirmed" : "cancelled" });
+    vaBus({ type: "confirm_done", id, status: accept ? "confirmed" : "cancelled" });
     if (!accept) return;
     const first = db.agents[0];
     window.setTimeout(() => {
-      bus({
+      vaBus({
         type: "action",
-        id: "act1",
+        id: `act${++mockVa.seq}`,
         kind: "start_agent",
         ok: true,
         agentId: first?.id ?? null,
         summary: "Started Claude agent 'Fix flaky checkout test' in storefront",
+        detail:
+          "Find out why the checkout test fails about one time in five and fix the cause, not the test. Run it 50 times to be sure, then tell me what it was.",
+        canUndo: true,
+        undone: false,
       });
-      mockVa.phase = "speaking";
-      bus({ type: "state", state: "speaking", message: null });
-      bus({
-        type: "caption",
-        role: "assistant",
-        itemId: "a1",
-        text: "Done. I started a Claude agent in storefront.",
-        done: true,
-      });
+      mockVaReply("Done. I started a Claude agent in storefront.");
     }, 300);
+  },
+  async vaSay(text) {
+    if (mockVa.timers.length === 0) return false;
+    if (mockVa.phase === "paused") {
+      mockVa.phase = "listening";
+      vaBus({ type: "state", state: "listening", message: null });
+    }
+    mockVaAnswer(text);
+    return true;
+  },
+  async vaExtend() {
+    if (mockVa.timers.length === 0) throw new Error("No voice session is running.");
+    mockVa.limitSecs += db.settings.voiceAssistant.maxSessionMins * 60;
+    mockVa.warned = false;
+    vaBus({ type: "ending_soon", secs: null });
+  },
+  async vaUndo(id) {
+    const entry = mockVa.log.find((e) => e.action?.id === id);
+    if (!entry?.action?.canUndo) throw new Error("That can't be undone any more.");
+    entry.action = { ...entry.action, canUndo: false, undone: true };
+    emitVoiceBus("va-event", { type: "action", ...entry.action });
+    return entry.action;
+  },
+  async vaLog() {
+    return mockVa.log.map((e) => ({ ...e }));
+  },
+  async vaSnapshot() {
+    return [...mockVa.now.values()];
   },
   async vaActive() {
     return mockVa.timers.length > 0;
@@ -4604,9 +4639,99 @@ const MOCK_VOICE_LANGUAGES: [string, string][] = [
 ];
 const mockVa = {
   timers: [] as ReturnType<typeof setTimeout>[],
-  phase: "listening",
+  phase: "listening" as "listening" | "thinking" | "speaking" | "paused",
   screen: null as ScreenContext | null,
+  log: [] as VaLogEntry[],
+  /** The running session as a window that opens now would show it. */
+  now: new Map<string, VaEvent>(),
+  seq: 0,
+  /** When the session ends by itself (its own seconds), and whether that was announced. */
+  limitSecs: 600,
+  warned: false,
 };
+
+/** Sends an event of the simulated session, and remembers what belongs in the log. */
+function vaBus(e: VaEvent) {
+  if (e.type === "caption") {
+    const entry = mockVa.log.find((x) => x.id === e.itemId && x.kind === e.role);
+    if (entry) entry.text = e.text;
+    else mockVa.log.push({ id: e.itemId, at: Date.now(), kind: e.role, text: e.text });
+  }
+  if (e.type === "action") {
+    const { type: _t, ...action } = e;
+    void _t;
+    mockVa.log.push({ id: action.id, at: Date.now(), kind: "action", text: action.summary, action });
+  }
+  if (e.type === "confirm_action") mockVa.now.set(`card ${e.id}`, e);
+  else if (e.type === "confirm_done") mockVa.now.delete(`card ${e.id}`);
+  else if (e.type === "ended") mockVa.now.clear();
+  else if (["state", "model", "usage", "working"].includes(e.type)) mockVa.now.set(e.type, e);
+  if (e.type === "usage") {
+    const secs = mockVa.limitSecs - e.elapsedSecs;
+    if (mockVa.warned) mockVa.now.set("ending_soon", { type: "ending_soon", secs });
+    else mockVa.now.delete("ending_soon");
+  }
+  emitVoiceBus("va-event", e);
+}
+
+function mockVaEnd(reason: string) {
+  for (const t of mockVa.timers) {
+    clearTimeout(t);
+    clearInterval(t);
+  }
+  mockVa.timers = [];
+  mockVa.phase = "listening";
+  vaBus({ type: "ended", reason, error: false });
+}
+
+function mockVaReply(text: string) {
+  mockVa.phase = "speaking";
+  vaBus({ type: "state", state: "speaking", message: null });
+  vaBus({ type: "caption", role: "assistant", itemId: `a${++mockVa.seq}`, text, done: true });
+  mockVa.timers.push(
+    setTimeout(() => {
+      if (mockVa.phase !== "speaking") return;
+      mockVa.phase = "listening";
+      vaBus({ type: "state", state: "listening", message: null });
+    }, 2500),
+  );
+}
+
+/** A typed or first request: "stop ..." fails, "tell ..." sends a message, anything else is answered. */
+function mockVaAnswer(text: string) {
+  const later = (ms: number, fn: () => void) => mockVa.timers.push(setTimeout(fn, ms));
+  const agent = db.agents[0];
+  const stop = /^stop\b/i.test(text);
+  const tell = /^tell\b/i.test(text);
+  vaBus({ type: "caption", role: "user", itemId: `t${++mockVa.seq}`, text, done: true });
+  mockVa.phase = "thinking";
+  vaBus({ type: "state", state: "thinking", message: null });
+  vaBus({ type: "working", label: stop ? "Stopping an agent" : tell ? "Sending a message" : "Checking your agents" });
+  later(1500, () => {
+    vaBus({ type: "working", label: null });
+    if (stop || tell)
+      vaBus({
+        type: "action",
+        id: `act${++mockVa.seq}`,
+        kind: stop ? "stop_agent" : "send_message",
+        ok: !stop,
+        agentId: agent?.id ?? null,
+        summary: stop
+          ? `Couldn't stop '${agent?.title ?? "agent"}': it isn't working on anything`
+          : `Sent to '${agent?.title ?? "agent"}'`,
+        ...(tell ? { detail: text.replace(/^tell\s+(it|them|the agent)?\s*(to\s+)?/i, "") } : {}),
+        canUndo: tell,
+        undone: false,
+      });
+    mockVaReply(
+      stop
+        ? "That didn't work: it isn't working on anything."
+        : tell
+          ? "Sent."
+          : `${db.agents.filter((a) => !a.archived).length} agents are open. None of them needs you.`,
+    );
+  });
+}
 const mockVoice = {
   installed: new Set<string>(),
   downloading: null as string | null,

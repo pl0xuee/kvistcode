@@ -11,8 +11,16 @@ import { toast } from "sonner";
 import { useApp } from "@/store/app";
 import { host } from "../../host";
 import type { VoiceTranscript, WakeStatus } from "../../types";
-import { emitVoiceBus, setVaRelaying } from "../../voiceBus";
-import { browserCommand, onWindowEvent, serverConfig, serverInvoke } from "../transport";
+import { emitVoiceBus, onVoiceBus, setVaRelaying, type VaRelayEvent } from "../../voiceBus";
+import {
+  browserCommand,
+  callServer,
+  onServerReady,
+  onServerResync,
+  onWindowEvent,
+  serverConfig,
+  serverInvoke,
+} from "../transport";
 import {
   ASSISTANT_RATE,
   Collector,
@@ -35,6 +43,8 @@ import {
 export interface Mic {
   /** Whether audio flows (false until the page is clicked when the browser holds it back). */
   running(): boolean;
+  /** Called inside a click, which lets a held-back microphone run. */
+  resume?(): void;
   close(): void;
 }
 
@@ -83,6 +93,7 @@ const openBrowserMic: MicFactory = async ({ deviceName, onAudio, onEnded }) => {
   for (const t of stream.getTracks()) t.onended = () => !closed && onEnded?.();
   return {
     running: () => ctx.state === "running",
+    resume: () => void ctx.resume().catch(() => {}),
     close() {
       if (closed) return;
       closed = true;
@@ -106,7 +117,7 @@ export function setMicFactory(factory: MicFactory | null) {
 const deviceName = (): string | null => useApp.getState().settings?.voice.inputDevice ?? null;
 
 /** A command this file answers in the browser, sent on to the server itself. */
-async function server<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+async function server<T>(command: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
   const c = serverConfig();
   if (!c) throw "Can't reach the Kvistcode server.";
   let res: Response;
@@ -117,6 +128,7 @@ async function server<T>(command: string, args: Record<string, unknown> = {}): P
       body: JSON.stringify(args),
       cache: "no-store",
       credentials: "omit",
+      signal,
     });
   } catch {
     throw "Can't reach the Kvistcode server.";
@@ -135,7 +147,57 @@ async function server<T>(command: string, args: Record<string, unknown> = {}): P
   return (text ? JSON.parse(text) : null) as T;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Gives `run` up after `ms` (a request on a connection that died may never be answered). */
+async function within<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject("The Kvistcode server didn't answer in time.");
+      abort.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(abort.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const serverWithin = <T>(ms: number, command: string, args: Record<string, unknown> = {}): Promise<T> =>
+  within(ms, (signal) => server<T>(command, args, signal));
+
+/**
+ * Waits between requests that carry audio. A page in the background gets its timers late (once a
+ * second or less), but the microphone keeps delivering, so each block of audio moves the wait along too.
+ */
+class Pacer {
+  private due = 0;
+  private done: (() => void) | null = null;
+
+  wait(ms: number): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.done?.(), ms);
+      this.due = Date.now() + ms;
+      this.done = () => {
+        clearTimeout(timer);
+        this.done = null;
+        resolve();
+      };
+    });
+  }
+
+  /** Audio arrived: go on if it is (nearly) time. */
+  tick() {
+    if (Date.now() >= this.due - 20) this.done?.();
+  }
+
+  /** Go on now. */
+  now() {
+    this.done?.();
+  }
+}
 
 // ---- dictation -----------------------------------------------------------------------
 
@@ -271,59 +333,152 @@ export function isDictating(): boolean {
 const RELAY_EVERY_MS = 100;
 /** Polls while muted (nothing to send or play). */
 const RELAY_IDLE_MS = 500;
+/** After a start, an unmute or a wake phrase it is polled fast for this long, to open the microphone at once. */
+const RELAY_EAGER_MS = 3000;
 /** The connection may drop for this long before the session is given up here. */
 const RELAY_GIVE_UP_MS = 10_000;
+/** A request that isn't answered in this time is sent again (the server answers a repeat the same). */
+const RELAY_TIMEOUT_MS = 4000;
+const RELAY_RETRY_MS = 500;
+/** Starting a session, or taking one over, is given up after this long. */
+const JOIN_TIMEOUT_MS = 15_000;
+/** Ending is tried for this long after the server's last answer: by then it has given the session up itself
+ * (15 s without a poll), and a later try could end somebody's next one. */
+const STOP_TRY_MS = 14_000;
+/** A mute that didn't reach the server is sent again this often. */
+const MUTE_RETRY_MS = 1000;
+/** Microphone audio kept while the server doesn't answer. */
+const RELAY_MAX_BACKLOG = ASSISTANT_RATE * 10;
+/** Sound held back by the browser for this long: ask for a click. */
+const NEEDS_CLICK_MS = 1000;
+/** Voice that waited longer than this for a click isn't worth playing any more. */
+const STALE_MS = 3000;
 
 interface RelayAnswer {
   active: boolean;
+  /** With `active: false`: the session goes on in another window. */
+  moved?: boolean;
   mic?: boolean;
   flush?: boolean;
   pcm?: string;
 }
 
-/** Plays the assistant's voice: chunks scheduled back to back on one AudioContext. */
+/** The voice starts this long after it arrives, so a late poll doesn't leave a gap in a word
+ * (audio comes about every 100 ms). Grows when that wasn't enough. */
+const LEAD_SECS = 0.25;
+const MAX_LEAD_SECS = 0.6;
+/** Running dry for less than this is a late poll; longer is the end of a reply. */
+const LATE_SECS = 0.4;
+/** After the voice ends, what the speakers still give the microphone. */
+const ECHO_SECS = 0.3;
+const FADE_SECS = 0.01;
+
+/** Plays the assistant's voice: chunks scheduled back to back on one AudioContext, which runs at
+ * the voice's own rate. Converting each chunk by itself would click at every seam. */
 class Player {
   private ctx: AudioContext | null = null;
-  private until = 0;
+  private out: GainNode | null = null;
+  /** Only for a browser that refuses the voice's rate: one converter across all chunks. */
+  private resampler: Resampler | null = null;
+  /** Where the next chunk starts, in whole samples (0: nothing is queued). */
+  private next = 0;
+  /** When voice that was cut off stopped (seconds). */
+  private cutAt = -Infinity;
+  private lead = LEAD_SECS;
   private sources = new Set<AudioBufferSourceNode>();
 
   constructor() {
     try {
-      this.ctx = new AudioContext();
+      this.ctx = Player.open();
+      if (this.ctx.sampleRate !== ASSISTANT_RATE) {
+        this.resampler = new Resampler(ASSISTANT_RATE, this.ctx.sampleRate);
+      }
       void this.ctx.resume().catch(() => {});
     } catch {
       this.ctx = null;
     }
   }
 
-  play(samples: Float32Array) {
+  private static open(): AudioContext {
+    try {
+      return new AudioContext({ sampleRate: ASSISTANT_RATE, latencyHint: "balanced" });
+    } catch {
+      return new AudioContext();
+    }
+  }
+
+  play(voice: Float32Array) {
     const ctx = this.ctx;
-    if (!ctx || !samples.length) return;
+    if (!ctx || !voice.length) return;
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-    const buf = ctx.createBuffer(1, samples.length, ASSISTANT_RATE);
+    const samples = this.resampler ? this.resampler.process(voice) : voice;
+    if (!samples.length) return;
+    const rate = ctx.sampleRate;
+    const now = ctx.currentTime;
+    if (!this.next || this.next < now * rate) {
+      if (this.next && now - this.next / rate < LATE_SECS) this.lead = Math.min(MAX_LEAD_SECS, this.lead + 0.1);
+      this.next = Math.ceil((now + this.lead) * rate);
+    }
+    if (!this.out) {
+      this.out = ctx.createGain();
+      this.out.connect(ctx.destination);
+    }
+    const buf = ctx.createBuffer(1, samples.length, rate);
     buf.getChannelData(0).set(samples);
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.connect(ctx.destination);
-    // A small lead so network jitter doesn't cut words.
-    const at = Math.max(ctx.currentTime + 0.08, this.until);
-    src.start(at);
-    this.until = at + buf.duration;
+    src.connect(this.out);
+    src.start(this.next / rate);
+    this.next += samples.length;
     this.sources.add(src);
     src.onended = () => this.sources.delete(src);
   }
 
-  /** The user talked over the assistant: drop what hasn't been played. */
+  /** Whether the speakers may still be giving the assistant's voice to the microphone. */
+  audible(): boolean {
+    const ctx = this.ctx;
+    if (!ctx) return false;
+    const end = this.next ? this.next / ctx.sampleRate : this.cutAt;
+    return ctx.currentTime < end + (ctx.outputLatency || 0) + ECHO_SECS;
+  }
+
+  /** How far playback is behind what the server sent. */
+  lagMs(): number {
+    const ctx = this.ctx;
+    if (!ctx || !this.next) return 0;
+    return Math.max(0, Math.round((this.next / ctx.sampleRate + (ctx.outputLatency || 0) - ctx.currentTime) * 1000));
+  }
+
+  /** The browser holds the sound back until the page is clicked. */
+  blocked(): boolean {
+    return !!this.ctx && this.ctx.state !== "running" && this.ctx.state !== "closed";
+  }
+
+  /** Called inside a click. */
+  unblock() {
+    if (this.lagMs() > STALE_MS) this.flush();
+    void this.ctx?.resume().catch(() => {});
+  }
+
+  /** The user talked over the assistant: drop what hasn't been played (faded, a cut clicks). */
   flush() {
-    for (const s of this.sources) {
-      try {
-        s.stop();
-      } catch {
-        // already ended
+    const ctx = this.ctx;
+    if (ctx && this.out) {
+      const now = ctx.currentTime;
+      this.out.gain.setValueAtTime(1, now);
+      this.out.gain.linearRampToValueAtTime(0, now + FADE_SECS);
+      for (const s of this.sources) {
+        try {
+          s.stop(now + FADE_SECS);
+        } catch {
+          // already ended
+        }
       }
+      if (this.next) this.cutAt = Math.min(this.next / ctx.sampleRate, now);
     }
     this.sources.clear();
-    this.until = 0;
+    this.out = null;
+    this.next = 0;
   }
 
   close() {
@@ -338,64 +493,237 @@ let relaySession: string | null = null;
 /** Whether this browser's microphone is the assistant's right now. */
 let assistantHasMic = false;
 
+const tell = (e: VaRelayEvent) => emitVoiceBus("va-relay", e);
+
+/** Poll at once, and fast for a moment. */
+let relayNow: () => void = () => {};
+/** Ends this browser's part at once: microphone, sound and what wasn't sent yet. */
+let closeRelay: () => void = () => {};
+/** Closes the microphone and stops the voice, but keeps what was said before. */
+let shutMic: () => void = () => {};
+/** When the server last answered the relay. */
+let answeredAt = 0;
+
+/** Muted here, whatever the server believes: "asked" until it answered the mute, "done" until the
+ * relay has heard from it after that. From then on its own word (`mic`) counts again. */
+let hush: "no" | "asked" | "done" = "no";
+/** The latest mute or unmute; the answer to an earlier one changes nothing. */
+let muteTurn = 0;
+let mutedAt = 0;
+let mutesSent = 0;
+let muteAgainAt = 0;
+/** Mutes and unmutes reach the server in the order they were pressed. */
+let muteQueue: Promise<unknown> = Promise.resolve();
+/** The session may need a moment to act on a mute it has taken. */
+const MUTE_SETTLE_MS = 2000;
+
+/** (A function: the relay's loop would otherwise be taken to know the value.) */
+const hushed = (): typeof hush => hush;
+
+function sendMute(muted: boolean): Promise<void> {
+  const turn = muteTurn;
+  const session = relaySession;
+  mutesSent++;
+  const sent = muteQueue
+    .then(async () => {
+      // Meant for a session that is over: not for the next one.
+      if (relaySession !== session) return;
+      await within(RELAY_TIMEOUT_MS, () => callServer<void>("va_set_muted", { muted }));
+      if (turn !== muteTurn) return;
+      hush = muted ? "done" : "no";
+      mutedAt = Date.now();
+    })
+    .finally(() => {
+      mutesSent--;
+      muteAgainAt = Date.now() + MUTE_RETRY_MS;
+    });
+  muteQueue = sent.catch(() => {});
+  return sent;
+}
+
+/** Mute is instant here; the server is told, again and again if it can't be reached right now. */
+export async function muteAssistant(muted: boolean): Promise<void> {
+  if (!relaySession) return callServer<void>("va_set_muted", { muted });
+  muteTurn++;
+  if (muted) {
+    hush = "asked";
+    shutMic();
+  }
+  await sendMute(muted);
+}
+
+/** Counts sessions this window joined: ending an earlier one is no longer tried then. */
+let joined = 0;
+
+export async function stopAssistant(): Promise<void> {
+  if (!relaySession) return callServer<void>("va_stop");
+  const until = answeredAt + STOP_TRY_MS;
+  const session = joined;
+  closeRelay();
+  tell({ type: "stopped" });
+  for (;;) {
+    try {
+      return await within(RELAY_TIMEOUT_MS, () => callServer<void>("va_stop"));
+    } catch (e) {
+      await new Promise((r) => setTimeout(r, RELAY_RETRY_MS));
+      if (joined !== session || Date.now() > until) throw e;
+    }
+  }
+}
+
 async function runRelay(session: string) {
   relaySession = session;
+  answeredAt = Date.now();
+  hush = "no";
+  muteTurn++;
   setVaRelaying(true);
   const player = new Player();
+  const pacer = new Pacer();
   const up = new Collector();
   let resampler: Resampler | null = null;
+  // Heard the wake phrase: already open, with what was said since.
+  let held = wake.takeHeld();
+  if (held) assistantHasMic = true;
   let mic: Mic | null = null;
+  let micDevice: string | null = null;
   let opening = false;
   let micFailed = false;
   let failingSince: number | null = null;
-  const closeMic = () => {
+  let eagerUntil = Date.now() + RELAY_EAGER_MS;
+  // Requests are numbered: one that failed is sent again as it was, and the server neither hears its
+  // audio twice nor loses the voice it answered with.
+  let seq = 0;
+  let unanswered: Record<string, unknown> | null = null;
+  /** The request was made after the server had answered the mute. */
+  let afterMute = false;
+  let end: "moved" | "closed" | "lost" | null = null;
+
+  const hear = (samples: Float32Array, rate: number) => {
+    if (hushed() !== "no" || relaySession !== session) return;
+    if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, ASSISTANT_RATE);
+    // The server closes the microphone while the assistant talks, but the voice is still
+    // playing here for a moment after it thinks it is done.
+    const echo = !useApp.getState().settings?.voiceAssistant.headphones && player.audible();
+    up.push(resampler.process(echo ? new Float32Array(samples.length) : samples));
+    up.keepLast(RELAY_MAX_BACKLOG);
+    pacer.tick();
+  };
+  const shut = () => {
+    held?.close();
+    held = null;
     mic?.close();
     mic = null;
-    assistantHasMic = false;
-    up.take();
+    // Unless the next session has it already.
+    if (!relaySession || relaySession === session) assistantHasMic = false;
     wake.refresh();
   };
+  const closeMic = () => {
+    up.take();
+    shut();
+  };
+
+  // Another microphone picked in Settings: the next poll opens it.
+  const offSettings = useApp.subscribe(() => {
+    if (mic && deviceName() !== micDevice) closeMic();
+  });
+
+  const click = holdBack(
+    () => player.blocked() || (!!mic && !mic.running()),
+    () => {
+      player.unblock();
+      mic?.resume?.();
+      pacer.now();
+    },
+  );
+
+  relayNow = () => {
+    if (relaySession !== session) return;
+    eagerUntil = Date.now() + RELAY_EAGER_MS;
+    pacer.now();
+  };
+  shutMic = () => {
+    shut();
+    player.flush();
+  };
+  closeRelay = () => {
+    if (relaySession !== session) return;
+    relaySession = null;
+    setVaRelaying(false);
+    closeMic();
+    player.close();
+    pacer.now();
+  };
+
   try {
     while (relaySession === session && !micFailed) {
       const started = Date.now();
-      const pcm = up.size ? toPcm16Base64(up.take()) : null;
+      if (!unanswered) {
+        unanswered = { session, seq: ++seq, pcm: up.size ? toPcm16Base64(up.take()) : null };
+        afterMute = hushed() === "done";
+      }
       let answer: RelayAnswer;
       try {
-        answer = await serverInvoke<RelayAnswer>("va_audio", { session, pcm });
+        answer = await serverWithin<RelayAnswer>(RELAY_TIMEOUT_MS, "va_audio", {
+          ...unanswered,
+          lagMs: player.lagMs(),
+        });
         failingSince = null;
+        unanswered = null;
       } catch {
-        failingSince ??= Date.now();
-        if (Date.now() - failingSince > RELAY_GIVE_UP_MS) break;
-        await sleep(1000);
+        if (relaySession !== session) break;
+        failingSince ??= started;
+        if (Date.now() - failingSince > RELAY_GIVE_UP_MS) {
+          end = "lost";
+          break;
+        }
+        await new Promise((r) => setTimeout(r, RELAY_RETRY_MS));
         continue;
       }
-      if (!answer.active) break;
+      if (relaySession !== session) break;
+      answeredAt = Date.now();
+      if (!answer.active) {
+        end = answer.moved ? "moved" : "closed";
+        break;
+      }
       if (answer.flush) player.flush();
       if (answer.pcm) player.play(fromPcm16Base64(answer.pcm));
-      if (answer.mic && !mic && !opening) {
+      if (hushed() === "done" && afterMute && (!answer.mic || started - mutedAt > MUTE_SETTLE_MS)) hush = "no";
+      // The mute didn't get through before.
+      if (hushed() === "asked" && !mutesSent && Date.now() >= muteAgainAt) void sendMute(true).catch(() => {});
+      const wanted = answer.mic && hushed() === "no";
+      // Woken by voice while paused: the wake phrase's microphone again.
+      if (wanted) held ??= wake.takeHeld();
+      if (wanted && held && !mic) {
+        assistantHasMic = true;
+        mic = held.mic;
+        micDevice = held.device;
+        held.connect(hear, closeMic);
+        held = null;
+        wake.refresh();
+      } else if (wanted && !mic && !opening) {
         opening = true;
         assistantHasMic = true;
         wake.refresh();
+        const device = deviceName();
         openMic({
-          deviceName: deviceName(),
-          onAudio: (samples, rate) => {
-            if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, ASSISTANT_RATE);
-            up.push(resampler.process(samples));
-          },
+          deviceName: device,
+          onAudio: hear,
           // Unplugged: the next poll opens another microphone, or says there is none.
           onEnded: closeMic,
         }).then(
           (m) => {
             opening = false;
-            if (relaySession === session) mic = m;
-            else m.close();
+            if (relaySession === session && hushed() === "no") {
+              mic = m;
+              micDevice = device;
+            } else m.close();
           },
           (e) => {
             opening = false;
             // The session was closed meanwhile.
             if (relaySession !== session) return;
             micFailed = true;
-            // A toast: the panel closes with the session.
+            // A toast: the panel may be closed.
             toast.error("The voice assistant can't use the microphone", { description: micError(e) });
             void serverInvoke("va_stop").catch(() => {});
           },
@@ -403,23 +731,100 @@ async function runRelay(session: string) {
       } else if (!answer.mic && mic) {
         closeMic();
       }
-      const wait = (answer.mic ? RELAY_EVERY_MS : RELAY_IDLE_MS) - (Date.now() - started);
-      if (wait > 0) await sleep(wait);
+      click.check();
+      const eager = answer.mic || Date.now() < eagerUntil;
+      await pacer.wait((eager ? RELAY_EVERY_MS : RELAY_IDLE_MS) - (Date.now() - started));
     }
   } finally {
+    offSettings();
+    click.stop();
     if (relaySession === session) {
       relaySession = null;
       setVaRelaying(false);
     }
     closeMic();
     player.close();
+    if (end) tell({ type: end });
   }
+}
+
+/** Watches for sound the browser holds back until the page is clicked (after a reload, say): tells the
+ * window, and calls `resume` inside the next click or key press. */
+function holdBack(blocked: () => boolean, resume: () => void) {
+  let since: number | null = null;
+  let told = false;
+  const listen = (on: boolean) => {
+    if (typeof window === "undefined") return;
+    for (const type of ["pointerdown", "keydown"]) {
+      if (on) window.addEventListener(type, resume, true);
+      else window.removeEventListener(type, resume, true);
+    }
+  };
+  const set = (on: boolean) => {
+    if (told === on) return;
+    told = on;
+    listen(on);
+    tell({ type: "needs_click", on });
+  };
+  return {
+    check() {
+      if (!blocked()) {
+        since = null;
+        set(false);
+      } else if (Date.now() - (since ??= Date.now()) >= NEEDS_CLICK_MS) set(true);
+    },
+    stop: () => set(false),
+  };
+}
+
+/** A start or a takeover that waits for the server. Each takeover gives the session a new id, so two at
+ * once would leave this window with one that is no longer valid. */
+let joining: Promise<void> | null = null;
+
+function join(run: () => Promise<void>): Promise<void> {
+  const mine = run().finally(() => {
+    if (joining === mine) joining = null;
+  });
+  joining = mine;
+  return mine;
 }
 
 export async function startAssistant(args: Record<string, unknown>): Promise<void> {
   if (!voiceAllowedHere()) throw VOICE_NEEDS_HTTPS;
-  const { session } = await server<{ session: string }>("va_start", args);
-  void runRelay(session);
+  while (joining) await joining.catch(() => {});
+  return join(async () => {
+    try {
+      const { session } = await serverWithin<{ session: string }>(JOIN_TIMEOUT_MS, "va_start", args);
+      joined++;
+      void runRelay(session);
+    } catch (e) {
+      wake.release();
+      throw e;
+    }
+  });
+}
+
+/** Carries on here with the session the server has: after a reload, or from another window. */
+export async function attachAssistant(): Promise<void> {
+  if (relaySession || joining) return;
+  if (!voiceAllowedHere()) {
+    toast.error("Couldn't move the conversation here", { description: VOICE_NEEDS_HTTPS });
+    return;
+  }
+  return join(async () => {
+    try {
+      const { session, paused } = await serverWithin<{ session: string | null; paused?: boolean }>(
+        JOIN_TIMEOUT_MS,
+        "va_attach",
+      );
+      if (!session) return tell({ type: "none" });
+      joined++;
+      void runRelay(session);
+      tell({ type: "attached", paused: !!paused });
+    } catch (e) {
+      toast.error("Couldn't move the conversation here", { description: typeof e === "string" ? e : undefined });
+    }
+  });
 }
 
 // ---- the wake phrase -----------------------------------------------------------------
@@ -430,6 +835,66 @@ const WAKE_MIC_RETRY_MS = 10_000;
 /** Audio kept while the server is busy hearing earlier audio; older audio is dropped (as the
  * desktop app's listener does). */
 const WAKE_MAX_BACKLOG = SPEECH_RATE * 20;
+/** The microphone stays open this long for the session the wake phrase starts. */
+const HOLD_MS = 12_000;
+/** What is said meanwhile, at most this much of it. */
+const HOLD_SECS = 8;
+
+type Block = [samples: Float32Array, rate: number];
+
+/** Keeps the last `secs` of blocks. */
+function keepLastBlocks(blocks: Block[], secs: number) {
+  let total = blocks.reduce((n, [s, rate]) => n + s.length / rate, 0);
+  while (blocks.length && total > secs) {
+    const [s, rate] = blocks.shift()!;
+    total -= s.length / rate;
+  }
+}
+
+/** The wake phrase's microphone between hearing it and the session taking over: open all the time, so
+ * nothing said in between is lost. What it hears stays in this browser until the session asks for it. */
+class HeldMic {
+  sink: ((samples: Float32Array, rate: number) => void) | null = null;
+  ended: (() => void) | null = null;
+  private expiry: ReturnType<typeof setTimeout>;
+
+  constructor(
+    readonly mic: Mic,
+    /** The name in settings it was opened with. */
+    readonly device: string | null,
+    /** What it heard after the wake phrase and the request that came with it. */
+    private blocks: Block[],
+    onExpired: () => void,
+  ) {
+    this.expiry = setTimeout(onExpired, HOLD_MS);
+  }
+
+  hear(samples: Float32Array, rate: number) {
+    if (this.sink) return this.sink(samples, rate);
+    this.blocks.push([samples, rate]);
+    keepLastBlocks(this.blocks, HOLD_SECS);
+  }
+
+  /** Belongs to a session now: it is no longer let go by itself. */
+  keep() {
+    clearTimeout(this.expiry);
+  }
+
+  /** From now on it is the session's microphone: first what was kept, then what comes. */
+  connect(sink: (samples: Float32Array, rate: number) => void, ended: () => void) {
+    this.keep();
+    this.ended = ended;
+    this.sink = sink;
+    for (const [samples, rate] of this.blocks) sink(samples, rate);
+    this.blocks = [];
+  }
+
+  close() {
+    this.keep();
+    this.sink = () => {};
+    this.mic.close();
+  }
+}
 
 /** A name for this tab, so the server keeps one detector per listening browser. */
 const listenerId =
@@ -463,6 +928,7 @@ const wake = {
   mic: { kind: "off" } as WakeMic,
   shown: "",
   open: null as Mic | null,
+  held: null as HeldMic | null,
   retryAt: 0,
   timer: null as ReturnType<typeof setInterval> | null,
   started: false,
@@ -492,7 +958,7 @@ const wake = {
     const want = this.server.state === "listening" && voiceAllowedHere() && !isDictating() && !assistantHasMic;
     if (!want) {
       this.closeMic(this.mic.kind === "error" ? this.mic : { kind: "off" });
-    } else if (!this.open && this.mic.kind !== "opening" && Date.now() >= this.retryAt) {
+    } else if (!this.open && !this.held && this.mic.kind !== "opening" && Date.now() >= this.retryAt) {
       void this.openMic();
     }
     this.publish();
@@ -504,6 +970,22 @@ const wake = {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.mic = next;
+  },
+
+  /** The microphone the wake phrase was heard with, for the session that starts. */
+  takeHeld(): HeldMic | null {
+    const held = this.held;
+    this.held = null;
+    held?.keep();
+    return held;
+  },
+
+  /** No session came of it: back to listening for the phrase. */
+  release() {
+    const held = this.takeHeld();
+    if (!held) return;
+    held.close();
+    this.refresh();
   },
 
   /** Shows `message` instead of "Listening"; tried again in a while. */
@@ -519,16 +1001,30 @@ const wake = {
     this.publish();
     const audio = new Collector();
     let resampler: Resampler | null = null;
+    // Everything since the last request, as it came: what follows the phrase is the session's.
+    let since: Block[] = [];
+    let held: HeldMic | null = null;
+    let send = () => {};
+    let sentAt = Date.now();
+    const device = deviceName();
     try {
       const m = await openMic({
-        deviceName: deviceName(),
+        deviceName: device,
         onAudio: (samples, rate) => {
+          if (held) return held.hear(samples, rate);
+          since.push([samples, rate]);
+          keepLastBlocks(since, HOLD_SECS);
           if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, SPEECH_RATE);
           audio.push(resampler.process(samples));
           audio.keepLast(WAKE_MAX_BACKLOG);
+          // A page in the background gets its timers late, the microphone's audio not.
+          if (Date.now() - sentAt >= WAKE_SEND_EVERY_MS) send();
         },
         onEnded: () => {
-          if (this.open) this.fail("The microphone stopped working.");
+          if (held) {
+            if (held.ended) held.ended();
+            else if (this.held === held) this.release();
+          } else if (this.open) this.fail("The microphone stopped working.");
         },
       });
       if (this.mic.kind !== "opening") {
@@ -541,7 +1037,7 @@ const wake = {
       // One request at a time: the audio reaches the server in order, and a slow server
       // doesn't take up the browser's connections.
       let sending = false;
-      this.timer = setInterval(() => {
+      send = () => {
         if (this.open !== m) return;
         if (this.mic.kind === "needsClick" && m.running()) {
           this.mic = { kind: "listening" };
@@ -549,15 +1045,31 @@ const wake = {
         }
         if (sending || !audio.size) return;
         const pcm = toPcm16Base64(audio.take());
+        since = [];
         sending = true;
+        sentAt = Date.now();
         serverInvoke<{ heard: boolean; woke?: boolean; request?: string | null }>("va_wake_audio", {
           listener: listenerId,
           pcm,
         })
           .then(
             (r) => {
+              if (!r.heard) return;
+              // The session that comes now gets this microphone, and what it heard after the phrase
+              // (a request in the same breath went to the server with it).
+              if (this.open === m && (!r.woke || relaySession)) {
+                this.open = null;
+                this.closeMic({ kind: "off" });
+                held = new HeldMic(m, device, since, () => this.held === held && this.release());
+                this.held = held;
+              }
               // A paused session was woken by the server; else the window starts one.
-              if (r.heard && !r.woke) emitVoiceBus("va-wake", { request: r.request ?? null });
+              const request = r.request ?? null;
+              if (!r.woke) emitVoiceBus("va-wake", { request });
+              else if (relaySession) {
+                relayNow();
+                tell({ type: "woken", request });
+              }
             },
             (e) => {
               // Too many browsers listening, or the model won't load.
@@ -566,8 +1078,10 @@ const wake = {
           )
           .finally(() => {
             sending = false;
+            if (Date.now() - sentAt >= WAKE_SEND_EVERY_MS) send();
           });
-      }, WAKE_SEND_EVERY_MS);
+      };
+      this.timer = setInterval(send, WAKE_SEND_EVERY_MS);
     } catch (e) {
       this.mic = { kind: "error", message: micError(e) };
       this.retryAt = Date.now() + WAKE_MIC_RETRY_MS;
@@ -677,13 +1191,80 @@ browserCommand("voice_cancel", async () => {
   wake.refresh();
 });
 browserCommand("va_start", (args) => startAssistant(args));
+browserCommand("va_stop", () => stopAssistant());
+browserCommand("va_set_muted", (args) => muteAssistant(!!args.muted));
+// The phrase was heard, but this window starts nothing: listen for the next one.
+onVoiceBus("va-wake-unused", () => wake.release());
 browserCommand("va_wake_status", () => wakeStatus());
+
+/** When this page was left with a session in it: a reload carries on with it. */
+const SESSION_KEY = "kvistcode.vaSession";
+/** A page that comes back later than this wasn't reloaded (a closed tab opened again, say): by then another
+ * window may have the session. */
+const RELOAD_MS = 30_000;
+
+/** Whether `left` (what [`SESSION_KEY`] holds) says that this page was reloaded a moment ago. */
+export function reloadedWithSession(left: string | null, now = Date.now()): boolean {
+  const age = now - Number(left ?? NaN);
+  return age >= 0 && age <= RELOAD_MS;
+}
+
+function followPage() {
+  let carryOn = false;
+  try {
+    carryOn = reloadedWithSession(sessionStorage.getItem(SESSION_KEY));
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // no storage: nothing to carry on with
+  }
+  let paired = serverConfig() !== null;
+  let windowReady = false;
+  const attach = () => {
+    if (!carryOn || !paired || !windowReady) return;
+    carryOn = false;
+    void attachAssistant();
+  };
+  onServerReady(() => {
+    paired = true;
+    attach();
+  });
+  // The window listens for the assistant's events from here on.
+  onVoiceBus("va-window-ready", () => {
+    windowReady = true;
+    attach();
+  });
+  onVoiceBus("va-attach", () => void attachAssistant());
+  if (typeof window === "undefined") return;
+  window.addEventListener("pagehide", () => {
+    if (!relaySession) return;
+    try {
+      sessionStorage.setItem(SESSION_KEY, String(Date.now()));
+    } catch {
+      // the panel's "Talk here" still works
+    }
+  });
+  window.addEventListener("pageshow", (e) => {
+    // Back from the page cache with everything still in place.
+    if (!(e as PageTransitionEvent).persisted) return;
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // as above
+    }
+  });
+}
 
 if (host === "server") {
   // Listens for the wake phrase from the start, as the desktop app does (once paired).
   wake.start();
   // The server's window events, to where api.ts listens for them outside Tauri.
-  onWindowEvent("va-event", (p) => emitVoiceBus("va-event", p));
+  onWindowEvent("va-event", (p) => {
+    // Unmuted, or connected again: the microphone opens now, not at the next slow poll.
+    if ((p as { type?: string } | null)?.type === "state") relayNow();
+    emitVoiceBus("va-event", p);
+  });
+  onServerResync(() => tell({ type: "resync" }));
+  followPage();
   onWindowEvent("voice-download", (p) => emitVoiceBus("voice-download", p));
   onWindowEvent("va-wake-status", (p) => wake.setServer(p as WakeStatus));
 }

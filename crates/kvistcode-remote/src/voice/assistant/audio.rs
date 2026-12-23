@@ -156,6 +156,8 @@ pub struct SpeakerBuffer {
     /// How many times [`SpeakerBuffer::clear`] ran (a relay drops what it sent ahead).
     clears: AtomicU64,
     level: AtomicU32,
+    /// Played here but not yet heard by the user, in milliseconds (a browser's own buffer).
+    lag_ms: AtomicU32,
 }
 
 #[derive(Default)]
@@ -167,6 +169,16 @@ struct Ring {
 }
 
 impl SpeakerBuffer {
+    /// How far the listener is behind `played` (a browser's own buffer; 0 for real speakers).
+    pub fn lag(&self) -> Duration {
+        Duration::from_millis(self.lag_ms.load(Ordering::Relaxed).into())
+    }
+
+    pub fn set_lag(&self, lag: Duration) {
+        let ms = lag.as_millis().min(5_000) as u32;
+        self.lag_ms.store(ms, Ordering::Relaxed);
+    }
+
     pub fn new() -> Arc<Self> {
         Arc::new(SpeakerBuffer {
             inner: Mutex::new(Ring {

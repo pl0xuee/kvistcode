@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { DesktopOnly } from "@/components/ui/Unavailable";
 import { useShortcutCaps } from "@/hooks/useShortcutMap";
 import { api } from "@/lib/api";
-import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage } from "@/lib/types";
+import type { Settings, VoiceAssistantSettings, VoiceAssistantUsage, VoiceSpeakUp } from "@/lib/types";
 import { formatCost, VA_DEFAULT_VOICES, VA_MODEL_CHOICES, VA_MODEL_DEFAULT } from "@/lib/voiceAssistant";
 import { secretStoreLabel } from "@/lib/secretStore";
 import { cn, errorMessage, isMac } from "@/lib/utils";
@@ -30,6 +30,16 @@ export const VA_PRIVACY_NOTICE =
 
 const SESSION_LENGTHS = [5, 10, 15, 30, 60];
 const SILENCE_TIMEOUTS = [30, 60, 120, 300];
+
+const DAILY_LIMITS = [1, 2, 5, 10, 20];
+const NO_LIMIT = "none";
+
+const SPEAK_UP: { value: VoiceSpeakUp; label: string }[] = [
+  { value: "off", label: "Never" },
+  { value: "mine", label: "Agents I use by voice" },
+  { value: "needsMe", label: "Also any that need me" },
+  { value: "all", label: "All agents" },
+];
 
 const MISSING = "__none__";
 
@@ -50,6 +60,15 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
     if (next !== va.model) void update({ model: next });
   };
   useCommitOnUnmount(commitModel);
+  const [style, setStyle] = useState(va.speakingStyle);
+  // The assistant saves this itself when asked to talk a certain way.
+  useEffect(() => setStyle(va.speakingStyle), [va.speakingStyle]);
+  const commitStyle = () => {
+    const next = style.trim();
+    setStyle(next);
+    if (next !== va.speakingStyle) void update({ speakingStyle: next });
+  };
+  useCommitOnUnmount(commitStyle);
   const choice = VA_MODEL_CHOICES.find((c) => c.value === va.model);
   const [advanced, setAdvanced] = useState(false);
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
@@ -138,7 +157,8 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
                 </span>
               </>
             )}
-            . It can never approve permissions, delete or archive agents, commit, push or change settings.
+            . It can never approve permissions, delete or archive agents, commit or push. The only settings it changes
+            are how it talks and what it remembers.
           </>
         }
       />
@@ -146,15 +166,15 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
       <div className="flex items-start gap-3 rounded-xl border border-warn/30 bg-warn/[0.07] px-4 py-3 text-small leading-[21px] text-fg">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
         <p>
-          <strong className="font-medium">{VA_PRIVACY_NOTICE}</strong> Unlike dictation, this is not processed on your
-          device. Audio is not saved by Kvistcode.
+          <strong className="font-medium">{VA_PRIVACY_NOTICE}</strong> When you ask about an agent's code changes, parts
+          of them are sent too. Unlike dictation, this is not processed on your device. Audio is not saved by Kvistcode.
         </p>
       </div>
 
       <SettingGroup>
         <SettingRow
           title="Enable the voice assistant"
-          description="Nothing is sent to OpenAI until you press Talk."
+          description="Nothing is sent to OpenAI until you press Talk or say your wake phrase."
           htmlFor="va-enabled"
         >
           <Switch
@@ -267,6 +287,22 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
             />
           </SettingRow>
           <SettingRow
+            title="How it talks"
+            description="Say “talk slower” or “keep it short” and it is saved here for every session. Leave empty for its usual way."
+            htmlFor="va-style"
+            stack
+          >
+            <Input
+              id="va-style"
+              maxLength={300}
+              value={style}
+              placeholder="For example: slowly, one short sentence at a time"
+              onChange={(e) => setStyle(e.target.value)}
+              onBlur={commitStyle}
+              onKeyDown={(e) => e.key === "Enter" && commitStyle()}
+            />
+          </SettingRow>
+          <SettingRow
             title="I'm using headphones (allow interrupting)"
             description="Without headphones the microphone is muted while the assistant talks, so your speakers can't make it hear itself. With them, you can talk over it."
             htmlFor="va-headphones"
@@ -284,8 +320,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
                 Starting an agent, sending a message or renaming one happens at once, without a card to confirm.
                 <LearnMore>
                   Anyone or anything that reaches the assistant, including text an agent wrote, could then trigger those
-                  actions with no check from you. Agents you start this way still ask before changing files or running
-                  commands, and the assistant can never approve those requests.
+                  actions with no check from you. The assistant can never approve what an agent asks permission for.
                 </LearnMore>
               </>
             }
@@ -298,8 +333,54 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
             />
           </SettingRow>
           <SettingRow
+            title="Agents it starts"
+            description={
+              <>
+                Ask before they change files or run commands, or work in your default mode for new agents.
+                {va.agentMode === "default" && va.autoConfirm && (
+                  <span role="note" className="mt-1 block text-warn">
+                    With “Run actions without asking” on, something misheard can start an agent that changes files at
+                    once.
+                  </span>
+                )}
+              </>
+            }
+          >
+            <Segmented<VoiceAssistantSettings["agentMode"]>
+              aria-label="Agents it starts"
+              size="sm"
+              value={va.agentMode}
+              onChange={(agentMode) => void update({ agentMode })}
+              options={[
+                { value: "ask", label: "Ask first" },
+                { value: "default", label: "My default" },
+              ]}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Speaks up by itself"
+            description="During a session it can tell you when an agent finishes, fails or needs you."
+            htmlFor="va-speak-up"
+          >
+            <Select
+              id="va-speak-up"
+              aria-label="Speaks up by itself"
+              className="h-8 w-[200px]"
+              value={va.speakUp}
+              onValueChange={(v) => void update({ speakUp: v as VoiceSpeakUp })}
+              options={SPEAK_UP}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Sounds"
+            description="A short quiet tone when it hears your wake phrase, is ready, pauses, ends or fails."
+            htmlFor="va-sounds"
+          >
+            <Switch id="va-sounds" checked={va.sounds} onCheckedChange={(on) => void update({ sounds: on })} />
+          </SettingRow>
+          <SettingRow
             title="Maximum session length"
-            description="The session ends by itself after this long, so a forgotten one can't keep billing."
+            description="The session ends by itself after this long, so a forgotten one can't keep billing. You get a warning a minute before, and can keep going."
             htmlFor="va-max"
           >
             <Select
@@ -326,6 +407,26 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
                 value: String(s),
                 label: s < 120 ? `${s} sec` : `${s / 60} min`,
               }))}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Daily limit"
+            description="No new session starts once voice has cost about this much today. It is an estimate, and separate from the agents' daily budget."
+            htmlFor="va-daily-limit"
+          >
+            <Select
+              id="va-daily-limit"
+              aria-label="Daily limit"
+              className="h-8 w-[130px]"
+              value={va.dailyLimitUsd === null ? NO_LIMIT : String(va.dailyLimitUsd)}
+              onValueChange={(v) => void update({ dailyLimitUsd: v === NO_LIMIT ? null : Number(v) })}
+              options={[
+                { value: NO_LIMIT, label: "No limit" },
+                // One set by hand stays as it is.
+                ...[...new Set([...DAILY_LIMITS, ...(va.dailyLimitUsd === null ? [] : [va.dailyLimitUsd])])]
+                  .sort((a, b) => a - b)
+                  .map((usd) => ({ value: String(usd), label: `$${usd}` })),
+              ]}
             />
           </SettingRow>
           <div>
@@ -365,6 +466,32 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
           </div>
         </SettingGroup>
       </div>
+
+      <SettingGroup
+        title="What it remembers"
+        description="Say “remember that…” and it is kept here. It is sent to OpenAI at the start of every session."
+      >
+        {va.notes.length === 0 ? (
+          <p className="px-4 py-3.5 text-caption leading-[20px] text-steel">Nothing yet.</p>
+        ) : (
+          <ul aria-label="What it remembers" className="divide-y divide-line">
+            {va.notes.map((note, i) => (
+              <li key={`${i}-${note}`} className="flex items-start gap-3 px-4 py-2.5">
+                <span className="selectable min-w-0 flex-1 break-words text-small leading-[20px] text-fg">{note}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Forget: ${note}`}
+                  title="Forget this"
+                  onClick={() => void update({ notes: va.notes.filter((_, j) => j !== i) })}
+                >
+                  <X />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SettingGroup>
 
       <SettingGroup title="This month">
         <SettingRow

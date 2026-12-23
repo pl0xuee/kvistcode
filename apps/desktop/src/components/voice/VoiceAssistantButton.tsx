@@ -14,19 +14,26 @@ function useTalk() {
   const ready = useVaReady();
   const live = isLive({ phase });
   const paused = phase === "paused";
-  const label = paused ? "Unmute" : live ? "End" : "Talk to Kvistcode";
-  const status = paused
-    ? "Muted"
-    : phase === "speaking"
-      ? "Speaking…"
-      : phase === "connecting"
-        ? "Connecting…"
-        : live
-          ? "Listening…"
-          : null;
+  // On kvistcode-server another browser window can have the session: pressing brings it here.
+  const elsewhere = useVa((s) => isLive(s) && !s.here);
+  const working = useVa((s) => s.working !== null);
+  const label = elsewhere ? "Talk here" : paused ? "Unmute" : live ? "End" : "Talk to Kvistcode";
+  const status = elsewhere
+    ? "Talk here"
+    : paused
+      ? "Muted"
+      : phase === "speaking"
+        ? "Speaking…"
+        : phase === "connecting"
+          ? "Connecting…"
+          : phase === "thinking" || (live && working)
+            ? "Working…"
+            : live
+              ? "Listening…"
+              : null;
   // Not set up yet: take people to the setting instead of failing quietly.
   const press = () => (!ready && !live ? useUi.getState().openSettings("assistant") : toggleVoiceAssistant());
-  return { phase, ready, live, paused, label, status, press };
+  return { phase, ready, live, paused, elsewhere, label, status, press };
 }
 
 /**
@@ -42,18 +49,20 @@ export function VoiceAssistantButton({ compact = false }: { compact?: boolean })
 }
 
 function VoiceAssistantPill({ compact }: { compact: boolean }) {
-  const { live, paused, label, status, press, ready } = useTalk();
+  const { live, paused, elsewhere, label, status, press, ready } = useTalk();
   const text = live ? (compact ? null : status) : compact ? "Talk" : label;
   // While the wake phrase is being listened for, say so: the microphone is open.
   const wakePhrase = useWake((s) => (s.status?.state === "listening" && !live ? s.status.phrase : null));
   const tip =
     !ready && !live
       ? "Set up the voice assistant"
-      : paused
-        ? "Unmute the voice assistant"
-        : live
-          ? "End the voice assistant"
-          : "Talk to Kvistcode: ask for anything out loud";
+      : elsewhere
+        ? "The voice assistant is in another window: move it here"
+        : paused
+          ? "Unmute the voice assistant"
+          : live
+            ? "End the voice assistant"
+            : "Talk to Kvistcode: ask for anything out loud";
   return (
     <Tooltip
       content={
@@ -72,7 +81,15 @@ function VoiceAssistantPill({ compact }: { compact: boolean }) {
       <button
         type="button"
         onClick={press}
-        aria-label={paused ? "Unmute voice assistant" : live ? "End voice assistant" : "Talk to Kvistcode, GPT voice"}
+        aria-label={
+          elsewhere
+            ? "Move the voice assistant to this window"
+            : paused
+              ? "Unmute voice assistant"
+              : live
+                ? "End voice assistant"
+                : "Talk to Kvistcode, GPT voice"
+        }
         aria-pressed={live}
         aria-keyshortcuts={isMac ? "Meta+Shift+A" : "Control+Shift+A"}
         className={cn(
@@ -110,7 +127,7 @@ export function TalkHero({ onDismiss }: { onDismiss?: () => void }) {
 }
 
 function TalkHeroButton({ onDismiss }: { onDismiss?: () => void }) {
-  const { live, paused, label, status, press, ready } = useTalk();
+  const { live, paused, elsewhere, label, status, press, ready } = useTalk();
   const dismissable = !!onDismiss && !ready && !live;
   return (
     <div className="relative flex min-w-0 flex-1">
@@ -141,9 +158,11 @@ function TalkHeroButton({ onDismiss }: { onDismiss?: () => void }) {
           <span className="block truncate text-copy font-semibold">{live ? (status ?? label) : label}</span>
           <span className="block truncate text-caption text-muted">
             {live
-              ? paused
-                ? "Press to unmute"
-                : "Press to end"
+              ? elsewhere
+                ? "It is in another window. Press to move it here"
+                : paused
+                  ? "Press to unmute"
+                  : "Press to end"
               : ready
                 ? "Start agents, check on them and jump around by voice."
                 : "Set up voice with an OpenAI key to talk to your agents."}

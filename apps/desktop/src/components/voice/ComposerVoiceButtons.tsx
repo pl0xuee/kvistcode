@@ -55,6 +55,7 @@ export function ComposerVoiceButtons({
 function VoiceAssistantComposerButton() {
   const live = useVa((s) => isLive({ phase: s.phase }));
   const paused = useVa((s) => s.phase === "paused");
+  const elsewhere = useVa((s) => isLive(s) && !s.here);
   const ready = useVaReady();
   const [help, setHelp] = useState(false);
 
@@ -69,11 +70,13 @@ function VoiceAssistantComposerButton() {
   );
   const shortcut = useShortcutCaps("voice");
   const shortcutLabel = shortcut?.join("+") ?? "";
-  const label = paused
-    ? "Unmute voice assistant"
-    : live
-      ? "End voice assistant"
-      : "Talk to Kvistcode out loud (GPT voice). To type by voice, use the microphone.";
+  const label = elsewhere
+    ? "Move the voice assistant to this window"
+    : paused
+      ? "Unmute voice assistant"
+      : live
+        ? "End voice assistant"
+        : "Talk to Kvistcode out loud (GPT voice). To type by voice, use the microphone.";
 
   if (!ready && !live) {
     return (
@@ -125,13 +128,11 @@ function VoiceAssistantComposerButton() {
         onClick={toggleVoiceAssistant}
         className={cls}
         aria-label={
-          paused
-            ? "Unmute voice assistant"
-            : live
-              ? "End voice assistant"
-              : shortcutLabel
-                ? `Talk to Kvistcode, GPT voice (${shortcutLabel})`
-                : "Talk to Kvistcode, GPT voice"
+          elsewhere || paused || live
+            ? label
+            : shortcutLabel
+              ? `Talk to Kvistcode, GPT voice (${shortcutLabel})`
+              : "Talk to Kvistcode, GPT voice"
         }
         aria-pressed={live}
         aria-keyshortcuts={shortcutLabel || undefined}

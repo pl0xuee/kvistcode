@@ -169,6 +169,9 @@ pub struct MonthUsage {
     pub seconds: u64,
     pub cost_usd: f64,
     pub sessions: u32,
+    /// "YYYY-MM-DD": the day `day_cost_usd` belongs to.
+    pub day: String,
+    pub day_cost_usd: f64,
 }
 
 fn ledger_path(data_dir: &Path) -> PathBuf {
@@ -177,6 +180,20 @@ fn ledger_path(data_dir: &Path) -> PathBuf {
 
 pub fn current_month() -> String {
     chrono::Local::now().format("%Y-%m").to_string()
+}
+
+fn current_day() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// What voice has cost today, about (US dollars).
+pub fn cost_today(data_dir: &Path) -> f64 {
+    let u = read_month(data_dir, &current_month());
+    if u.day == current_day() {
+        u.day_cost_usd
+    } else {
+        0.0
+    }
 }
 
 pub fn read_month(data_dir: &Path, month: &str) -> MonthUsage {
@@ -214,6 +231,12 @@ fn add_usage(
     u.seconds += seconds;
     u.cost_usd += cost_usd;
     u.sessions += u32::from(new_session);
+    let today = current_day();
+    if u.day != today {
+        u.day = today;
+        u.day_cost_usd = 0.0;
+    }
+    u.day_cost_usd += cost_usd;
     let tmp = ledger_path(data_dir).with_extension("tmp");
     std::fs::write(&tmp, serde_json::to_vec(&u)?)?;
     std::fs::rename(&tmp, ledger_path(data_dir))?;
@@ -225,34 +248,37 @@ fn add_usage(
 /// `response.done`, and the session is counted once.
 pub struct SessionLedger {
     data_dir: PathBuf,
-    month: String,
     seconds: u64,
     cost_usd: f64,
-    counted: bool,
+    /// The month this session was last counted in: it can run on into the next.
+    counted: String,
 }
 
 impl SessionLedger {
     pub fn new(data_dir: &Path) -> Self {
         SessionLedger {
             data_dir: data_dir.to_path_buf(),
-            month: current_month(),
             seconds: 0,
             cost_usd: 0.0,
-            counted: false,
+            counted: String::new(),
         }
     }
 
     /// `seconds` and `cost_usd` are the session totals so far.
     pub fn checkpoint(&mut self, seconds: u64, cost_usd: f64) -> std::io::Result<()> {
+        self.checkpoint_in(&current_month(), seconds, cost_usd)
+    }
+
+    fn checkpoint_in(&mut self, month: &str, seconds: u64, cost_usd: f64) -> std::io::Result<()> {
         let (ds, dc) = (
             seconds.saturating_sub(self.seconds),
             (cost_usd - self.cost_usd).max(0.0),
         );
-        if self.counted && ds == 0 && dc == 0.0 {
+        if !self.counted.is_empty() && ds == 0 && dc == 0.0 {
             return Ok(());
         }
-        add_usage(&self.data_dir, &self.month, ds, dc, !self.counted)?;
-        self.counted = true;
+        add_usage(&self.data_dir, month, ds, dc, self.counted != month)?;
+        self.counted = month.to_string();
         self.seconds = self.seconds.max(seconds);
         self.cost_usd = self.cost_usd.max(cost_usd);
         Ok(())
@@ -366,6 +392,43 @@ mod tests {
         let u = read_month(&dir, &current_month());
         assert_eq!((u.seconds, u.sessions), (90, 1));
         assert!((u.cost_usd - 0.40).abs() < 1e-9);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_session_that_runs_into_the_next_month_counts_there() {
+        let dir = std::env::temp_dir().join(format!("kvistcode-va-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut l = SessionLedger::new(&dir);
+        l.checkpoint_in("2001-01", 60, 1.0).unwrap();
+        l.checkpoint(90, 1.5).unwrap();
+        let u = read_month(&dir, &current_month());
+        assert_eq!((u.seconds, u.sessions), (30, 1));
+        assert!(
+            (cost_today(&dir) - 0.5).abs() < 1e-9 || u.day_cost_usd >= 0.5,
+            "the daily limit sees it"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn todays_cost_starts_over_each_day() {
+        let dir = std::env::temp_dir().join(format!("kvistcode-va-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(cost_today(&dir), 0.0);
+        // Written by a version that didn't keep the day.
+        let month = current_month();
+        let old = format!(r#"{{"month":"{month}","seconds":60,"costUsd":4.0,"sessions":2}}"#);
+        std::fs::write(ledger_path(&dir), old).unwrap();
+        assert_eq!(cost_today(&dir), 0.0);
+        record_session(&dir, &month, 60, 0.5).unwrap();
+        record_session(&dir, &month, 60, 0.25).unwrap();
+        assert!((cost_today(&dir) - 0.75).abs() < 1e-9);
+        assert!((read_month(&dir, &month).cost_usd - 4.75).abs() < 1e-9);
+        let mut u = read_month(&dir, &month);
+        u.day = "2000-01-01".into();
+        std::fs::write(ledger_path(&dir), serde_json::to_vec(&u).unwrap()).unwrap();
+        assert_eq!(cost_today(&dir), 0.0);
         std::fs::remove_dir_all(&dir).ok();
     }
 

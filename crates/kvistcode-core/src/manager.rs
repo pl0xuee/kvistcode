@@ -2260,6 +2260,11 @@ impl Core {
     /// Remembers the user's choice for an option: on the agent, and as the default
     /// for new agents of the same provider. Permission options are skipped.
     pub(crate) fn remember_choice(&self, agent_id: &str, option_id: &str, value: &str) {
+        self.remember_choice_as(agent_id, option_id, value, true);
+    }
+
+    /// `as_default` false: only on the agent.
+    fn remember_choice_as(&self, agent_id: &str, option_id: &str, value: &str, as_default: bool) {
         let Ok(agent) = self.agent(agent_id) else {
             return;
         };
@@ -2273,7 +2278,7 @@ impl Core {
             a.config_choices
                 .insert(option_id.to_string(), value.to_string());
         });
-        if agent.provider == Provider::Local || agent.parent_id.is_some() {
+        if !as_default || agent.provider == Provider::Local || agent.parent_id.is_some() {
             // A local server's models belong to that server, not to the provider; a
             // helper's choices are its own (it starts from its main agent's).
             return;
@@ -3970,6 +3975,26 @@ impl Core {
         Ok(())
     }
 
+    /// Takes back an `acknowledge_agent` that set `acknowledged_at` to `marked_at`, putting back
+    /// what was there before. `false`: it was marked again since, so nothing changed.
+    pub fn undo_acknowledge(
+        &self,
+        agent_id: &str,
+        marked_at: i64,
+        before: Option<i64>,
+        unread: bool,
+    ) -> Result<bool> {
+        let mut restored = false;
+        self.update_agent(agent_id, |a| {
+            if a.acknowledged_at == Some(marked_at) {
+                a.acknowledged_at = before;
+                a.unread |= unread;
+                restored = true;
+            }
+        })?;
+        Ok(restored)
+    }
+
     pub fn mark_read(&self, agent_id: &str) -> Result<()> {
         if self.agent(agent_id)?.unread {
             self.update_agent(agent_id, |a| a.unread = false)?;
@@ -3982,6 +4007,29 @@ impl Core {
         agent_id: &str,
         option_id: &str,
         value: &str,
+    ) -> Result<()> {
+        self.set_agent_config_as(agent_id, option_id, value, true)
+            .await
+    }
+
+    /// Like `set_agent_config`, for this agent only: new agents keep starting as before (the
+    /// voice assistant's change).
+    pub async fn set_agent_config_once(
+        &self,
+        agent_id: &str,
+        option_id: &str,
+        value: &str,
+    ) -> Result<()> {
+        self.set_agent_config_as(agent_id, option_id, value, false)
+            .await
+    }
+
+    async fn set_agent_config_as(
+        &self,
+        agent_id: &str,
+        option_id: &str,
+        value: &str,
+        as_default: bool,
     ) -> Result<()> {
         // Changing a setting starts the agent's process: not before its worktree is ready.
         self.refuse_before_setup(agent_id)?;
@@ -3996,7 +4044,7 @@ impl Core {
         )
         .await
         .map_err(|_| anyhow!("The agent didn't respond to the setting change"))??;
-        self.remember_choice(agent_id, option_id, value);
+        self.remember_choice_as(agent_id, option_id, value, as_default);
         self.note_mode_choice(agent_id, option_id, value);
         // A local agent remembers its model, so a restart keeps using it.
         if option_id == "model" {
@@ -4036,6 +4084,28 @@ impl Core {
         account_id: &str,
         instruction: &str,
         custom_agent_id: Option<&str>,
+    ) -> Result<Agent> {
+        self.handoff_agent_as(
+            agent_id,
+            provider,
+            account_id,
+            instruction,
+            custom_agent_id,
+            None,
+        )
+        .await
+    }
+
+    /// [`Core::handoff_agent`] with a permission mode for the new agent ("auto" or "ask";
+    /// None = the settings default).
+    pub async fn handoff_agent_as(
+        &self,
+        agent_id: &str,
+        provider: Provider,
+        account_id: &str,
+        instruction: &str,
+        custom_agent_id: Option<&str>,
+        permission_mode: Option<String>,
     ) -> Result<Agent> {
         let src = self.agent(agent_id)?;
         let instruction = instruction.trim();
@@ -4086,7 +4156,7 @@ impl Core {
             model: None,
             group_id: src.group_id.clone(),
             custom_agent_id: custom_agent_id.map(str::to_string),
-            permission_mode: None,
+            permission_mode,
             attachments: Vec::new(),
             config_choices: Default::default(),
             base_ref: None,

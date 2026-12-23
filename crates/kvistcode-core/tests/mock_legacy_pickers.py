@@ -1,9 +1,11 @@
 """Mock ACP agent whose Mode and Model pickers come only from session/new's legacy
-`modes`/`models`; its `configOptions` (and every later update of them) hold just "effort"."""
+`modes`/`models`; its `configOptions` (and every later update of them) hold just "effort".
+With the argument "stuck" it answers a change of the effort but keeps the old one."""
 
 import json
 import sys
 
+STUCK = "stuck" in sys.argv[1:]
 effort = "low"
 
 
@@ -42,7 +44,8 @@ while True:
                 {"modelId": "small", "name": "Small"}, {"modelId": "big", "name": "Big"}]},
         }})
     elif method == "session/set_config_option":
-        effort = msg["params"]["value"]
+        if not STUCK:
+            effort = msg["params"]["value"]
         send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": options()}})
     elif method in ("session/set_mode", "session/set_model"):
         send({"jsonrpc": "2.0", "id": mid, "result": {}})

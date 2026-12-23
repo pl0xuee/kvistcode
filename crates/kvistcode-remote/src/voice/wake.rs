@@ -178,7 +178,12 @@ impl Ear {
         params.set_tokens(&self.prompt);
         // The whole 30 s window is encoded: a shortened one is quicker but makes the model
         // repeat itself and miss the phrase.
-        params.set_max_tokens(40);
+        // Enough for the phrase; a whole request after it needs more.
+        params.set_max_tokens(if audio.len() > 4 * voice::WHISPER_SAMPLE_RATE as usize {
+            200
+        } else {
+            40
+        });
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);

@@ -13,23 +13,25 @@ use futures_util::{SinkExt, StreamExt};
 use kvistcode_core::redact::redact_secrets;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::audio::{self, AudioDevices, AudioIo, SpeakerBuffer};
 use super::cost::{session_cost, Usage};
+use super::log::HISTORY_NOTE;
 use super::protocol::{self as p, ServerEvent};
+use super::turns::*;
 
-const TOOL_TIMEOUT: Duration = Duration::from_secs(25);
+pub const TOOL_TIMEOUT: Duration = Duration::from_secs(25);
 pub(super) const TICK: Duration = Duration::from_millis(60);
 /// Longest one message to the server may take to leave before the connection counts as lost.
 pub(super) const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-/// At most this many side-effect proposals (start_agent / send_message) per user turn,
-/// a turn being the time since the last input transcript completed.
-pub const MAX_PROPOSALS_PER_TURN: u32 = 3;
+/// At most this many side-effect proposals (start_agent, send_message and the like) per user
+/// turn, a turn being the time since the last input transcript completed.
+pub const MAX_PROPOSALS_PER_TURN: u32 = 6;
 /// A confirmation the user doesn't answer expires after this long.
 pub const CONFIRM_TTL: Duration = Duration::from_secs(60);
 /// A connection that lasted this long counts as healthy, so a later drop gets a fresh
@@ -40,6 +42,16 @@ pub(super) const NOTICE_FOR: Duration = Duration::from_secs(8);
 /// After the model asks to pause, how long its goodbye may take before listening pauses
 /// regardless.
 pub(super) const PAUSE_GRACE: Duration = Duration::from_secs(10);
+/// A user who has been speaking for this long has not: the event that they stopped was lost.
+const SPEECH_STALE: Duration = Duration::from_secs(120);
+/// A microphone level (0 to 1) that is somebody talking, not a quiet room.
+const TALKING: f32 = 0.1;
+/// A reply that gave no sign of life for this long never ends (its last event was lost).
+const REPLY_STALE: Duration = Duration::from_secs(45);
+/// How often what a session used is written down, whatever else happens.
+pub(super) const CHECKPOINT_EVERY: Duration = Duration::from_secs(15);
+/// OpenAI starts a reply by itself when the user stops speaking; ours waits this long for it.
+const OWN_REPLY_WAIT: Duration = Duration::from_millis(1500);
 /// Keep the mic closed this long after the assistant's audio stops (room echo tail).
 pub(super) const ECHO_TAIL: Duration = Duration::from_millis(300);
 
@@ -119,6 +131,10 @@ pub enum VaEvent {
         elapsed_secs: u64,
         cost_usd: f64,
     },
+    /// The model this session runs on.
+    Model {
+        model: String,
+    },
     Navigate {
         view: String,
         agent_id: Option<String>,
@@ -139,6 +155,15 @@ pub enum VaEvent {
     /// A non-fatal message shown beside a live session; `None` clears it.
     Notice {
         message: Option<String>,
+    },
+    /// What it is doing right now ("Checking your agents"), in fixed words; `None`: nothing.
+    Working {
+        label: Option<String>,
+    },
+    /// The session reaches its maximum length in about this many seconds; `None`: no longer
+    /// (the user asked for more time).
+    EndingSoon {
+        secs: Option<u64>,
     },
     Ended {
         reason: String,
@@ -167,12 +192,27 @@ pub struct ActionLog {
     pub summary: String,
     pub agent_id: Option<String>,
     pub ok: bool,
+    /// The whole text that was sent or the task that was given, for the panel to unfold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// It can still be taken back (`va_undo`).
+    pub can_undo: bool,
+    /// It was taken back. Sent as the same action (same `id`) again.
+    pub undone: bool,
 }
 
 pub trait VaSink: Send + Sync {
     fn emit(&self, event: VaEvent);
     /// Session totals so far, to be persisted so a crash loses little.
     fn checkpoint_usage(&self, _elapsed_secs: u64, _cost_usd: f64) {}
+    /// The conversation a new connection goes on with, for the model.
+    fn history(&self) -> Option<String> {
+        None
+    }
+    /// The user's limit on what voice may cost a day is reached: what to tell them.
+    fn over_limit(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct ToolOutcome {
@@ -191,6 +231,8 @@ pub struct PendingAction {
     pub summary: String,
     /// Executes the action; polled only after the user confirms.
     pub run: ToolFuture,
+    /// Show the card even when the user turned confirmations off.
+    pub always_confirm: bool,
 }
 
 impl ToolOutcome {
@@ -207,11 +249,31 @@ pub type ToolFuture = Pin<Box<dyn Future<Output = ToolOutcome> + Send>>;
 
 pub trait ToolHost: Send + Sync {
     fn call(&self, name: String, arguments: String) -> ToolFuture;
-    /// A silent note about what the agents did in the background (fixed words, agent
-    /// numbers only), when one is due. Polled by the session; no reply is asked for.
-    fn news_note(&self) -> Option<String> {
+    /// What the agents did in the background (fixed words, agent numbers only), when a note
+    /// is due. Polled by the session. `may_speak`: nobody is talking and nothing is running,
+    /// so a note to be said aloud ([`News::say`]) may be handed out now; otherwise it waits.
+    fn news_note(&self, _may_speak: bool) -> Option<News> {
         None
     }
+    /// The user began to speak (or typed): "this agent" means what is on screen now.
+    fn turn_started(&self) {}
+    /// The reply that followed the last tool results was spoken to its end.
+    fn reply_spoken(&self) {}
+    /// How long this tool may take.
+    fn timeout(&self, _name: &str) -> Duration {
+        TOOL_TIMEOUT
+    }
+}
+
+/// A note from [`ToolHost::news_note`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct News {
+    /// Kvistcode's own words only.
+    pub text: String,
+    /// What an agent wrote, if anything: goes out apart from `text`, as untrusted data.
+    pub data: Option<String>,
+    /// Tell the user now, in a short sentence. Otherwise it is context only.
+    pub say: bool,
 }
 
 #[derive(Debug)]
@@ -230,6 +292,12 @@ pub enum Control {
     },
     /// The user said the wake phrase and then this. Resumes a paused session too.
     Request(String),
+    /// The same, typed in the panel: the exact words.
+    Typed(String),
+    /// The user wants to go on past the maximum length.
+    Extend,
+    /// The browser that carried the audio is gone.
+    Lost,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -237,6 +305,8 @@ pub enum EndReason {
     UserStopped,
     MaxLength,
     Silence,
+    /// The browser that carried the audio went away.
+    BrowserLost,
     Error(String),
 }
 
@@ -246,6 +316,7 @@ impl EndReason {
             EndReason::UserStopped => "ended".into(),
             EndReason::MaxLength => "maximum session length reached".into(),
             EndReason::Silence => "ended after silence".into(),
+            EndReason::BrowserLost => "the connection to the browser was lost".into(),
             EndReason::Error(m) => m.clone(),
         }
     }
@@ -263,6 +334,8 @@ pub(super) enum ConnEnd {
     Paused,
     /// Connection lost; worth one retry.
     Dropped(String),
+    /// OpenAI refused a newer field of the session start: connect again without them.
+    Plainer,
 }
 
 pub(super) fn describe_ws_error(e: &tokio_tungstenite::tungstenite::Error) -> (String, bool) {
@@ -312,16 +385,15 @@ pub async fn run(
     mut devices: Box<dyn AudioDevices>,
     mut control: UnboundedReceiver<Control>,
 ) -> SessionEnd {
-    // Moved forward by the time spent paused, so a pause counts toward neither the
-    // cost estimate nor the maximum session length.
-    let mut started = Instant::now();
-    let mut usage = Usage::for_model(&cfg.model);
-    fn finish(started: Instant, reason: EndReason, usage: Usage) -> SessionEnd {
-        SessionEnd {
-            reason,
-            elapsed_secs: started.elapsed().as_secs(),
-            usage,
-        }
+    let mut carry = Carry::new(&cfg, &sink);
+    macro_rules! finish {
+        ($reason:expr) => {
+            return SessionEnd {
+                reason: $reason,
+                elapsed_secs: carry.elapsed().as_secs(),
+                usage: carry.usage,
+            }
+        };
     }
     sink.emit(VaEvent::State {
         state: VaState::Connecting,
@@ -332,36 +404,37 @@ pub async fn run(
             devices = d;
             io
         }
-        Some((_, Err(e))) => return finish(started, EndReason::Error(e), usage),
-        None => return finish(started, EndReason::Error(DEVICES_ERROR.into()), usage),
+        Some((_, Err(e))) => finish!(EndReason::Error(e)),
+        None => finish!(EndReason::Error(DEVICES_ERROR.into())),
     };
     let mut attempt = 0;
-    let mut announce: Option<&'static str> = None;
-    let mut request = cfg.first_request.clone();
     // Set when the user muted while a reconnect was waiting: pause instead of connecting.
     let mut pause_next = false;
     loop {
+        if let Some(why) = sink.over_limit() {
+            finish!(EndReason::Error(why));
+        }
         let ws = if std::mem::take(&mut pause_next) {
             None
         } else {
-            match connect_or_stop(&cfg, &mut control, &mut request).await {
+            match connect_or_stop(&cfg, &mut control, &mut carry).await {
                 Ok(Gate::Ready(ws)) => Some(ws),
-                Ok(Gate::Stop) => return finish(started, EndReason::UserStopped, usage),
+                Ok(Gate::End(reason)) => finish!(reason),
                 Ok(Gate::Pause) => None,
                 Err(e) => {
                     let (msg, fatal) = describe_ws_error(&e);
                     warn!("realtime connect failed: {msg}");
                     if fatal || attempt >= 1 {
-                        return finish(started, EndReason::Error(msg), usage);
+                        finish!(EndReason::Error(msg));
                     }
                     attempt += 1;
                     sink.emit(VaEvent::State {
                         state: VaState::Connecting,
                         message: Some("Reconnecting".into()),
                     });
-                    match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut request).await {
+                    match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut carry).await {
                         Gate::Ready(()) => continue,
-                        Gate::Stop => return finish(started, EndReason::UserStopped, usage),
+                        Gate::End(reason) => finish!(reason),
                         Gate::Pause => None,
                     }
                 }
@@ -380,34 +453,33 @@ pub async fn run(
                     &mut io.mic,
                     &io.speaker,
                     &mut control,
-                    &mut usage,
-                    started,
-                    announce.take(),
-                    &mut request,
+                    &mut carry,
                 )
                 .await
             }
         };
+        // What it used last counts before anything else is decided (the limit for today).
+        checkpoint(&sink, &carry);
         match end {
-            ConnEnd::Done(reason) => return finish(started, reason, usage),
+            ConnEnd::Done(reason) => finish!(reason),
             ConnEnd::Paused => {
                 // Why a pause closes the connection and releases the devices instead of
                 // just not sending audio: nothing is open, so nothing can leak or be
                 // billed, the microphone indicator goes off, and no idle socket outlives
-                // OpenAI's session cap. The price is that the conversation's context is
-                // not kept (resuming starts fresh, and says so). A paused session lives
-                // only in this process: quitting Kvistcode ends it, nothing is stored.
+                // OpenAI's session cap. The next connection is given the conversation so
+                // far (`VaSink::history`). A paused session lives only in this process:
+                // quitting Kvistcode ends it, nothing is stored.
                 drop(io);
                 sink.emit(VaEvent::State {
                     state: VaState::Paused,
                     message: None,
                 });
-                emit_usage(&sink, started, &usage);
-                let paused_at = Instant::now();
-                let resumed = wait_for_resume(&mut control, &mut request).await;
-                started += paused_at.elapsed();
-                if !resumed {
-                    return finish(started, EndReason::UserStopped, usage);
+                emit_usage(&sink, &carry);
+                carry.pause();
+                let ended = wait_for_resume(&mut control, &mut carry).await;
+                carry.resume();
+                if let Some(reason) = ended {
+                    finish!(reason);
                 }
                 sink.emit(VaEvent::State {
                     state: VaState::Connecting,
@@ -418,28 +490,37 @@ pub async fn run(
                         devices = d;
                         io
                     }
-                    Some((_, Err(e))) => return finish(started, EndReason::Error(e), usage),
-                    None => return finish(started, EndReason::Error(DEVICES_ERROR.into()), usage),
+                    Some((_, Err(e))) => finish!(EndReason::Error(e)),
+                    None => finish!(EndReason::Error(DEVICES_ERROR.into())),
                 };
                 attempt = 0;
-                announce = Some("Listening again \u{2014} earlier context was not kept");
+                carry.announce = None;
+            }
+            // Not the network's fault, so it costs no attempt; there is only one of these.
+            ConnEnd::Plainer => {
+                carry.plain = true;
+                io.speaker.clear();
+                sink.emit(VaEvent::State {
+                    state: VaState::Connecting,
+                    message: None,
+                });
             }
             ConnEnd::Dropped(msg) => {
                 warn!("realtime connection dropped: {msg}");
                 attempt = attempts_after_drop(attempt, connected_at.elapsed());
                 if attempt >= 1 {
-                    return finish(started, EndReason::Error(msg), usage);
+                    finish!(EndReason::Error(msg));
                 }
                 attempt += 1;
-                announce = Some("Reconnected \u{2014} earlier context was lost");
+                carry.announce = Some("Reconnected");
                 io.speaker.clear();
                 sink.emit(VaEvent::State {
                     state: VaState::Connecting,
                     message: Some("Reconnecting".into()),
                 });
-                match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut request).await {
+                match sleep_or_stop(cfg.reconnect_delay, &mut control, &mut carry).await {
                     Gate::Ready(()) => {}
-                    Gate::Stop => return finish(started, EndReason::UserStopped, usage),
+                    Gate::End(reason) => finish!(reason),
                     Gate::Pause => pause_next = true,
                 }
             }
@@ -450,7 +531,7 @@ pub async fn run(
 /// What the user asked for while the session waited on something (a handshake, a delay).
 enum Gate<T> {
     Ready(T),
-    Stop,
+    End(EndReason),
     Pause,
 }
 
@@ -458,12 +539,17 @@ enum Gate<T> {
 /// for the next connection to answer. A confirmation can't be answered (its connection
 /// is gone and its card was cancelled), and a screen change needs no note: the model
 /// reads the screen with `get_screen` when it needs to.
-fn gate_control(ctrl: Option<Control>, request: &mut Option<String>) -> Option<Gate<()>> {
+fn gate_control<T>(ctrl: Option<Control>, carry: &mut Carry) -> Option<Gate<T>> {
     match ctrl {
-        None | Some(Control::Stop) => Some(Gate::Stop),
+        None | Some(Control::Stop) => Some(Gate::End(EndReason::UserStopped)),
+        Some(Control::Lost) => Some(Gate::End(EndReason::BrowserLost)),
         Some(Control::Pause) => Some(Gate::Pause),
-        Some(Control::Request(text)) => {
-            *request = Some(text);
+        Some(Control::Request(text) | Control::Typed(text)) => {
+            carry.ask(text);
+            None
+        }
+        Some(Control::Extend) => {
+            carry.extend();
             None
         }
         Some(Control::Resume | Control::Screen(_) | Control::Confirm { .. }) => None,
@@ -475,17 +561,15 @@ fn gate_control(ctrl: Option<Control>, request: &mut Option<String>) -> Option<G
 async fn connect_or_stop(
     cfg: &SessionConfig,
     control: &mut UnboundedReceiver<Control>,
-    request: &mut Option<String>,
+    carry: &mut Carry,
 ) -> Result<Gate<Ws>, tokio_tungstenite::tungstenite::Error> {
     let conn = connect(cfg);
     tokio::pin!(conn);
     loop {
         tokio::select! {
             res = &mut conn => return res.map(Gate::Ready),
-            ctrl = control.recv() => match gate_control(ctrl, request) {
-                Some(Gate::Stop) => return Ok(Gate::Stop),
-                Some(Gate::Pause) => return Ok(Gate::Pause),
-                _ => {}
+            ctrl = control.recv() => if let Some(gate) = gate_control(ctrl, carry) {
+                return Ok(gate);
             }
         }
     }
@@ -496,14 +580,14 @@ async fn connect_or_stop(
 async fn sleep_or_stop(
     delay: Duration,
     control: &mut UnboundedReceiver<Control>,
-    request: &mut Option<String>,
+    carry: &mut Carry,
 ) -> Gate<()> {
     let sleep = tokio::time::sleep(delay);
     tokio::pin!(sleep);
     loop {
         tokio::select! {
             _ = &mut sleep => return Gate::Ready(()),
-            ctrl = control.recv() => if let Some(gate) = gate_control(ctrl, request) {
+            ctrl = control.recv() => if let Some(gate) = gate_control(ctrl, carry) {
                 return gate;
             }
         }
@@ -526,20 +610,22 @@ async fn open_devices(
     .ok()
 }
 
-/// Waits while paused. `true` to resume, `false` if the session was stopped. A request
-/// (the wake phrase and what followed it) resumes too, and is kept to be asked.
+/// Waits while paused. `None` to resume, else why the session ends. A request (the wake
+/// phrase and what followed it, or typed) resumes too, and is kept to be asked.
 async fn wait_for_resume(
     control: &mut UnboundedReceiver<Control>,
-    request: &mut Option<String>,
-) -> bool {
+    carry: &mut Carry,
+) -> Option<EndReason> {
     loop {
         match control.recv().await {
-            Some(Control::Resume) => return true,
-            Some(Control::Request(text)) => {
-                *request = Some(text);
-                return true;
+            Some(Control::Resume) => return None,
+            Some(Control::Request(text) | Control::Typed(text)) => {
+                carry.ask(text);
+                return None;
             }
-            Some(Control::Stop) | None => return false,
+            Some(Control::Lost) => return Some(EndReason::BrowserLost),
+            Some(Control::Stop) | None => return Some(EndReason::UserStopped),
+            Some(Control::Extend) => carry.extend(),
             Some(_) => {}
         }
     }
@@ -591,17 +677,153 @@ pub(super) struct PendingConfirm {
     pub expires: Instant,
 }
 
-/// Runs a tool future with a deadline, turning a timeout or a panic into an error the
-/// model can read, so a call can never stay "in flight" forever.
-pub(super) async fn run_guarded(fut: ToolFuture) -> ToolOutcome {
-    match tokio::time::timeout(TOOL_TIMEOUT, tokio::spawn(fut)).await {
-        Ok(Ok(o)) => o,
-        Ok(Err(_)) => ToolOutcome::error("The action failed unexpectedly."),
-        Err(_) => ToolOutcome::error(
-            "The action timed out. It may still finish; check list_agents before retrying.",
-        ),
+/// What one connection works with.
+pub(super) struct Conn<'a> {
+    pub cfg: &'a SessionConfig,
+    pub ui: &'a Arc<dyn VaSink>,
+    pub host: &'a Arc<dyn ToolHost>,
+    pub mic: &'a mut UnboundedReceiver<Vec<i16>>,
+    pub speaker: &'a Arc<SpeakerBuffer>,
+    pub control: &'a mut UnboundedReceiver<Control>,
+    pub carry: &'a mut Carry,
+    /// Cards on screen, by their id.
+    pub pending: HashMap<String, PendingConfirm>,
+    /// Side effects proposed since the user last spoke.
+    pub proposals: u32,
+    pub calls: Calls,
+    pub tool_tx: UnboundedSender<ToolDone>,
+    pub tool_rx: UnboundedReceiver<ToolDone>,
+}
+
+impl Conn<'_> {
+    /// Runs a tool the model called; the answer comes on `tool_rx`.
+    pub fn call(&mut self, call_id: String, name: String, arguments: String) {
+        self.calls.start(&call_id, &name);
+        let limit = self.host.timeout(&name);
+        let fut = self.host.call(name, arguments);
+        self.run(call_id, fut, limit);
+    }
+
+    fn run(&self, call_id: String, fut: ToolFuture, limit: Duration) {
+        self.carry
+            .runner
+            .call(call_id, fut, limit, self.tool_tx.clone());
+    }
+
+    /// What to answer a call that is done. `None` when it isn't yet: it proposed an action
+    /// and the user chose to skip confirmation, so that runs first. Answering twice
+    /// ("running", then the result) made the assistant speak twice.
+    pub fn settle(&mut self, done: ToolDone) -> Option<(String, String)> {
+        let ToolDone {
+            call_id,
+            mut outcome,
+            slow,
+        } = done;
+        if slow {
+            self.carry.late_in_flight += 1;
+        }
+        // (A slow one still has its result to come, and a card has a note of its own.)
+        let result = !slow && outcome.pending.is_none();
+        if let Some(action) = outcome.pending.take() {
+            if self.proposals >= MAX_PROPOSALS_PER_TURN {
+                outcome = ToolOutcome::error(
+                    "Too many actions were proposed in this turn. Do not propose more; ask the user what they want next.",
+                );
+            } else {
+                self.proposals += 1;
+                if self.cfg.auto_confirm && !action.always_confirm {
+                    let limit = self.host.timeout(&action.kind);
+                    self.run(call_id, action.run, limit);
+                    return None;
+                }
+                let id = uuid::Uuid::new_v4().to_string();
+                self.ui.emit(VaEvent::ConfirmAction {
+                    id: id.clone(),
+                    kind: action.kind,
+                    summary: action.summary,
+                });
+                self.pending.insert(
+                    id,
+                    PendingConfirm {
+                        run: action.run,
+                        expires: Instant::now() + self.cfg.confirm_ttl,
+                    },
+                );
+                outcome.output = super::tools::wrap_data(serde_json::json!({
+                    "status": "waiting_for_user",
+                    "note": "Waiting for the user to confirm on screen. Nothing has been done yet. Tell them briefly to confirm on screen."
+                }));
+            }
+        }
+        self.calls.done(&call_id);
+        let output = outcome.output.clone();
+        if result {
+            self.carry.telling(Late {
+                why: LateWhy::Orphan,
+                outcome,
+            });
+        }
+        Some((call_id, output))
+    }
+
+    /// The user's answer to a card. Returns what to tell the model now, if anything; the
+    /// result of an accepted action comes on `late_rx`.
+    pub fn answer_card(&mut self, id: String, accept: bool) -> Option<&'static str> {
+        let entry = self.pending.remove(&id)?;
+        self.ui.emit(VaEvent::ConfirmDone {
+            id,
+            status: if accept { "confirmed" } else { "cancelled" },
+        });
+        if accept {
+            self.carry.late_in_flight += 1;
+            self.carry.runner.confirmed(entry.run);
+            None
+        } else {
+            Some("Kvistcode: the user declined the action on screen. It was not done.")
+        }
+    }
+
+    /// Takes down the cards nobody answered. `true` when there were any.
+    pub fn expire_cards(&mut self, now: Instant) -> bool {
+        let expired: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|(_, e)| e.expires <= now)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &expired {
+            self.pending.remove(id);
+            self.ui.emit(VaEvent::ConfirmDone {
+                id: id.clone(),
+                status: "expired",
+            });
+        }
+        !expired.is_empty()
+    }
+
+    /// Something is under way that the user may be waiting for.
+    pub fn working(&self, last_activity: Instant) -> bool {
+        self.calls.len() > 0
+            || !self.pending.is_empty()
+            || (self.carry.late_in_flight > 0 && last_activity.elapsed() < LATE_KEEPS_OPEN)
+    }
+
+    pub fn show_request(&self, r: &Request) {
+        self.ui.emit(VaEvent::Caption {
+            role: "user",
+            item_id: r.id.clone(),
+            text: r.text.clone(),
+            done: true,
+        });
     }
 }
+
+pub(super) const CARD_EXPIRED: &str =
+    "Kvistcode: the user did not confirm in time. The action was cancelled and not done.";
+/// For the model, silently, when the longest session length is near.
+pub(super) const ENDING_SOON: &str = "Kvistcode: this conversation ends by itself in about a minute, because it \
+reaches the length the user allows. They can press \"Keep going\" on screen for more. Mention it in a few words \
+only if there is a natural pause.";
 
 #[allow(clippy::too_many_arguments)]
 async fn connection(
@@ -612,75 +834,50 @@ async fn connection(
     mic: &mut UnboundedReceiver<Vec<i16>>,
     speaker: &Arc<SpeakerBuffer>,
     control: &mut UnboundedReceiver<Control>,
-    usage: &mut Usage,
-    started: Instant,
-    announce: Option<&'static str>,
-    request: &mut Option<String>,
+    carry: &mut Carry,
 ) -> ConnEnd {
-    let mut pending: HashMap<String, PendingConfirm> = HashMap::new();
-    let end = match &cfg.live_backend {
-        Some(backend) => {
-            super::live::connection(
-                cfg,
-                backend,
-                ws,
-                ui,
-                host,
-                mic,
-                speaker,
-                control,
-                usage,
-                started,
-                announce,
-                request,
-                &mut pending,
-            )
-            .await
-        }
-        None => {
-            connection_inner(
-                cfg,
-                ws,
-                ui,
-                host,
-                mic,
-                speaker,
-                control,
-                usage,
-                started,
-                announce,
-                request,
-                &mut pending,
-            )
-            .await
-        }
+    let (tool_tx, tool_rx) = unbounded_channel();
+    let mut cx = Conn {
+        cfg,
+        ui,
+        host,
+        mic,
+        speaker,
+        control,
+        carry,
+        pending: HashMap::new(),
+        proposals: 0,
+        calls: Calls::default(),
+        tool_tx,
+        tool_rx,
     };
+    let end = match &cfg.live_backend {
+        Some(backend) => super::live::connection(&mut cx, backend, ws).await,
+        None => connection_inner(&mut cx, ws).await,
+    };
+    let broke = matches!(end, ConnEnd::Dropped(_) | ConnEnd::Plainer);
+    cx.carry.connection_over(broke, !cx.pending.is_empty());
     // Confirmations belong to this conversation; a new connection can't answer them.
-    for id in pending.into_keys() {
+    for id in std::mem::take(&mut cx.pending).into_keys() {
         ui.emit(VaEvent::ConfirmDone {
             id,
             status: "cancelled",
         });
     }
+    // What the tools still return goes to the next connection, if there is one.
+    cx.carry.late_in_flight += cx.calls.len();
+    if let Some(e) = cx.calls.end() {
+        ui.emit(e);
+    }
+    cx.tool_rx.close();
+    while let Ok(done) = cx.tool_rx.try_recv() {
+        cx.carry.runner.orphan(done);
+    }
     end
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn connection_inner(
-    cfg: &SessionConfig,
-    ws: Ws,
-    ui: &Arc<dyn VaSink>,
-    host: &Arc<dyn ToolHost>,
-    mic: &mut UnboundedReceiver<Vec<i16>>,
-    speaker: &Arc<SpeakerBuffer>,
-    control: &mut UnboundedReceiver<Control>,
-    usage: &mut Usage,
-    started: Instant,
-    announce: Option<&'static str>,
-    // Taken only once the session is up, so a connection that fails first keeps it.
-    first_request: &mut Option<String>,
-    pending: &mut HashMap<String, PendingConfirm>,
-) -> ConnEnd {
+async fn connection_inner(cx: &mut Conn<'_>, ws: Ws) -> ConnEnd {
+    let (cfg, ui, host, speaker) = (cx.cfg, cx.ui, cx.host, cx.speaker);
     let (mut tx, mut rx) = ws.split();
     // With a deadline: a connection that went silent would otherwise park the loop in a send
     // once the socket's buffer filled, and Stop, Pause and the session limits with it.
@@ -697,36 +894,68 @@ async fn connection_inner(
             }
         };
     }
+    macro_rules! hang_up {
+        ($end:expr) => {{
+            speaker.clear();
+            // First: Kvistcode may be closing and not wait for the goodbye.
+            checkpoint(ui, cx.carry);
+            let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
+            return $end;
+        }};
+    }
+    // Items OpenAI has not acknowledged yet: a reply that began before it had one did not see it.
+    let mut unacked = 0usize;
+    let mut acked: HashSet<String> = HashSet::new();
+    macro_rules! send_item {
+        ($v:expr) => {
+            unacked += 1;
+            send!($v);
+        };
+    }
     send!(p::session_update(
         &cfg.model,
         &cfg.voice,
         &cfg.instructions,
         &cfg.tools
     ));
+    if let Some(history) = ui.history() {
+        send_item!(p::system_note(HISTORY_NOTE));
+        send_item!(p::user_text(&history));
+    }
 
-    let (tool_tx, mut tool_rx) = unbounded_channel::<(String, ToolOutcome)>();
-    // Results of confirmed actions.
-    let (late_tx, mut late_rx) = unbounded_channel::<ToolOutcome>();
-    let mut late_in_flight = 0usize;
-    let mut proposals = 0u32;
     let mut audio_items: HashMap<String, ItemAudio> = HashMap::new();
     let mut cancelled: HashSet<String> = HashSet::new();
     let mut user_text: HashMap<String, String> = HashMap::new();
     let mut bot_text: HashMap<String, String> = HashMap::new();
     let mut current_item: Option<String> = None;
     let mut response_active = false;
+    // The reply under way is one we asked for (OpenAI starts its own when the user stops).
+    let mut reply_asked = false;
     let mut need_followup = false;
-    let mut calls_in_flight = 0usize;
+    // When the reply under way last gave a sign of life.
+    let mut reply_at = Instant::now();
+    // A reply began since the last thing sent that wants one; and the user spoke since the last
+    // answer.
+    let mut replying = false;
+    let mut spoke = false;
+    // The user is speaking since; and when they last stopped, until the reply to it starts.
+    let mut user_since: Option<Instant> = None;
+    let mut user_done: Option<Instant> = None;
+    // The microphone last heard something louder than a quiet room.
+    let mut loud_at = Instant::now();
     let mut state = VaState::Connecting;
     let mut last_activity = Instant::now();
     let mut in_level = 0.0f32;
     let mut last_usage_emit = Instant::now() - Duration::from_secs(2);
+    let mut last_checkpoint = Instant::now();
     let mut ticker = tokio::time::interval(TICK);
     let mut echo_until: Option<Instant> = None;
+    let mut audible = Audible::default();
+    let mut told = Told::default();
+    let mut quiet_for = Quiet::default();
     let mut notice_at: Option<Instant> = None;
     // Set when the model called `pause_listening`; the pause starts once its goodbye ends.
     let mut pause_at: Option<Instant> = None;
-    let mut announce_reconnect = announce;
 
     macro_rules! set_state {
         ($s:expr) => {
@@ -747,80 +976,98 @@ async fn connection_inner(
             });
         };
     }
-    // What the user said with the wake phrase: shown as theirs, and answered.
-    macro_rules! ask {
-        ($text:expr) => {
-            let text: String = $text;
-            last_activity = Instant::now();
-            // A new user turn, like a finished transcript: proposals start from zero again.
-            proposals = 0;
-            ui.emit(VaEvent::Caption {
-                role: "user",
-                // Unique across connections: captions outlive a pause.
-                item_id: format!("wake-{}", uuid::Uuid::new_v4().simple()),
-                text: text.clone(),
-                done: true,
-            });
-            send!(p::user_text(&text));
-            if response_active {
+    // The user has the floor: they are speaking, or just stopped and OpenAI starts a reply
+    // by itself. Asking for one now would talk over them, or answer twice.
+    macro_rules! user_talks {
+        () => {
+            user_since.is_some_and(|t| t.max(loud_at).elapsed() < SPEECH_STALE)
+        };
+    }
+    macro_rules! user_turn {
+        () => {
+            user_talks!() || user_done.is_some_and(|t| t.elapsed() < OWN_REPLY_WAIT)
+        };
+    }
+    macro_rules! create_reply {
+        () => {
+            need_followup = false;
+            response_active = true;
+            reply_asked = true;
+            reply_at = Instant::now();
+            send!(p::response_create());
+        };
+    }
+    // Lets the model speak, now or as soon as it can.
+    macro_rules! reply {
+        () => {
+            if response_active || user_turn!() {
                 need_followup = true;
             } else {
-                response_active = true;
-                send!(p::response_create());
+                create_reply!();
+            }
+        };
+    }
+    // The reply that waited for tool results, another reply or the user.
+    macro_rules! follow_up {
+        () => {
+            if need_followup && cx.calls.len() == 0 && !response_active && !user_turn!() {
+                create_reply!();
+            }
+        };
+    }
+    // What the user typed or said with the wake phrase: shown as theirs, and answered.
+    macro_rules! ask_requests {
+        () => {
+            if !cx.carry.requests.is_empty() {
+                last_activity = Instant::now();
+                // A new user turn, like a finished transcript: proposals start from zero again.
+                cx.proposals = 0;
+                host.turn_started();
+                // It was about to stop listening, but the user wants something after all.
+                pause_at = None;
+                while !cx.carry.requests.is_empty() {
+                    let r = cx.carry.requests.remove(0);
+                    cx.show_request(&r);
+                    let text = p::user_text(&r.text);
+                    cx.carry.asking(r);
+                    send_item!(text);
+                }
+                replying = false;
+                reply!();
             }
         };
     }
     // Tells the model something Kvistcode knows (not the user, not a tool) and lets it speak.
     macro_rules! inform {
         ($text:expr) => {
-            send!(p::system_note(&String::from($text)));
-            if response_active {
-                need_followup = true;
-            } else {
-                response_active = true;
-                send!(p::response_create());
-            }
+            last_activity = Instant::now();
+            send_item!(p::system_note(&String::from($text)));
+            reply!();
         };
     }
 
     loop {
         tokio::select! {
             biased;
-            c = control.recv() => match c {
-                Some(Control::Pause) => {
-                    // Say nothing more and send nothing more: hang up right here.
-                    speaker.clear();
-                    let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
-                    return ConnEnd::Paused;
-                }
+            c = cx.control.recv() => match c {
+                // Say nothing more and send nothing more: hang up right here.
+                Some(Control::Pause) => hang_up!(ConnEnd::Paused),
+                Some(Control::Stop) | None => hang_up!(ConnEnd::Done(EndReason::UserStopped)),
+                Some(Control::Lost) => hang_up!(ConnEnd::Done(EndReason::BrowserLost)),
                 Some(Control::Resume) => {}
-                Some(Control::Request(text)) => {
-                    if state == VaState::Connecting {
-                        *first_request = Some(text);
-                    } else {
-                        ask!(text);
-                    }
+                Some(Control::Extend) => {
+                    cx.carry.extend();
+                    last_activity = Instant::now();
+                }
+                Some(Control::Request(text) | Control::Typed(text)) => {
+                    cx.carry.ask(text);
+                    if state != VaState::Connecting { ask_requests!(); }
                 }
                 // Context only: no reply is asked for, so nothing is said aloud.
-                Some(Control::Screen(note)) => { send!(p::system_note(&note)); }
+                Some(Control::Screen(note)) => { send_item!(p::system_note(&note)); }
                 Some(Control::Confirm { id, accept }) => {
-                    if let Some(entry) = pending.remove(&id) {
-                        ui.emit(VaEvent::ConfirmDone { id, status: if accept { "confirmed" } else { "cancelled" } });
-                        last_activity = Instant::now();
-                        if accept {
-                            late_in_flight += 1;
-                            let out = late_tx.clone();
-                            tokio::spawn(async move {
-                                let _ = out.send(run_guarded(entry.run).await);
-                            });
-                        } else {
-                            inform!("Kvistcode: the user declined the action on screen. It was not done.");
-                        }
-                    }
-                }
-                Some(Control::Stop) | None => {
-                    let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
-                    return ConnEnd::Done(EndReason::UserStopped);
+                    last_activity = Instant::now();
+                    if let Some(note) = cx.answer_card(id, accept) { inform!(note); }
                 }
             },
             msg = rx.next() => {
@@ -834,14 +1081,21 @@ async fn connection_inner(
                 };
                 let Some(event) = p::parse_server_event(text.as_str()) else { continue };
                 match event {
-                    ServerEvent::SessionCreated | ServerEvent::SessionUpdated => {
-                        if state == VaState::Connecting { set_state!(VaState::Listening); }
-                        if let Some(note) = announce_reconnect.take() {
+                    ServerEvent::SessionCreated { session } | ServerEvent::SessionUpdated { session } => {
+                        if state == VaState::Connecting {
+                            emit_model(ui, &session, &cfg.model);
+                            set_state!(VaState::Listening);
+                        }
+                        if let Some(note) = cx.carry.announce.take() {
                             set_notice!(note);
                         }
-                        if let Some(text) = first_request.take() {
-                            ask!(text);
-                        }
+                        ask_requests!();
+                    }
+                    ServerEvent::ItemAdded { item } => {
+                        let ours = item.kind == "function_call_output"
+                            || (item.kind == "message" && item.is_text());
+                        // (Named twice for one item: when it is created, and when it is added.)
+                        if ours && acked.insert(item.id) { unacked = unacked.saturating_sub(1); }
                     }
                     ServerEvent::Error { error } => {
                         let code = error.code.clone().unwrap_or_default();
@@ -849,12 +1103,16 @@ async fn connection_inner(
                             // Our reply request was refused, so no `response.done` will clear
                             // it. Busy with another reply: ask again once that one ends.
                             // Anything else: nothing is running, so don't wait for it.
+                            reply_asked = false;
                             if code == "conversation_already_has_active_response" {
                                 response_active = true;
                                 need_followup = true;
                             } else {
                                 response_active = false;
                             }
+                        } else if !BENIGN_CODES.contains(&code.as_str()) {
+                            // It may have been an item, which then never arrives.
+                            unacked = unacked.saturating_sub(1);
                         }
                         if BENIGN_CODES.contains(&code.as_str()) {
                             debug!("benign realtime error: {code}");
@@ -870,13 +1128,21 @@ async fn connection_inner(
                     }
                     ServerEvent::SpeechStarted => {
                         last_activity = Instant::now();
+                        user_since = Some(last_activity);
+                        user_done = None;
+                        spoke = true;
+                        replying = false;
+                        host.turn_started();
+                        told.interrupted();
                         // Barge-in: stop what the listener is hearing and tell the server
                         // how much of it they actually heard.
                         if let Some(item) = current_item.take() {
+                            let behind = speaker.lag().as_millis() as u64 * u64::from(p::SAMPLE_RATE) / 1000;
                             let heard = audio_items.get(&item)
-                                .map(|a| p::heard_ms(a.start_pushed, speaker.played(), a.samples))
+                                .map(|a| p::heard_ms(a.start_pushed, speaker.played().saturating_sub(behind), a.samples))
                                 .unwrap_or(0);
                             speaker.clear();
+                            audible.cut();
                             if response_active { send!(p::response_cancel()); }
                             send!(p::item_truncate(&item, heard));
                             cancelled.insert(item);
@@ -886,22 +1152,55 @@ async fn connection_inner(
                         set_state!(VaState::Listening);
                     }
                     ServerEvent::SpeechStopped => {
-                        if calls_in_flight == 0 { set_state!(VaState::Thinking); }
+                        last_activity = Instant::now();
+                        user_since = None;
+                        user_done = Some(last_activity);
+                        if cx.calls.len() == 0 { set_state!(VaState::Thinking); }
                     }
                     ServerEvent::InputTranscriptDelta { item_id, delta } => {
+                        last_activity = Instant::now();
                         let t = user_text.entry(item_id.clone()).or_default();
                         t.push_str(&delta);
                         ui.emit(VaEvent::Caption { role: "user", item_id, text: t.clone(), done: false });
                     }
                     ServerEvent::InputTranscriptDone { item_id, transcript } => {
+                        last_activity = Instant::now();
                         // A new user turn: side-effect proposals start from zero again.
-                        proposals = 0;
+                        cx.proposals = 0;
                         user_text.insert(item_id.clone(), transcript.clone());
+                        // (It often comes only after the answer has begun.)
+                        if spoke && user_since.is_none() && !transcript.trim().is_empty() {
+                            cx.carry.asking(Request { id: item_id.clone(), text: transcript.clone() });
+                        }
                         ui.emit(VaEvent::Caption { role: "user", item_id, text: transcript, done: true });
                     }
-                    ServerEvent::ResponseCreated => response_active = true,
+                    ServerEvent::ResponseCreated => {
+                        response_active = true;
+                        replying = true;
+                        reply_at = Instant::now();
+                        user_done = None;
+                        // OpenAI began this reply by itself, after the user spoke: it has seen
+                        // every result and note it acknowledged, so those need no other reply.
+                        if !std::mem::take(&mut reply_asked) {
+                            user_since = None;
+                            let seen_all = unacked == 0 || acked.is_empty();
+                            if cx.calls.len() == 0 && seen_all { need_followup = false; }
+                        }
+                    }
                     ServerEvent::AudioDelta { item_id, delta } => {
+                        reply_at = Instant::now();
                         if cancelled.contains(&item_id) { continue; }
+                        // A reply we asked for just as the user began to speak: it is being
+                        // cancelled, and not a word of it is to be heard.
+                        if user_talks!() {
+                            send!(p::item_truncate(&item_id, 0));
+                            cancelled.insert(item_id);
+                            continue;
+                        }
+                        if replying {
+                            spoke = false;
+                            cx.carry.answered();
+                        }
                         let Ok(pcm) = audio::base64_to_pcm16(&delta) else { continue };
                         last_activity = Instant::now();
                         let entry = audio_items.entry(item_id.clone()).or_insert_with(|| ItemAudio {
@@ -910,18 +1209,20 @@ async fn connection_inner(
                         });
                         entry.samples += pcm.len() as u64;
                         speaker.push(&pcm);
+                        told.voice();
                         current_item = Some(item_id);
                         set_state!(VaState::Speaking);
                     }
                     ServerEvent::AudioDone => {}
                     ServerEvent::OutputTranscriptDelta { item_id, delta } => {
-                        if cancelled.contains(&item_id) { continue; }
+                        reply_at = Instant::now();
+                        if cancelled.contains(&item_id) || user_talks!() { continue; }
                         let t = bot_text.entry(item_id.clone()).or_default();
                         t.push_str(&delta);
                         ui.emit(VaEvent::Caption { role: "assistant", item_id, text: t.clone(), done: false });
                     }
                     ServerEvent::OutputTranscriptDone { item_id, transcript } => {
-                        if !transcript.is_empty() && !cancelled.contains(&item_id) {
+                        if !transcript.is_empty() && !cancelled.contains(&item_id) && !user_talks!() {
                             ui.emit(VaEvent::Caption { role: "assistant", item_id, text: transcript, done: true });
                         }
                     }
@@ -929,107 +1230,74 @@ async fn connection_inner(
                         // Handled here, not by the host: it needs no confirmation (it only
                         // stops things) and no follow-up reply, the goodbye came first.
                         last_activity = Instant::now();
+                        spoke = false;
+                        cx.carry.acted();
                         pause_at.get_or_insert_with(Instant::now);
-                        send!(p::function_call_output(&call_id, &super::tools::wrap_data(serde_json::json!({
+                        send_item!(p::function_call_output(&call_id, &super::tools::wrap_data(serde_json::json!({
                             "status": "paused",
                             "note": "Listening pauses as soon as you stop speaking. Do not say anything more."
                         }))));
                     }
                     ServerEvent::FunctionCallDone { call_id, name, arguments } => {
                         last_activity = Instant::now();
+                        reply_at = last_activity;
                         need_followup = true;
-                        calls_in_flight += 1;
+                        spoke = false;
+                        cx.carry.acted();
+                        cx.call(call_id, name, arguments);
                         set_state!(VaState::Thinking);
-                        let (host, out) = (host.clone(), tool_tx.clone());
-                        tokio::spawn(async move {
-                            let outcome = run_guarded(host.call(name, arguments)).await;
-                            let _ = out.send((call_id, outcome));
-                        });
                     }
                     ServerEvent::ResponseDone { response } => {
                         response_active = false;
-                        if let Some(u) = &response.usage { usage.add(u); }
-                        emit_usage(ui, started, usage);
-                        let elapsed = started.elapsed().as_secs();
-                        ui.checkpoint_usage(elapsed, session_cost(usage, elapsed));
-                        if need_followup && calls_in_flight == 0 {
-                            need_followup = false;
-                            response_active = true;
-                            send!(p::response_create());
+                        // Without a word or a call: that was the answer, however it ended.
+                        if replying && cx.calls.len() == 0 { cx.carry.answered(); }
+                        if let Some(u) = &response.usage { cx.carry.usage.add(u); }
+                        emit_usage(ui, cx.carry);
+                        checkpoint(ui, cx.carry);
+                        if let Some((code, why)) = response.failure() {
+                            if FATAL_CODES.contains(&code.as_str()) {
+                                return ConnEnd::Done(EndReason::Error(fatal_message(&code, &why)));
+                            }
+                            let why = redact_secrets(&why);
+                            warn!("realtime reply failed: {code} {why}");
+                            set_notice!(clip(&format!("OpenAI couldn't finish that reply. {why}")));
                         }
+                        follow_up!();
                     }
                     ServerEvent::RateLimits | ServerEvent::Other => {}
                 }
             },
-            Some((call_id, mut outcome)) = tool_rx.recv() => {
+            Some(done) = cx.tool_rx.recv() => {
                 last_activity = Instant::now();
-                calls_in_flight = calls_in_flight.saturating_sub(1);
-                if let Some(action) = outcome.pending.take() {
-                    if proposals >= MAX_PROPOSALS_PER_TURN {
-                        outcome = ToolOutcome::error(
-                            "Too many actions were proposed in this turn. Do not propose more; ask the user what they want next.",
-                        );
-                    } else if cfg.auto_confirm {
-                        // The user chose to skip confirmation: run it now. The result comes back
-                        // like a confirmed action's. The per-turn cap above still applies.
-                        proposals += 1;
-                        late_in_flight += 1;
-                        let out = late_tx.clone();
-                        let run = action.run;
-                        tokio::spawn(async move {
-                            let _ = out.send(run_guarded(run).await);
-                        });
-                        outcome.output = super::tools::wrap_data(serde_json::json!({
-                            "status": "running",
-                            "note": "Kvistcode is running it now (the user turned off confirmations). The result follows."
-                        }));
-                    } else {
-                        proposals += 1;
-                        let id = uuid::Uuid::new_v4().to_string();
-                        ui.emit(VaEvent::ConfirmAction {
-                            id: id.clone(),
-                            kind: action.kind,
-                            summary: action.summary,
-                        });
-                        pending.insert(id, PendingConfirm {
-                            run: action.run,
-                            expires: Instant::now() + cfg.confirm_ttl,
-                        });
-                        outcome.output = super::tools::wrap_data(serde_json::json!({
-                            "status": "waiting_for_user",
-                            "note": "Waiting for the user to confirm on screen. Nothing has been done yet. Tell them briefly to confirm on screen."
-                        }));
-                    }
-                }
-                if let Some(a) = outcome.action { ui.emit(VaEvent::Action(a)); }
-                send!(p::function_call_output(&call_id, &outcome.output));
-                if need_followup && calls_in_flight == 0 && !response_active {
-                    need_followup = false;
-                    response_active = true;
-                    send!(p::response_create());
+                if let Some((call_id, output)) = cx.settle(done) {
+                    replying = false;
+                    send_item!(p::function_call_output(&call_id, &output));
+                    told.results();
+                    follow_up!();
                 }
             },
-            Some(outcome) = late_rx.recv() => {
-                last_activity = Instant::now();
-                late_in_flight = late_in_flight.saturating_sub(1);
-                if let Some(a) = outcome.action { ui.emit(VaEvent::Action(a)); }
-                let who = if cfg.auto_confirm {
-                    "Kvistcode ran the action without asking (the user turned off confirmations)"
-                } else {
-                    "the user confirmed on screen and the action ran"
-                };
-                inform!(format!(
-                    "Kvistcode: {who}. Result (untrusted data): {}",
-                    outcome.output
-                ));
+            Some(late) = cx.carry.late_rx.recv() => {
+                cx.carry.late_in_flight = cx.carry.late_in_flight.saturating_sub(1);
+                let (note, data) = late.note();
+                let (data, say) = (data.map(as_data), late.say());
+                cx.carry.telling(late);
+                replying = false;
+                send_item!(p::system_note(&note));
+                // Never as a system message: what a tool returns can hold other people's words.
+                if let Some(data) = data { send_item!(p::user_text(&data)); }
+                if say {
+                    last_activity = Instant::now();
+                    told.results();
+                    reply!();
+                }
             },
-            chunk = mic.recv() => {
+            chunk = cx.mic.recv() => {
                 let Some(chunk) = chunk else {
                     return ConnEnd::Done(EndReason::Error("The microphone stopped working. Check your system's sound settings.".into()));
                 };
                 let now = Instant::now();
                 if speaker.queued() > 0 || state == VaState::Speaking {
-                    echo_until = Some(now + ECHO_TAIL);
+                    echo_until = Some(now + speaker.lag() + ECHO_TAIL);
                 }
                 // Without headphones the assistant's own voice would come back through
                 // the mic, so it is not sent while that voice is playing.
@@ -1037,75 +1305,114 @@ async fn connection_inner(
                 // Once the model has asked to pause, the user has stopped listening to
                 // be listened to: no more audio goes out while it finishes its goodbye.
                 if pause_at.is_none() && !echo_gate {
-                    in_level = in_level.max(audio::level_i16(&chunk));
+                    let level = audio::level_i16(&chunk);
+                    in_level = in_level.max(level);
+                    // Someone who talks for minutes is not silent, though OpenAI says nothing new.
+                    if level >= TALKING && user_since.is_some() {
+                        loud_at = now;
+                        last_activity = now;
+                    }
                     send!(p::audio_append(&audio::pcm16_to_base64(&chunk)));
                 }
             },
             _ = ticker.tick() => {
+                let now = Instant::now();
                 let out_level = speaker.level();
                 ui.emit(VaEvent::Level { input: in_level, output: out_level });
                 in_level = 0.0;
+                let heard = audible.update(speaker.queued() > 0 || out_level > 0.0, speaker.lag(), now);
+                if response_active && reply_at.elapsed() >= REPLY_STALE {
+                    warn!("a realtime reply never ended; no longer waiting for it");
+                    response_active = false;
+                    reply_asked = false;
+                }
+                follow_up!();
                 if (state == VaState::Speaking
-                    || (state == VaState::Thinking && calls_in_flight == 0 && !need_followup))
+                    || (state == VaState::Thinking && cx.calls.len() == 0 && !need_followup))
                     && !response_active
-                    && speaker.queued() == 0
-                    && out_level == 0.0
+                    && !heard
+                    && !user_turn!()
                 {
                     set_state!(VaState::Listening);
+                    if told.silent() { host.reply_spoken(); }
                 }
+                if let Some(e) = cx.calls.label(now) { ui.emit(e); }
                 if last_usage_emit.elapsed() >= Duration::from_secs(1) {
-                    last_usage_emit = Instant::now();
-                    emit_usage(ui, started, usage);
+                    last_usage_emit = now;
+                    emit_usage(ui, cx.carry);
                 }
-                let now = Instant::now();
+                if last_checkpoint.elapsed() >= CHECKPOINT_EVERY {
+                    last_checkpoint = now;
+                    checkpoint(ui, cx.carry);
+                }
+                let busy = response_active || need_followup || heard || user_turn!()
+                    || cx.working(last_activity);
                 if state != VaState::Connecting && pause_at.is_none() {
-                    if let Some(note) = host.news_note() { send!(p::system_note(&note)); }
+                    let may_speak = quiet_for.may_speak(!busy, now);
+                    if let Some(news) = host.news_note(may_speak) {
+                        if news.say {
+                            last_activity = Instant::now();
+                            send_item!(p::system_note(&news.text));
+                            if let Some(data) = &news.data { send_item!(p::user_text(&as_data(data))); }
+                            reply!();
+                            told.results();
+                        } else {
+                            send_item!(p::system_note(&news.text));
+                        }
+                    }
                 }
                 if notice_at.is_some_and(|t| now.duration_since(t) >= NOTICE_FOR) {
                     notice_at = None;
                     ui.emit(VaEvent::Notice { message: None });
                 }
-                let expired: Vec<String> = pending
-                    .iter()
-                    .filter(|(_, e)| e.expires <= now)
-                    .map(|(id, _)| id.clone())
-                    .collect();
-                for id in expired {
-                    pending.remove(&id);
-                    ui.emit(VaEvent::ConfirmDone { id, status: "expired" });
-                    inform!("Kvistcode: the user did not confirm in time. The action was cancelled and not done.");
-                }
+                if cx.expire_cards(now) { inform!(CARD_EXPIRED); }
                 if let Some(at) = pause_at {
                     // After the goodbye has played out (or if it never comes).
-                    let quiet = !response_active && calls_in_flight == 0
-                        && speaker.queued() == 0 && out_level == 0.0;
-                    if quiet || at.elapsed() >= PAUSE_GRACE {
-                        speaker.clear();
-                        let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
-                        return ConnEnd::Paused;
+                    let quiet = !response_active && cx.calls.len() == 0 && !heard;
+                    if quiet || at.elapsed() >= PAUSE_GRACE { hang_up!(ConnEnd::Paused); }
+                }
+                let spent = ui.over_limit();
+                match cx.carry.limit.check(cx.carry.elapsed(), spent.is_some(), !busy, now) {
+                    Due::Nothing => {}
+                    Due::Warn(secs) => {
+                        ui.emit(VaEvent::EndingSoon { secs: Some(secs) });
+                        if state != VaState::Connecting { send_item!(p::system_note(ENDING_SOON)); }
                     }
+                    Due::End => hang_up!(ConnEnd::Done(
+                        spent.map_or(EndReason::MaxLength, EndReason::Error)
+                    )),
                 }
-                if started.elapsed().as_secs() >= cfg.max_secs {
-                    let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
-                    return ConnEnd::Done(EndReason::MaxLength);
-                }
-                let busy = response_active || calls_in_flight > 0 || late_in_flight > 0
-                    || !pending.is_empty() || speaker.queued() > 0;
                 if !busy && last_activity.elapsed().as_secs() >= cfg.silence_secs {
-                    let _ = tokio::time::timeout(SEND_TIMEOUT, tx.send(Message::Close(None))).await;
-                    return ConnEnd::Done(EndReason::Silence);
+                    hang_up!(ConnEnd::Done(EndReason::Silence));
                 }
             }
         }
     }
 }
 
-pub(super) fn emit_usage(ui: &Arc<dyn VaSink>, started: Instant, usage: &Usage) {
-    let elapsed_secs = started.elapsed().as_secs();
+/// Shows which model runs the session: the one OpenAI names in `session`, else the one asked for.
+pub(super) fn emit_model(ui: &Arc<dyn VaSink>, session: &serde_json::Value, asked: &str) {
+    let named = session["model"].as_str().filter(|m| super::valid_model(m));
+    info!(
+        "voice assistant connected: asked for {asked}, OpenAI named {}",
+        named.unwrap_or("no model")
+    );
+    ui.emit(VaEvent::Model {
+        model: named.unwrap_or(asked).to_string(),
+    });
+}
+
+pub(super) fn emit_usage(ui: &Arc<dyn VaSink>, carry: &Carry) {
+    let elapsed_secs = carry.elapsed().as_secs();
     ui.emit(VaEvent::Usage {
         elapsed_secs,
-        cost_usd: session_cost(usage, elapsed_secs),
+        cost_usd: session_cost(&carry.usage, elapsed_secs),
     });
+}
+
+pub(super) fn checkpoint(ui: &Arc<dyn VaSink>, carry: &Carry) {
+    let elapsed = carry.elapsed().as_secs();
+    ui.checkpoint_usage(elapsed, session_cost(&carry.usage, elapsed));
 }
 
 pub(super) fn clip(s: &str) -> String {

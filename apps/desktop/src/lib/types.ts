@@ -940,7 +940,22 @@ export interface VoiceAssistantSettings {
   wakeWord: boolean;
   /** Two to five words, up to 40 characters. */
   wakePhrase: string;
+  /** How the user asked the assistant to talk, kept for every session. Empty: its usual way. */
+  speakingStyle: string;
+  /** When it says something without being asked. */
+  speakUp: VoiceSpeakUp;
+  /** How the agents it starts treat permissions: always ask first, or the user's default mode. */
+  agentMode: "ask" | "default";
+  /** Short tones when it hears the wake phrase, is ready, rests or fails. */
+  sounds: boolean;
+  /** No new session once voice has cost about this much today (US dollars). Null: no limit. */
+  dailyLimitUsd: number | null;
+  /** Things the user asked it to remember, told to it in every session. */
+  notes: string[];
 }
+
+/** Never; agents it started or messaged; those and any that need you; those and any that finished. */
+export type VoiceSpeakUp = "off" | "mine" | "needsMe" | "all";
 
 export type WakeState = "off" | "needsModel" | "starting" | "listening" | "waiting" | "error";
 

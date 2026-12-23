@@ -18,7 +18,8 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::protocol::SAMPLE_RATE;
+use super::log::HISTORY_NOTE;
+use super::protocol::{incomplete, SAMPLE_RATE};
 
 pub const LIVE_BASE_URL: &str = "wss://api.openai.com/v1/live/sessions";
 
@@ -97,8 +98,9 @@ pub fn session_start(
     instructions: &str,
     backend_instructions: &str,
     tools: &Value,
+    extras: &Extras,
 ) -> Value {
-    json!({
+    let mut start = json!({
         "type": "session.start",
         "event_id": START_ID,
         "session": {
@@ -121,7 +123,32 @@ pub fn session_start(
                 }
             }
         }
-    })
+    });
+    let session = &mut start["session"];
+    if extras.quick {
+        session["delegation"]["responses"]["reasoning"] = json!({ "effort": "low" });
+    }
+    if let Some(history) = &extras.history {
+        session["input"] = json!([{
+            "type": "message",
+            "role": "developer",
+            "content": [{ "type": "input_text", "text": HISTORY_NOTE }]
+        }, {
+            "type": "message",
+            "role": "user",
+            "content": [{ "type": "input_text", "text": history }]
+        }]);
+    }
+    start
+}
+
+/// What a session can start without, should OpenAI refuse it.
+#[derive(Debug, Default, Clone)]
+pub struct Extras {
+    /// Let the backend think only briefly: it looks things up and passes requests on.
+    pub quick: bool,
+    /// The conversation this session goes on with.
+    pub history: Option<String>,
 }
 
 pub fn audio_append(base64_pcm: &str) -> Value {
@@ -177,20 +204,28 @@ pub fn session_close() -> Value {
     json!({ "type": "session.close" })
 }
 
+const MAX_HALF_TOKENS: usize = 900;
+
 /// Cuts `text` to pieces that each stay under the 500-token limit of one context event.
 /// There is no tokenizer here, so it counts generously: half a token for an ASCII
 /// character, two for any other.
 pub fn context_chunks(text: &str) -> Vec<String> {
-    const MAX_HALF_TOKENS: usize = 900;
-    let mut out = vec![String::new()];
+    marked_chunks("", text)
+}
+
+/// The same with `mark` before every piece: each is an event of its own, and one that lost its
+/// mark would read as Kvistcode's own words.
+pub fn marked_chunks(mark: &str, text: &str) -> Vec<String> {
+    let cost = |c: char| if c.is_ascii() { 1 } else { 4 };
+    let max = MAX_HALF_TOKENS - mark.chars().map(cost).sum::<usize>();
+    let mut out = vec![mark.to_string()];
     let mut used = 0;
     for c in text.chars() {
-        let cost = if c.is_ascii() { 1 } else { 4 };
-        if used + cost > MAX_HALF_TOKENS {
-            out.push(String::new());
+        if used + cost(c) > max {
+            out.push(mark.to_string());
             used = 0;
         }
-        used += cost;
+        used += cost(c);
         out.last_mut().expect("never empty").push(c);
     }
     out
@@ -207,7 +242,10 @@ pub fn clip_context(text: &str) -> String {
 #[serde(tag = "type")]
 pub enum LiveEvent {
     #[serde(rename = "session.started")]
-    Started,
+    Started {
+        #[serde(default)]
+        session: Value,
+    },
     #[serde(rename = "session.output_audio.delta")]
     AudioDelta { delta: String },
     #[serde(rename = "session.input_transcript.delta")]
@@ -285,8 +323,9 @@ pub enum BackendEvent {
     },
     Ended {
         id: String,
-        /// Why it failed; `None` when it finished.
-        failed: Option<String>,
+        /// Why it failed (an error code, may be empty, and the reason); `None` when it
+        /// finished, or was cancelled (the user changed the request).
+        failed: Option<(String, String)>,
         usage: BackendUsage,
     },
     Other,
@@ -325,8 +364,17 @@ pub fn backend_event(event: &Value) -> BackendEvent {
             let count = |v: &Value| v.as_u64().unwrap_or(0);
             BackendEvent::Ended {
                 id: text(&response["id"]),
-                failed: matches!(kind, "response.failed" | "response.cancelled")
-                    .then(|| text(&response["error"]["message"])),
+                failed: match kind {
+                    "response.failed" => Some((
+                        text(&response["error"]["code"]),
+                        text(&response["error"]["message"]),
+                    )),
+                    "response.incomplete" => Some((
+                        String::new(),
+                        incomplete(&text(&response["incomplete_details"]["reason"])),
+                    )),
+                    _ => None,
+                },
                 usage: BackendUsage {
                     input: count(&u["input_tokens"]),
                     cached: count(&u["input_tokens_details"]["cached_tokens"]),
@@ -347,7 +395,7 @@ mod tests {
         let parse = |raw: &str| parse_event(raw).unwrap();
         assert!(matches!(
             parse(r#"{"type":"session.started","event_id":"e","session":{"id":"s"}}"#),
-            LiveEvent::Started
+            LiveEvent::Started { .. }
         ));
         assert!(matches!(
             parse(r#"{"type":"session.output_audio.delta","event_id":"e","delta":"AAAA"}"#),
@@ -413,11 +461,25 @@ mod tests {
                 }
             }
         );
-        let failed =
-            json!({"type":"response.failed","response":{"id":"r1","error":{"message":"no"}}});
+        let failed = json!({"type":"response.failed","response":{"id":"r1","error":{"code":"c","message":"no"}}});
         assert!(matches!(
             backend_event(&failed),
-            BackendEvent::Ended { failed: Some(m), .. } if m == "no"
+            BackendEvent::Ended { failed: Some((c, m)), .. } if c == "c" && m == "no"
+        ));
+        let cut = json!({"type":"response.incomplete","response":{"id":"r1",
+            "incomplete_details":{"reason":"max_output_tokens"}}});
+        assert!(matches!(
+            backend_event(&cut),
+            BackendEvent::Ended {
+                failed: Some(_),
+                ..
+            }
+        ));
+        // The user changed the request: no failure.
+        let cancelled = json!({"type":"response.cancelled","response":{"id":"r1"}});
+        assert!(matches!(
+            backend_event(&cancelled),
+            BackendEvent::Ended { failed: None, .. }
         ));
     }
 
@@ -429,6 +491,10 @@ mod tests {
             "talk",
             "work",
             &json!([{"name":"x"}]),
+            &Extras {
+                quick: true,
+                history: Some("earlier".into()),
+            },
         );
         assert_eq!(v["type"], "session.start");
         let s = &v["session"];
@@ -439,6 +505,16 @@ mod tests {
         assert_eq!(s["delegation"]["type"], "responses");
         assert_eq!(s["delegation"]["responses"]["instructions"], "work");
         assert_eq!(s["delegation"]["responses"]["tools"][0]["name"], "x");
+        assert_eq!(s["delegation"]["responses"]["reasoning"]["effort"], "low");
+        assert_eq!(s["input"][0]["role"], "developer");
+        assert_eq!(s["input"][0]["content"][0]["text"], HISTORY_NOTE);
+        assert_eq!(s["input"][1]["role"], "user");
+        assert_eq!(s["input"][1]["content"][0]["text"], "earlier");
+        let plain = session_start("m", "v", "t", "w", &json!([]), &Extras::default());
+        assert!(plain["session"].get("input").is_none());
+        assert!(plain["session"]["delegation"]["responses"]
+            .get("reasoning")
+            .is_none());
         // `delegation_id` is required, and null for the whole session.
         for note in [thinking("a"), commentary("a")] {
             assert!(note.as_object().unwrap().contains_key("delegation_id"));
@@ -465,5 +541,17 @@ mod tests {
         assert!(is_live_model("gpt-live-1.2"));
         assert!(!is_live_model("gpt-realtime-2.1"));
         assert!(!is_live_model("my-model"));
+    }
+
+    #[test]
+    fn every_piece_of_somebody_elses_words_is_marked() {
+        let text = "x".repeat(2000);
+        let parts = marked_chunks("(data) ", &text);
+        assert_eq!(parts.len(), 3);
+        assert!(parts
+            .iter()
+            .all(|p| p.starts_with("(data) ") && p.len() <= 900));
+        let whole: String = parts.iter().map(|p| &p["(data) ".len()..]).collect();
+        assert_eq!(whole, text);
     }
 }

@@ -1565,6 +1565,46 @@ pub struct VoiceAssistantSettings {
     /// starts the assistant or wakes a paused one. Off by default.
     pub wake_word: bool,
     pub wake_phrase: String,
+    /// How the user asked the assistant to talk ("slower, one sentence at a time"), kept for
+    /// every session. Empty: its usual way.
+    pub speaking_style: String,
+    /// When it says something without being asked.
+    pub speak_up: SpeakUp,
+    /// How the agents it starts treat permissions.
+    pub agent_mode: VoiceAgentMode,
+    /// Short tones when it hears the wake phrase, is ready, rests or fails.
+    pub sounds: bool,
+    /// No new session once voice has cost about this much today (US dollars). `None`: no limit.
+    pub daily_limit_usd: Option<f64>,
+    /// Things the user asked it to remember, told to it in every session.
+    pub notes: Vec<String>,
+}
+
+/// What the assistant mentions aloud on its own while a session is open. Anything else is a
+/// silent note it can use when asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpeakUp {
+    /// Never.
+    Off,
+    /// News of the agents it started or messaged for the user.
+    #[default]
+    Mine,
+    /// Those, and any agent that needs the user.
+    NeedsMe,
+    /// Those, and any agent that finished, failed or hit its rate limit.
+    All,
+}
+
+/// The permission mode of an agent the voice assistant starts. Never full access.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VoiceAgentMode {
+    /// It asks before changing files or running commands.
+    #[default]
+    Ask,
+    /// The user's own default for new agents.
+    Default,
 }
 
 impl Default for VoiceAssistantSettings {
@@ -1583,6 +1623,12 @@ impl Default for VoiceAssistantSettings {
             hotkey: String::new(),
             wake_word: false,
             wake_phrase: crate::wake::DEFAULT_WAKE_PHRASE.into(),
+            speaking_style: String::new(),
+            speak_up: SpeakUp::default(),
+            agent_mode: VoiceAgentMode::default(),
+            sounds: true,
+            daily_limit_usd: None,
+            notes: Vec::new(),
         }
     }
 }

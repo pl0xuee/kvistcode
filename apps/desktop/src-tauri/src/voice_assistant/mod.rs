@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::AppHandle;
 use kvistcode_core::Core;
 use kvistcode_remote::pr_status::PrCache;
-use kvistcode_remote::voice::assistant::{self, MonthUsage, PrLookup};
+use kvistcode_remote::voice::assistant::{self, ActionLog, LogEntry, MonthUsage, VaEvent};
 use tauri::{Emitter, Manager, State};
 
 use crate::commands::CmdResult;
@@ -24,18 +24,11 @@ pub async fn va_start(
     app: AppHandle,
     core: State<'_, Core>,
     va: State<'_, VoiceAssistant>,
+    pr: State<'_, PrCache>,
     request: Option<String>,
 ) -> CmdResult<()> {
     let input_device = core.settings().ok().and_then(|s| s.voice.input_device);
     let emit_app = app.clone();
-    let pr_app = app.clone();
-    let pr: PrLookup = Arc::new(move |agent| {
-        let app = pr_app.clone();
-        Box::pin(async move {
-            let cache = app.try_state::<PrCache>()?;
-            Some(cache.status(&agent, false).await)
-        })
-    });
     va.start(
         &core,
         request,
@@ -43,7 +36,7 @@ pub async fn va_start(
             let _ = emit_app.emit(assistant::EVENT, event);
         }),
         Box::new(system_audio::SystemAudio { input_device }),
-        pr,
+        pr.inner().clone(),
     )
 }
 
@@ -69,6 +62,40 @@ pub fn va_set_screen(va: State<'_, VoiceAssistant>, core: State<'_, Core>, scree
 #[tauri::command]
 pub fn va_confirm(va: State<'_, VoiceAssistant>, id: String, accept: bool) {
     va.confirm(id, accept);
+}
+
+/// What the user typed in the panel. `false`: no session is running.
+#[tauri::command]
+pub fn va_say(va: State<'_, VoiceAssistant>, text: String) -> bool {
+    va.say(text)
+}
+
+/// Go on past the maximum session length.
+#[tauri::command]
+pub fn va_extend(va: State<'_, VoiceAssistant>) {
+    va.extend();
+}
+
+/// Takes back something the assistant did.
+#[tauri::command]
+pub async fn va_undo(
+    va: State<'_, VoiceAssistant>,
+    core: State<'_, Core>,
+    id: String,
+) -> CmdResult<ActionLog> {
+    va.undo(&core, &id).await
+}
+
+/// The conversation so far (kept in memory only).
+#[tauri::command]
+pub fn va_log(va: State<'_, VoiceAssistant>) -> Vec<LogEntry> {
+    va.log()
+}
+
+/// What a window that missed the events needs to show the running session; empty: none.
+#[tauri::command]
+pub fn va_snapshot(va: State<'_, VoiceAssistant>) -> Vec<VaEvent> {
+    va.snapshot()
 }
 
 #[tauri::command]

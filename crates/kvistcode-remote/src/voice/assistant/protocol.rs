@@ -131,13 +131,43 @@ pub fn item_truncate(item_id: &str, audio_end_ms: u64) -> Value {
 
 // ---- server events (we receive) ------------------------------------------------------
 
+/// An item of the conversation, as far as Kvistcode needs it.
+#[derive(Debug, Deserialize)]
+pub struct Item {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    content: Vec<Value>,
+}
+
+impl Item {
+    /// Something written, not spoken: Kvistcode sent it.
+    pub fn is_text(&self) -> bool {
+        self.content.iter().any(|c| c["type"] == "input_text")
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub enum ServerEvent {
     #[serde(rename = "session.created")]
-    SessionCreated,
+    SessionCreated {
+        #[serde(default)]
+        session: Value,
+    },
     #[serde(rename = "session.updated")]
-    SessionUpdated,
+    SessionUpdated {
+        #[serde(default)]
+        session: Value,
+    },
+    /// An item is in the conversation, ours too.
+    #[serde(
+        rename = "conversation.item.added",
+        alias = "conversation.item.created"
+    )]
+    ItemAdded { item: Item },
     #[serde(rename = "error")]
     Error { error: ApiError },
     #[serde(rename = "input_audio_buffer.speech_started")]
@@ -199,6 +229,37 @@ pub struct ApiError {
 pub struct ResponseBody {
     #[serde(default)]
     pub usage: Option<TokenUsage>,
+    /// "completed", "cancelled" (interrupted), "failed" or "incomplete".
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    status_details: Value,
+}
+
+impl ResponseBody {
+    /// Why the reply did not come to its end: an error code (may be empty) and the reason.
+    /// `None` when it did, or the user interrupted it.
+    pub fn failure(&self) -> Option<(String, String)> {
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let details = &self.status_details;
+        match self.status.as_deref()? {
+            "failed" => Some((
+                text(&details["error"]["code"]),
+                text(&details["error"]["message"]),
+            )),
+            "incomplete" => Some((String::new(), incomplete(&text(&details["reason"])))),
+            _ => None,
+        }
+    }
+}
+
+/// Why a reply was cut short, in the user's words.
+pub fn incomplete(reason: &str) -> String {
+    match reason {
+        "content_filter" => "Its safety filter stopped it.".into(),
+        "max_output_tokens" => "It got too long.".into(),
+        _ => "It was cut short.".into(),
+    }
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]
@@ -270,7 +331,7 @@ mod tests {
             .iter()
             .map(|c| parse_server_event(c).unwrap())
             .collect();
-        assert!(matches!(parsed[0], ServerEvent::SessionCreated));
+        assert!(matches!(parsed[0], ServerEvent::SessionCreated { .. }));
         assert!(matches!(parsed[1], ServerEvent::SpeechStarted));
         assert!(
             matches!(&parsed[2], ServerEvent::InputTranscriptDelta { delta, .. } if delta == "hel")
@@ -304,6 +365,29 @@ mod tests {
         assert_eq!(u.input_token_details.audio_tokens, 120);
         assert_eq!(u.input_token_details.cached_tokens_details.text_tokens, 64);
         assert_eq!(u.output_token_details.audio_tokens, 90);
+    }
+
+    #[test]
+    fn a_failed_reply_is_told_from_an_interrupted_one() {
+        let failure = |raw: Value| {
+            let raw = json!({"type":"response.done","response":raw}).to_string();
+            match parse_server_event(&raw) {
+                Some(ServerEvent::ResponseDone { response }) => response.failure(),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(failure(json!({"status":"completed"})), None);
+        assert_eq!(
+            failure(json!({"status":"cancelled","status_details":{"reason":"turn_detected"}})),
+            None
+        );
+        assert_eq!(
+            failure(json!({"status":"failed","status_details":{"type":"failed",
+                "error":{"type":"x","code":"rate_limit_exceeded","message":"slow down"}}})),
+            Some(("rate_limit_exceeded".into(), "slow down".into()))
+        );
+        assert!(failure(json!({"status":"incomplete"})).is_some());
+        assert!(failure(json!({"status":"failed"})).is_some());
     }
 
     #[test]

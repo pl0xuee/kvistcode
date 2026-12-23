@@ -126,6 +126,20 @@ fn nonblank(s: &Option<String>) -> Option<&str> {
     s.as_deref().map(str::trim).filter(|s| !s.is_empty())
 }
 
+/// A helper's permission mode: the one asked for, but never more permissive than the main
+/// agent's own choice.
+fn helper_mode(asked: Option<String>, parent: &Agent, default: &str) -> Option<String> {
+    let freedom = |mode: &str| match mode {
+        "full" => 2,
+        "auto" => 1,
+        _ => 0,
+    };
+    let own = parent.permission_mode.as_deref().unwrap_or(default);
+    asked
+        .filter(|mode| freedom(mode) <= freedom(own))
+        .or_else(|| parent.permission_mode.clone())
+}
+
 fn preamble_for(parent_title: &str) -> String {
     format!(
         "You are a helper agent working in parallel with the agent \u{201c}{parent_title}\u{201d} \
@@ -147,6 +161,19 @@ impl Core {
         parent_id: &str,
         prompt: &str,
         attachments: Vec<Attachment>,
+    ) -> Result<Agent> {
+        self.spawn_helper_as(parent_id, prompt, attachments, None)
+            .await
+    }
+
+    /// [`Core::spawn_helper`] with a permission mode for the helper. None, or one more
+    /// permissive than the main agent's own, gives it the main agent's.
+    pub async fn spawn_helper_as(
+        &self,
+        parent_id: &str,
+        prompt: &str,
+        attachments: Vec<Attachment>,
+        permission_mode: Option<String>,
     ) -> Result<Agent> {
         let parent = self.agent(parent_id)?;
         if self.is_shutting_down() {
@@ -176,8 +203,11 @@ impl Core {
             model: target.model,
             group_id: parent.group_id.clone(),
             custom_agent_id: target.custom_agent_id,
-            // Never more permissive than the main agent's own choice.
-            permission_mode: parent.permission_mode.clone(),
+            permission_mode: helper_mode(
+                permission_mode,
+                &parent,
+                &self.settings()?.default_permission_mode,
+            ),
             attachments,
             config_choices: Default::default(),
             base_ref: None,

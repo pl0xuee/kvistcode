@@ -126,7 +126,7 @@ Each agent has a workspace panel (`` Ctrl+` ``) in its own folder:
 ### Voice
 
 - **Dictation** (`Ctrl+Shift+D`): speech is transcribed on your computer with Whisper; audio never leaves it.
-- **Voice assistant** (optional, off by default, `Ctrl+Shift+A`): ask what your agents are doing, start, message or stop one. It uses OpenAI's Realtime API or GPT-Live, so it needs an OpenAI API key, **sends your voice to OpenAI**, and is billed per minute. It can never approve permissions, delete agents, commit or push. An optional wake phrase ("Hey Kvistcode") is detected on your computer; nothing goes to OpenAI until it is heard.
+- **Voice assistant** (optional, off by default, `Ctrl+Shift+A`): ask what you missed or how a project is doing, start, message or stop agents, answer their questions, and work with their queue, reviews, issues and automations. It uses OpenAI's Realtime API or GPT-Live, so it needs an OpenAI API key, **sends your voice and what it reads for you (parts of code changes too, when you ask about them) to OpenAI**, and is billed per minute. It can never approve permissions, delete agents, commit or push. An optional wake phrase ("Hey Kvistcode") is detected on your computer; nothing goes to OpenAI until it is heard.
 
 ### Phone companion
 

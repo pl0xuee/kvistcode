@@ -810,6 +810,15 @@ async fn stream_offsets_and_final_item() {
     core.acknowledge_agent(&agent.id).unwrap();
     let a = core.agent(&agent.id).unwrap();
     assert!(a.acknowledged_at.is_some() && !a.unread);
+    // Taken back, but not once it was marked again since.
+    let at = a.acknowledged_at.unwrap();
+    assert!(!core
+        .undo_acknowledge(&agent.id, at - 1, None, true)
+        .unwrap());
+    assert_eq!(core.agent(&agent.id).unwrap().acknowledged_at, Some(at));
+    assert!(core.undo_acknowledge(&agent.id, at, None, true).unwrap());
+    let a = core.agent(&agent.id).unwrap();
+    assert!(a.acknowledged_at.is_none() && a.unread);
     core.shutdown().await;
 }
 

@@ -108,7 +108,7 @@ import type {
 import type { InstructionSave, SkillDoc, SkillInfo, SkillScope, SkillToggles, SwitchScope } from "./toolkit";
 import { onVoiceBus } from "./voiceBus";
 import type { ScreenContext } from "./screenContext";
-import type { VaEvent } from "./voiceAssistant";
+import type { VaAction, VaEvent, VaLogEntry } from "./voiceAssistant";
 
 export const EVENT_CHANNEL = "kvistcode://event";
 
@@ -682,6 +682,16 @@ const tauriApi = {
   vaSetMuted: (muted: boolean) => invoke<void>("va_set_muted", { muted }),
   vaSetScreen: (screen: ScreenContext) => invoke<void>("va_set_screen", { screen }),
   vaConfirm: (id: string, accept: boolean) => invoke<void>("va_confirm", { id, accept }),
+  /** Something typed, answered like speech. False: no session is running (start one with it). */
+  vaSay: (text: string) => invoke<boolean>("va_say", { text }),
+  /** Go on past the maximum session length. */
+  vaExtend: () => invoke<void>("va_extend"),
+  /** Takes back an action that says it `canUndo`; rejects with the reason when it is too late. */
+  vaUndo: (id: string) => invoke<VaAction>("va_undo", { id }),
+  /** The conversation so far, oldest first (kept only while Kvistcode runs). */
+  vaLog: () => invoke<VaLogEntry[]>("va_log"),
+  /** What a window needs to show the running session, as the events it would have had; empty without one. */
+  vaSnapshot: () => invoke<VaEvent[]>("va_snapshot"),
   vaActive: () => invoke<boolean>("va_active"),
   vaUsage: () => invoke<VoiceAssistantUsage>("va_usage"),
   /** The voices a model can speak with. */

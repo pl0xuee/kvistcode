@@ -11,9 +11,15 @@ voice_stop	J	adapted	phone	takes the recording id (and its last audio); the serv
 voice_cancel	J	adapted	phone	takes the recording id
 va_start	J	adapted	phone	the server runs the Realtime session (key, tools, cost stay there) and relays the browser's audio through va_audio
 va_audio	J	web-only	phone	the assistant's audio relay: browser microphone in (24 kHz PCM16), what to play out
+va_attach	J	web-only	phone	this browser window takes over the running session's audio
 va_stop	J	served	phone
 va_confirm	J	served	phone
 va_set_muted	J	served	phone
+va_say	J	served	phone
+va_extend	J	served	phone
+va_undo	J	served	phone
+va_log	J	served	phone
+va_snapshot	J	served	phone
 va_set_screen	J	served	phone
 va_active	J	served	phone
 va_usage	J	served	phone

@@ -119,7 +119,16 @@ async fn codex_reasoning_follows_the_model_and_compact_cancels_early() {
         .set_agent_config(&id, "effort", "medium")
         .await
         .is_err());
+    let defaults = |core: &Core| core.config_defaults();
+    let before = defaults(&core);
+    // For this agent only: new ones keep starting as before.
+    core.set_agent_config_once(&id, "effort", "low")
+        .await
+        .unwrap();
+    assert_eq!(effort(&core, &id).1, "low");
+    assert_eq!(defaults(&core), before);
     core.set_agent_config(&id, "effort", "low").await.unwrap();
+    assert_ne!(defaults(&core), before);
 
     // Another model: its own list; "low" is kept since it takes it.
     core.set_agent_config(&id, "model", "m2").await.unwrap();

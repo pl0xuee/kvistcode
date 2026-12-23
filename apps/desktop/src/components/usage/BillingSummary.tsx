@@ -151,10 +151,9 @@ export function BillingSummary({
   );
 }
 
-/** The voice assistant runs on an OpenAI API key: what it has cost this month is the real charge (an estimate). */
-export function AssistantBilling({ className }: { className?: string }) {
+/** What the voice assistant has used this month; null until known. */
+export function useAssistantMonth(): VoiceAssistantUsage | null {
   const [month, setMonth] = useState<VoiceAssistantUsage | null>(null);
-  const [open, setOpen] = useState(false);
   useEffect(() => {
     let live = true;
     api
@@ -165,6 +164,13 @@ export function AssistantBilling({ className }: { className?: string }) {
       live = false;
     };
   }, []);
+  return month;
+}
+
+/** The voice assistant runs on an OpenAI API key: what it has cost this month is the real charge (an estimate). */
+export function AssistantBilling({ className }: { className?: string }) {
+  const month = useAssistantMonth();
+  const [open, setOpen] = useState(false);
   return (
     <div className={className} data-billing="api">
       <div className="flex items-center gap-1.5 text-meta leading-4 text-steel">
@@ -176,7 +182,7 @@ export function AssistantBilling({ className }: { className?: string }) {
               · <span className="font-medium tabular text-fg">~{formatCost(month.costUsd)}</span> this month
             </>
           ) : (
-            " · billed per token"
+            " · billed on your key"
           )}
         </span>
         <button
@@ -192,7 +198,7 @@ export function AssistantBilling({ className }: { className?: string }) {
       </div>
       {open && (
         <p className="mt-1.5 text-meta leading-[16px] text-steel">
-          Billed per token on your OpenAI key
+          Billed on your OpenAI key
           {month ? `, ${month.sessions} ${month.sessions === 1 ? "session" : "sessions"} so far` : ""}. The amount is an
           estimate. Your OpenAI balance can&rsquo;t be read with an API key; check it at platform.openai.com.
         </p>
