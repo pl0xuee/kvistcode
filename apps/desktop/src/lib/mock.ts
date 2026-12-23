@@ -4206,8 +4206,9 @@ export const mockApi: KvistcodeApi = {
   async vaUsage() {
     return { month: "2026-10", seconds: 14 * 60 + 20, costUsd: 1.74, sessions: 5 };
   },
-  async vaVoices() {
-    return ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
+  async vaVoices(model) {
+    const all = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
+    return model.startsWith("gpt-live") ? [...all, "beacon", "halo", "meridian", "willow"] : all;
   },
   async vaWakeStatus() {
     return mockWakeStatus();

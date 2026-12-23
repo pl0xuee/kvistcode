@@ -61,6 +61,7 @@ fn config(url: String) -> SessionConfig {
         auto_confirm: false,
         confirm_ttl: Duration::from_secs(30),
         first_request: None,
+        live_backend: None,
     }
 }
 

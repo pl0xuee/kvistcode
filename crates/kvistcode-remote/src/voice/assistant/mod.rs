@@ -1,4 +1,5 @@
-//! Voice assistant: talk to Kvistcode through OpenAI's Realtime API (`gpt-realtime`).
+//! Voice assistant: talk to Kvistcode through OpenAI's Realtime API (`gpt-realtime-…`) or
+//! GPT-Live (`gpt-live-…`); the model chosen in Settings decides which.
 //!
 //! Audio goes to OpenAI and the assistant reads agent information through tools, so
 //! the feature is off until the user enables it in Settings and picks the OpenAI API
@@ -11,6 +12,10 @@
 pub mod audio;
 pub mod cost;
 mod host;
+mod live;
+pub mod live_protocol;
+#[cfg(test)]
+mod live_tests;
 mod news;
 pub mod protocol;
 mod screen;
@@ -41,7 +46,7 @@ pub use session::{VaEvent, VaState};
 pub const EVENT: &str = "va-event";
 /// Most agents of the window's order that are kept (more than a person has open).
 const MAX_REPORTED_AGENTS: usize = 200;
-/// Where the Realtime API is (tests point a session elsewhere).
+/// Where OpenAI's voice API is (tests point a session elsewhere).
 const REALTIME_BASE_URL_ENV: &str = "KVISTCODE_REALTIME_URL";
 
 /// Looks up an agent's pull request (the host's cache), for the agent detail tool.
@@ -250,8 +255,17 @@ pub fn usage(core: &Core) -> MonthUsage {
     cost::read_month(core.data_dir(), &cost::current_month())
 }
 
-pub fn voices() -> Vec<&'static str> {
-    protocol::VOICES.to_vec()
+/// The voices `model` can speak with; without one, those every model has.
+pub fn voices(model: Option<&str>) -> Vec<&'static str> {
+    voices_for(model.unwrap_or_default()).to_vec()
+}
+
+fn voices_for(model: &str) -> &'static [&'static str] {
+    if live_protocol::is_live_model(model) {
+        live_protocol::VOICES
+    } else {
+        protocol::VOICES
+    }
 }
 
 /// Frees the slot, but only if `tx` is the session that holds it.
@@ -371,9 +385,28 @@ fn clean_request(request: Option<String>) -> Option<String> {
 
 const MAX_REQUEST_CHARS: usize = 500;
 
-/// The Realtime API's address: OpenAI's, unless a test points it at a fake server (debug
+/// The address for `model`: OpenAI's, unless a test points it at a fake server (debug
 /// builds only, so a release can never be sent elsewhere with the user's key).
-fn realtime_base() -> String {
+fn session_url(model: &str) -> String {
+    address(model, api_base)
+}
+
+fn address(model: &str, base: impl Fn(&str) -> String) -> String {
+    let live = live_protocol::is_live_model(model);
+    let base = base(if live {
+        live_protocol::LIVE_BASE_URL
+    } else {
+        protocol::REALTIME_BASE_URL
+    });
+    if live {
+        // GPT-Live takes the model in its first message and refuses query parameters.
+        base
+    } else {
+        protocol::realtime_url(&base, model)
+    }
+}
+
+fn api_base(openai: &str) -> String {
     if cfg!(debug_assertions) {
         if let Ok(url) = std::env::var(REALTIME_BASE_URL_ENV) {
             if is_local_fake(&url) {
@@ -381,7 +414,7 @@ fn realtime_base() -> String {
             }
         }
     }
-    protocol::REALTIME_BASE_URL.to_string()
+    openai.to_string()
 }
 
 /// `ws://127.0.0.1:<port>/...` and nothing else: a prefix check would let
@@ -427,23 +460,29 @@ fn build_config(
     } else {
         cost::DEFAULT_MODEL.into()
     };
-    let voice = if protocol::VOICES.contains(&s.voice.as_str()) {
+    let voice = if voices_for(&model).contains(&s.voice.as_str()) {
         s.voice
     } else {
         "marin".into()
     };
-    Ok(SessionConfig {
-        url: protocol::realtime_url(&realtime_base(), &model),
-        api_key: ApiKey(key.trim().to_string()),
-        model,
-        voice,
-        instructions: with_wake_phrase(
-            with_auto_confirm(
-                with_language(tools::instructions(), &language),
-                s.auto_confirm,
-            ),
+    let complete = |instructions: String| {
+        with_wake_phrase(
+            with_auto_confirm(with_language(instructions, &language), s.auto_confirm),
             wake_phrase.as_deref(),
-        ),
+        )
+    };
+    let live = live_protocol::is_live_model(&model);
+    Ok(SessionConfig {
+        url: session_url(&model),
+        api_key: ApiKey(key.trim().to_string()),
+        voice,
+        instructions: complete(if live {
+            tools::live_instructions(&model)
+        } else {
+            tools::instructions()
+        }),
+        live_backend: live.then(|| complete(tools::backend_instructions())),
+        model,
         tools: tools::tool_schemas(),
         max_secs: u64::from(s.max_session_mins.clamp(1, 60)) * 60,
         silence_secs: u64::from(s.silence_timeout_secs.clamp(10, 600)),

@@ -1537,8 +1537,8 @@ pub struct Settings {
     pub storage: crate::storage::StorageSettings,
 }
 
-/// The voice assistant: talk to Kvistcode through OpenAI's Realtime API. Off by default;
-/// audio and the agent information it reads are sent to OpenAI.
+/// The voice assistant: talk to Kvistcode through OpenAI's Realtime API or GPT-Live. Off by
+/// default; audio and the agent information it reads are sent to OpenAI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VoiceAssistantSettings {

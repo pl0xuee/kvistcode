@@ -58,10 +58,19 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
   const keyAccounts = accounts.filter((a) => a.provider === "codex" && a.authKind === "api_key");
 
   useEffect(() => {
+    let current = true;
     api
-      .vaVoices()
-      .then(setVoices)
+      .vaVoices(va.model)
+      .then((v) => current && setVoices(v))
       .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [va.model]);
+  // What the assistant does too: a voice this model doesn't have becomes the default one.
+  const voice = voices.includes(va.voice) ? va.voice : VA_DEFAULT_VOICES[0]!;
+
+  useEffect(() => {
     api
       .vaUsage()
       .then(setUsage)
@@ -252,7 +261,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
               id="va-voice"
               aria-label="Assistant voice"
               className="h-8 w-[160px]"
-              value={va.voice}
+              value={voice}
               onValueChange={(voice) => void update({ voice })}
               options={voices.map((v) => ({ value: v, label: v[0]!.toUpperCase() + v.slice(1) }))}
             />
@@ -333,7 +342,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
               <div className="border-t border-line">
                 <SettingRow
                   title="Model id"
-                  description={`Any OpenAI Realtime model id; it replaces the choice above. Default: ${VA_MODEL_DEFAULT}.`}
+                  description={`Any OpenAI Realtime or GPT-Live model id; it replaces the choice above. Default: ${VA_MODEL_DEFAULT}.`}
                   htmlFor="va-model"
                 >
                   <Input
@@ -360,7 +369,7 @@ export function VoiceAssistantSection({ settings }: { settings: Settings }) {
       <SettingGroup title="This month">
         <SettingRow
           title={`${minutes} min used`}
-          description="The cost is an estimate from the token usage OpenAI reports, at the published rates of the model each session used. Your OpenAI usage page has the real figure."
+          description="The cost is an estimate from the usage OpenAI reports, at the published rates of the model each session used. Your OpenAI usage page has the real figure."
         >
           <span className="tabular text-body text-fg">
             ~{formatCost(usage?.costUsd ?? 0)} <span className="text-steel">estimate</span>

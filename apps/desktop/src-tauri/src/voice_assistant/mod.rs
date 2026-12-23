@@ -1,4 +1,4 @@
-//! Voice assistant: talk to Kvistcode through OpenAI's Realtime API (`gpt-realtime`).
+//! Voice assistant: talk to Kvistcode through OpenAI's Realtime API or GPT-Live.
 //!
 //! The session, its tools and its cost are shared with the server
 //! (`kvistcode_remote::voice::assistant`); this app brings this computer's microphone and
@@ -89,6 +89,6 @@ pub async fn va_usage(core: State<'_, Core>) -> CmdResult<MonthUsage> {
 }
 
 #[tauri::command]
-pub fn va_voices() -> Vec<&'static str> {
-    assistant::voices()
+pub fn va_voices(model: Option<String>) -> Vec<&'static str> {
+    assistant::voices(model.as_deref())
 }

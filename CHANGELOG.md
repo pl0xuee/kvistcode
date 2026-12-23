@@ -5,6 +5,10 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## Unreleased
+
+- Voice assistant: you can now pick GPT-Live, OpenAI's newest kind of voice model, under Settings > Voice > Model. It keeps listening while it talks, and it can do everything in Kvistcode the other two models can. OpenAI bills it at about $0.05 for every minute a session is open. The default model has not changed.
+
 ## v1.1.9 — 2026-12-22
 
 - Messages you send while an agent is working are no longer lost if you stop the turn before the agent reads them. Until the agent reads one, it shows "Waiting to be read". If you stop the turn first, the message is marked "Not delivered" and a note lets you send it again with Resend, on desktop and on the phone.

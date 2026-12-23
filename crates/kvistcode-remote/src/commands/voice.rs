@@ -690,6 +690,12 @@ struct ConfirmArgs {
 }
 
 #[derive(Deserialize)]
+struct VoicesArgs {
+    #[serde(default)]
+    model: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct ScreenArgs {
     screen: ScreenContext,
 }
@@ -812,7 +818,10 @@ pub(crate) async fn dispatch(call: &Call<'_>, command: &str, a: Value) -> Answer
         }
         "va_active" => to_json(v.va.active()),
         "va_usage" => to_json(assistant::usage(&core)),
-        "va_voices" => to_json(assistant::voices()),
+        "va_voices" => {
+            let VoicesArgs { model } = args(a)?;
+            to_json(assistant::voices(model.as_deref()))
+        }
         "va_wake_status" => to_json(wake_status(&core, &v)?),
         "va_wake_audio" => wake_audio(call, &v, args(a)?).await,
         _ => Err(not_served()),
@@ -975,6 +984,9 @@ mod tests {
         let (code, voices) = s.invoke("va_voices", &phone, json!({})).await;
         assert_eq!(code, 200);
         assert!(voices.as_array().is_some_and(|v| !v.is_empty()));
+        let live = json!({ "model": "gpt-live-1.2" });
+        let (_, more) = s.invoke("va_voices", &phone, live).await;
+        assert!(more.as_array().unwrap().len() > voices.as_array().unwrap().len());
         let (code, usage) = s.invoke("va_usage", &phone, json!({})).await;
         assert_eq!(code, 200, "{usage}");
         let (_, active) = s.invoke("va_active", &phone, json!({})).await;
@@ -1194,6 +1206,80 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    /// GPT-Live, picked in Settings, with Kvistcode's real tools behind it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gpt_live_reads_and_controls_kvistcode() {
+        let _realtime = REALTIME.lock().await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        std::env::set_var(
+            "KVISTCODE_REALTIME_URL",
+            format!("ws://{}/v1/live/sessions", listener.local_addr().unwrap()),
+        );
+        let fake = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let start = next_of(&mut ws, "session.start").await.to_string();
+            assert!(start.contains("gpt-live-1.2") && start.contains("meridian"));
+            assert!(!start.contains("sk-voice-live-key"));
+            let started = json!({ "type": "session.started", "session": { "id": "s" } });
+            ws.send(Message::text(started.to_string())).await.unwrap();
+            let calls = [
+                ("c1", "list_agents", "{}"),
+                ("c2", "open", r#"{"view":"usage"}"#),
+            ];
+            for (call_id, name, arguments) in calls {
+                let call = json!({ "type": "response.event", "delegation_id": "d",
+                    "event": { "type": "response.output_item.done", "item": {
+                        "type": "function_call", "id": "fc", "call_id": call_id,
+                        "name": name, "arguments": arguments } } });
+                ws.send(Message::text(call.to_string())).await.unwrap();
+            }
+            let mut answers = std::collections::HashMap::new();
+            while answers.len() < 2 {
+                let v = next_of(&mut ws, "response.item.create").await;
+                let text = |k: &str| v["item"][k].as_str().unwrap().to_string();
+                answers.insert(text("call_id"), text("output"));
+            }
+            next_of(&mut ws, "response.create").await;
+            answers
+        });
+
+        let (s, phone) = server().await;
+        kvistcode_core::accounts::skip_codex_login_for_tests();
+        let account = s
+            .core
+            .create_account(CreateAccountRequest {
+                provider: Provider::Codex,
+                name: "OpenAI".into(),
+                color: "#4FC3F7".into(),
+                auth_kind: AuthKind::ApiKey,
+                api_key: Some("sk-voice-live-key".into()),
+                local: None,
+            })
+            .await
+            .unwrap();
+        s.core
+            .update_settings(|st| {
+                st.voice_assistant.enabled = true;
+                st.voice_assistant.account_id = Some(account.id.clone());
+                st.voice_assistant.model = "gpt-live-1.2".into();
+                st.voice_assistant.voice = "meridian".into();
+            })
+            .unwrap();
+        let (code, started) = s.invoke("va_start", &phone, json!({})).await;
+        assert_eq!(code, 200, "{started}");
+        let answers = tokio::time::timeout(Duration::from_secs(20), fake)
+            .await
+            .expect("both calls were answered")
+            .unwrap();
+        assert!(answers["c1"].contains("agents"), "{answers:?}");
+        assert!(!answers["c2"].contains("error"), "{answers:?}");
+        let (code, _) = s.invoke("va_stop", &phone, json!({})).await;
+        assert_eq!(code, 200);
+        assert!(eventually_inactive(&s, &phone).await);
+        s.stop().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -675,7 +675,7 @@ const tauriApi = {
   voiceStop: () => invoke<VoiceTranscript>("voice_stop"),
   voiceCancel: () => invoke<void>("voice_cancel"),
 
-  // voice assistant (OpenAI Realtime; audio is sent to OpenAI; the key never leaves the backend)
+  // voice assistant (OpenAI Realtime or GPT-Live; audio is sent to OpenAI; the key never leaves the backend)
   /** `request`: what the user asked in the same breath as the wake phrase; the assistant answers it first. */
   vaStart: (request?: string | null) => invoke<void>("va_start", { request: request ?? null }),
   vaStop: () => invoke<void>("va_stop"),
@@ -684,7 +684,8 @@ const tauriApi = {
   vaConfirm: (id: string, accept: boolean) => invoke<void>("va_confirm", { id, accept }),
   vaActive: () => invoke<boolean>("va_active"),
   vaUsage: () => invoke<VoiceAssistantUsage>("va_usage"),
-  vaVoices: () => invoke<string[]>("va_voices"),
+  /** The voices a model can speak with. */
+  vaVoices: (model: string) => invoke<string[]>("va_voices", { model }),
   /** What the wake phrase listener is doing; changes arrive as va-wake-status events. */
   vaWakeStatus: () => invoke<WakeStatus>("va_wake_status"),
 };

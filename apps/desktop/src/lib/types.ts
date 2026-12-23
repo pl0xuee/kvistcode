@@ -921,7 +921,7 @@ export interface AlertTarget {
   events: AlertEvents;
 }
 
-/** The OpenAI Realtime voice assistant (off by default; audio is sent to OpenAI). */
+/** The OpenAI voice assistant, Realtime or GPT-Live (off by default; audio is sent to OpenAI). */
 export interface VoiceAssistantSettings {
   enabled: boolean;
   /** The OpenAI API-key account that pays for sessions. */

@@ -158,7 +158,8 @@ export const PHASE_LABEL: Record<Exclude<VaPhase, "off">, string> = {
 
 export const VA_MODEL_DEFAULT = "gpt-realtime-2.1-mini";
 export const VA_MODEL_BEST = "gpt-realtime-2.1";
-/** The two models offered in Settings; any other id can be typed under Advanced. */
+export const VA_MODEL_LIVE = "gpt-live-1.2";
+/** The models offered in Settings; any other id can be typed under Advanced. */
 export const VA_MODEL_CHOICES = [
   {
     value: VA_MODEL_DEFAULT,
@@ -170,6 +171,12 @@ export const VA_MODEL_CHOICES = [
     label: "Best quality",
     description:
       "OpenAI's strongest voice model. Better with names and numbers, noisy rooms and multi-step requests. About 3× the cost.",
+  },
+  {
+    value: VA_MODEL_LIVE,
+    label: "GPT-Live",
+    description:
+      "Keeps listening while it talks, for a more natural conversation. About $0.05 for every minute a session is open, plus a little for the work it does.",
   },
 ] as const;
 export const VA_DEFAULT_VOICES = [

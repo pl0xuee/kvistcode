@@ -1,5 +1,5 @@
-//! One voice-assistant session: the WebSocket conversation with the Realtime API,
-//! wired to an [`AudioDevices`] implementation, a [`ToolHost`] and a [`VaSink`] for UI
+//! One voice-assistant session: the WebSocket conversation with OpenAI (the Realtime API
+//! here, GPT-Live in `live.rs`), wired to an [`AudioDevices`] implementation, a [`ToolHost`] and a [`VaSink`] for UI
 //! events. Nothing here touches Tauri or real devices, so tests run it against a fake
 //! server with a null audio device.
 
@@ -24,9 +24,9 @@ use super::cost::{session_cost, Usage};
 use super::protocol::{self as p, ServerEvent};
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(25);
-const TICK: Duration = Duration::from_millis(60);
+pub(super) const TICK: Duration = Duration::from_millis(60);
 /// Longest one message to the server may take to leave before the connection counts as lost.
-const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 /// At most this many side-effect proposals (start_agent / send_message) per user turn,
 /// a turn being the time since the last input transcript completed.
 pub const MAX_PROPOSALS_PER_TURN: u32 = 3;
@@ -35,17 +35,17 @@ pub const CONFIRM_TTL: Duration = Duration::from_secs(60);
 /// A connection that lasted this long counts as healthy, so a later drop gets a fresh
 /// reconnect attempt.
 const STABLE_AFTER: Duration = Duration::from_secs(30);
-/// Keep the mic closed this long after the assistant's audio stops (room echo tail).
 /// How long a non-fatal notice stays beside the live session.
-const NOTICE_FOR: Duration = Duration::from_secs(8);
+pub(super) const NOTICE_FOR: Duration = Duration::from_secs(8);
 /// After the model asks to pause, how long its goodbye may take before listening pauses
 /// regardless.
-const PAUSE_GRACE: Duration = Duration::from_secs(10);
-const ECHO_TAIL: Duration = Duration::from_millis(300);
+pub(super) const PAUSE_GRACE: Duration = Duration::from_secs(10);
+/// Keep the mic closed this long after the assistant's audio stops (room echo tail).
+pub(super) const ECHO_TAIL: Duration = Duration::from_millis(300);
 
 /// Error codes that mean the request will never work; the session ends instead of
 /// retrying.
-const FATAL_CODES: &[&str] = &[
+pub(super) const FATAL_CODES: &[&str] = &[
     "invalid_api_key",
     "insufficient_quota",
     "billing_hard_limit_reached",
@@ -87,6 +87,9 @@ pub struct SessionConfig {
     pub confirm_ttl: Duration,
     /// Said with the wake phrase: asked as soon as the session is up.
     pub first_request: Option<String>,
+    /// Set for a GPT-Live model: the instructions of the backend that runs the tools
+    /// (`instructions` are then the voice model's). `None`: the Realtime API.
+    pub live_backend: Option<String>,
 }
 
 /// Everything the UI is told, as `va-event`.
@@ -254,7 +257,7 @@ pub struct SessionEnd {
     pub usage: Usage,
 }
 
-enum ConnEnd {
+pub(super) enum ConnEnd {
     Done(EndReason),
     /// The user (or the model, on request) paused listening.
     Paused,
@@ -262,7 +265,7 @@ enum ConnEnd {
     Dropped(String),
 }
 
-fn describe_ws_error(e: &tokio_tungstenite::tungstenite::Error) -> (String, bool) {
+pub(super) fn describe_ws_error(e: &tokio_tungstenite::tungstenite::Error) -> (String, bool) {
     use tokio_tungstenite::tungstenite::Error as E;
     match e {
         E::Http(resp) => match resp.status().as_u16() {
@@ -271,7 +274,7 @@ fn describe_ws_error(e: &tokio_tungstenite::tungstenite::Error) -> (String, bool
                 true,
             ),
             403 => (
-                "OpenAI denied access to the Realtime API for this key or model.".into(),
+                "OpenAI denied access to this voice model for this key.".into(),
                 true,
             ),
             404 => (
@@ -467,7 +470,7 @@ fn gate_control(ctrl: Option<Control>, request: &mut Option<String>) -> Option<G
     }
 }
 
-/// Connects to the Realtime API, giving up early if the user stops or mutes (or the
+/// Connects to OpenAI, giving up early if the user stops or mutes (or the
 /// control channel closes) before the handshake completes.
 async fn connect_or_stop(
     cfg: &SessionConfig,
@@ -554,7 +557,7 @@ pub(super) fn attempts_after_drop(attempt: u32, connected_for: Duration) -> u32 
 
 const BAD_KEY_CHARS: &str = "invalid key characters";
 
-type Ws =
+pub(super) type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(cfg: &SessionConfig) -> Result<Ws, tokio_tungstenite::tungstenite::Error> {
@@ -583,14 +586,14 @@ struct ItemAudio {
     samples: u64,
 }
 
-struct PendingConfirm {
-    run: ToolFuture,
-    expires: Instant,
+pub(super) struct PendingConfirm {
+    pub run: ToolFuture,
+    pub expires: Instant,
 }
 
 /// Runs a tool future with a deadline, turning a timeout or a panic into an error the
 /// model can read, so a call can never stay "in flight" forever.
-async fn run_guarded(fut: ToolFuture) -> ToolOutcome {
+pub(super) async fn run_guarded(fut: ToolFuture) -> ToolOutcome {
     match tokio::time::timeout(TOOL_TIMEOUT, tokio::spawn(fut)).await {
         Ok(Ok(o)) => o,
         Ok(Err(_)) => ToolOutcome::error("The action failed unexpectedly."),
@@ -615,21 +618,43 @@ async fn connection(
     request: &mut Option<String>,
 ) -> ConnEnd {
     let mut pending: HashMap<String, PendingConfirm> = HashMap::new();
-    let end = connection_inner(
-        cfg,
-        ws,
-        ui,
-        host,
-        mic,
-        speaker,
-        control,
-        usage,
-        started,
-        announce,
-        request,
-        &mut pending,
-    )
-    .await;
+    let end = match &cfg.live_backend {
+        Some(backend) => {
+            super::live::connection(
+                cfg,
+                backend,
+                ws,
+                ui,
+                host,
+                mic,
+                speaker,
+                control,
+                usage,
+                started,
+                announce,
+                request,
+                &mut pending,
+            )
+            .await
+        }
+        None => {
+            connection_inner(
+                cfg,
+                ws,
+                ui,
+                host,
+                mic,
+                speaker,
+                control,
+                usage,
+                started,
+                announce,
+                request,
+                &mut pending,
+            )
+            .await
+        }
+    };
     // Confirmations belong to this conversation; a new connection can't answer them.
     for id in pending.into_keys() {
         ui.emit(VaEvent::ConfirmDone {
@@ -1076,7 +1101,7 @@ async fn connection_inner(
     }
 }
 
-fn emit_usage(ui: &Arc<dyn VaSink>, started: Instant, usage: &Usage) {
+pub(super) fn emit_usage(ui: &Arc<dyn VaSink>, started: Instant, usage: &Usage) {
     let elapsed_secs = started.elapsed().as_secs();
     ui.emit(VaEvent::Usage {
         elapsed_secs,
@@ -1084,11 +1109,11 @@ fn emit_usage(ui: &Arc<dyn VaSink>, started: Instant, usage: &Usage) {
     });
 }
 
-fn clip(s: &str) -> String {
+pub(super) fn clip(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
-fn fatal_message(code: &str, message: &str) -> String {
+pub(super) fn fatal_message(code: &str, message: &str) -> String {
     match code {
         "invalid_api_key" => {
             "OpenAI rejected the API key. Check the account's key in Accounts.".into()
