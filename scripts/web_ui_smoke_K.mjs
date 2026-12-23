@@ -11,9 +11,10 @@
 // node scripts/web_ui_smoke_K.mjs [server port=48320] [cdp port=48321] [screenshot=target/web-ui-K.png]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import { patience, root, startStack } from "./web_ui_smoke_lib.mjs";
 
 const [serverPort = "48320", cdpPort = "48321", shotPath = join(root, "target/web-ui-K.png")] = process.argv.slice(2);
@@ -161,11 +162,21 @@ function* pieces(pcm, sizes = [2400, 1111, 3607, 1920, 2999]) {
 
 // ---- the server and the browser --------------------------------------------------------------
 
+// Saving an OpenAI key runs `codex login`, and CI has no Codex: one that only takes the key.
+const binBase = process.env.TMPDIR ?? join(homedir(), ".cache");
+mkdirSync(binBase, { recursive: true });
+const bin = mkdtempSync(join(binBase, "kvt-smoke-K-bin-"));
+process.on("exit", () => rmSync(bin, { recursive: true, force: true }));
+writeFileSync(join(bin, "codex"), "#!/bin/sh\ncat >/dev/null\n", { mode: 0o755 });
+
 const stack = await startStack({
   name: "K",
   serverPort,
   cdpPort,
-  env: { KVISTCODE_REALTIME_URL: `ws://127.0.0.1:${openai.address().port}/` },
+  env: {
+    KVISTCODE_REALTIME_URL: `ws://127.0.0.1:${openai.address().port}/`,
+    PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+  },
   chromeArgs: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
 });
 const { project } = stack;
