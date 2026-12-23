@@ -9,6 +9,7 @@ import { describeScreen } from "@/lib/describeScreen";
 import { tileIdsFor } from "@/lib/helpers";
 import { formatCost, formatElapsed, isLive, PHASE_LABEL } from "@/lib/voiceAssistant";
 import { cn, isEditableTarget } from "@/lib/utils";
+import { vaSessionHere } from "@/lib/voiceBus";
 import {
   answerVaConfirm,
   connectVoiceAssistant,
@@ -257,7 +258,7 @@ function PanelBody() {
             {notice}
           </p>
         )}
-        {live && <SeesRow />}
+        {live && vaSessionHere() && <SeesRow />}
         {live && <AssistantBilling className="border-t border-line px-4 py-2.5" />}
         {(captions.length > 0 || actions.length > 0) && (
           <div

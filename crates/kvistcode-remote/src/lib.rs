@@ -52,6 +52,7 @@ pub mod voice;
 pub mod webhooks;
 
 pub use invoke::DeviceLevel;
+pub use phone::background_work;
 pub use tailscale::{TailscaleState, TailscaleStatus};
 
 use std::collections::HashMap;
@@ -2433,6 +2434,7 @@ async fn serve(
     limiter: Arc<ConnLimiter>,
     https: Option<(Arc<tokio_rustls::TlsAcceptor>, String)>,
 ) {
+    use axum::http::Method;
     use tower::ServiceExt;
 
     let (closing_tx, closing_rx) = watch::channel(false);
@@ -2471,7 +2473,22 @@ async fn serve(
                         // never reach the routes or their auth: see `streaming::preview_proxy`.
                         match commands::streaming::previews().handle(req).await {
                             Ok(page) => Ok(page.map(axum::body::Body::new)),
-                            Err(req) => router.oneshot(req).await,
+                            Err(req) if matches!(*req.method(), Method::GET | Method::HEAD) => {
+                                router.oneshot(req).await
+                            }
+                            // Its own task: a client that disconnects mustn't stop a delete, a
+                            // merge or a message being handed over halfway.
+                            Err(req) => match tokio::spawn(router.oneshot(req)).await {
+                                Ok(res) => res,
+                                Err(e) => {
+                                    warn!("a request failed: {e}");
+                                    Ok(ApiError(
+                                        StatusCode::INTERNAL_SERVER_ERROR,
+                                        "That request failed.".into(),
+                                    )
+                                    .into_response())
+                                }
+                            },
                         }
                     }
                 },
@@ -3943,19 +3960,27 @@ async fn acknowledge(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Drops a queued message; returns it so the phone can put it back in the composer.
+/// Drops a queued message; returns it so the phone can put it back in the composer. The
+/// answer holds the only copy, so with an Idempotency-Key a retry gets it again.
 async fn remove_queued(
     State(c): State<Ctx>,
     ConnectInfo(peer): Peer,
     headers: HeaderMap,
     Path((id, qid)): Path<(String, String)>,
-) -> Result<Json<Value>, ApiError> {
-    owner(&c.auth(&peer, &headers)?)?;
-    let removed = c.remote.core().remove_queued(&id, &qid)?;
-    Ok(Json(json!({
-        "text": removed.as_ref().map(|r| &r.text),
-        "attachments": removed.map(|r| r.attachments).unwrap_or_default(),
-    })))
+) -> Result<Response, ApiError> {
+    let (scope, token) = c.remote.authorize(c.epoch, peer.ip(), &headers)?;
+    owner(&scope)?;
+    let core = c.remote.core();
+    let key = idem_key(&headers, &token, &format!("unqueue:{id}:{qid}"));
+    once(&c.remote, key, async move {
+        let removed = core.remove_queued(&id, &qid)?;
+        let body = json!({
+            "text": removed.as_ref().map(|r| &r.text),
+            "attachments": removed.map(|r| r.attachments).unwrap_or_default(),
+        });
+        Ok((StatusCode::OK, body.to_string()))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -5563,6 +5588,180 @@ mod tests {
             tokio::runtime::Handle::current(),
         );
         (remote, core)
+    }
+
+    /// A phone that loses its connection right after sending must not stop the work halfway.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_goes_on_when_its_client_disconnects() {
+        use tokio::io::AsyncWriteExt;
+        let (began_tx, mut began) = tokio::sync::mpsc::unbounded_channel();
+        let (done_tx, mut done) = tokio::sync::mpsc::unbounded_channel();
+        let router = Router::new().route(
+            "/work",
+            axum::routing::post(move || async move {
+                began_tx.send(()).unwrap();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                done_tx.send(()).unwrap();
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, stopped) = oneshot::channel();
+        let server = tokio::spawn(serve(
+            listener,
+            router,
+            stopped,
+            ConnLimiter::standard(),
+            None,
+        ));
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(b"POST /work HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        began.recv().await.unwrap();
+        drop(client);
+        let finished = tokio::time::timeout(Duration::from_secs(10), done.recv()).await;
+        assert!(matches!(finished, Ok(Some(()))), "{finished:?}");
+        let _ = stop.send(());
+        server.await.unwrap();
+    }
+
+    /// An agent on `mock_acp.py`, given `prompt`.
+    #[cfg(unix)]
+    async fn mock_agent(core: &Core, dir: &std::path::Path, prompt: &str) -> Agent {
+        let mock = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kvistcode-core/tests/mock_acp.py"
+        );
+        let project = dir.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let mut settings = core.settings().unwrap();
+        settings.custom_agents = vec![kvistcode_core::CustomAgent {
+            id: "mock".into(),
+            name: "Mock".into(),
+            command: "python3".into(),
+            args: vec![mock.into()],
+            env: vec![],
+            color: "#B39DDB".into(),
+            enabled: true,
+        }];
+        core.save_settings(settings).unwrap();
+        let account = core
+            .accounts()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.provider == Provider::Custom)
+            .unwrap();
+        core.create_agent(CreateAgentRequest {
+            provider: Provider::Custom,
+            account_id: account.id,
+            project_path: project.to_string_lossy().into_owned(),
+            prompt: prompt.into(),
+            title: None,
+            worktree: false,
+            model: None,
+            group_id: None,
+            custom_agent_id: Some("mock".into()),
+            permission_mode: None,
+            attachments: vec![],
+            config_choices: Default::default(),
+            base_ref: None,
+        })
+        .await
+        .unwrap()
+    }
+
+    /// The answer to taking a message off the queue holds the only copy of it, so a phone that
+    /// missed the answer gets it again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_retried_queue_removal_gives_the_message_again() {
+        let dir = temp_dir();
+        let (remote, core) = test_remote(&dir);
+        // Its turn waits for an approval, so the next message queues.
+        let agent = mock_agent(&core, &dir, "hello").await;
+        core.send_prompt(&agent.id, "keep me", vec![])
+            .await
+            .unwrap();
+        let queued = core.agent(&agent.id).unwrap().queue;
+        assert_eq!(queued.len(), 1);
+        let mut port = 0;
+        for _ in 0..5 {
+            port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            remote
+                .apply(&RemoteSettings {
+                    enabled: true,
+                    lan: false,
+                    port,
+                    ..Default::default()
+                })
+                .await;
+            if remote.status().running {
+                break;
+            }
+        }
+        let owner = remote.add_device("Pixel").unwrap();
+        let remove = |key: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("authorization", format!("Bearer {owner}").parse().unwrap());
+            headers.insert("idempotency-key", key.parse().unwrap());
+            headers.insert("host", format!("127.0.0.1:{port}").parse().unwrap());
+            remove_queued(
+                State(Ctx {
+                    remote: remote.clone(),
+                    epoch: *remote.epoch.lock(),
+                }),
+                ConnectInfo("127.0.0.1:1".parse().unwrap()),
+                headers,
+                Path((agent.id.clone(), queued[0].id.clone())),
+            )
+        };
+        let mut texts = Vec::new();
+        for key in ["k1", "k1", "k2"] {
+            let res = remove(key)
+                .await
+                .unwrap_or_else(|e| panic!("{key}: {}", e.1));
+            let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            texts.push(body["text"].clone());
+        }
+        assert_eq!(texts, [json!("keep me"), json!("keep me"), Value::Null]);
+        remote.shutdown().await;
+        core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_left_running_counts_as_background_work() {
+        let dir = temp_dir();
+        let (_remote, core) = test_remote(&dir);
+        let tasks = dir.join("tasks");
+        std::fs::create_dir_all(&tasks).unwrap();
+        let output = tasks.join("bdev1.output");
+        std::fs::write(&output, "ready\n").unwrap();
+        let prompt = format!("BACKGROUND {}", output.display());
+        let agent = mock_agent(&core, &dir, &prompt).await;
+        let mut busy = false;
+        for _ in 0..200 {
+            busy = background_work(&core, &core.agent(&agent.id).unwrap());
+            if busy {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(busy);
+        core.stop_agent(&agent.id).await.unwrap();
+        assert!(!background_work(&core, &core.agent(&agent.id).unwrap()));
+        core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The unauthenticated pairing route must not let a client hold a connection open by sending

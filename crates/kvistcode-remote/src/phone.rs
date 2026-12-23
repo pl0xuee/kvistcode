@@ -14,8 +14,8 @@ use kvistcode_core::budget::BudgetChoice;
 use kvistcode_core::redact::redact_secrets;
 use kvistcode_core::workflow::{WorkflowAgentStatus, WorkflowProgress, WorkflowState};
 use kvistcode_core::{
-    now_ms, Account, AgentStatus, ItemBody, ResponseStyle, SearchResults, SubAgent, TimelineItem,
-    UsageWindow,
+    now_ms, Account, Agent, AgentStatus, Core, ItemBody, ResponseStyle, SearchResults, SubAgent,
+    TimelineItem, UsageWindow,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -242,6 +242,30 @@ pub(super) async fn background(
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))??;
     Ok(Json(json!({ "agents": agents })))
+}
+
+/// Whether an agent whose turn is over still has work running that ends with its process:
+/// commands, helpers and workflow runs. Not monitors, which only watch. Blocking.
+pub fn background_work(core: &Core, agent: &Agent) -> bool {
+    let now = now_ms();
+    if agent.archived
+        || !agent.running
+        || agent.status != AgentStatus::Idle
+        || now - agent.last_activity_at > WORKFLOW_MAX_AGE_MS
+    {
+        return false;
+    }
+    let tasks = core.background_tasks(&agent.id).unwrap_or_default();
+    if tasks.commands + tasks.helpers > 0 {
+        return true;
+    }
+    let Ok(tail) = core.items_page(&agent.id, None, WORKFLOW_TAIL_ITEMS) else {
+        return false;
+    };
+    recent_workflow_calls(&tail, now)
+        .iter()
+        .filter_map(|id| core.workflow_progress(&agent.id, id).ok())
+        .any(|p| p.state == WorkflowState::Running)
 }
 
 /// Tool-call ids of the agent's newest workflow launches (newest first) among `items`.

@@ -14,6 +14,8 @@ interface CommentStore {
   update: (agentId: string, id: string, text: string) => void;
   remove: (agentId: string, id: string) => void;
   clear: (agentId: string) => void;
+  /** Drop the comments that were sent. One whose text changed meanwhile stays: the agent has the old text. */
+  removeSent: (agentId: string, sent: LineComment[]) => void;
 }
 
 const EMPTY: LineComment[] = [];
@@ -39,6 +41,13 @@ export const useReviewComments = create<CommentStore>((set) => ({
       delete byAgent[agentId];
       return { byAgent };
     }),
+  removeSent: (agentId, sent) =>
+    set((s) => ({
+      byAgent: {
+        ...s.byAgent,
+        [agentId]: (s.byAgent[agentId] ?? EMPTY).filter((c) => !sent.some((x) => x.id === c.id && x.text === c.text)),
+      },
+    })),
 }));
 
 export function useAgentComments(agentId: string): LineComment[] {

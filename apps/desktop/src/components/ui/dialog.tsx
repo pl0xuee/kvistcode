@@ -55,6 +55,7 @@ export function DialogContent({
           sheet && "max-sm:top-2",
         )}
       >
+        {focus.mark}
         <div className="flex shrink-0 items-start justify-between gap-4 px-5 pb-1 pt-4 max-sm:px-4">
           <div className="min-w-0">
             <D.Title className="text-title leading-[20px] font-semibold tracking-tight text-fg">{title}</D.Title>

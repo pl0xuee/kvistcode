@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { planChoices, planTitle } from "@shared/planApproval";
 import { BudgetHoldCard } from "@/components/dock/BudgetHoldCard";
 import { DenyReasonSheet } from "@/components/DenyReasonSheet";
@@ -15,6 +15,7 @@ import { respondToPermission, resumeAgent, retryAgent } from "@/lib/controller";
 import {
   dockBlock,
   dockNeed,
+  dockShown,
   latestPlan,
   lingerStarts,
   planIsLive,
@@ -25,7 +26,9 @@ import {
   resetClause,
   withoutReset,
   subagentHeadline,
+  swapHeld,
   type DockBlock,
+  type DockShown,
 } from "@/lib/dock";
 import { cancelLimitResume, useCan } from "@/lib/commands";
 import { useNow } from "@/lib/hooks";
@@ -54,6 +57,10 @@ export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agen
   // All server-pending requests (including ones currently in flight, so open sheets stay mounted on retry).
   const serverNeed = useMemo(() => dockNeed(pending), [pending]);
   const need = useMemo(() => dockNeed(pending?.filter((p) => !resolving[p.requestId])), [pending, resolving]);
+  // The next request takes the answered one's place, buttons under the same finger: a double tap answers only the first.
+  const shown = useRef<DockShown>({ id: null, swappedAt: null });
+  shown.current = dockShown(shown.current, need?.item.requestId ?? null, Date.now());
+  const held = useCallback(() => swapHeld(shown.current, Date.now()), []);
   // Held at a limit: it waits for you like a request does, and nothing else is wrong with it.
   const hold = need ? null : (agent.budgetHold ?? null);
   const block = need || hold ? null : dockBlock(agent);
@@ -68,7 +75,7 @@ export const Dock = memo(function Dock({ agent, onSwitchAccount }: { agent: Agen
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-safe">
-      {need && <NeedCard agent={agent} need={need} onSheet={setSheet} />}
+      {need && <NeedCard agent={agent} need={need} held={held} onSheet={setSheet} />}
       {hold && <BudgetHoldCard agent={agent} hold={hold} />}
       {block && <BlockedCard agent={agent} block={block} onSwitchAccount={onSwitchAccount} />}
       <Chips agent={agent} sheet={sheet} onSheet={setSheet} quiet={!!need} />
@@ -152,10 +159,13 @@ function CardHeader({
 function NeedCard({
   agent,
   need,
+  held,
   onSheet,
 }: {
   agent: Agent;
   need: NonNullable<ReturnType<typeof dockNeed>>;
+  /** True for a moment after this request took another's place: answers are ignored. */
+  held: () => boolean;
   onSheet: (s: Sheets) => void;
 }) {
   const more = need.more > 0 ? ` · +${need.more}` : "";
@@ -165,14 +175,14 @@ function NeedCard({
       <section aria-label="Question waiting for your answer" aria-live="polite" className={CARD}>
         <CardHeader icon="circleHelp" label={`Question${more}`} title={questionHeadline(item)} />
         <div className="px-3.5 pb-3">
-          <QuickAnswer item={item} onOpenForm={() => onSheet("question")} />
+          <QuickAnswer item={item} held={held} onOpenForm={() => onSheet("question")} />
         </div>
       </section>
     );
   }
   const item = need.item as PermissionItem;
-  if (need.kind === "plan") return <PlanNeed agent={agent} item={item} label={`Plan to approve${more}`} onSheet={onSheet} />;
-  return <PermissionNeed agent={agent} item={item} label={`Needs approval${more}`} onSheet={onSheet} />;
+  if (need.kind === "plan") return <PlanNeed agent={agent} item={item} label={`Plan to approve${more}`} held={held} onSheet={onSheet} />;
+  return <PermissionNeed agent={agent} item={item} label={`Needs approval${more}`} held={held} onSheet={onSheet} />;
 }
 
 function DetailsButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -193,17 +203,20 @@ function PermissionNeed({
   agent,
   item,
   label,
+  held,
   onSheet,
 }: {
   agent: Agent;
   item: PermissionItem;
   label: string;
+  held: () => boolean;
   onSheet: (s: Sheets) => void;
 }) {
   // The big pair reads Deny / Allow like everywhere else; the agent's own option names are under "Details".
   const allow = allowOnce(item) ?? primaryAllow(item);
   const reject = rejectOnce(item) ?? primaryReject(item);
   const respond = async (o: NonNullable<typeof allow>) => {
+    if (held()) return;
     if (await confirmOption(o)) void respondToPermission(agent.id, item.requestId, o.id);
   };
   if (useDesk()) return <DeskPermissionNeed item={item} label={label} allow={allow} reject={reject} respond={respond} onSheet={onSheet} />;
@@ -361,9 +374,12 @@ function DeskPermissionNeed({
   );
 }
 
-function PlanNeed({ agent, item, label, onSheet }: { agent: Agent; item: PermissionItem; label: string; onSheet: (s: Sheets) => void }) {
+function PlanNeed({ agent, item, label, held, onSheet }: { agent: Agent; item: PermissionItem; label: string; held: () => boolean; onSheet: (s: Sheets) => void }) {
   // The desktop's first choice too: approve and review each edit, which switches no mode for you.
   const { primary: first, keepPlanning } = planChoices(item);
+  const respond = (id: string) => {
+    if (!held()) void respondToPermission(agent.id, item.requestId, id);
+  };
   return (
     <section aria-label="Plan waiting for your approval" aria-live="polite" className={cn(CARD, "short:flex short:items-center")}>
       <CardHeader
@@ -380,14 +396,14 @@ function PlanNeed({ agent, item, label, onSheet }: { agent: Agent; item: Permiss
             icon="check"
             className="w-full short:h-11 short:w-auto short:flex-1"
             aria-label={`${first.label}`}
-            onClick={() => void respondToPermission(agent.id, item.requestId, first.option.id)}
+            onClick={() => respond(first.option.id)}
           >
             <span className="truncate">{first.label}</span>
           </Button>
         )}
         <div className="grid grid-cols-2 gap-2 short:contents">
           {keepPlanning && (
-            <Button size="md" variant="danger" onClick={() => void respondToPermission(agent.id, item.requestId, keepPlanning.id)}>
+            <Button size="md" variant="danger" onClick={() => respond(keepPlanning.id)}>
               Keep planning
             </Button>
           )}

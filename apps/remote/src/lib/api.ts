@@ -349,7 +349,7 @@ export const api = {
     }) as Promise<void>,
   /** Deletes the agent and its worktree. 409 when that would lose unsaved work, until `force`. Older servers: 405. */
   deleteAgent: (b: Backend, agentId: string, force = false) =>
-    b.request("DELETE", agentPath(agentId, force ? "?force=true" : "")) as Promise<void>,
+    b.request("DELETE", agentPath(agentId, force ? "?force=true" : ""), undefined, { timeoutMs: DELETE_TIMEOUT_MS }) as Promise<void>,
   markRead: (b: Backend, agentId: string) =>
     b.request("POST", agentPath(agentId, "/read")) as Promise<void>,
   /** "Done" in Needs you: dismisses an error / usage limit / finished agent until it does something new. Older servers: 404. */
@@ -384,10 +384,14 @@ export const api = {
     b.request("POST", "/api/server-update", { now }) as Promise<ServerUpdateStatus>,
   setResponseStyle: (b: Backend, style: ResponseStyle) =>
     b.request("POST", "/api/response-style", { style }) as Promise<void>,
-  removeQueued: (b: Backend, agentId: string, qid: string) =>
-    b.request(
+  /** The reply carries the only copy of the text, so a lost one is asked for again with the same key. */
+  removeQueued: (b: Backend, agentId: string, qid: string, key: string) =>
+    requestIdempotent(
+      b,
       "DELETE",
       agentPath(agentId, `/queue/${encodeURIComponent(qid)}`),
+      undefined,
+      key,
     ) as Promise<
       { text: string | null; attachments?: Attachment[] } | undefined
     >,
@@ -445,6 +449,8 @@ const PR_TIMEOUT_MS = 35_000;
 const ACCOUNT_CHECK_TIMEOUT_MS = 50_000;
 /** Commit (pre-commit hooks), merge and large diffs. */
 const GIT_TIMEOUT_MS = 180_000;
+/** The project's teardown command may take 60 s, on top of stopping the agent and removing its worktree. */
+const DELETE_TIMEOUT_MS = 120_000;
 /** Just under the server's 150 s upload deadline, so the client reports it first. */
 const UPLOAD_TIMEOUT_MS = 140_000;
 /** Unpairing waits this long for the server before this device forgets the pairing anyway. */
@@ -574,6 +580,7 @@ export class HttpBackend implements Backend {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
     let res: Response;
+    let text: string;
     try {
       res = await fetch(path, {
         method,
@@ -584,6 +591,8 @@ export class HttpBackend implements Backend {
         signal: controller.signal,
         keepalive: opts.keepalive,
       });
+      // Still under the timer: a body that stalls or breaks off is a lost connection, not an empty reply.
+      text = await res.text();
     } catch {
       throw controller.signal.aborted
         ? new ApiError(408, null)
@@ -591,7 +600,6 @@ export class HttpBackend implements Backend {
     } finally {
       clearTimeout(timer);
     }
-    const text = await res.text().catch(() => "");
     if (!res.ok) throw responseError(res.status, text);
     return parseOk(res.status, text);
   }

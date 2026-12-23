@@ -335,6 +335,28 @@ export function UsageView() {
     );
   }
 
+  const controls = (
+    <>
+      <Segmented<UsageRange>
+        size="sm"
+        aria-label="Period"
+        value={range}
+        onChange={setRange}
+        options={RANGE_OPTIONS}
+      />
+      <Segmented<Metric>
+        size="sm"
+        aria-label="Metric"
+        value={metric}
+        onChange={setMetric}
+        options={[
+          { value: "cost", label: "Cost (USD)" },
+          { value: "tokens", label: "Tokens" },
+        ]}
+      />
+    </>
+  );
+
   return (
     <div className="@container flex h-full flex-col">
       <PageHeader
@@ -349,27 +371,8 @@ export function UsageView() {
                 : `What your agents used in the last ${rangeLabel}, and what it would cost at API prices.`}
           </span>
         }
-        right={
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented<UsageRange>
-              size="sm"
-              aria-label="Period"
-              value={range}
-              onChange={setRange}
-              options={RANGE_OPTIONS}
-            />
-            <Segmented<Metric>
-              size="sm"
-              aria-label="Metric"
-              value={metric}
-              onChange={setMetric}
-              options={[
-                { value: "cost", label: "Cost (USD)" },
-                { value: "tokens", label: "Tokens" },
-              ]}
-            />
-          </div>
-        }
+        right={<div className="hidden flex-wrap items-center gap-2 @2xl/ph:flex">{controls}</div>}
+        below={<div className="flex flex-wrap items-center gap-2">{controls}</div>}
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto">

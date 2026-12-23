@@ -78,12 +78,13 @@ export function purgeAllDrafts() {
 }
 
 /**
- * Messages that failed to send, per agent, by idempotency key. The bubble with Retry lives in memory
+ * Messages being sent or that failed to, per agent, by idempotency key. Their bubble lives in memory
  * only, so without this a reload lost the text; the next composer for the agent takes it back.
  */
 const UNSENT_PREFIX = "kvistcode.unsent.";
 const unsentKey = (agentId: string) => `${UNSENT_PREFIX}${agentId}`;
-type Unsent = { key: string; text: string };
+/** `afterSeq`: the last timeline seq when it was sent (see PendingPrompt); missing in older entries. */
+type Unsent = { key: string; text: string; afterSeq?: number };
 
 function readUnsent(agentId: string): Unsent[] {
   try {
@@ -99,9 +100,9 @@ function writeUnsent(agentId: string, list: Unsent[]) {
   else storage.remove(unsentKey(agentId));
 }
 
-export function rememberUnsent(agentId: string, key: string, text: string) {
+export function rememberUnsent(agentId: string, key: string, text: string, afterSeq: number) {
   if (!text.trim()) return;
-  writeUnsent(agentId, [...readUnsent(agentId).filter((u) => u.key !== key), { key, text }]);
+  writeUnsent(agentId, [...readUnsent(agentId).filter((u) => u.key !== key), { key, text, afterSeq }]);
 }
 
 export function forgetUnsent(agentId: string, key: string) {
@@ -109,10 +110,10 @@ export function forgetUnsent(agentId: string, key: string) {
   if (list.some((u) => u.key === key)) writeUnsent(agentId, list.filter((u) => u.key !== key));
 }
 
-/** The failed messages this page no longer shows (it was reloaded), oldest first; they leave the store. */
-export function takeUnsent(agentId: string, shown: ReadonlySet<string>): string[] {
+/** The messages this page no longer shows (it was reloaded), oldest first; they leave the store. */
+export function takeUnsent(agentId: string, shown: ReadonlySet<string>): Unsent[] {
   const list = readUnsent(agentId);
   const back = list.filter((u) => !shown.has(u.key));
   if (back.length) writeUnsent(agentId, list.filter((u) => shown.has(u.key)));
-  return back.map((u) => u.text);
+  return back;
 }

@@ -181,6 +181,21 @@ pub fn hydrate(dir: &Path, item: &mut TimelineItem) {
     }
 }
 
+/// Gives the pictures of a message kept from an earlier run their bytes back, and leaves out
+/// the ones that are gone (an agent must never get an empty picture). Returns how many.
+pub fn refill(dir: &Path, list: &mut Vec<Attachment>) -> usize {
+    let before = list.len();
+    list.retain_mut(|a| {
+        if a.data.is_empty() {
+            if let Some(Ok(full)) = a.path.as_deref().map(|name| read(dir, name)) {
+                a.data = full.data;
+            }
+        }
+        !a.data.is_empty()
+    });
+    before - list.len()
+}
+
 /// Makes a prompt's pictures carry their bytes. One that is only a stored file (a
 /// retried message) is read back from it; for any other the client's `path` is ignored,
 /// so a client can never make Kvistcode read an arbitrary file.
@@ -322,6 +337,24 @@ mod tests {
         }];
         assert!(load_for_prompt(&dir, &mut missing).is_err());
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn kept_messages_get_their_pictures_back() {
+        let dir = scratch("refill");
+        let item = slim(&dir, &message(PNG, "image/png")).unwrap();
+        let ItemBody::UserMessage { attachments, .. } = &item.body else {
+            unreachable!()
+        };
+        let stored = attachments[0].clone();
+        assert!(stored.data.is_empty() && stored.path.is_some());
+        let mut gone = stored.clone();
+        gone.path = Some(format!("{}.png", "0".repeat(64)));
+        let mut list = vec![stored, gone];
+        assert_eq!(refill(&dir, &mut list), 1, "the missing one is left out");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].data, PNG);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

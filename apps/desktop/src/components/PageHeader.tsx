@@ -13,6 +13,7 @@ export function PageHeader({
   subtitle,
   icon,
   right,
+  below,
   children,
   className,
 }: {
@@ -20,6 +21,8 @@ export function PageHeader({
   subtitle?: ReactNode;
   icon?: ReactNode;
   right?: ReactNode;
+  /** `right`'s stand-in on narrow panes, on a row of its own (give `right` `hidden @2xl/ph:flex`). */
+  below?: ReactNode;
   children?: ReactNode;
   className?: string;
 }) {
@@ -46,6 +49,7 @@ export function PageHeader({
         </div>
         {right && <div className="flex shrink-0 items-center gap-1.5 @xl/ph:gap-2">{right}</div>}
       </div>
+      {below && <div className="relative mt-3 @2xl/ph:hidden">{below}</div>}
       {children && <div className="relative mt-3.5 @2xl/ph:mt-4">{children}</div>}
     </div>
   );

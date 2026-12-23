@@ -54,14 +54,16 @@ export const PrChip = memo(function PrChip({ agent, inline = false }: { agent: A
   const actionable = useCan("pr_status");
   const [sheet, setSheet] = useState(false);
   if (!chip || !snap?.pr) return null;
+  // Below 1280px the header line has no room for these next to the agent's name; the PR sheet shows them.
+  const extraCls = cn("font-medium", inline && "max-xl:sr-only");
   const body = (
     <>
       <Icon name="branch" size={14} className="shrink-0 text-steel" />
       <span className="sr-only">Pull request </span>
       <span className="font-semibold text-fg tabular">{chip.number}</span>
       <span className="text-muted">{chip.state}</span>
-      {chip.checks && <span className={cn("font-medium", TONE[chip.checksTone])}>{chip.checks}</span>}
-      {chip.review && <span className={cn("font-medium", TONE[chip.reviewTone])}>{chip.review}</span>}
+      {chip.checks && <span className={cn(extraCls, TONE[chip.checksTone])}>{chip.checks}</span>}
+      {chip.review && <span className={cn(extraCls, TONE[chip.reviewTone])}>{chip.review}</span>}
       {actionable ? (
         <Icon name="chevronRight" size={14} className="shrink-0 text-steel" />
       ) : (

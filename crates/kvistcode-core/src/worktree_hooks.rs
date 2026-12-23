@@ -844,6 +844,7 @@ pub fn copy_files(project_root: &Path, worktree_root: &Path, patterns: &[String]
             include_node_modules,
             &mut seen_rel,
             &mut matched,
+            &mut summary.warnings,
         );
     }
 
@@ -994,14 +995,12 @@ fn walk_for_globs(
     include_node_modules: bool,
     seen: &mut HashSet<PathBuf>,
     out: &mut Vec<PathBuf>,
+    warnings: &mut Vec<String>,
 ) {
     let mut stack: Vec<(PathBuf, PathBuf, usize)> =
         vec![(canon_project.to_path_buf(), PathBuf::new(), 0)];
     let mut visited = 0usize;
     while let Some((dir, rel_dir, depth)) = stack.pop() {
-        if depth > MAX_WALK_DEPTH || visited >= MAX_WALK_ENTRIES || out.len() >= MAX_COPY_FILES {
-            break;
-        }
         let Ok(rd) = std::fs::read_dir(&dir) else {
             continue;
         };
@@ -1009,7 +1008,13 @@ fn walk_for_globs(
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
             visited += 1;
-            if visited > MAX_WALK_ENTRIES || out.len() >= MAX_COPY_FILES {
+            if visited > MAX_WALK_ENTRIES {
+                warnings.push(format!(
+                    "Stopped looking for files to copy after {MAX_WALK_ENTRIES} files and folders (limit reached)."
+                ));
+                return;
+            }
+            if out.len() >= MAX_COPY_FILES {
                 return;
             }
             let name = entry.file_name();
@@ -1023,7 +1028,10 @@ fn walk_for_globs(
                 rel_dir.join(&name)
             };
             if ft.is_dir() {
-                stack.push((entry.path(), child_rel, depth + 1));
+                // Too deep: only that folder is left out, not the rest of the walk.
+                if depth < MAX_WALK_DEPTH {
+                    stack.push((entry.path(), child_rel, depth + 1));
+                }
             } else if ft.is_file() || ft.is_symlink() {
                 let rel_str = child_rel.to_string_lossy().replace('\\', "/");
                 if globs.iter().any(|g| glob_match(g, &rel_str)) && seen.insert(child_rel.clone()) {
@@ -1035,6 +1043,23 @@ fn walk_for_globs(
 }
 
 // ---- command execution -----------------------------------------------------
+
+/// `command` as the system's shell runs it.
+#[cfg(not(windows))]
+fn plain_shell(command: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("sh");
+    c.args(["-c", command]);
+    c
+}
+
+/// Passed as typed: the usual quoting would turn each `"` into `\"`, which cmd.exe doesn't
+/// know. With `/S` it strips exactly the outer pair of quotes.
+#[cfg(windows)]
+fn plain_shell(command: &str) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new("cmd");
+    c.raw_arg("/S /C").raw_arg(format!("\"{command}\""));
+    c
+}
 
 async fn read_capped<R: tokio::io::AsyncRead + Unpin>(mut reader: R) -> String {
     let mut buf = Vec::new();
@@ -1140,16 +1165,7 @@ pub async fn run_hook_command(
                 }
             }
         }
-        None if cfg!(windows) => {
-            let mut c = tokio::process::Command::new("cmd");
-            c.args(["/C", command]);
-            c
-        }
-        None => {
-            let mut c = tokio::process::Command::new("sh");
-            c.args(["-c", command]);
-            c
-        }
+        None => plain_shell(command),
     };
     crate::childenv::sanitize_child_env(&mut cmd);
     cmd.current_dir(worktree_path)
@@ -1480,6 +1496,37 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&proj);
         let _ = std::fs::remove_dir_all(&wt);
+    }
+
+    #[test]
+    fn a_very_deep_folder_does_not_stop_the_search_for_files() {
+        let proj = scratch("deep-proj");
+        let wt = scratch("deep-wt");
+        // Looked into first: the walk takes the last folder by name before the others.
+        let mut deep = proj.join("z");
+        for _ in 0..MAX_WALK_DEPTH + 2 {
+            deep = deep.join("d");
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("far.env"), "far").unwrap();
+        std::fs::create_dir_all(proj.join("a")).unwrap();
+        std::fs::write(proj.join("a/near.env"), "near").unwrap();
+        let summary = copy_files(&proj, &wt, &["**/*.env".into()]);
+        assert_eq!(summary.copied, vec!["a/near.env"]);
+        let _ = std::fs::remove_dir_all(&proj);
+        let _ = std::fs::remove_dir_all(&wt);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_quoted_command_reaches_cmd_as_typed() {
+        let out = plain_shell(r#"echo "a b" && echo "c d""#)
+            .output()
+            .await
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<&str> = said.lines().map(str::trim).collect();
+        assert_eq!(lines, [r#""a b""#, r#""c d""#]);
     }
 
     #[cfg(unix)]

@@ -150,6 +150,7 @@ export function CommandPalette() {
             }}
             className="anim-pop fixed left-1/2 top-[12vh] z-[70] w-[min(640px,calc(100vw-16px))] max-sm:top-2 -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong bg-card shadow-[0_32px_100px_-12px_rgba(0,0,0,0.75)] edge-strong focus:outline-none"
           >
+            {focus.mark}
             <D.Title className="sr-only">Command palette</D.Title>
             {open && (
               <Palette

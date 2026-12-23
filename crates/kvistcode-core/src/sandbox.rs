@@ -309,6 +309,8 @@ pub struct WrapOptions<'a> {
     pub env_remove: &'a [String],
     pub writable_dirs: &'a [PathBuf],
     pub readonly_dirs: &'a [PathBuf],
+    /// Where `/etc/resolv.conf` really is, when that isn't in `/etc` (see `outside_etc`).
+    pub resolv_conf: Option<&'a Path>,
 }
 
 /// Result of [`maybe_wrap_command`]: either the original command or a sandbox-wrapped command.
@@ -669,6 +671,11 @@ pub fn bwrap_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>) 
 
     if !opts.allow_network {
         out.push("--unshare-net".into());
+    } else if let Some(real) = opts.resolv_conf {
+        let s = real.to_string_lossy().into_owned();
+        out.push("--ro-bind-try".into());
+        out.push(s.clone());
+        out.push(s);
     }
 
     out.push("--chdir".into());
@@ -789,6 +796,14 @@ pub fn docker_wrap_args(program: &Path, args: &[String], opts: &WrapOptions<'_>)
     out
 }
 
+/// The real file behind `link` when it isn't in `/etc`. systemd-resolved and NetworkManager keep
+/// `/etc/resolv.conf` under `/run`, which Bubblewrap doesn't mount: without it no host name
+/// resolves in there. (Docker brings its own.)
+fn outside_etc(link: &Path) -> Option<PathBuf> {
+    let real = link.canonicalize().ok()?;
+    (real != link && !real.starts_with("/etc")).then_some(real)
+}
+
 /// Wraps `(program, args)` in Bubblewrap or Docker when `sandbox` is enabled, or returns the
 /// original command unchanged when sandboxing is off.
 ///
@@ -817,6 +832,7 @@ pub fn maybe_wrap_command(
         });
     }
     let caps = detect_sandbox_backends();
+    let resolv_conf = outside_etc(Path::new("/etc/resolv.conf"));
     let wrap_opts = WrapOptions {
         cwd,
         allow_network: sb.config.allow_network,
@@ -825,6 +841,7 @@ pub fn maybe_wrap_command(
         env_remove,
         writable_dirs: &sb.writable_dirs,
         readonly_dirs: &sb.readonly_dirs,
+        resolv_conf: resolv_conf.as_deref(),
     };
     maybe_wrap_command_with_caps(&sb.config, program, args, &wrap_opts, &caps)
 }
@@ -950,6 +967,7 @@ mod tests {
             env_remove,
             writable_dirs,
             readonly_dirs,
+            resolv_conf: None,
         }
     }
 
@@ -1005,6 +1023,33 @@ mod tests {
         let opts = sample_opts(cwd, true, None, &[], &[], &[], &[]);
         let args = bwrap_wrap_args(Path::new("claude"), &[], &opts);
         assert!(!args.contains(&"--unshare-net".to_string()));
+    }
+
+    #[test]
+    fn a_resolv_conf_outside_etc_is_mounted_only_with_network() {
+        let real = "/run/systemd/resolve/stub-resolv.conf";
+        for network in [true, false] {
+            let mut opts = sample_opts(Path::new("/tmp/wt"), network, None, &[], &[], &[], &[]);
+            opts.resolv_conf = Some(Path::new(real));
+            let args = bwrap_wrap_args(Path::new("claude"), &[], &opts);
+            let bound = args.windows(3).any(|w| w == ["--ro-bind-try", real, real]);
+            assert_eq!(bound, network);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_etc_is_followed() {
+        let dir = std::env::temp_dir().join(format!("kvt-resolv-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let (real, link) = (dir.join("real"), dir.join("link"));
+        std::fs::write(&real, "nameserver 127.0.0.53\n").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(outside_etc(&link), Some(real.clone()));
+        assert_eq!(outside_etc(&real), None, "a plain file needs nothing");
+        assert_eq!(outside_etc(&dir.join("missing")), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1365,6 +1410,7 @@ mod protected_tests {
                 env_remove: &[],
                 writable_dirs: std::slice::from_ref(&claude),
                 readonly_dirs: &got,
+                resolv_conf: None,
             },
         );
         let pos = |p: &Path| {
@@ -1387,6 +1433,7 @@ mod protected_tests {
             env_remove: &[],
             writable_dirs: &[PathBuf::from(r"C:\Users\alice\.codex")],
             readonly_dirs: &[PathBuf::from("/opt/dir:with:colon")],
+            resolv_conf: None,
         };
         let args = docker_wrap_args(Path::new("codex"), &[], &opts);
         assert!(args

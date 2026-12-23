@@ -7,10 +7,11 @@
 // The window's voice events (api.ts listens on the in-page voice bus outside Tauri) come from the
 // server's `window_event`s and from here.
 
+import { toast } from "sonner";
 import { useApp } from "@/store/app";
 import { host } from "../../host";
 import type { VoiceTranscript, WakeStatus } from "../../types";
-import { emitVoiceBus } from "../../voiceBus";
+import { emitVoiceBus, setVaRelaying } from "../../voiceBus";
 import { browserCommand, onWindowEvent, serverConfig, serverInvoke } from "../transport";
 import {
   ASSISTANT_RATE,
@@ -339,11 +340,13 @@ let assistantHasMic = false;
 
 async function runRelay(session: string) {
   relaySession = session;
+  setVaRelaying(true);
   const player = new Player();
   const up = new Collector();
   let resampler: Resampler | null = null;
   let mic: Mic | null = null;
   let opening = false;
+  let micFailed = false;
   let failingSince: number | null = null;
   const closeMic = () => {
     mic?.close();
@@ -353,7 +356,7 @@ async function runRelay(session: string) {
     wake.refresh();
   };
   try {
-    while (relaySession === session) {
+    while (relaySession === session && !micFailed) {
       const started = Date.now();
       const pcm = up.size ? toPcm16Base64(up.take()) : null;
       let answer: RelayAnswer;
@@ -379,6 +382,8 @@ async function runRelay(session: string) {
             if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, ASSISTANT_RATE);
             up.push(resampler.process(samples));
           },
+          // Unplugged: the next poll opens another microphone, or says there is none.
+          onEnded: closeMic,
         }).then(
           (m) => {
             opening = false;
@@ -387,8 +392,11 @@ async function runRelay(session: string) {
           },
           (e) => {
             opening = false;
-            assistantHasMic = false;
-            emitVoiceBus("va-event", { type: "state", state: "error", message: micError(e) });
+            // The session was closed meanwhile.
+            if (relaySession !== session) return;
+            micFailed = true;
+            // A toast: the panel closes with the session.
+            toast.error("The voice assistant can't use the microphone", { description: micError(e) });
             void serverInvoke("va_stop").catch(() => {});
           },
         );
@@ -399,7 +407,10 @@ async function runRelay(session: string) {
       if (wait > 0) await sleep(wait);
     }
   } finally {
-    if (relaySession === session) relaySession = null;
+    if (relaySession === session) {
+      relaySession = null;
+      setVaRelaying(false);
+    }
     closeMic();
     player.close();
   }
@@ -495,6 +506,14 @@ const wake = {
     this.mic = next;
   },
 
+  /** Shows `message` instead of "Listening"; tried again in a while. */
+  fail(message: string) {
+    this.closeMic({ kind: "error", message });
+    this.retryAt = Date.now() + WAKE_MIC_RETRY_MS;
+    setTimeout(() => this.refresh(), WAKE_MIC_RETRY_MS);
+    this.publish();
+  },
+
   async openMic() {
     this.mic = { kind: "opening" };
     this.publish();
@@ -507,6 +526,9 @@ const wake = {
           if (!resampler || resampler.from !== rate) resampler = new Resampler(rate, SPEECH_RATE);
           audio.push(resampler.process(samples));
           audio.keepLast(WAKE_MAX_BACKLOG);
+        },
+        onEnded: () => {
+          if (this.open) this.fail("The microphone stopped working.");
         },
       });
       if (this.mic.kind !== "opening") {
@@ -538,13 +560,8 @@ const wake = {
               if (r.heard && !r.woke) emitVoiceBus("va-wake", { request: r.request ?? null });
             },
             (e) => {
-              // Shown instead of "Listening" (too many browsers listening, the model won't
-              // load); tried again in a while.
-              if (this.open !== m) return;
-              this.closeMic({ kind: "error", message: typeof e === "string" ? e : String(e) });
-              this.retryAt = Date.now() + WAKE_MIC_RETRY_MS;
-              setTimeout(() => this.refresh(), WAKE_MIC_RETRY_MS);
-              this.publish();
+              // Too many browsers listening, or the model won't load.
+              if (this.open === m) this.fail(typeof e === "string" ? e : String(e));
             },
           )
           .finally(() => {

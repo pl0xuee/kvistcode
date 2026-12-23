@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { askToResolveConflict, commitWork, secretFilesFor } from "@/lib/controller";
-import { baseSyncLine, changeSummaryLine, isWarning, pushCommand, type GitResult } from "@/lib/gitResult";
+import { askToResolveConflict, commitWork, pushToast, secretFilesFor } from "@/lib/controller";
+import { baseSyncLine, changeSummaryLine, isWarning, needsResultSheet, pushCommand, type CommitOutcome, type GitResult } from "@/lib/gitResult";
 import { plural } from "@/lib/format";
 import { isBusy } from "@/lib/meta";
 import { navigate } from "@/lib/router";
@@ -67,8 +67,15 @@ export function CommitSheet({
   const ship = mode === "ship";
 
   const commit = async (options: { exclude?: string[]; allowSecrets?: boolean } = {}) => {
+    const gen = openGen.current;
     const r = await commitWork(agent.id, message.trim(), ship, options);
     if (!r) return;
+    // Closed while it ran: the sheet can't say what happened any more, so a toast does.
+    if (openGen.current !== gen) {
+      toastOutcome(agent, r);
+      if (r.kind !== "secrets") onDone?.();
+      return;
+    }
     // The server refused secret-looking files the look-ahead didn't catch: ask now.
     if (r.kind === "secrets") {
       setSecrets(r.files);
@@ -163,6 +170,19 @@ export function CommitSheet({
       )}
     </Sheet>
   );
+}
+
+/** What the sheet would have shown (a clean plain commit has its own toast, see commitWork). */
+function toastOutcome(agent: Agent, r: CommitOutcome) {
+  const toast = { agentId: agent.id, reason: null, duration: 9_000 };
+  if (r.kind === "secrets") pushToast({ ...toast, tone: "warn", title: "Not committed: files look like secrets", body: r.files.join(", ") });
+  else if (needsResultSheet(r))
+    pushToast({
+      ...toast,
+      tone: isWarning(r) ? "warn" : "ok",
+      title: resultTitle(r),
+      body: r.kind === "merged" ? r.summary : r.kind === "committed" ? r.message : r.error,
+    });
 }
 
 function resultTitle(r: GitResult): string {

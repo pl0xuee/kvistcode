@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dockBlock,
   dockNeed,
+  dockShown,
   latestPlan,
   lingerStarts,
   planIsLive,
@@ -12,6 +13,8 @@ import {
   questionHeadline,
   resetClause,
   subagentHeadline,
+  SWAP_HOLD_MS,
+  swapHeld,
   withoutReset,
 } from "./dock";
 import type { PendingItem, PlanEntry, QuestionField, TimelineItem } from "./types";
@@ -181,5 +184,25 @@ describe("subagentHeadline", () => {
   it("names the one task, or counts several", () => {
     expect(subagentHeadline([{ description: "Find the router" }])).toBe("Find the router");
     expect(subagentHeadline([{ description: "a" }, { description: "b" }])).toBe("2 sub-agents");
+  });
+});
+
+describe("a request that takes another's place", () => {
+  const empty = { id: null, swappedAt: null };
+
+  it("ignores answers for a moment", () => {
+    const first = dockShown(empty, "r1", 1_000);
+    const next = dockShown(first, "r2", 5_000);
+    expect(swapHeld(next, 5_000)).toBe(true);
+    // Rendering again doesn't start the wait over.
+    expect(dockShown(next, "r2", 5_300)).toBe(next);
+    expect(swapHeld(next, 5_000 + SWAP_HOLD_MS - 1)).toBe(true);
+    expect(swapHeld(next, 5_000 + SWAP_HOLD_MS)).toBe(false);
+  });
+
+  it("answers at once when the dock was empty before", () => {
+    expect(swapHeld(dockShown(empty, "r1", 1_000), 1_000)).toBe(false);
+    const gone = dockShown(dockShown(empty, "r1", 1_000), null, 2_000);
+    expect(swapHeld(dockShown(gone, "r2", 2_100), 2_100)).toBe(false);
   });
 });

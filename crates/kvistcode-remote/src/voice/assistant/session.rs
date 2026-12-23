@@ -727,7 +727,6 @@ async fn connection_inner(
     // Set when the model called `pause_listening`; the pause starts once its goodbye ends.
     let mut pause_at: Option<Instant> = None;
     let mut announce_reconnect = announce;
-    let mut asked = 0u32;
 
     macro_rules! set_state {
         ($s:expr) => {
@@ -753,12 +752,12 @@ async fn connection_inner(
         ($text:expr) => {
             let text: String = $text;
             last_activity = Instant::now();
-            asked += 1;
             // A new user turn, like a finished transcript: proposals start from zero again.
             proposals = 0;
             ui.emit(VaEvent::Caption {
                 role: "user",
-                item_id: format!("wake-{asked}"),
+                // Unique across connections: captions outlive a pause.
+                item_id: format!("wake-{}", uuid::Uuid::new_v4().simple()),
                 text: text.clone(),
                 done: true,
             });

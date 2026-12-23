@@ -34,6 +34,9 @@ const POLL_BUSY: Duration = Duration::from_secs(5);
 /// After this long waiting, an agent that only waits for an approval no longer holds the restart
 /// back (nobody may be there to answer; it resumes after the restart and asks again).
 const APPROVAL_WAIT: Duration = Duration::from_secs(60 * 60);
+/// The same for work an agent left running in the background when its turn ended (it may be a dev
+/// server, which never ends).
+const BACKGROUND_WAIT: Duration = Duration::from_secs(4 * 60 * 60);
 /// How long `--update` waits for a check or download already running (the background one).
 const JOIN_WAIT: Duration = Duration::from_secs(2 * 60);
 /// A staged update file this old was left by an install that died halfway (one takes seconds).
@@ -526,7 +529,8 @@ impl Updater {
         })
     }
 
-    /// Agents the restart waits for (see [`holds_restart`]).
+    /// Agents the restart waits for (see [`holds_restart`]), those with work still running in the
+    /// background until [`BACKGROUND_WAIT`] has passed included.
     fn busy_agents(&self, since: Option<Instant>) -> usize {
         let waited = since.map(|t| t.elapsed()).unwrap_or_default();
         self.core
@@ -534,7 +538,11 @@ impl Updater {
             .map(|agents| {
                 agents
                     .iter()
-                    .filter(|a| holds_restart(a.status, waited))
+                    .filter(|a| {
+                        holds_restart(a.status, waited)
+                            || (waited < BACKGROUND_WAIT
+                                && kvistcode_remote::background_work(&self.core, a))
+                    })
                     .count()
             })
             .unwrap_or(0)

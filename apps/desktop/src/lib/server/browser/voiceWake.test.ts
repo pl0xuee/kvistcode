@@ -96,4 +96,20 @@ describe("the wake phrase in the browser", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mic).not.toBeNull();
   });
+
+  it("says that the microphone was unplugged, and opens one again later", async () => {
+    await vi.advanceTimersByTimeAsync(0);
+    closed = 0;
+    const unplugged = mic!;
+    mic = null;
+    unplugged.onEnded!();
+    expect(closed).toBe(1);
+    const status = await serverInvoke<{ state: string; message: string | null }>("va_wake_status");
+    expect(status).toMatchObject({ state: "error", message: "The microphone stopped working." });
+    expect(mic).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mic).not.toBeNull();
+    expect((await serverInvoke<{ state: string }>("va_wake_status")).state).toBe("listening");
+  });
 });

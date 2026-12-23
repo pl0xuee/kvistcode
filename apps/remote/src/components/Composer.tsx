@@ -17,6 +17,7 @@ import {
   insertCommand,
   pickPlaceholder,
   queueSending,
+  reconcilePending,
   SEND_HOLD_MS,
   showResumeQueue,
   slashQuery,
@@ -46,16 +47,24 @@ const MAX_HEIGHT = 168;
 const NO_QUEUE: QueuedPrompt[] = [];
 const NO_PENDING: PendingPrompt[] = [];
 
-export function loadDraft(agentId: string) {
-  const draft = storage.get(draftKey(agentId)) ?? "";
-  // Messages that failed before a reload come back into the box, ahead of what was typed.
-  const shown = new Set((getState().pendingPrompts[agentId] ?? []).map((p) => p.key));
-  const back = takeUnsent(agentId, shown);
-  if (!back.length) return draft;
-  const text = [...back, draft].filter((t) => t.trim()).join("\n\n");
+/**
+ * Messages that failed, or were still going out, before a reload come back into the box, ahead of what was
+ * typed. Not those that did get through (only their reply was lost): they are in the conversation or the queue.
+ */
+function withUnsent(agentId: string, typed: string) {
+  const s = getState();
+  const shown = new Set((s.pendingPrompts[agentId] ?? []).map((p) => p.key));
+  const back = takeUnsent(agentId, shown).map((u) => ({ text: u.text, afterSeq: u.afterSeq ?? Infinity, sent: true, failed: false }));
+  const lost = reconcilePending(back, s.timelines[agentId]?.items ?? [], s.agents[agentId]?.queue);
+  if (!lost.length) return typed;
+  const text = [...lost.map((u) => u.text), typed].filter((t) => t.trim()).join("\n\n");
   storage.set(draftKey(agentId), text);
   return text;
 }
+
+const savedDraft = (agentId: string) => storage.get(draftKey(agentId)) ?? "";
+
+export const loadDraft = (agentId: string) => withUnsent(agentId, savedDraft(agentId));
 
 /** One tap removes a queued message, so the tap can be taken back. */
 async function removeWithUndo(agentId: string, qid: string) {
@@ -108,7 +117,9 @@ export const Composer = memo(function Composer({
   tools?: ReactNode;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
-  const [value, onChange] = useState(() => loadDraft(agent.id));
+  // Until the conversation is in, there is no telling which unsent messages got through (see `withUnsent`).
+  const loaded = useStore((s) => s.timelines[agent.id]?.status === "ready");
+  const [value, onChange] = useState(() => (loaded ? loadDraft : savedDraft)(agent.id));
   const [attachments, setAttachments] = useState<Attachment[]>(() => draftPhotos.get(agent.id) ?? []);
   useImperativeHandle(
     handle,
@@ -198,6 +209,9 @@ export const Composer = memo(function Composer({
     return () => clearTimeout(t);
   }, [agent.id, value]);
   useEffect(() => () => saveDraft(agent.id, latest.current, since.current), [agent.id]);
+  useEffect(() => {
+    if (loaded) onChange(withUnsent(agent.id, latest.current));
+  }, [agent.id, loaded]);
   // A line quoted in Review (the wide layout shows both) lands here rather than in the saved draft.
   useEffect(() => onDraftAppend(agent.id, (text) => onChange((v) => joinDraft(v, text))), [agent.id]);
   useEffect(() => {
@@ -246,7 +260,7 @@ export const Composer = memo(function Composer({
   const stopAndSend = async () => {
     const text = expandCommandShortcut(value.trim(), agent.availableCommands ?? []);
     if ((!text && !attachments.length) || stopping.current) return;
-    // One at a time: a second tap while the first is out would stop the turn twice.
+    // One at a time: a second tap while the question is up would ask, and stop the turn, twice.
     stopping.current = true;
     try {
       await stopThenSend(text);
@@ -262,15 +276,14 @@ export const Composer = memo(function Composer({
       destructive: true,
     });
     if (!ok) return;
-    const photos = attachments;
-    const sent = await sendPrompt(agent.id, text, photos, undefined, "interrupt");
-    if (sent) {
-      setSentAt(Date.now());
-      onChange("");
-      setAttachments([]);
-      storage.remove(draftKey(agent.id));
-      onSend?.();
-    }
+    // Emptied first, as `send` does: what is typed while it goes out is the next message.
+    onChange("");
+    setAttachments([]);
+    storage.remove(draftKey(agent.id));
+    void sendPrompt(agent.id, text, attachments, undefined, "interrupt");
+    setSentAt(Date.now());
+    setChosen(null);
+    onSend?.();
   };
 
   const editQueued = useCallback(

@@ -1432,6 +1432,24 @@ async fn the_wake_phrase_resumes_a_paused_session_and_asks_what_followed() {
         user_captions(&sink),
         vec!["start an agent in the web project"]
     );
+    // Its caption can't take the place of one from before the pause.
+    let ids: Vec<String> = sink
+        .0
+        .lock()
+        .iter()
+        .filter_map(|e| match e {
+            VaEvent::Caption {
+                role: "user",
+                item_id,
+                ..
+            } => Some(item_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        ids.iter().all(|id| id.len() > "wake-".len() + 16),
+        "{ids:?}"
+    );
 }
 
 #[test]

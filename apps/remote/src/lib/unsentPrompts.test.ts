@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fakeDocument = { addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" };
 vi.stubGlobal("document", fakeDocument);
@@ -67,5 +67,38 @@ describe("a message that failed to send", () => {
     expect(loadDraft("a1")).toBe("");
     localStorage.setItem("kvistcode.unsent.a1", JSON.stringify([{ key: 1 }, { key: "k", text: "ok" }]));
     expect(loadDraft("a1")).toBe("ok");
+  });
+});
+
+describe("a message whose reply never came, after a reload", () => {
+  const said = (seq: number, text: string) => ({ id: `u${seq}`, agentId: "a1", seq, ts: seq, kind: "user_message", text });
+  const conversation = (...items: object[]) => setState({ timelines: { a1: { status: "ready", items } } as never });
+  afterEach(() => setState({ timelines: {}, agents: {} }));
+  /** Its reply never came (there is no computer here; promptInFlight.test.ts has one). */
+  const cutOff = (text: string) => {
+    void sendPrompt("a1", text);
+    reload();
+  };
+
+  it("comes back into the box", () => {
+    conversation(said(3, "earlier"));
+    cutOff("on its way");
+    expect(loadDraft("a1")).toBe("on its way");
+  });
+
+  it("does not when it got through: it is in the conversation or the queue", () => {
+    conversation(said(3, "earlier"));
+    cutOff("on its way");
+    conversation(said(3, "earlier"), said(4, "on its way"));
+    expect(loadDraft("a1")).toBe("");
+    cutOff("queued one");
+    setState({ agents: { a1: { id: "a1", queue: [{ id: "q1", text: "queued one" }] } } as never });
+    expect(loadDraft("a1")).toBe("");
+  });
+
+  it("is not taken for the same words said earlier", () => {
+    conversation(said(3, "continue"));
+    cutOff("continue");
+    expect(loadDraft("a1")).toBe("continue");
   });
 });

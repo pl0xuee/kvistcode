@@ -1,8 +1,9 @@
 import { Check, FileCode2, GitBranch, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { takesSaved } from "@/lib/formSync";
 import { normProject } from "@/lib/toolkit";
 import type { ProjectWorktreeConfig, ResolvedWorktreeHooks } from "@/lib/types";
 import { useApp } from "@/store/app";
@@ -57,28 +58,40 @@ export function ProjectWorktrees({ project }: { project: string }) {
     setTeardownCmd(cfg.teardownCommand ?? "");
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const next = await api.getWorktreeHooks(project);
-      setResolved(next);
-      syncForm(next.settings);
-    } catch (e) {
-      toast.error("Couldn't load worktree hooks", { description: String(e) });
-    } finally {
-      setLoading(false);
-    }
-  }, [project, syncForm]);
-
-  useEffect(() => {
-    void load();
-  }, [load, settings?.projectWorktrees, settings?.trustedWorktreeHooks]);
-
   const draft: ProjectWorktreeConfig = {
     copyFiles: parseCopyFiles(copyText),
     setupCommand: setupCmd.trim() || null,
     teardownCommand: teardownCmd.trim() || null,
   };
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const seen = useRef<{ project: string; cfg: ProjectWorktreeConfig } | null>(null);
+  /** Shows what the server resolved; the form only follows when that doesn't cost unsaved edits. */
+  const show = useCallback(
+    (next: ResolvedWorktreeHooks) => {
+      const before = seen.current?.project === project ? seen.current.cfg : null;
+      seen.current = { project, cfg: next.settings };
+      setResolved(next);
+      if (takesSaved(latestDraft.current, before, next.settings, sameConfig)) syncForm(next.settings);
+    },
+    [project, syncForm],
+  );
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      show(await api.getWorktreeHooks(project));
+    } catch (e) {
+      toast.error("Couldn't load worktree hooks", { description: String(e) });
+    } finally {
+      setLoading(false);
+    }
+  }, [project, show]);
+
+  useEffect(() => {
+    void load();
+  }, [load, settings?.projectWorktrees, settings?.trustedWorktreeHooks]);
+
   const savedCfg: ProjectWorktreeConfig = resolved?.settings ?? {
     copyFiles: [],
     setupCommand: null,
@@ -102,9 +115,7 @@ export function ProjectWorktrees({ project }: { project: string }) {
         return true;
       });
       if (!ok) return;
-      const refreshed = await api.getWorktreeHooks(project);
-      setResolved(refreshed);
-      syncForm(refreshed.settings);
+      show(await api.getWorktreeHooks(project));
       toast.success("Worktree hooks saved");
     } finally {
       setSaving(false);
@@ -116,7 +127,7 @@ export function ProjectWorktrees({ project }: { project: string }) {
     setTrustBusy(true);
     try {
       const next = await attempt("Couldn't update repo trust", () => api.setWorktreeHooksTrust(project, hash));
-      if (next) setResolved(next);
+      if (next) show(next);
     } finally {
       setTrustBusy(false);
     }

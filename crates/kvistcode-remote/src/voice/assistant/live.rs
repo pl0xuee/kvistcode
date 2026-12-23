@@ -510,8 +510,10 @@ pub(super) async fn connection(
                             create_sent = false;
                             // Another call came in meanwhile: ask again once it is answered.
                             if code.ends_with("tool_outputs_required") || code.ends_with("call_outputs_required") {
-                                need_followup = calls_in_flight > 0;
+                                // (A call answered already keeps its follow-up.)
+                                need_followup |= calls_in_flight > 0;
                                 debug!("live backend still waits for a result: {code}");
+                                follow_up!();
                                 continue;
                             }
                         }
@@ -609,6 +611,7 @@ pub(super) async fn connection(
                     warn!("live backend went quiet; no longer waiting for it");
                     create_sent = false;
                     responses.clear();
+                    follow_up!();
                 }
                 let backend_busy = calls_in_flight > 0 || create_sent || !responses.is_empty();
                 let speaking = speaking!() || (state == VaState::Speaking && out_level > 0.0);

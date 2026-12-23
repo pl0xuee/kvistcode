@@ -545,7 +545,10 @@ impl Recordings {
     }
 
     pub fn is_recording(&self) -> bool {
-        !self.open.lock().is_empty()
+        // One left behind by a page that went away doesn't count (`start` drops it).
+        let open = self.open.lock();
+        open.values()
+            .any(|(_, last)| last.elapsed() < ABANDONED_AFTER)
     }
 }
 
@@ -597,6 +600,20 @@ mod tests {
         assert!(r.start().is_err());
         r.take(&ids[0]);
         assert!(r.start().is_ok());
+    }
+
+    #[test]
+    fn a_recording_its_page_left_behind_no_longer_counts() {
+        let r = Recordings::default();
+        let id = r.start().unwrap();
+        // (None only on a machine that has just booted.)
+        let Some(old) = Instant::now().checked_sub(ABANDONED_AFTER) else {
+            return;
+        };
+        r.open.lock().get_mut(&id).unwrap().1 = old;
+        assert!(!r.is_recording());
+        r.start().unwrap();
+        assert!(r.is_recording());
     }
 
     #[test]

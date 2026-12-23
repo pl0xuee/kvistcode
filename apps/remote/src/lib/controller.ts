@@ -681,6 +681,7 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
       clearTimeout(fallback);
       clearInterval(watchdog);
       clearInterval(poller);
+      cancelRefreshRetries();
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -696,8 +697,9 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
         quiet < STALE_AFTER_HIDDEN_MS
       ) {
         // The stream stayed healthy, so nothing was missed (if the server had to
-        // drop events it sends `resync`): no refetch needed.
+        // drop events it sends `resync`): no refetch needed, unless one failed.
         void reason;
+        runOwedRefreshes();
         return;
       }
       attempt = 0;
@@ -712,6 +714,40 @@ function openConnection(b: Backend, gen: number): ConnectionHandle {
 
 // ---------------------------------------------------------------------------
 // Snapshots
+
+type Refresh = "state" | "permissions";
+const REFRESH_RETRY_MS = 3_000;
+/**
+ * Refreshes that failed with older data on screen, which nothing else would refetch while the stream is healthy:
+ * tried again with backoff until one works. `timer` null: running, or owed until the page is visible and online.
+ */
+const refreshRetries = new Map<Refresh, { attempt: number; timer: ReturnType<typeof setTimeout> | null }>();
+
+function scheduleRefreshRetry(kind: Refresh) {
+  const last = refreshRetries.get(kind);
+  if (last?.timer) return;
+  const attempt = last ? last.attempt + 1 : 0;
+  const timer = setTimeout(() => {
+    refreshRetries.set(kind, { attempt, timer: null });
+    runOwedRefreshes();
+  }, Math.min(BACKOFF_MAX_MS, REFRESH_RETRY_MS * 2 ** attempt));
+  refreshRetries.set(kind, { attempt, timer });
+}
+
+/** Also called when the page is back (see `nudge`): a hidden or offline phone doesn't retry. */
+function runOwedRefreshes() {
+  if (!navigator.onLine || document.visibilityState !== "visible") return;
+  for (const [kind, r] of [...refreshRetries])
+    if (!r.timer) void (kind === "state" ? refreshState() : loadPermissions());
+}
+
+function cancelRefreshRetries(kinds: Refresh[] = ["state", "permissions"]) {
+  for (const kind of kinds) {
+    const r = refreshRetries.get(kind);
+    if (r?.timer) clearTimeout(r.timer);
+    refreshRetries.delete(kind);
+  }
+}
 
 /** The connection generation whose `/api/state` is in flight (null: none). */
 let stateInFlight: number | null = null;
@@ -875,6 +911,7 @@ export async function refreshState(wait?: Promise<unknown>, landed?: () => void)
         stateError: null,
       };
     });
+    cancelRefreshRetries(["state"]);
     for (const a of Object.values(agents)) reconcile(a.id, []);
     landed?.();
   } catch (e) {
@@ -882,6 +919,7 @@ export async function refreshState(wait?: Promise<unknown>, landed?: () => void)
     if (handleAuthError(e)) return;
     if (getState().stateStatus !== "ready")
       setState({ stateStatus: "error", stateError: errorMessage(e) });
+    else scheduleRefreshRetry("state");
   } finally {
     // A newer connection's request owns the journal and flags now.
     if (stateInFlight === gen) {
@@ -1155,11 +1193,13 @@ export async function loadPermissions() {
       else delete permissions[id];
     }
     setState({ permissions, permissionsStatus: "ready" });
+    cancelRefreshRetries(["permissions"]);
   } catch (e) {
     if (gen !== generation) return;
     if (handleAuthError(e)) return;
     if (getState().permissionsStatus !== "ready")
       setState({ permissionsStatus: "error" });
+    else scheduleRefreshRetry("permissions");
   } finally {
     // A newer connection's request owns the journal and flags now.
     if (permsInFlight === gen) {
@@ -1394,6 +1434,9 @@ function reconcile(agentId: string, items: TimelineItem[]) {
   const pending = before?.length
     ? reconcilePending(before, items, s.agents[agentId]?.queue)
     : before;
+  // It got through (its reply may still be on the way): nothing to bring back after a reload.
+  if (before && pending !== before)
+    for (const p of before) if (!pending.includes(p)) forgetUnsent(agentId, p.key);
   if (resolving !== s.resolving || pending !== s.pendingPrompts[agentId]) {
     setState((st) => ({
       resolving,
@@ -1752,6 +1795,9 @@ export async function sendPrompt(
     const onProgress = attachments.length
       ? throttledProgress((progress) => patchPending(agentId, id, { progress }))
       : undefined;
+    // Kept on the device while it is out and until it gets through: a page closed or reloaded meanwhile
+    // would lose the bubble, and the text with it.
+    rememberUnsent(agentId, key, body, entry.afterSeq);
     await api.prompt(
       requireBackend(),
       agentId,
@@ -1775,8 +1821,6 @@ export async function sendPrompt(
     return true;
   } catch (e) {
     patchPending(agentId, id, { failed: true, progress: null });
-    // Kept on the device too: a reload would lose the bubble, and the text with it.
-    rememberUnsent(agentId, key, body);
     if (!handleAuthError(e))
       // The toast sits over the bubble's own Retry, so it offers one too.
       pushToast({
@@ -2047,7 +2091,7 @@ export async function removeQueued(
     queue: (a.queue ?? []).filter((q) => q.id !== qid),
   }));
   try {
-    const res = await api.removeQueued(requireBackend(), agentId, qid);
+    const res = await api.removeQueued(requireBackend(), agentId, qid, newIdempotencyKey());
     if (!res || typeof res.text !== "string") {
       // `text: null`: it left the queue on its own (it's running now).
       pushToast({

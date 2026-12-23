@@ -14,7 +14,7 @@ import { accountNote, safeColor } from "@/lib/meta";
 import { mergeAttachments } from "@/lib/attachments";
 import { KEEP, saveWorkChoice, WORK_TYPES } from "@/lib/modelGuide";
 import { accountProblem, agentChoices, choiceCaption, initialForm, looksLikePath, saveLast, validate, type NewAgentForm } from "@/lib/newAgent";
-import { draftKey } from "@/lib/drafts";
+import { draftGeneration, draftKey, saveDraft } from "@/lib/drafts";
 import { createFolder, listFolder, recentFolders } from "@/lib/folders";
 import { storage } from "@/lib/storage";
 import { goBack, navigate } from "@/lib/router";
@@ -72,9 +72,19 @@ export function NewAgent() {
   const draft = form?.prompt;
   useEffect(() => {
     if (draft === undefined || sent.current) return;
-    const t = setTimeout(() => (draft.trim() ? storage.set(NEW_DRAFT, draft) : storage.remove(NEW_DRAFT)), 300);
+    const t = setTimeout(() => saveDraft("new-agent", draft, since.current), 300);
     return () => clearTimeout(t);
   }, [draft]);
+  // And at once when leaving, unless it was sent or purged (unpaired) meanwhile.
+  const latest = useRef(draft);
+  latest.current = draft;
+  const since = useRef(draftGeneration("new-agent"));
+  useEffect(
+    () => () => {
+      if (latest.current !== undefined && !sent.current) saveDraft("new-agent", latest.current, since.current);
+    },
+    [],
+  );
   const [progress, setProgress] = useState<number | null>(null);
   const update = (patch: Partial<NewAgentForm>) => {
     setForm((f) => (f ? { ...f, ...patch } : f));

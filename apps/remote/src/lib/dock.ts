@@ -35,6 +35,24 @@ export function dockNeed(pending: readonly PendingItem[] | undefined): DockNeed 
   return { kind, item, more: open.length - 1 };
 }
 
+/** What the dock last showed; `swappedAt`: when it took the place of another request (null: the dock was empty). */
+export interface DockShown {
+  id: string | null;
+  swappedAt: number | null;
+}
+
+/** How long a request that took another's place ignores answers: a second tap was meant for the first one. */
+export const SWAP_HOLD_MS = 500;
+
+export function dockShown(prev: DockShown, id: string | null, now: number): DockShown {
+  if (prev.id === id) return prev;
+  return { id, swappedAt: prev.id !== null && id !== null ? now : null };
+}
+
+export function swapHeld(shown: DockShown, now: number): boolean {
+  return shown.swappedAt !== null && now - shown.swappedAt < SWAP_HOLD_MS;
+}
+
 export interface QuickChoice {
   value: string;
   label: string;

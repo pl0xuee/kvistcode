@@ -3010,9 +3010,7 @@ impl Core {
                     };
                     let key = ctx.begin_steer(&prompt);
                     let res = driver.steer(&prompt, key).await;
-                    if !matches!(res, Ok(Steer::Injected)) {
-                        ctx.steer_dropped(key);
-                    }
+                    let stopped = !matches!(res, Ok(Steer::Injected)) && ctx.steer_dropped(key);
                     match res {
                         Ok(Steer::Injected) => {
                             ctx.record_steered(key, &prompt);
@@ -3020,6 +3018,12 @@ impl Core {
                                 a.unread = false;
                                 a.last_activity_at = now_ms();
                             })?;
+                            return Ok(());
+                        }
+                        // The user stopped the turn while it was going in: it waits on hold,
+                        // like the rest of the queue (sending it would start the agent again).
+                        _ if stopped => {
+                            ctx.requeue_paused_at(usize::MAX, prompt);
                             return Ok(());
                         }
                         // The turn ended meanwhile, or this agent can't after all: normal send.
@@ -3465,12 +3469,15 @@ impl Core {
                     if let Some((pos, prompt)) = ctx.take_queued_for_steer(queued_id) {
                         let key = ctx.begin_steer(&prompt);
                         let res = driver.steer(&prompt, key).await;
-                        if !matches!(res, Ok(Steer::Injected)) {
-                            ctx.steer_dropped(key);
-                        }
+                        let stopped = !matches!(res, Ok(Steer::Injected)) && ctx.steer_dropped(key);
                         match res {
                             Ok(Steer::Injected) => {
                                 ctx.record_steered(key, &prompt);
+                                return Ok(());
+                            }
+                            // Stopped by the user meanwhile: on hold (see deliver_prompt).
+                            _ if stopped => {
+                                ctx.requeue_paused_at(pos, prompt);
                                 return Ok(());
                             }
                             // The turn ended meanwhile, or this agent can't take it

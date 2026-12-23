@@ -868,3 +868,41 @@ fn each_kind_of_model_gets_its_own_address_and_voices() {
     assert!(super::voices(None).iter().all(|v| live.contains(v)));
     assert!(!super::voices(Some("gpt-realtime-2.1")).contains(&"meridian"));
 }
+
+/// The backend refuses to go on because of a call it made meanwhile, which has been answered
+/// by the time the refusal arrives: it is asked again, not left waiting.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_follow_up_is_asked_again_once_the_call_is_answered() {
+    let finished = Arc::new(AtomicUsize::new(0));
+    let flag = finished.clone();
+    let (_, end) = Rig::new()
+        .await
+        .run(
+            move |mut ws, _| {
+                let flag = flag.clone();
+                async move {
+                    send(&mut ws, started()).await;
+                    delegated(&mut ws, "r1").await;
+                    call(&mut ws, "c1", "list_agents").await;
+                    expect(&mut ws, "response.item.create").await;
+                    completed(&mut ws, "r1").await;
+                    expect(&mut ws, "response.create").await;
+                    call(&mut ws, "c2", "list_agents").await;
+                    expect(&mut ws, "response.item.create").await;
+                    send(
+                        &mut ws,
+                        json!({"type":"error","error":{"type":"invalid_request_error",
+                        "code":"tool_outputs_required","message":"c2 has no output",
+                        "client_event_id":live_protocol::RESPONSE_CREATE_ID}}),
+                    )
+                    .await;
+                    expect(&mut ws, "response.create").await;
+                    flag.store(1, Ordering::SeqCst);
+                    goodbye(&mut ws, 1.0).await;
+                }
+            },
+            move |_| async move { wait_for(|| finished.load(Ordering::SeqCst) == 1).await },
+        )
+        .await;
+    assert_eq!(end.reason, EndReason::UserStopped);
+}

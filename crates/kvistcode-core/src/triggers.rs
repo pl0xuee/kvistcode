@@ -427,6 +427,9 @@ impl TriggerStore {
                     state.seen.remove(&t.id);
                     state.baselined.retain(|b| b != &t.id);
                     t.last_polled_at = None;
+                } else if (!p.enabled && t.enabled) || (!p.allow_outsiders && t.allow_outsiders) {
+                    // What went red while it was off (or wasn't its business) is not news.
+                    state.baselined.retain(|b| b != &t.id);
                 }
             }
             None => {
@@ -1633,6 +1636,35 @@ mod tests {
         let mut edit = t.clone();
         edit.project_path = std::env::temp_dir().to_string_lossy().into_owned();
         store.save(edit).unwrap();
+        assert!(!store.is_baselined(&t.id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_happened_while_a_trigger_was_off_is_not_news() {
+        let dir = scratch("reenabled");
+        let store = TriggerStore::open(&dir);
+        let mut t = store.save(draft(&dir, TriggerSource::GithubCi)).unwrap();
+        store.baseline(&t.id, &["ci:1:a".into()]);
+        t.enabled = false;
+        t = store.save(t).unwrap();
+        assert!(store.is_baselined(&t.id));
+        t.enabled = true;
+        t = store.save(t).unwrap();
+        assert!(!store.is_baselined(&t.id), "looked at afresh first");
+        assert!(
+            matches!(
+                store.claim(&t.id, "ci:1:a", "d", 1, false),
+                Claim::Duplicate
+            ),
+            "what already fired doesn't fire again"
+        );
+        // Letting outsiders in is the same; saving anything else isn't.
+        store.baseline(&t.id, &[]);
+        t = store.save(t).unwrap();
+        assert!(store.is_baselined(&t.id));
+        t.allow_outsiders = true;
+        t = store.save(t).unwrap();
         assert!(!store.is_baselined(&t.id));
         let _ = std::fs::remove_dir_all(&dir);
     }

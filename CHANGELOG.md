@@ -8,6 +8,50 @@ docs/RELEASING.md).
 ## Unreleased
 
 - Voice assistant: you can now pick GPT-Live, OpenAI's newest kind of voice model, under Settings > Voice > Model. It keeps listening while it talks, and it can do everything in Kvistcode the other two models can. OpenAI bills it at about $0.05 for every minute a session is open. The default model has not changed.
+- On a phone, opening another agent or project no longer pops up the keyboard every time.
+
+The rest are fixes from a full check of the app.
+
+**Agents and queue**
+
+- Stop now works the moment you press it. It could be missed while an agent was starting, and pressing it just as a turn finished could leave the agent on "Working" forever and use up the next queued message.
+- Stopping while a message is on its way to a working agent holds that message in the queue. Before, it could start the agent again right after the stop.
+- A message put back in the queue after a crash or restart keeps its pictures, and the message that started the turn is no longer lost when you had sent another one after it.
+- If an agent fails to launch after a cancelled start, you now see the error. Before, it stayed on "Starting".
+- Checkpoints work again in projects that contain a new git repository without any commits.
+
+**Worktrees, sandbox and automations**
+
+- Sandboxed agents that are allowed to use the network can now look up addresses on Linux systems that use systemd-resolved.
+- Turning a GitHub CI trigger back on no longer starts an agent for every pull request that failed while it was off.
+- Starting a worktree agent in a folder that isn't committed to git now says so, instead of creating an agent that can't run.
+- "Copy files" finds every matching file again in projects with very deep folders.
+- Worktrees with git submodules can be deleted from the app. If a submodule holds work that isn't pushed, Kvistcode asks first.
+- Windows: worktree setup and teardown commands that contain double quotes now run correctly.
+
+**Phone and server**
+
+- Commit, merge, delete, Send now and switching account finish even if the phone or browser loses its connection halfway.
+- A message you are sending is kept if the page is closed or reloaded, and one you take out of the queue is no longer lost on a weak connection.
+- Double-tapping Allow can no longer approve the next request before you have seen it.
+- After a reconnect, statuses and approvals that failed to load are fetched again. Before, the phone could show old ones while saying it was live.
+- If you close Commit & merge while it runs, a message tells you how it ended.
+- "Stop & send" empties the message box right away and keeps what you type next. The new agent screen keeps the last words you typed before going back.
+- An automatic update waits up to 4 hours for commands, helpers and workflows that agents left running, instead of ending them.
+
+**Desktop**
+
+- Files: unsaved edits are kept when you open another file from a link or type while a save is running, and Reload file asks before it discards them.
+- Project rules and the pull request form keep what you typed when settings change or the form closes, and review comments added while others are being sent are kept.
+- Leaving Home while an agent starts no longer pulls you back or lets you start it twice.
+- Closing the command palette or search with Esc puts the cursor back in the message box, so the next letter you type can't answer an approval.
+- Narrow windows and phone-width browsers: the Send button, the review window, the Usage page and the first-run setup fit the screen.
+
+**Voice**
+
+- In a browser, the assistant says why when it can't use the microphone, and picks up another one if yours is unplugged.
+- With two browser windows open, "this agent" always means the one in the window where you started the assistant.
+- Closing a tab while dictating no longer turns the wake phrase off.
 
 ## v1.1.9 — 2026-12-22
 

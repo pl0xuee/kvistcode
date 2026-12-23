@@ -1533,9 +1533,11 @@ impl AgentCtx {
             return;
         }
         let n = saved.len();
+        let mut lost = 0;
         {
             let mut st = self.st.lock();
-            for p in saved {
+            for mut p in saved {
+                lost += self.refill_pictures(&mut p.attachments);
                 st.queue.push_back((
                     p.id,
                     Prompt {
@@ -1554,6 +1556,24 @@ impl AgentCtx {
             format!("{n} queued messages were kept from before Kvistcode closed. They're on hold: send, edit or remove them from the queue above the composer.")
         };
         self.notice(NoticeLevel::Info, text);
+        self.pictures_lost(lost);
+    }
+
+    fn refill_pictures(&self, list: &mut Vec<Attachment>) -> usize {
+        match self.core.upgrade() {
+            Some(core) => crate::pictures::refill(&crate::pictures::dir(core.data_dir()), list),
+            None => 0,
+        }
+    }
+
+    /// Says that pictures of a message kept from before a restart can't be read any more.
+    fn pictures_lost(&self, lost: usize) {
+        if lost > 0 {
+            self.notice(
+                NoticeLevel::Warn,
+                "A picture in a queued message is no longer available and was left out. Attach it again if the agent needs it.",
+            );
+        }
     }
 
     /// Removes a queued message (to edit or discard it); returns it.
@@ -1686,9 +1706,12 @@ impl AgentCtx {
     }
 
     /// The message of `begin_steer` didn't go into the turn (the caller sends or
-    /// queues it some other way).
-    pub fn steer_dropped(&self, key: u64) {
-        self.st.lock().steers.retain(|s| s.key != key);
+    /// queues it some other way). True when the user stopped that turn meanwhile: the
+    /// message must wait on hold then, not start the agent again.
+    pub fn steer_dropped(&self, key: u64) -> bool {
+        let mut st = self.st.lock();
+        let at = st.steers.iter().position(|s| s.key == key);
+        at.is_some_and(|i| st.steers.remove(i).late == Some(true))
     }
 
     /// Shows a message the running turn took in (steering) where it was sent, as
@@ -1724,6 +1747,10 @@ impl AgentCtx {
                 (SteerState::Pending, Some(false)) => SteerState::Requeued,
                 (s, _) => s,
             };
+            // Still nothing from the agent since the turn's own message: this one isn't
+            // from the agent either (see `unheard` in `finish_turn`).
+            let seq = st.seq;
+            let unheard = st.turn_prompt.as_ref().is_some_and(|(_, s)| *s == seq);
             let id = self.push_locked(
                 &mut st,
                 ItemBody::UserMessage {
@@ -1734,6 +1761,10 @@ impl AgentCtx {
                     steer: Some(state),
                 },
             );
+            let seq = st.seq;
+            if let Some((_, s)) = st.turn_prompt.as_mut().filter(|_| unheard) {
+                *s = seq;
+            }
             match (state, pos) {
                 (SteerState::Pending, Some(i)) => st.steers[i].item = Some(id),
                 _ => {
@@ -1905,6 +1936,7 @@ impl AgentCtx {
     /// items, oldest first).
     pub(crate) fn requeue_unread_from_before(&self, items: Vec<TimelineItem>) {
         let mut n = 0;
+        let mut lost = 0;
         {
             let mut st = self.st.lock();
             for mut item in items {
@@ -1921,9 +1953,12 @@ impl AgentCtx {
                     continue;
                 }
                 *steer = Some(SteerState::Requeued);
+                // Stored without their bytes (see `slim`); the queue needs them.
+                let mut attachments = attachments.clone();
+                lost += self.refill_pictures(&mut attachments);
                 let prompt = Prompt {
                     text: text.clone(),
-                    attachments: attachments.clone(),
+                    attachments,
                     token: 0,
                 };
                 st.queue
@@ -1947,6 +1982,7 @@ impl AgentCtx {
                 format!("{n} messages you sent while it was working weren't read before Kvistcode closed. They're back in the queue, on hold.")
             },
         );
+        self.pictures_lost(lost);
     }
 
     /// Sets what became of a steered message from an earlier turn (`item`: as stored).
@@ -2246,8 +2282,10 @@ impl AgentCtx {
                 && (st.cancel_requested || advance_on_cancel);
             self.sweep_steers_locked(&mut st, stopped);
             let normal = !matches!(outcome, TurnOutcome::Failed(_) | TurnOutcome::Cancelled);
-            let advance =
-                normal || (matches!(outcome, TurnOutcome::Cancelled) && advance_on_cancel);
+            // Nothing more runs on a process that is being taken down (a stop that landed as
+            // the turn finished): the queue goes on hold instead.
+            let advance = st.exit_intent == ExitIntent::None
+                && (normal || (matches!(outcome, TurnOutcome::Cancelled) && advance_on_cancel));
             // A spending limit stops the queue from carrying on (the messages stay queued).
             next = if advance && !st.queue_paused && hold.is_none() {
                 st.queue.pop_front().map(|(id, p)| {
@@ -2363,7 +2401,10 @@ impl AgentCtx {
             // Advance to the queued prompt, unless a stop got in meanwhile.
             let started = {
                 let mut st = self.st.lock();
-                if st.turn_active && st.turn_epoch == finish_epoch {
+                if st.turn_active
+                    && st.turn_epoch == finish_epoch
+                    && st.exit_intent == ExitIntent::None
+                {
                     st.ext.remove("__plan__");
                     next.token = Self::next_token_locked(&mut st);
                     // Said only once it really starts (a stop in between drops it).
@@ -3300,6 +3341,66 @@ mod tests {
         ctx.append_text(StreamKind::Message, None, "partial");
         ctx.turn_lost_with_process(g2, Some(p.token), "gone".into(), true);
         assert!(queued_texts(&ctx).is_empty());
+    }
+
+    /// A message sent into the turn isn't an answer from the agent: the turn's own message
+    /// is still unheard when the process dies, and both are kept in order.
+    #[test]
+    fn a_message_sent_into_the_turn_does_not_hide_an_unheard_prompt() {
+        let ctx = ctx();
+        let g = ctx.begin_start();
+        ctx.end_start(g);
+        ctx.mark_up(g);
+        let first = run(&ctx, "first");
+        let more = Prompt {
+            text: "more".into(),
+            attachments: vec![],
+            token: 0,
+        };
+        let key = ctx.begin_steer(&more);
+        ctx.record_steered(key, &more);
+        ctx.turn_lost_with_process(g, Some(first.token), "gone".into(), true);
+        assert_eq!(queued_texts(&ctx), ["first", "more"]);
+        assert!(ctx.st.lock().queue_paused);
+    }
+
+    /// Stop lands just as the turn ends by itself: the queue must not start its next message
+    /// on the process that is being taken down.
+    #[test]
+    fn a_stop_as_the_turn_finishes_holds_the_queue() {
+        let ctx = ctx();
+        let g = ctx.begin_start();
+        ctx.end_start(g);
+        ctx.mark_up(g);
+        run(&ctx, "one");
+        assert!(ctx.submit_prompt("two", vec![]).is_none());
+        ctx.set_exit_intent(ExitIntent::Stop);
+        assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
+        assert!(!ctx.is_turn_active());
+        assert_eq!(queued_texts(&ctx), ["two"]);
+        assert!(ctx.st.lock().queue_paused);
+    }
+
+    /// A message on its way into a turn the user stops waits on hold; one whose turn ended
+    /// by itself is sent the normal way.
+    #[test]
+    fn a_dropped_steer_says_whether_the_user_stopped_the_turn() {
+        let more = Prompt {
+            text: "more".into(),
+            attachments: vec![],
+            token: 0,
+        };
+        let ctx = ctx();
+        run(&ctx, "one");
+        let key = ctx.begin_steer(&more);
+        ctx.note_cancel();
+        assert!(ctx.turn_finished(TurnOutcome::Cancelled).is_none());
+        assert!(ctx.steer_dropped(key));
+
+        run(&ctx, "two");
+        let key = ctx.begin_steer(&more);
+        assert!(ctx.turn_finished(TurnOutcome::Completed).is_none());
+        assert!(!ctx.steer_dropped(key));
     }
 
     /// A process that never finished starting is retried from the timeline; its

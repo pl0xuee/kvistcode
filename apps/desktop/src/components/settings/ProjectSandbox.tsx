@@ -1,8 +1,9 @@
 import { Check, Container, Info, RefreshCw, RotateCcw, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { attempt } from "@/lib/actions";
 import { api } from "@/lib/api";
+import { takesSaved } from "@/lib/formSync";
 import { normProject, restartNote, runningAgents } from "@/lib/toolkit";
 import type { ProjectSandboxConfig, SandboxCapabilities, SandboxMode } from "@/lib/types";
 import { useApp } from "@/store/app";
@@ -81,10 +82,6 @@ export function ProjectSandbox({ project }: { project: string }) {
     setExtraPathsText(cfg.extraReadPaths.join("\n"));
   }, []);
 
-  useEffect(() => {
-    syncForm(savedCfg);
-  }, [project, savedCfg, syncForm]);
-
   const probe = useCallback(async () => {
     setProbing(true);
     try {
@@ -107,6 +104,12 @@ export function ProjectSandbox({ project }: { project: string }) {
     dockerImage: dockerImage.trim() || null,
     extraReadPaths: parseExtraPaths(extraPathsText),
   };
+  const seen = useRef({ project, cfg: savedCfg });
+  useEffect(() => {
+    const before = seen.current.project === project ? seen.current.cfg : null;
+    seen.current = { project, cfg: savedCfg };
+    if (takesSaved(draft, before, savedCfg, sameConfig)) syncForm(savedCfg);
+  }, [project, savedCfg, syncForm]);
   const dirty = !sameConfig(draft, savedCfg);
   const isDefault =
     draft.mode === "off" && !draft.allowNetwork && !draft.dockerImage && draft.extraReadPaths.length === 0;

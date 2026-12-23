@@ -286,6 +286,7 @@ impl CodexDriver {
         if ctx.start_cancelled(generation) {
             peer.kill().await;
             ctx.end_start(generation);
+            ctx.retire_generation(generation);
             return Err(StartCancelled.into());
         }
         let result = Self::connect(
@@ -303,12 +304,13 @@ impl CodexDriver {
             Err(e) => {
                 // Don't leave a half-started agent process behind; the caller reports.
                 peer.kill().await;
-                if ctx.start_cancelled(generation) {
+                let cancelled = ctx.start_cancelled(generation);
+                // Its exit may still be reported after the next prompt has begun a turn: it
+                // must not fail that one. Nor may this cancel count for the next start.
+                ctx.retire_generation(generation);
+                if cancelled {
                     Err(StartCancelled.into())
                 } else {
-                    // Its exit may still be reported after the next prompt has begun a
-                    // turn: it must not fail that one.
-                    ctx.retire_generation(generation);
                     Err(auth_hint(peer.with_stderr(e, 0)))
                 }
             }

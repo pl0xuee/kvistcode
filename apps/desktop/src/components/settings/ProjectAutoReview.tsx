@@ -1,7 +1,8 @@
 import { Check, RotateCcw, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { attempt } from "@/lib/actions";
+import { takesSaved } from "@/lib/formSync";
 import { CUSTOM_ACCOUNT_ID, PROVIDERS } from "@/lib/providers";
 import { normProject } from "@/lib/toolkit";
 import type { AutoReviewConfig } from "@/lib/types";
@@ -65,9 +66,12 @@ export function ProjectAutoReview({ project }: { project: string }) {
   const [saving, setSaving] = useState(false);
 
   const reset = useCallback(() => setDraft(savedCfg), [savedCfg]);
+  const seen = useRef({ project, cfg: savedCfg });
   useEffect(() => {
-    setDraft(savedCfg);
-  }, [savedCfg]);
+    const before = seen.current.project === project ? seen.current.cfg : null;
+    seen.current = { project, cfg: savedCfg };
+    if (takesSaved(draft, before, savedCfg, sameConfig)) setDraft(savedCfg);
+  }, [project, savedCfg]);
 
   const pickerValue = draft.customAgentId
     ? `custom:${draft.customAgentId}`

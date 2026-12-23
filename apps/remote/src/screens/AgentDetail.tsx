@@ -122,7 +122,8 @@ const DetailHeader = memo(function DetailHeader({
           {agent && meta ? (
             <>
               <ProviderBadge agent={agent} size={22} />
-              {folder && <span className="shrink-0 text-copy text-muted">{folder}</span>}
+              {/* Short of room, the folder gives way before the name does. */}
+              {folder && <span className="min-w-0 shrink-[9999] truncate text-copy text-muted">{folder}</span>}
               {folder && <span className="shrink-0 text-copy text-steel">/</span>}
               <h1 className="min-w-0 truncate text-copy font-semibold text-fg">{agent.title}</h1>
               <span className="flex shrink-0 items-center gap-1.5 text-caption">

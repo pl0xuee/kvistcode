@@ -454,11 +454,13 @@ impl<'a> Git<'a> {
         let env: [(&str, &OsStr); 1] = [("GIT_INDEX_FILE", index.0.as_os_str())];
         // Untracked files that look like credentials never enter a snapshot (tracked
         // ones are already in the repository's history, so they stay).
+        // A repository of its own inside the folder (listed as `name/`) stays out too: git
+        // refuses to add one without commits, and `changes` ignores the others.
         // Pathspecs go through stdin (NUL-separated) so non-UTF-8 names work too.
         let mut specs: Vec<u8> = b".\0".to_vec();
         for raw in untracked
             .split(|b| *b == 0)
-            .filter(|p| !p.is_empty() && is_secret_bytes(p))
+            .filter(|p| !p.is_empty() && (p.ends_with(b"/") || is_secret_bytes(p)))
         {
             specs.extend_from_slice(b":(exclude,literal)");
             specs.extend_from_slice(raw);
@@ -1633,6 +1635,22 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(4)).await;
         let b = take_for_turn(&r.db, &r.agent, None).await.unwrap().unwrap();
         assert_ne!(a.tree, b.tree);
+    }
+
+    #[tokio::test]
+    async fn a_repository_without_commits_inside_does_not_stop_snapshots() {
+        let r = Repo::new();
+        r.write("b.txt", "two\n");
+        r.write("nested/x.txt", "x\n");
+        r.git(&["init", "-q", "nested"]);
+        let c = take_for_turn(&r.db, &r.agent, None).await.unwrap().unwrap();
+        let files = r.git(&["ls-tree", "-r", "--name-only", &c.tree]);
+        assert!(files.contains("b.txt"), "{files}");
+        assert!(!files.contains("nested"), "{files}");
+        r.write("b.txt", "changed\n");
+        restore(&r.db, &r.agent, &c.id).await.unwrap();
+        assert_eq!(r.read("b.txt").as_deref(), Some("two\n"));
+        assert_eq!(r.read("nested/x.txt").as_deref(), Some("x\n"));
     }
 
     #[tokio::test]

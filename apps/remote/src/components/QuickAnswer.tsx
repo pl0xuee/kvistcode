@@ -21,11 +21,14 @@ export const QuickAnswer = memo(function QuickAnswer({
   item,
   onOpenForm,
   maxHeight = "34dvh",
+  held,
 }: {
   item: QuestionItem;
   onOpenForm: () => void;
   /** The choices scroll inside this (a long list must not push the dock off a small screen). */
   maxHeight?: string;
+  /** True while a tap must not answer yet (the dock: this question just took another request's place). */
+  held?: () => boolean;
 }) {
   const quick = quickQuestion(item);
   const sending = useStore((s) => !!s.resolving[item.requestId]);
@@ -39,7 +42,9 @@ export const QuickAnswer = memo(function QuickAnswer({
       </Button>
     );
   }
-  const send = (values: string[]) => void answerQuestion(item.agentId, item.requestId, quickAnswers(quick, values));
+  const send = (values: string[]) => {
+    if (!held?.()) void answerQuestion(item.agentId, item.requestId, quickAnswers(quick, values));
+  };
   const multi = quick.mode === "multi";
   const bool = quick.mode === "boolean";
   return (

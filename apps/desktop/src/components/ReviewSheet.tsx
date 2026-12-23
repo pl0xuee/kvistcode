@@ -681,13 +681,18 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
       });
       return;
     }
+    const sent = comments;
     void run(
       "send",
-      () => api.sendPrompt(agent.id, formatReviewPrompt(comments)),
+      () => api.sendPrompt(agent.id, formatReviewPrompt(sent)),
       () => {
-        const n = comments.length;
-        useReviewComments.getState().clear(agent.id);
-        setEditing(null);
+        const n = sent.length;
+        // Not what was added, or is being rewritten, since the click.
+        const open = live.current.editing?.commentId;
+        useReviewComments.getState().removeSent(
+          agent.id,
+          sent.filter((c) => c.id !== open),
+        );
         const busyNow =
           agent.status === "working" || agent.status === "starting" || agent.status === "needs_permission";
         toast.success(`Sent ${pluralize(n, "comment")} to the agent`, {
@@ -717,8 +722,8 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
         <ProviderGlyph provider={agent.provider} customAgentId={agent.customAgentId} size="md" />
         <div className="min-w-0 flex-1">
           <D.Title className="truncate text-title leading-[20px] font-semibold tracking-tight">Review · {agent.title}</D.Title>
-          <div className="mt-0.5 flex items-center gap-x-2 whitespace-nowrap text-caption text-muted [&>*:not([data-shrink])]:shrink-0">
-            <GitBranch className="h-3.5 w-3.5 text-steel" />
+          <div className="mt-0.5 flex items-center gap-x-2 whitespace-nowrap text-caption text-muted max-sm:flex-wrap max-sm:overflow-hidden [&>*:not([data-shrink])]:shrink-0">
+            <GitBranch className="h-3.5 w-3.5 text-steel max-sm:hidden" />
             <span data-shrink className="min-w-0 truncate font-mono text-meta" title={agent.branch ?? undefined}>
               {agent.branch ?? "working tree"}
             </span>
@@ -730,7 +735,7 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
             )}
             {diff && (
               <>
-                <span className="text-line-strong">·</span>
+                <span className="text-line-strong max-sm:hidden">·</span>
                 <span className="inline-flex items-center gap-2 whitespace-nowrap">
                   {pluralize(diff.files.length, "file")}
                   <span className="font-mono text-micro text-ok">+{totals.add}</span>
@@ -738,7 +743,7 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
                 </span>
                 {diff.ahead > 0 && (
                   <>
-                    <span className="text-line-strong">·</span>
+                    <span className="text-line-strong max-sm:hidden">·</span>
                     <span className="max-[900px]:hidden">{pluralize(diff.ahead, "commit")} ahead</span>
                     <span className="min-[901px]:hidden" title={`${pluralize(diff.ahead, "commit")} ahead`}>
                       {diff.ahead} ahead
@@ -764,9 +769,10 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
               );
             }}
             title="Ask another provider to check this diff"
+            className="max-sm:w-7 max-sm:px-0"
           >
             <ShieldCheck className="!h-3.5 !w-3.5" />
-            Second opinion
+            <span className="max-sm:sr-only">Second opinion</span>
           </Button>
         )}
         <Button size="icon-sm" variant="ghost" aria-label="Refresh diff" onClick={() => void load()}>
@@ -993,8 +999,9 @@ function ReviewBody({ agent, onClose }: { agent: Agent; onClose: () => void }) {
         </div>
       )}
 
-      <footer className="flex shrink-0 items-center gap-2 border-t border-line bg-panel px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      {/* On a phone the message takes a row of its own, above the buttons. */}
+      <footer className="flex shrink-0 items-center gap-2 border-t border-line bg-panel px-4 py-3 max-sm:flex-wrap max-sm:justify-end">
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:contents">
           <Input
             value={commitMsg}
             onChange={(e) => setCommitMsg(e.target.value)}
@@ -1320,16 +1327,26 @@ function PrPopover({
     if (!next && submitting) return;
     setOpen(next);
   };
-  // Fresh defaults each time the form opens (the agent may have been renamed or said more since).
+  // Fresh defaults each time the form opens (the agent may have been renamed or said more since), unless you changed
+  // something: a click on the diff closes the form, and what you wrote must still be there when it opens again.
+  const edited = useRef(false);
+  const edit =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      edited.current = true;
+      set(v);
+    };
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open && !wasOpen.current) {
       setFormError(null);
-      const fill = prefillPr(agent, files);
-      setTitle(fill.title);
-      setBody(fill.body);
-      setDraft(false);
-      setBase(agent.baseBranch ?? "");
+      if (!edited.current) {
+        const fill = prefillPr(agent, files);
+        setTitle(fill.title);
+        setBody(fill.body);
+        setDraft(false);
+        setBase(agent.baseBranch ?? "");
+      }
       // The picker fills in a moment later; until then it shows just the default base.
       setBranches(null);
       api
@@ -1368,8 +1385,10 @@ function PrPopover({
               draft,
             );
             setSubmitting(false);
-            if (err === null) setOpen(false);
-            else setFormError(err);
+            if (err === null) {
+              edited.current = false;
+              setOpen(false);
+            } else setFormError(err);
           }}
           className="space-y-3"
         >
@@ -1378,7 +1397,7 @@ function PrPopover({
             <Input
               id="pr-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => edit(setTitle)(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
               }}
@@ -1390,7 +1409,7 @@ function PrPopover({
             <Textarea
               id="pr-body"
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => edit(setBody)(e.target.value)}
               className="min-h-28 font-mono text-caption"
             />
           </div>
@@ -1404,13 +1423,13 @@ function PrPopover({
                 aria-label="Base branch"
                 className="h-8 max-w-[190px] font-mono text-caption"
                 value={base || undefined}
-                onValueChange={setBase}
+                onValueChange={edit(setBase)}
                 options={(branches?.length ? branches : base ? [base] : []).map((b) => ({ value: b, label: b }))}
               />
             </div>
             <label className="flex shrink-0 items-center gap-2 text-small text-muted">
               Draft
-              <Switch checked={draft} onCheckedChange={setDraft} aria-label="Open as a draft" />
+              <Switch checked={draft} onCheckedChange={edit(setDraft)} aria-label="Open as a draft" />
             </label>
           </div>
           {formError && (
@@ -1419,7 +1438,16 @@ function PrPopover({
             </p>
           )}
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" type="button" onClick={() => onOpenChange(false)} disabled={submitting}>
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                edited.current = false;
+                onOpenChange(false);
+              }}
+              disabled={submitting}
+            >
               Cancel
             </Button>
             <Button size="sm" variant="primary" type="submit" disabled={submitting}>

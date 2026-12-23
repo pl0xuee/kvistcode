@@ -55,9 +55,8 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
   // The agents already started for this prompt when some failed, so a retry joins them (kept like the prompt).
   const batch = useUi((s) => s.homeBatch);
   const [count, setCount] = useState(() => useUi.getState().homeBatch?.count ?? 1);
-  const [busy, setBusy] = useState(false);
+  const busy = useUi((s) => s.homeStarting);
   const [focused, setFocused] = useState(false);
-  const busyRef = useRef(false);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
@@ -110,9 +109,8 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
   const canStart = !missing && prompt.trim().length > 0 && !busy && !notGit;
 
   const start = async () => {
-    if (!canStart || busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
+    if (!canStart || useUi.getState().homeStarting) return;
+    useUi.setState({ homeStarting: true });
     try {
       const prior = useUi.getState().homeBatch;
       const { groupId, created, failed } = await launchAgents(
@@ -137,10 +135,16 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
       }
       if (created.length > 0) {
         // Several agents are shown together as a grid of conversations.
-        if (ids.length > 1) openAgents(ids);
-        else openAgent(created[0].id);
-        if (failed.length === 0 && ids.length > 1)
-          toast.success(`Started ${ids.length} agents`, { description: "Each has its own worktree." });
+        const show = () => (ids.length > 1 ? openAgents(ids) : openAgent(created[0].id));
+        // Not if you've moved on while they started: that would pull you away.
+        const ui = useUi.getState();
+        const home = ui.view === "agents" && !ui.selectedAgentId;
+        if (home) show();
+        if (!home || (failed.length === 0 && ids.length > 1))
+          toast.success(ids.length > 1 ? `Started ${ids.length} agents` : "Agent started", {
+            description: ids.length > 1 ? "Each has its own worktree." : undefined,
+            action: home ? undefined : { label: "Open", onClick: show },
+          });
       }
       if (failed.length > 0) {
         toast.error(
@@ -163,8 +167,7 @@ export function HomeComposer({ compact = false, autoFocus = true }: { compact?: 
     } catch (e) {
       toast.error("Couldn't start the agent", { description: errorMessage(e) });
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      useUi.setState({ homeStarting: false });
     }
   };
 

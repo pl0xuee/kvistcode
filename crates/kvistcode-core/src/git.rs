@@ -588,7 +588,29 @@ pub async fn create_worktree_at(
     let cwd = if rel.as_os_str().is_empty() {
         root
     } else {
-        root.join(rel)
+        let cwd = root.join(&rel);
+        if !cwd.is_dir() {
+            // Not in the commit: an agent there could never start. Take it all back.
+            if let Err(e) = git(
+                &repo.toplevel,
+                &["worktree", "remove", "--force", &root_str],
+            )
+            .await
+            {
+                tracing::warn!("removing the unusable worktree at {root_str}: {e:#}");
+            }
+            let ours = checkout.is_none_or(|c| c.remote.is_some());
+            if ours {
+                if let Err(e) = git(&repo.toplevel, &["branch", "-D", "--", &branch]).await {
+                    tracing::warn!("deleting the unused branch {branch}: {e:#}");
+                }
+            }
+            bail!(
+                "\u{201c}{}\u{201d} isn't committed to git, so a worktree wouldn't contain it",
+                rel.display()
+            );
+        }
+        cwd
     };
     Ok(Worktree { cwd, branch })
 }
@@ -1052,6 +1074,60 @@ async fn check_managed_worktree(
     Ok(())
 }
 
+/// What removing the worktree at `top` would lose inside its submodules: their repositories
+/// live in the worktree's own git folder and go with it. None when nothing would be lost.
+async fn submodule_work(top: &Path) -> Option<String> {
+    let status = [
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--ignore-submodules=none",
+    ];
+    match git(top, &status).await {
+        Ok(s) if s.is_empty() => {}
+        Ok(_) => return Some("uncommitted changes in a submodule of the worktree".into()),
+        Err(e) => return Some(format!("the worktree's status couldn't be read ({e:#})")),
+    }
+    let git_dir = match git(top, &["rev-parse", "--absolute-git-dir"]).await {
+        Ok(d) => PathBuf::from(d),
+        Err(e) => {
+            return Some(format!(
+                "the worktree's submodules couldn't be read ({e:#})"
+            ))
+        }
+    };
+    // A submodule's name can hold slashes, and submodules have their own `modules`.
+    let mut look = vec![git_dir.join("modules")];
+    while let Some(dir) = look.pop() {
+        if dir.join("HEAD").is_file() {
+            // Everything but tags, stashes included, that no remote branch has.
+            let args = [
+                "rev-list",
+                "--count",
+                "--exclude=refs/tags/*",
+                "--all",
+                "HEAD",
+                "--not",
+                "--remotes",
+            ];
+            match git(&dir, &args).await.map(|n| n.parse::<usize>()) {
+                Ok(Ok(0)) => {}
+                Ok(Ok(n)) => {
+                    return Some(format!(
+                        "{} in a submodule of the worktree",
+                        plural(n, "commit that isn't pushed", "commits that aren't pushed")
+                    ))
+                }
+                _ => return Some("a submodule's commits couldn't be checked".into()),
+            }
+            look.push(dir.join("modules"));
+        } else if let Ok(entries) = std::fs::read_dir(&dir) {
+            look.extend(entries.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+        }
+    }
+    None
+}
+
 /// `git worktree remove`, retried briefly: on Windows, antivirus scanners and
 /// indexers hold files in a fresh checkout open for a moment.
 async fn remove_checkout(
@@ -1086,6 +1162,17 @@ async fn remove_checkout(
     }
     let err = last_err.unwrap_or_else(|| anyhow!("git worktree remove failed"));
     if !force {
+        // git never removes a worktree with submodules unforced, however clean it is.
+        if format!("{err:#}").contains("containing submodules") {
+            if let Some(problem) = submodule_work(top).await {
+                bail!("{UNSAVED_WORK_ERROR}: {problem}. Delete anyway to discard them.");
+            }
+            args.insert(args.len() - 1, "--force");
+            return git(project_path, &args)
+                .await
+                .map(|_| ())
+                .with_context(|| format!("couldn't remove the worktree at {top_str}"));
+        }
         return Err(err.context(format!("couldn't remove the worktree at {top_str}")));
     }
     // Forced: delete the folder ourselves, then let git forget it. Only ever a
@@ -1159,6 +1246,96 @@ mod tests {
             .unwrap();
         assert!(wt.cwd.join("a.txt").is_file());
         assert!(!marker.exists(), "post-checkout hook ran");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_is_not_committed_leaves_no_worktree_behind() {
+        let base = crate::testutil::scratch("git");
+        let repo_dir = base.join("repo");
+        std::fs::create_dir_all(repo_dir.join("new")).unwrap();
+        sh_git(&repo_dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo_dir.join("a.txt"), "a").unwrap();
+        sh_git(&repo_dir, &["add", "."]);
+        sh_git(&repo_dir, &["commit", "-q", "-m", "a"]);
+        let sub = repo_dir.join("new");
+        let repo = repo_info(&sub).await.unwrap();
+        let err = create_worktree(&sub, &repo, &base.join("data"), "abcdef0123456789", "x")
+            .await
+            .err()
+            .expect("refused");
+        assert!(
+            format!("{err:#}").contains("isn't committed to git"),
+            "{err:#}"
+        );
+        let list = git(&repo_dir, &["worktree", "list", "--porcelain"])
+            .await
+            .unwrap();
+        assert_eq!(list.matches("worktree ").count(), 1, "{list}");
+        let branches = git(&repo_dir, &["branch", "--format=%(refname:short)"])
+            .await
+            .unwrap();
+        assert_eq!(branches.trim(), "main");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// git never removes a worktree with submodules unforced; one with nothing to lose must
+    /// still go, and one with work only the submodule has must not.
+    #[tokio::test]
+    async fn a_worktree_with_submodules_is_removed_unless_that_loses_work() {
+        let base = crate::testutil::scratch("git");
+        let lib = base.join("lib");
+        let repo_dir = base.join("repo");
+        for dir in [&lib, &repo_dir] {
+            std::fs::create_dir_all(dir).unwrap();
+            sh_git(dir, &["init", "-q", "-b", "main"]);
+            std::fs::write(dir.join("a.txt"), "a").unwrap();
+            sh_git(dir, &["add", "."]);
+            sh_git(dir, &["commit", "-q", "-m", "a"]);
+        }
+        let local = ["-c", "protocol.file.allow=always", "submodule"];
+        let lib_path = lib.to_string_lossy().into_owned();
+        sh_git(
+            &repo_dir,
+            &[&local[..], &["add", "-q", &lib_path, "deps/lib"]].concat(),
+        );
+        sh_git(&repo_dir, &["commit", "-q", "-m", "sub"]);
+        let repo = repo_info(&repo_dir).await.unwrap();
+        let data = base.join("data");
+        for (id, change) in [
+            ("agent-1-xxxxxxxx", ""),
+            ("agent-2-xxxxxxxx", "edit"),
+            ("agent-3-xxxxxxxx", "commit"),
+        ] {
+            let wt = create_worktree(&repo_dir, &repo, &data, id, "Sub")
+                .await
+                .unwrap();
+            sh_git(&wt.cwd, &[&local[..], &["update", "-q", "--init"]].concat());
+            let sub = wt.cwd.join("deps/lib");
+            assert!(sub.join("a.txt").is_file());
+            if !change.is_empty() {
+                std::fs::write(sub.join("a.txt"), "changed").unwrap();
+            }
+            if change == "commit" {
+                sh_git(&sub, &["commit", "-q", "-a", "-m", "b"]);
+                // The worktree itself is clean: only the submodule has the commit.
+                sh_git(&wt.cwd, &["checkout", "-q", "HEAD"]);
+                sh_git(&sub, &["branch", "-q", "kept"]);
+                sh_git(&sub, &["checkout", "-q", "HEAD~1"]);
+            }
+            let res = remove_worktree(&data, &repo_dir, &wt.cwd, Some(&wt.branch), false).await;
+            if change.is_empty() {
+                res.unwrap();
+            } else {
+                let msg = format!("{:#}", res.unwrap_err());
+                assert!(msg.starts_with(UNSAVED_WORK_ERROR), "{change}: {msg}");
+                assert!(sub.join("a.txt").is_file());
+                remove_worktree(&data, &repo_dir, &wt.cwd, Some(&wt.branch), true)
+                    .await
+                    .unwrap();
+            }
+            assert!(!wt.cwd.exists(), "{change}");
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

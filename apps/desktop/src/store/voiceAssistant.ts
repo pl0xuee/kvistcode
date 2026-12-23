@@ -7,6 +7,7 @@ import { errorMessage } from "@/lib/utils";
 import { useApp } from "./app";
 import { shortcutOrder } from "./shortcutOrder";
 import { tileIdsFor } from "@/lib/helpers";
+import { vaSessionHere } from "@/lib/voiceBus";
 import { screenContextOf } from "@/lib/screenContext";
 import { useUi, type MissionTab, type SettingsSection, type View } from "./ui";
 
@@ -62,7 +63,8 @@ export function connectVoiceAssistant(): () => void {
   let disposed = false;
   const stopReporting = reportScreen();
   void onVaEvent((e: VaEvent) => {
-    if (e.type === "navigate") applyNavigation(e.view, e.agentId, e.section ?? null);
+    // Another browser window's session moves that window, not this one.
+    if (e.type === "navigate" && vaSessionHere()) applyNavigation(e.view, e.agentId, e.section ?? null);
     useVa.setState((s) => {
       const next = reduceVa(s, e);
       // A clean end closes the panel; an error stays up until dismissed.
@@ -88,12 +90,13 @@ export function resyncScreen(): void {
   if (isLive(useVa.getState())) resendScreen();
 }
 
-/** While a session is live, tell the backend what the window shows (screen, open agent, highlighted text). */
+/** While a session of this window is live, tell the backend what the window shows (screen, open agent,
+ * highlighted text). Another browser window's screen must not become "this agent". */
 function reportScreen(): () => void {
   let last = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const push = () => {
-    if (!isLive(useVa.getState())) {
+    if (!isLive(useVa.getState()) || !vaSessionHere()) {
       last = "";
       return;
     }

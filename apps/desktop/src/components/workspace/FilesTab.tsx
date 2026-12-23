@@ -33,8 +33,8 @@ function formatBytes(n: number): string {
 }
 
 /**
- * Edits not saved when the tab went away (another tab, the panel hidden, another agent opened),
- * by agent and file: opening the file again brings them back, if the file hasn't changed since.
+ * Edits not saved when the file or the tab went away (a file link followed, another tab, the panel
+ * hidden, another agent opened), by agent and file: opening the file again brings them back, if the file hasn't changed since.
  */
 const unsaved = new Map<string, { base: string; draft: string }>();
 const unsavedKey = (agentId: string, path: string) => `${agentId}\0${path}`;
@@ -62,7 +62,10 @@ export function FilesTab({ agent }: { agent: Agent }) {
 
   const listReq = useRef(0);
   const docReq = useRef(0);
-  const docPath = useRef<string | null>(null);
+  /** Whose file `doc` is (`unsavedKey`), and the one now selected (they differ while it loads). */
+  const docKey = useRef<string | null>(null);
+  const openKey = useRef<string | null>(null);
+  openKey.current = selectedFile ? unsavedKey(agent.id, selectedFile) : null;
 
   const loadList = useCallback(() => {
     const req = ++listReq.current;
@@ -93,9 +96,10 @@ export function FilesTab({ agent }: { agent: Agent }) {
         .then((f) => {
           if (docReq.current !== req) return;
           setDoc(f);
-          docPath.current = relPath;
-          const kept = unsaved.get(unsavedKey(agent.id, relPath));
-          unsaved.delete(unsavedKey(agent.id, relPath));
+          const key = unsavedKey(agent.id, relPath);
+          docKey.current = key;
+          const kept = unsaved.get(key);
+          unsaved.delete(key);
           if (kept && kept.base === f.content) {
             setDraft(kept.draft);
             setEditing(true);
@@ -117,7 +121,10 @@ export function FilesTab({ agent }: { agent: Agent }) {
     [agent.id],
   );
 
+  const keep = useRef<() => void>(() => {});
   useEffect(() => {
+    // Another file was opened without asking (a link in the conversation): its edits come back with it.
+    if (docKey.current !== openKey.current) keep.current();
     if (!selectedFile) {
       docReq.current += 1;
       setDocLoading(false);
@@ -152,30 +159,45 @@ export function FilesTab({ agent }: { agent: Agent }) {
   }, [selectedLine, doc, editing]);
 
   const dirty = editing && doc !== null && draft !== doc.content;
-  const keep = useRef<() => void>(() => {});
   keep.current = () => {
-    if (dirty && doc && docPath.current) unsaved.set(unsavedKey(agent.id, docPath.current), { base: doc.content, draft });
+    if (dirty && doc && docKey.current) unsaved.set(docKey.current, { base: doc.content, draft });
   };
   useEffect(() => () => keep.current(), []);
 
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
   const save = useCallback(
     async (force = false) => {
       if (!doc || saving) return;
+      const key = docKey.current;
       setSaving(true);
       try {
         const res = await api.saveWorkspaceFile(agent.id, doc.path, draft, force ? null : doc.stamp);
         if (!res.saved) {
+          if (openKey.current !== key) {
+            toast.warning(`${doc.path} changed on disk, so it wasn't saved`);
+            return;
+          }
           setConflict(res.file);
           toast.warning("File changed on disk", {
             description: "Reload the disk version or choose Save anyway to overwrite.",
           });
           return;
         }
-        setDoc(res.file);
-        setDraft(res.file.content);
-        setConflict(null);
-        setEditing(false);
         toast.success(`Saved ${res.file.path}`);
+        // Left while it was being saved: only what was typed since is still unsaved.
+        const kept = key ? unsaved.get(key) : undefined;
+        if (key && kept) {
+          if (kept.draft === draft) unsaved.delete(key);
+          else unsaved.set(key, { base: res.file.content, draft: kept.draft });
+        }
+        if (openKey.current !== key) return;
+        setDoc(res.file);
+        setConflict(null);
+        // Typed on while it was being saved: keep editing.
+        if (latestDraft.current !== draft) return;
+        setDraft(res.file.content);
+        setEditing(false);
       } catch (e) {
         toast.error("Couldn't save file", { description: errorMessage(e) });
       } finally {
@@ -195,15 +217,16 @@ export function FilesTab({ agent }: { agent: Agent }) {
   }, []);
 
   const [pendingSelect, setPendingSelect] = useState<string | null>(null);
+  const [confirmReload, setConfirmReload] = useState(false);
   const selectFile = useCallback(
     (path: string) => {
-      if (dirty) {
+      if (dirty && path !== selectedFile) {
         setPendingSelect(path);
         return;
       }
       setSelectedFile(agent.id, path, null);
     },
-    [agent.id, dirty, setSelectedFile],
+    [agent.id, dirty, selectedFile, setSelectedFile],
   );
 
   const openExternal = (line?: number | null) => {
@@ -292,7 +315,7 @@ export function FilesTab({ agent }: { agent: Agent }) {
                   <Button
                     size="xs"
                     variant="secondary"
-                    disabled={!dirty || saving}
+                    disabled={!dirty || saving || docLoading}
                     title={`Save (${modKey}+S)`}
                     onClick={() => void save(false)}
                   >
@@ -330,7 +353,7 @@ export function FilesTab({ agent }: { agent: Agent }) {
                 size="icon-xs"
                 variant="ghost"
                 aria-label="Reload file"
-                onClick={() => loadDoc(selectedFile)}
+                onClick={() => (dirty ? setConfirmReload(true) : loadDoc(selectedFile))}
               >
                 <RefreshCw />
               </Button>
@@ -464,7 +487,23 @@ export function FilesTab({ agent }: { agent: Agent }) {
         onConfirm={() => {
           const next = pendingSelect;
           setPendingSelect(null);
-          if (next) setSelectedFile(agent.id, next, null);
+          if (!next) return;
+          // Discarded: not set aside for when the file is opened again.
+          if (docKey.current) unsaved.delete(docKey.current);
+          docKey.current = null;
+          setSelectedFile(agent.id, next, null);
+        }}
+      />
+      <ConfirmDialog
+        open={confirmReload}
+        onOpenChange={setConfirmReload}
+        title="Discard unsaved edits?"
+        description="You have unsaved edits in this file. Reloading it discards them."
+        confirmLabel="Discard"
+        danger
+        onConfirm={() => {
+          setConfirmReload(false);
+          if (selectedFile) loadDoc(selectedFile);
         }}
       />
     </div>

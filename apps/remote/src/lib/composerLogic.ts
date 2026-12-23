@@ -10,7 +10,7 @@ const same = (a: string, b: string) => a.trim() === b.trim();
  * timeline (it ran) or in the agent's queue (it's waiting behind a turn).
  * Returns the same array when nothing changed.
  */
-export function reconcilePending(pending: PendingPrompt[], items: TimelineItem[], queue: QueuedPrompt[] | undefined): PendingPrompt[] {
+export function reconcilePending<P extends Pick<PendingPrompt, "text" | "failed" | "sent" | "afterSeq">>(pending: P[], items: TimelineItem[], queue: QueuedPrompt[] | undefined): P[] {
   if (!pending.length) return pending;
   const remaining = pending.slice();
   for (const m of items) {

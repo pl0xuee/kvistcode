@@ -18,7 +18,7 @@ To install by hand, download `kvistcode-server-<version>-linux-<arch>.tar.gz` an
 
 ## Updates
 
-The server checks GitHub for a new version a minute after it starts and then every 6 hours. When one is out it downloads it, checks its signature (the same key as the desktop app's updater; an unsigned or wrongly signed download is refused), and installs it as soon as no agent is working. Then it stops cleanly and starts the new version in its place, keeping the same address and paired browsers.
+The server checks GitHub for a new version a minute after it starts and then every 6 hours. When one is out it downloads it, checks its signature (the same key as the desktop app's updater; an unsigned or wrongly signed download is refused), and installs it as soon as no agent is working. It also waits for work an agent left running in the background, for up to 4 hours. Then it stops cleanly and starts the new version in its place, keeping the same address and paired browsers.
 
 - Update now: `kvistcode-server --update`, or **Settings → Update** in a paired browser (owners only). Both wait for working agents to finish; `kvistcode-server --update --now` and the browser's "Restart now" don't.
 - `--no-auto-update` keeps the check and the notice but installs only when you ask.

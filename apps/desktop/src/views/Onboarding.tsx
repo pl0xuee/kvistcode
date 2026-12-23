@@ -117,9 +117,9 @@ export function Onboarding() {
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <style>{ONBOARDING_CSS}</style>
 
-      {/* Step indicator, with "Skip setup" in the same row (in flow, so it never overlaps). */}
-      <div className="relative z-10 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 pt-6 sm:px-5">
-        <span aria-hidden />
+      {/* Step indicator, with "Skip setup" in the same row (in flow, so it never overlaps); on a phone, under it. */}
+      <div className="relative z-10 grid items-center gap-2 px-4 pt-6 sm:grid-cols-[1fr_auto_1fr] sm:px-5">
+        <span aria-hidden className="max-sm:hidden" />
         <nav aria-label="Setup steps" className="flex items-center justify-center gap-1">
           {STEPS.map((s, i) => (
             <button
@@ -133,7 +133,7 @@ export function Onboarding() {
             >
               <span
                 className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-meta font-medium transition-colors duration-150",
+                  "flex h-6 items-center gap-1.5 rounded-full px-2.5 text-meta max-sm:px-1 font-medium transition-colors duration-150",
                   i === step
                     ? "bg-raised text-fg ring-1 ring-line-strong"
                     : i < step
@@ -156,7 +156,7 @@ export function Onboarding() {
                 {/* Narrow windows keep only the current step's name, so you still know where you are. */}
                 <span className={i === step ? "inline" : "hidden md:inline"}>{s.label}</span>
               </span>
-              {i < STEPS.length - 1 && <span className={cn("h-px w-5", i < step ? "bg-accent/50" : "bg-line")} />}
+              {i < STEPS.length - 1 && <span className={cn("h-px w-5 max-sm:w-1.5", i < step ? "bg-accent/50" : "bg-line")} />}
             </button>
           ))}
         </nav>
