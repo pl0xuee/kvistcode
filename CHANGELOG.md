@@ -5,7 +5,7 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
-## Unreleased
+## v1.1.10 — 2026-12-22
 
 - Voice assistant: you can now pick GPT-Live, OpenAI's newest kind of voice model, under Settings > Voice > Model. It keeps listening while it talks, and it can do everything in Kvistcode the other two models can. OpenAI bills it at about $0.05 for every minute a session is open. The default model has not changed.
 - On a phone, opening another agent or project no longer pops up the keyboard every time.
