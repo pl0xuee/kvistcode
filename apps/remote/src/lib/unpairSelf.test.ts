@@ -23,7 +23,7 @@ function server(calls: Call[], unpair: () => Promise<Response>) {
     if (path === "/api/session/unpair") return unpair();
     if (path === "/api/session") return json({ scope: "owner", agentId: null, version: "1.1.5", level: "phone" });
     if (path === "/api/state") return json({ agents: [], accounts: [] });
-    if (path === "/api/events") return new Promise<Response>(() => {});
+    if (path.startsWith("/api/events")) return new Promise<Response>(() => {});
     return Promise.resolve(new Response(JSON.stringify({ error: "Not found" }), { status: 404 }));
   };
 }

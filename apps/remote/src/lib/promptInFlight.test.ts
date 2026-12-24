@@ -21,7 +21,7 @@ async function connected() {
   vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
     const path = new URL(input, "http://x").pathname;
     if (init?.method === "POST" && path === "/api/agents/a1/prompt") return new Promise<Response>((r) => (reply = r));
-    if (path === "/api/events") return new Promise<Response>(() => {});
+    if (path.startsWith("/api/events")) return new Promise<Response>(() => {});
     if (path === "/api/session") return Promise.resolve(json({ scope: "owner", agentId: null, version: "1.1.9", level: "phone" }));
     if (path === "/api/state")
       return Promise.resolve(json({ agents: [{ id: "a1", title: "A", status: "idle", provider: "claude", accountId: "acc", projectPath: "/p", queue: [], pendingPermissions: 0 }], accounts: [] }));

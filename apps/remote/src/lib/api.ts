@@ -259,15 +259,15 @@ export const api = {
     b.request("GET", "/api/state") as Promise<StateSnapshot>,
   /** The last `limit` items with seq < `beforeSeq` (oldest first). */
   items: (b: Backend, agentId: string, limit?: number, beforeSeq?: number) => {
-    const q = new URLSearchParams();
+    // Pictures as file names, each loaded when it is shown: inline, 200 items can be tens of MB.
+    const q = new URLSearchParams({ pictures: "files" });
     if (limit) q.set("limit", String(limit));
     if (beforeSeq !== undefined) q.set("beforeSeq", String(beforeSeq));
-    const qs = q.toString();
-    return b.request(
-      "GET",
-      agentPath(agentId, `/items${qs ? `?${qs}` : ""}`),
-    ) as Promise<TimelineItem[]>;
+    return b.request("GET", agentPath(agentId, `/items?${q}`)) as Promise<TimelineItem[]>;
   },
+  /** A picture stored for a timeline item, by the file name in its `path` (owner only). */
+  picture: (b: Backend, name: string) =>
+    b.request("GET", `/api/pictures/${encodeURIComponent(name)}`, undefined, { timeoutMs: PICTURE_TIMEOUT_MS }) as Promise<Attachment>,
   /** Every account's usage windows and today against the daily limits: what the desktop already holds. */
   usage: (b: Backend, days?: number) =>
     b.request("GET", days === undefined ? "/api/usage" : `/api/usage?days=${days}`) as Promise<UsageSnapshot>,
@@ -443,6 +443,8 @@ export const api = {
 };
 
 const REQUEST_TIMEOUT_MS = 15_000;
+/** One picture is at most 10 MB, and has its own spinner: a slow connection gets time for it. */
+const PICTURE_TIMEOUT_MS = 60_000;
 /** `gh` can take a while; the server gives up on it after 30 s. */
 const PR_TIMEOUT_MS = 35_000;
 /** The sign-in check (20 s at most) and, for some providers, a usage check after it. */
@@ -670,7 +672,7 @@ export class HttpBackend implements Backend {
     try {
       let res: Response;
       try {
-        res = await fetch("/api/events", {
+        res = await fetch("/api/events?pictures=files", {
           headers: {
             Accept: "text/event-stream",
             Authorization: `Bearer ${this.token}`,

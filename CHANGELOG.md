@@ -5,6 +5,10 @@ and the notes shown by the in-app updater, so write for people using the app.
 `scripts/release_notes.py` refuses to cut a release whose section is missing or empty (see
 docs/RELEASING.md).
 
+## v1.1.12 — 2026-12-24
+
+- Phone: a conversation with many screenshots opens again instead of saying "Kvistcode took too long to respond." Each picture now loads when you scroll to it, so long conversations also open faster and use less data.
+
 ## v1.1.11 — 2026-12-23
 
 **Voice assistant: a colleague who keeps an eye on your projects**

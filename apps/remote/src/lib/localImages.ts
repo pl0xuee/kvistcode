@@ -48,6 +48,9 @@ const cache = new Map<string, Attachment>();
 let bytes = 0;
 const inflight = new Map<string, Promise<Attachment>>();
 
+/** Stands for the agent when the "path" is a stored timeline picture's file name (no agent's own). */
+export const STORED_PICTURES = "";
+
 const keyOf = (agentId: string, path: string) => `${agentId}\u0000${path}`;
 
 export function cachedLocalImage(agentId: string, path: string): Attachment | undefined {

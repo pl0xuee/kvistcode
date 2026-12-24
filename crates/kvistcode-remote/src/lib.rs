@@ -1054,6 +1054,7 @@ impl Remote {
             json,
             desktop_json: None,
             full_json: None,
+            files_json: None,
         }));
     }
 
@@ -1102,6 +1103,7 @@ impl Remote {
                 json,
                 desktop_json: None,
                 full_json: commands::settings::full_desktop_event(event),
+                files_json: None,
             }));
             return;
         }
@@ -1117,14 +1119,17 @@ impl Remote {
                 | KvistcodeEvent::AccountRemoved { .. }
         );
         if relevant {
-            // Stored pictures go to the phone inline (it has no other way to load them).
+            // Stored pictures go inline to phone pages that didn't ask for file names; the
+            // others, and the desktop web app, load each when it is shown (`files_json`).
             // Share-link viewers never get pictures, so reading the files is skipped
             // unless a paired device is watching.
+            let mut files_json = None;
             let json = match event {
                 KvistcodeEvent::ItemUpserted { item }
                     if item.body.pictures().iter().any(|a| a.data.is_empty())
                         && self.has_owner_stream() =>
                 {
+                    files_json = serde_json::to_string(event).ok();
                     let mut item = item.clone();
                     self.core.hydrate_pictures(std::slice::from_mut(&mut item));
                     serde_json::to_string(&KvistcodeEvent::ItemUpserted { item })
@@ -1168,6 +1173,7 @@ impl Remote {
                     json,
                     desktop_json,
                     full_json: None,
+                    files_json,
                 }));
             }
         }
@@ -1192,6 +1198,7 @@ impl Remote {
             json,
             desktop_json: None,
             full_json: None,
+            files_json: None,
         }));
     }
 
@@ -2010,6 +2017,7 @@ impl Remote {
             .route("/api/session/unpair", post(unpair_self))
             .route("/api/state", get(state))
             .route("/api/agents/{id}/items", get(items))
+            .route("/api/pictures/{name}", get(picture))
             .route("/api/agents/{id}/permission", post(permission))
             .route("/api/agents/{id}/question", post(answer_question))
             .route("/api/agents/{id}/secret-files", get(secret_files))
@@ -3219,6 +3227,16 @@ async fn state(
 struct ItemsQuery {
     before_seq: Option<i64>,
     limit: Option<usize>,
+    /// `files`: stored pictures come as file names, to be loaded one by one (see `picture`).
+    #[serde(default)]
+    pictures: Option<String>,
+}
+
+/// Whether a client asked for stored pictures as file names (`?pictures=files`). Inline, a page
+/// of a conversation with many screenshots is tens of MB: too much for a phone to wait for.
+/// Phone pages from before this don't ask, and still get them inline.
+fn picture_files(query: Option<&str>) -> bool {
+    query == Some("files")
 }
 
 /// An agent's timeline; with `limit`, the last `limit` items before `beforeSeq`
@@ -3239,12 +3257,13 @@ async fn items(
         if viewer {
             return viewer_items(&core, &id, q.before_seq, q.limit, &roots);
         }
-        // The phone shows pictures from inline bytes; the timeline stores only files.
         let mut items = match q.limit {
             Some(limit) => core.items_page(&id, q.before_seq, limit.clamp(1, 1000))?,
             None => core.items(&id)?,
         };
-        core.hydrate_pictures(&mut items);
+        if !picture_files(q.pictures.as_deref()) {
+            core.hydrate_pictures(&mut items);
+        }
         Ok(items)
     })
     .await
@@ -3937,6 +3956,23 @@ async fn image(
     Ok(Json(image))
 }
 
+/// A stored timeline picture, by the file name in its `path`. Owner only: viewers don't get
+/// pictures. The name is checked by `pictures::read`, so it can't point outside that folder.
+async fn picture(
+    State(c): State<Ctx>,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<Json<Attachment>, ApiError> {
+    owner(&c.auth(&peer, &headers)?)?;
+    let core = c.remote.core();
+    let picture = tokio::task::spawn_blocking(move || core.read_picture(&name))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))?;
+    Ok(Json(picture))
+}
+
 async fn mark_read(
     State(c): State<Ctx>,
     ConnectInfo(peer): Peer,
@@ -4040,6 +4076,8 @@ struct Published {
     /// What `full` devices' desktop web app streams get instead, when it differs (settings
     /// with what only `phone` devices get masked in clear).
     full_json: Option<String>,
+    /// An item whose stored pictures are file names, when `json` has them inline.
+    files_json: Option<String>,
 }
 
 #[derive(PartialEq)]
@@ -4117,6 +4155,8 @@ struct Stream_ {
     /// A full device's desktop web app also gets terminal output and install logs
     /// ([`Remote::publish_full`]); `None` for every other stream.
     full: Option<broadcast::Receiver<Arc<str>>>,
+    /// Asked for stored pictures as file names (`?pictures=files`).
+    picture_files: bool,
     /// What a viewer sees paths relative to.
     roots: Vec<String>,
 }
@@ -4159,14 +4199,14 @@ impl Stream_ {
                                         return Some(full.clone());
                                     }
                                 }
-                                return Some(
-                                    event.desktop_json.clone().unwrap_or_else(|| event.json.clone()),
-                                );
+                                let own = event.desktop_json.as_ref().or(event.files_json.as_ref());
+                                return Some(own.unwrap_or(&event.json).clone());
                             }
                             if event.kind == PublishedKind::DesktopOnly {
                                 continue;
                             }
-                            return Some(event.json.clone());
+                            let files = event.files_json.as_ref().filter(|_| self.picture_files);
+                            return Some(files.unwrap_or(&event.json).clone());
                         };
                         if event.agent_id.as_deref() != Some(id.as_str())
                             || matches!(event.kind, PublishedKind::DesktopOnly | PublishedKind::PhoneOnly)
@@ -4216,6 +4256,9 @@ struct EventsQuery {
     /// `desktop`: the desktop web app's stream (every event the window gets).
     #[serde(default)]
     ui: Option<String>,
+    /// `files`: as for a conversation's items.
+    #[serde(default)]
+    pictures: Option<String>,
 }
 
 async fn events(
@@ -4273,6 +4316,7 @@ async fn events(
         desktop,
         full,
         scope,
+        picture_files: picture_files(query.pictures.as_deref()),
         roots,
     };
     let stream = futures_util::stream::unfold(state, |mut s| async move {
@@ -6377,6 +6421,126 @@ mod tests {
             assert!(failures.contains_key(&new) && !failures.contains_key(&addr(1)));
             assert_eq!(failures.len(), MAX_FAILING_ADDRESSES);
         }
+        core.shutdown().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A conversation full of screenshots: the phone gets file names and loads each picture on
+    /// its own; a phone page from before that still gets them inline, and viewers get none.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stored_pictures_are_sent_as_file_names_when_asked() {
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+        let dir = temp_dir();
+        let (remote, core) = test_remote(&dir);
+        let agent = mock_agent(&core, &dir, "").await;
+        let shot = Attachment {
+            name: "shot.png".into(),
+            mime_type: "image/png".into(),
+            data: PNG.into(),
+            path: None,
+        };
+        core.send_prompt(&agent.id, "look at this", vec![shot])
+            .await
+            .unwrap();
+        let mut port = 0;
+        for _ in 0..5 {
+            port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            remote
+                .apply(&RemoteSettings {
+                    enabled: true,
+                    lan: false,
+                    port,
+                    ..Default::default()
+                })
+                .await;
+            if remote.status().running {
+                break;
+            }
+        }
+        let ctx = || {
+            State(Ctx {
+                remote: remote.clone(),
+                epoch: *remote.epoch.lock(),
+            })
+        };
+        let peer = || ConnectInfo("127.0.0.1:1".parse().unwrap());
+        let owner = remote.add_device("Pixel").unwrap();
+        let headers = |token: &str| {
+            let mut h = HeaderMap::new();
+            h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+            h.insert("host", format!("127.0.0.1:{port}").parse().unwrap());
+            h
+        };
+        let page = |pictures: Option<&str>| {
+            let q = ItemsQuery {
+                before_seq: None,
+                limit: Some(200),
+                pictures: pictures.map(Into::into),
+            };
+            items(
+                ctx(),
+                peer(),
+                headers(&owner),
+                Path(agent.id.clone()),
+                Query(q),
+            )
+        };
+        let attachment = |list: Value| {
+            let all = list.as_array().unwrap().clone();
+            let it = all.iter().find(|i| i["kind"] == "user_message").unwrap();
+            it["attachments"][0].clone()
+        };
+        let mut got = Vec::new();
+        for ask in [None, Some("files")] {
+            let res = page(ask).await.unwrap_or_else(|e| panic!("{}", e.1));
+            let body = axum::body::to_bytes(res.into_body(), 1 << 20)
+                .await
+                .unwrap();
+            got.push(attachment(serde_json::from_slice(&body).unwrap()));
+        }
+        assert_eq!(got[0]["data"], PNG);
+        assert!(got[1].get("data").is_none(), "{}", got[1]);
+        let name = got[1]["path"].as_str().unwrap().to_string();
+
+        let read = |token: &str, name: &str| {
+            picture(ctx(), peer(), headers(token), Path(name.to_string()))
+        };
+        let loaded = read(&owner, &name)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.1));
+        assert_eq!(loaded.0.data, PNG);
+        for bad in ["../remote.json", "0123.png", "/etc/passwd"] {
+            let Err(e) = read(&owner, bad).await else {
+                panic!("{bad} was read");
+            };
+            assert_eq!(e.0, StatusCode::NOT_FOUND, "{bad}");
+        }
+        let link = remote.create_share(&agent.id, None).unwrap().url.unwrap();
+        for token in ["no-such-token", link.rsplit('=').next().unwrap()] {
+            assert!(read(token, &name).await.is_err());
+        }
+
+        // Live: both kinds of phone page are served from one event.
+        let _stream = StreamSlot::take(&remote.streams, &owner, &Scope::Owner).unwrap();
+        let mut events = remote.events.subscribe();
+        let item = core
+            .items(&agent.id)
+            .unwrap()
+            .into_iter()
+            .find(|i| !i.body.pictures().is_empty())
+            .unwrap();
+        remote.publish(&KvistcodeEvent::ItemUpserted { item });
+        let event = events.recv().await.unwrap();
+        assert!(event.json.contains(PNG));
+        let files = event.files_json.as_ref().unwrap();
+        assert!(files.contains(&name) && !files.contains(PNG));
+
+        remote.shutdown().await;
         core.shutdown().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

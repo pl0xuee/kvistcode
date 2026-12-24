@@ -120,6 +120,7 @@ fn window_event(remote: &Remote, event: &str, payload: impl Serialize) {
         json,
         desktop_json: None,
         full_json: None,
+        files_json: None,
     }));
 }
 

@@ -34,7 +34,7 @@ describe("resync after a lost stream", { timeout: 20_000 }, () => {
       if (path === "/api/session") return Promise.resolve(json({ scope: "owner", agentId: null, version: "1.1.8", level: "phone" }));
       if (path === "/api/state") return Promise.resolve(json({ agents: [agent(status)], accounts: [] }));
       if (path === "/api/agents/a1/items") return held ? held.promise : Promise.resolve(json(items));
-      if (path === "/api/events") return new Promise<Response>(() => {});
+      if (path.startsWith("/api/events")) return new Promise<Response>(() => {});
       return Promise.resolve(json([]));
     });
     localStorage.setItem("armada.token", "tok");
@@ -75,7 +75,7 @@ describe("resync after a lost stream", { timeout: 20_000 }, () => {
       if (path === "/api/session") return Promise.resolve(json({ scope: "owner", agentId: null, version: "1.1.8", level: "phone" }));
       if (path === "/api/state") return Promise.resolve(json({ agents: [agent(status)], accounts: [] }));
       if (path === "/api/agents/a1/items") return fail ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(json([user]));
-      if (path === "/api/events") return new Promise<Response>(() => {});
+      if (path.startsWith("/api/events")) return new Promise<Response>(() => {});
       return Promise.resolve(json([]));
     });
     localStorage.setItem("armada.token", "tok");
@@ -103,7 +103,7 @@ describe("resync after a lost stream", { timeout: 20_000 }, () => {
       if (path === "/api/session") return Promise.resolve(json({ scope: "owner", agentId: null, version: "1.1.8", level: "phone" }));
       if (path === "/api/state") return Promise.resolve(json({ agents: [agent(status)], accounts: [] }));
       if (path === "/api/agents/a1/items") return hang ? new Promise<Response>(() => {}) : Promise.resolve(json([user]));
-      if (path === "/api/events") return new Promise<Response>(() => {});
+      if (path.startsWith("/api/events")) return new Promise<Response>(() => {});
       return Promise.resolve(json([]));
     });
     localStorage.setItem("armada.token", "tok");

@@ -26,7 +26,7 @@ async function connected() {
     const path = new URL(input, "http://x").pathname;
     if (path === "/api/session") return json({ scope: "owner", agentId: null, version: "1.1.9", level: "phone" });
     // An open stream that says something now and then, as the real one does.
-    if (path === "/api/events")
+    if (path.startsWith("/api/events"))
       return new Response(new ReadableStream({ start: (c) => void setInterval(() => c.enqueue(new TextEncoder().encode(": ping\n\n")), 5_000) }), { status: 200 });
     if (path === "/api/state" || path === "/api/permissions") {
       server.asked.push(path);

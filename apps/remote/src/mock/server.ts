@@ -126,6 +126,21 @@ function trimForViewer(agent: Agent): Agent {
   return copy as unknown as Agent;
 }
 
+/** Pictures by the file name an item carries instead of the bytes (`pictures=files`, like the server). */
+const storedPictures = new Map<string, Attachment>();
+
+function picturesAsFiles(item: TimelineItem): TimelineItem {
+  const store = (a: Attachment): Attachment => {
+    if (!a.data) return a;
+    const name = `${a.data.length.toString(16)}-${a.name}`;
+    storedPictures.set(name, a);
+    return { name: a.name, mimeType: a.mimeType, path: name } as Attachment;
+  };
+  if (item.kind === "user_message" && item.attachments) return { ...item, attachments: item.attachments.map(store) };
+  if ((item.kind === "agent_message" || item.kind === "tool_call") && item.images) return { ...item, images: item.images.map(store) };
+  return item;
+}
+
 /** Viewer's version of an item (remote/view.rs project_item); null = hidden from viewers. */
 function projectItem(item: TimelineItem): TimelineItem | null {
   const i = structuredClone(item);
@@ -371,6 +386,14 @@ export class MockBackend implements Backend {
       const days = Number(new URLSearchParams(path.split("?")[1] ?? "").get("days") ?? 30);
       return { accounts: accountsWithUsage(Date.now()), budget: budgetStatus(agents, this.dailyCap), at: Date.now(), history: usageHistory(agents, days) };
     }
+    if (path.startsWith("/api/pictures/")) {
+      if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
+      if (this.s.fail.has("pictures")) throw new ApiError(500, "picture failed (simulated)");
+      const picture = storedPictures.get(decodeURIComponent(path.slice("/api/pictures/".length)));
+      if (!picture) throw new ApiError(404, "That picture is no longer stored.");
+      await delay(300);
+      return picture;
+    }
     if (path === "/api/permissions") {
       if (this.s.scope !== "owner") throw new ApiError(403, "This is a read-only link.");
       const out: TimelineItem[] = [];
@@ -509,6 +532,7 @@ export class MockBackend implements Backend {
       let list = (this.items.get(id) ?? []).filter((i) => i.seq < before);
       if (this.s.scope === "viewer") list = list.map(projectItem).filter((i): i is TimelineItem => i !== null);
       if (limit) list = list.slice(-limit);
+      if (q.get("pictures") === "files") list = list.map(picturesAsFiles);
       return structuredClone(list);
     }
     if (action === "pr" && method === "GET") {
@@ -811,7 +835,7 @@ export class MockBackend implements Backend {
     if (idx >= 0) list[idx] = item;
     else list.push(item);
     this.items.set(item.agentId, list);
-    this.emit({ type: "item_upserted", item: structuredClone(item) });
+    this.emit({ type: "item_upserted", item: structuredClone(picturesAsFiles(item)) });
   }
 
   private newItem<K extends TimelineItem["kind"]>(agentId: string, fields: Omit<Extract<TimelineItem, { kind: K }>, "id" | "agentId" | "seq" | "ts">) {

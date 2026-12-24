@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
+import { fetchPicture } from "@/lib/controller";
+import { cachedLocalImage, STORED_PICTURES } from "@/lib/localImages";
 import { useBodyScrollLock, useOverlay } from "@/lib/overlay";
 import type { Attachment } from "@/lib/types";
-import { Icon } from "./Icon";
+import { Icon, Spinner } from "./Icon";
 
 /** Raster types only: SVG can carry script and isn't needed for screenshots. */
 const SAFE_MIME = /^image\/(png|jpeg|gif|webp|avif)$/;
@@ -26,6 +28,54 @@ export function imageSrc(a: Attachment): string | null {
   return src;
 }
 
+/** The file name of a picture that came without its bytes: it is loaded when shown. */
+function storedName(a: Attachment): string | null {
+  return a && !a.data && a.path && SAFE_MIME.test(a.mimeType) ? a.path : null;
+}
+
+/** An attachment's `src`; a stored one is loaded once `near` is on screen (at once without `near`). */
+function usePicture(a: Attachment, near?: RefObject<HTMLElement | null>) {
+  const name = storedName(a);
+  const [loaded, setLoaded] = useState<{ name: string; pic: Attachment } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const cached = name ? cachedLocalImage(STORED_PICTURES, name) : undefined;
+  const pic = name === null ? a : loaded?.name === name ? loaded.pic : cached;
+  const src = pic ? imageSrc(pic) : null;
+  const missing = name !== null && !pic;
+
+  const load = () => {
+    if (!name) return;
+    setFailed(null);
+    fetchPicture(name).then(
+      (p) => setLoaded({ name, pic: p }),
+      () => setFailed(name),
+    );
+  };
+
+  useEffect(() => {
+    if (!missing) return;
+    const el = near?.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      load();
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          load();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, missing]);
+
+  return { src, failed: missing ? failed === name : !src, retry: load };
+}
+
 const MAX_THUMBS = 4;
 const MAX_LARGE = 6;
 
@@ -35,42 +85,58 @@ const MAX_LARGE = 6;
  */
 export function ImageStrip({ images, className, large = false }: { images: Attachment[]; className?: string; large?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
-  const valid = images.map((a) => ({ a, src: imageSrc(a) })).filter((x): x is { a: Attachment; src: string } => !!x.src);
+  const valid = images.filter((a) => imageSrc(a) || storedName(a));
   if (!valid.length) return null;
   const shown = valid.slice(0, large ? MAX_LARGE : MAX_THUMBS);
   const extra = valid.length - shown.length;
   return (
     <>
       <div className={cn("flex flex-wrap gap-2", className)} data-noswipe>
-        {shown.map(({ a, src }, i) => (
-          <button
-            key={i}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen(i);
-            }}
-            aria-label={`View image ${a.name || i + 1}`}
-            className={cn(
-              "press relative overflow-hidden rounded-xl border border-line-strong bg-code",
-              large ? "max-w-full" : "h-24 w-[132px] max-w-[calc(50%-4px)]",
-            )}
-          >
-            <img
-              src={src}
-              alt={a.name || "Screenshot"}
-              loading="lazy"
-              decoding="async"
-              className={large ? "block max-h-72 w-auto max-w-full object-contain" : "h-full w-full object-cover object-top"}
-            />
-            {extra > 0 && i === shown.length - 1 && (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-page font-semibold text-white">+{extra}</span>
-            )}
-          </button>
+        {shown.map((a, i) => (
+          <Thumb key={i} a={a} label={`View image ${a.name || i + 1}`} large={large} extra={i === shown.length - 1 ? extra : 0} onOpen={() => setOpen(i)} />
         ))}
       </div>
       {open !== null && <Lightbox images={valid} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+function Thumb({ a, label, large, extra, onOpen }: { a: Attachment; label: string; large: boolean; extra: number; onOpen: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const { src, failed, retry } = usePicture(a, ref);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (failed) retry();
+        else onOpen();
+      }}
+      aria-label={failed ? "Couldn't load this image. Try again" : label}
+      className={cn(
+        "press relative overflow-hidden rounded-xl border border-line-strong bg-code",
+        large ? cn("max-w-full", !src && "h-48 w-72") : "h-24 w-[132px] max-w-[calc(50%-4px)]",
+      )}
+    >
+      {src ? (
+        <img
+          src={src}
+          alt={a.name || "Screenshot"}
+          loading="lazy"
+          decoding="async"
+          className={large ? "block max-h-72 w-auto max-w-full object-contain" : "h-full w-full object-cover object-top"}
+        />
+      ) : (
+        <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-2 text-center text-caption text-muted">
+          <Icon name={failed ? "alertCircle" : "image"} size={18} className="text-steel" />
+          {failed && "Tap to retry"}
+        </span>
+      )}
+      {extra > 0 && (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-page font-semibold text-white">+{extra}</span>
+      )}
+    </button>
   );
 }
 
@@ -80,7 +146,7 @@ function Lightbox({
   onIndex,
   onClose,
 }: {
-  images: { a: Attachment; src: string }[];
+  images: Attachment[];
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
@@ -89,6 +155,7 @@ function Lightbox({
   const touch = useRef<number | null>(null);
   const count = images.length;
   const cur = images[Math.min(index, count - 1)];
+  const { src, failed, retry } = usePicture(cur);
   const go = (d: number) => onIndex((index + d + count) % count);
 
   useOverlay(true, onClose, root);
@@ -109,7 +176,7 @@ function Lightbox({
     >
       <div className="flex shrink-0 items-center gap-2 pt-[var(--safe-top)] pr-[max(4px,var(--safe-right))] pl-[max(16px,var(--safe-left))]">
         <span className="min-w-0 flex-1 truncate text-body text-white/80">
-          {cur.a.name}
+          {cur.name}
           {count > 1 && <span className="ml-2 text-white/50 tabular">{`${index + 1} / ${count}`}</span>}
         </span>
         <button
@@ -136,7 +203,15 @@ function Lightbox({
           if (Math.abs(end - start) > 50) go(end < start ? 1 : -1);
         }}
       >
-        <img src={cur.src} alt={cur.a.name || "Screenshot"} className="max-h-full max-w-full rounded-lg object-contain select-none" />
+        {src ? (
+          <img src={src} alt={cur.name || "Screenshot"} className="max-h-full max-w-full rounded-lg object-contain select-none" />
+        ) : failed ? (
+          <button type="button" onClick={retry} className="press rounded-xl px-4 py-3 text-body text-white/80">
+            Couldn't load this image. Tap to retry
+          </button>
+        ) : (
+          <Spinner size={22} />
+        )}
         {count > 1 && (
           <>
             <button

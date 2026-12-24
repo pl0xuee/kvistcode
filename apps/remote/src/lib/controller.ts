@@ -50,7 +50,7 @@ import { forgetUnsent, purgeAllDrafts, purgeDraft, rememberUnsent } from "./draf
 import { denyThenSend } from "./denyReason";
 import { commitResult, conflictPrompt, isSecretsRefusal, needsResultSheet, shipResult, type CommitOutcome } from "./gitResult";
 import { throttledProgress } from "./outcomes";
-import { loadLocalImage } from "./localImages";
+import { loadLocalImage, STORED_PICTURES } from "./localImages";
 import { applyConfigValue } from "./config";
 import { isResponseStyle } from "./responseStyle";
 import { parseLayout, sameLayout } from "./projectLayout";
@@ -2212,6 +2212,11 @@ export function fetchLocalImage(agentId: string, path: string) {
   return loadLocalImage(agentId, path, () =>
     api.image(requireBackend(), agentId, path),
   );
+}
+
+/** A picture stored for a timeline item, by its file name (owner only; cached with the ones above). */
+export function fetchPicture(name: string) {
+  return loadLocalImage(STORED_PICTURES, name, () => api.picture(requireBackend(), name));
 }
 
 /** What changed in the agent's checkout (owner only). */
